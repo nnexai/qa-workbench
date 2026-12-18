@@ -1,4 +1,4 @@
-import type { Role, Run, Row } from "./model.ts"
+import type { Plan, Role, Run, Row, RunMode } from "./model.ts"
 
 export type Usage = {
   input: number
@@ -121,6 +121,11 @@ export function breakdown(spans: Span[]) {
     }
   })
 }
+export function runMode(plan: Plan): RunMode {
+  if (plan.retestFrom) return "retest"
+  if (plan.agent) return "agent"
+  return plan.request?.recording ? "recording" : "checks"
+}
 export function measures(r: Run, now = Date.now()) {
   const trace = r.trace ?? []
   const roles = breakdown(trace)
@@ -141,13 +146,7 @@ export function measures(r: Run, now = Date.now()) {
     verdict: r.verdict,
     version: r.version,
     revision: r.plan.revision,
-    mode: r.plan.retestFrom
-      ? "retest"
-      : r.plan.agent
-        ? "agent"
-        : r.plan.request.recording
-          ? "recording"
-          : "checks",
+    mode: runMode(r.plan),
     durationMs: planningMs + executionMs,
     planningMs,
     executionMs,

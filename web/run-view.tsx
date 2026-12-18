@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { changeSummary } from "../src/insights.ts"
-import type { Catalog, Listing, Outcome, Plan, Row, Run } from "../src/model.ts"
+import type { Catalog, Listing, Outcome, Plan, Row, Run, RunMode } from "../src/model.ts"
 import {
   api,
   Badge,
@@ -21,6 +21,13 @@ import { measures } from "../src/metrics.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
 import { Storyboard, Viewer } from "./storyboard.tsx"
 import { followUps, groups, rank, storyboard, type Group } from "../src/results.ts"
+
+const modes: Record<RunMode, string> = {
+  checks: "Checks",
+  agent: "Agent",
+  recording: "Recording",
+  retest: "Recheck",
+}
 
 export function PlanInfo({ p }: { p: Plan }) {
   const total = p.checks.reduce((n, c) => n + c.required.length * p.widths.length, 0)
@@ -689,9 +696,11 @@ function Detail({
           {r.browser && <span>Chrome {r.browser.split(".")[0]}</span>}
           <span>
             <Icon name="time" size={14} />
-            {stats.planningMs
-              ? duration({ ...r, started: new Date(Date.parse(r.started) - stats.planningMs).toISOString() })
-              : duration(r)}
+            {duration(stats.durationMs)}
+          </span>
+          <span>
+            {modes[stats.mode]}
+            {stats.mode === "recording" && !stats.usage.calls ? " · 0 model calls" : ""}
           </span>
           {stats.usage.calls > 0 && (
             <button class="usage-link" title="View model usage" onClick={() => showWork(true)}>
@@ -827,14 +836,15 @@ function Detail({
 function RunList({ runs, id, select }: { runs: Listing[]; id?: string; select: (id: string) => void }) {
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("all")
-  const list = runs.filter(
-    (r) =>
-      (scope === "all" ||
-        (scope === "attention"
-          ? ["fail", "review", "inconclusive"].includes(r.verdict)
-          : r.verdict === scope)) &&
-      (r.target + " " + r.goal + " " + statuses[r.verdict]).toLowerCase().includes(query.toLowerCase()),
-  )
+  const terms = query.trim().toLowerCase().split(/\s+/)
+  const list = runs.filter((r) => {
+    if (scope === "attention" && !["fail", "review", "inconclusive"].includes(r.verdict)) return false
+    if (scope === "pass" && r.verdict !== "pass") return false
+    const text = [r.target, r.goal, statuses[r.verdict], r.mode && modes[r.mode], r.previous && "Recheck"]
+      .join(" ")
+      .toLowerCase()
+    return terms.every((t) => text.includes(t))
+  })
   return (
     <aside>
       <div class="row spread">
@@ -883,10 +893,14 @@ function RunList({ runs, id, select }: { runs: Listing[]; id?: string; select: (
             </div>
             <div class="goal">{r.goal}</div>
             <div class="item-info">
-              {r.previous ? "Recheck · " : ""}
-              {statuses[r.verdict]}
-              <span>·</span>
-              {r.coverage.reached}/{r.coverage.required} observations
+              <span>
+                {statuses[r.verdict]} · {r.coverage.reached}/{r.coverage.required}
+                <span class="sr-only"> observations</span>
+              </span>
+              <span>
+                {r.mode ? modes[r.mode] : r.previous ? "Recheck" : ""}
+                {r.durationMs !== undefined && (r.mode || r.previous ? " · " : "") + duration(r.durationMs)}
+              </span>
             </div>
           </button>
         ))}

@@ -94,7 +94,16 @@ export function history(): Listing[] {
   for (const id of readdirSync(runDir)) {
     try {
       const file = join(runPath(id), "summary.json")
-      if (existsSync(file)) listings.push(read(file))
+      if (!existsSync(file)) continue
+      const item: Listing = read(file)
+      listings.push(item)
+      // Older reports kept these two values only in their metrics. Reading
+      // that compact file avoids loading full run transcripts or rewriting them.
+      if (item.ended && !item.mode) {
+        const { mode, durationMs } = read(join(runPath(id), "metrics.json"))
+        if (["agent", "recording", "retest", "checks"].includes(mode)) item.mode = mode
+        if (Number.isFinite(durationMs) && durationMs >= 0) item.durationMs = durationMs
+      }
     } catch {
       /* An incomplete or unrelated directory does not hide other reports. */
     }

@@ -1,3 +1,4 @@
+import { measures, runMode } from "./metrics.ts"
 import type { Coverage, Listing, Outcome, Row, Run, Verdict } from "./model.ts"
 
 export function followUps(r: Pick<Run, "plan" | "activity">) {
@@ -54,7 +55,21 @@ export function summary(run: Run): Listing {
   const counts = { pass: 0, fail: 0, review: 0, inconclusive: 0 }
   for (const row of run.rows) counts[row.status]++
   const { target, goal, widths, effect } = run.plan
-  return { id, started, ended, verdict, coverage, target, goal, counts, widths, effect, previous }
+  return {
+    id,
+    started,
+    ended,
+    verdict,
+    coverage,
+    target,
+    goal,
+    counts,
+    widths,
+    effect,
+    previous,
+    mode: runMode(run.plan),
+    durationMs: ended ? measures(run).durationMs : undefined,
+  }
 }
 export function code(v: Verdict) {
   return v === "pass" ? 0 : v === "fail" ? 1 : v === "review" ? 3 : v === "cancelled" ? 130 : 2

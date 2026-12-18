@@ -344,10 +344,13 @@ export type Run = {
   recordings?: Record<number, Recording>
   previous?: string
 }
+export type RunMode = "agent" | "recording" | "retest" | "checks"
 export type Listing = Pick<Run, "id" | "started" | "ended" | "verdict" | "coverage" | "previous"> & {
   goal: string
   target: string
   counts: Record<Outcome, number>
+  mode?: RunMode
+  durationMs?: number
   effect: Effect
   widths: number[]
 }

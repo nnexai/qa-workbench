@@ -15,6 +15,7 @@ import { type Run, configSchema, MAX_STEPS, groundedPlanSchema } from "../src/mo
 import { init } from "../src/local.ts"
 import { plan, frozen } from "../src/plan.ts"
 import { timeoutFor } from "../src/run.ts"
+import { summary } from "../src/results.ts"
 
 init()
 test("a single fenced response can be recovered without guessing between commands", () => {
@@ -91,6 +92,8 @@ test("run metrics distinguish measurement failures, runner trouble, timing and m
     rows: [{ ...run.rows[0]!, status: "pass" as const }],
   }
   assert.equal(measures(run).durationMs, 2300)
+  assert.equal(summary(run).durationMs, 2300)
+  assert.equal(summary(run).mode, "checks")
   assert.deepEqual(measures(run).failed, ["layout/layout"])
   assert.equal(measures(run).toolErrors, 1)
   assert.equal(compare(run, fixed).changes[0]?.after, "pass")

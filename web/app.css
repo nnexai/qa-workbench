@@ -416,9 +416,13 @@ aside h2 {
   overflow-wrap: anywhere;
 }
 .item-info {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+  gap: 4px;
 }
 .mobile-switch {
   display: none;

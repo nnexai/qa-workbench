@@ -146,6 +146,15 @@ test("web journey from a description through save, progress, evidence, replay, a
   await modal.getByRole("button", { name: "Run test" }).click()
   await page.getByRole("button", { name: "Run again" }).waitFor({ timeout: 20000 })
   assert.equal(history()[0]?.verdict, "fail")
+  const runs = page.getByLabel("Search runs")
+  await runs.fill("CHECKS sample validation")
+  await page
+    .locator(".item.active .item-info")
+    .getByText(/Checks · [0-9]/)
+    .waitFor()
+  await runs.fill("recording sample validation")
+  await page.getByText("No runs match that search.").waitFor()
+  await runs.fill("")
   await page.getByRole("button", { name: "1024 px", exact: true }).click()
   await page.evaluate(axe.source)
   const scan = () =>
@@ -427,7 +436,11 @@ test("old screenshots group by adjacent content per width and jump to a filtered
     })
   }
   write(join(root, "run.json"), run)
-  write(join(root, "summary.json"), summary(run))
+  const { mode, durationMs, ...older } = summary(run)
+  write(join(root, "summary.json"), older)
+  const previous = history().find((r) => r.id === run.id)
+  assert.equal(previous?.mode, mode)
+  assert.equal(previous?.durationMs, durationMs)
   const screens = storyboard(withScreenshots(run), 390)
   assert.deepEqual(
     screens.map((s) => s.rows.length),

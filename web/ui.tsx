@@ -1,6 +1,6 @@
 import { type ComponentChildren } from "preact"
 import { useEffect, useRef } from "preact/hooks"
-import type { Run, Verdict } from "../src/model.ts"
+import type { Verdict } from "../src/model.ts"
 
 const paths = {
   runs: "M5 5h14v14H5z M9 9h6M9 13h4",
@@ -162,11 +162,11 @@ export function message(e: unknown) {
 }
 export const displayDate = (s: string) =>
   new Date(s).toLocaleString("en-GB", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
-export function duration(r: Pick<Run, "started" | "ended">) {
-  const seconds = Math.max(0, ((r.ended ? Date.parse(r.ended) : Date.now()) - Date.parse(r.started)) / 1000)
-  return seconds < 60
-    ? seconds.toFixed(1) + "s"
-    : Math.floor(seconds / 60) + "m " + Math.round(seconds % 60) + "s"
+export function duration(ms: number) {
+  const tenths = Math.max(0, Math.round(ms / 100))
+  if (tenths < 600) return (tenths / 10).toFixed(1) + "s"
+  const seconds = Math.round(ms / 1000)
+  return Math.floor(seconds / 60) + "m " + (seconds % 60) + "s"
 }
 export const targetLabel = (s: string) => {
   try {
