@@ -19,7 +19,8 @@ import {
 
 import { measures } from "../src/metrics.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
-import { followUps, groups, rank, type Group } from "../src/results.ts"
+import { Storyboard, Viewer } from "./storyboard.tsx"
+import { followUps, groups, rank, storyboard, type Group } from "../src/results.ts"
 
 export function PlanInfo({ p }: { p: Plan }) {
   const total = p.checks.reduce((n, c) => n + c.required.length * p.widths.length, 0)
@@ -116,28 +117,49 @@ function Evidence({
   g,
   run,
   first,
+  width,
+  selectWidth,
+  jump,
   openImage,
 }: {
   g: Group
   run: Run
   first: boolean
+  width: number
+  selectWidth: (width: number) => void
+  jump?: Row
   openImage: (r: Row) => void
 }) {
   const [expanded, setExpanded] = useState(first)
   const primary = g.rows.find((r) => r.status === g.status)!
-  const [width, setWidth] = useState(primary.width)
+  const heading = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!jump) return
+    setExpanded(true)
+    const frame = requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true })
+      heading.current?.scrollIntoView({ block: "start" })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [jump])
   const row = g.rows.find((r) => r.width === width) ?? primary
   const source = (run.plan.agent ?? run.plan.request.recording)?.checkpoints.find(
     (c) => c.id === row.id,
   )?.requirement
+  const hasImage = (r: Row) => !!(r.evidence && (!run.imageHashes || run.imageHashes[r.evidence]))
   const how = row.steps ?? run.plan.checks.find((c) => c.id === row.check)?.instructions ?? []
   return (
     <article class={`finding ${expanded ? "expanded" : ""}`}>
-      <button class="finding-title" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <button
+        ref={heading}
+        class="finding-title"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
         <Mark value={g.status} />
         <span class="finding-name">{primary.title}</span>
         <span class="finding-tail">
-          {g.rows.some((r) => r.evidence) && <Icon name="image" size={16} />}
+          {g.rows.some(hasImage) && <Icon name="image" size={16} />}
           {g.rows.length > 1 ? g.rows.length + " widths" : row.width + " px"}
           <Icon name={expanded ? "down" : "right"} size={16} />
         </span>
@@ -151,7 +173,7 @@ function Evidence({
                   key={r.width}
                   class={"tiny " + (r.width === row.width ? "selected" : "")}
                   aria-pressed={r.width === row.width}
-                  onClick={() => setWidth(r.width)}
+                  onClick={() => selectWidth(r.width)}
                 >
                   <Icon name={r.width < 600 ? "phone" : "screen"} size={14} />
                   {r.width} px <span class={`dot ${r.status}`} />
@@ -159,7 +181,7 @@ function Evidence({
               ))}
             </div>
           )}
-          <div class={"facts " + (row.evidence ? "with-image" : "")}>
+          <div class={"facts " + (hasImage(row) ? "with-image" : "")}>
             <div>
               <div class="metric">
                 <label>Expected</label>
@@ -194,7 +216,7 @@ function Evidence({
                 </details>
               )}
             </div>
-            {row.evidence && (
+            {hasImage(row) && (
               <button
                 class="preview"
                 onClick={() => openImage(row)}
@@ -220,7 +242,18 @@ function Evidence({
 function Results({ r }: { r: Run }) {
   const [filter, setFilter] = useState<"all" | Outcome>("all")
   const [image, setImage] = useState<Row>()
+  const [chosen, selectWidth] = useState<number>()
+  const [jump, setJump] = useState<Row>()
   const all = groups(r)
+  const widths = r.plan.widths.filter((w) => r.rows.some((row) => row.width === w))
+  const ready = r.rows.filter((row) => row.evidence && (!r.imageHashes || r.imageHashes[row.evidence]))
+  const firstIssue = all[0]?.rows.find((row) => row.status === all[0]?.status && ready.includes(row))
+  const width = chosen ?? firstIssue?.width ?? ready[0]?.width ?? widths[0] ?? r.plan.widths[0]!
+  const screens = storyboard(r, width)
+  const openImage = (row: Row) => {
+    selectWidth(row.width)
+    setImage(row)
+  }
   const filtered = all.filter((g) => filter === "all" || g.status === filter)
   const gaps = [
     ...r.plan.coverageGaps,
@@ -239,6 +272,22 @@ function Results({ r }: { r: Run }) {
   ]
   return (
     <div class="results">
+      {ready.length > 0 && (
+        <Storyboard
+          runId={r.id}
+          screens={screens}
+          widths={widths}
+          width={width}
+          selectWidth={selectWidth}
+          openImage={openImage}
+        />
+      )}
+      {r.notes.reporter && r.activity?.length ? (
+        <details class="report-note" open={r.notes.reporter.length < 550}>
+          <summary>Reporter · note</summary>
+          <p>{r.notes.reporter}</p>
+        </details>
+      ) : null}
       {!!gaps.length && (
         <Notice kind="warn">
           <b>Coverage gaps</b>
@@ -251,7 +300,10 @@ function Results({ r }: { r: Run }) {
           return n > 0 ? (
             <button
               key={f}
-              onClick={() => setFilter(f)}
+              onClick={() => {
+                setJump(undefined)
+                setFilter(f)
+              }}
               class={"tiny " + (filter === f ? "selected" : "")}
               aria-pressed={f === filter}
             >
@@ -269,7 +321,14 @@ function Results({ r }: { r: Run }) {
               first={i === 0}
               g={g}
               run={r}
-              openImage={setImage}
+              openImage={openImage}
+              width={width}
+              selectWidth={selectWidth}
+              jump={
+                jump && g.rows.some((row) => row.id === jump.id && row.check === jump.check)
+                  ? jump
+                  : undefined
+              }
             />
           ))}
         </div>
@@ -288,11 +347,19 @@ function Results({ r }: { r: Run }) {
           </Notice>
         ))}
       {image && (
-        <Modal wide title={image.title + " · " + image.width + " px"} onClose={() => setImage(undefined)}>
-          <div class="lightbox">
-            <img src={`/api/runs/${r.id}/${image.evidence}`} alt={image.title} />
-          </div>
-        </Modal>
+        <Viewer
+          runId={r.id}
+          screens={screens}
+          image={image}
+          openImage={openImage}
+          close={() => setImage(undefined)}
+          jump={(row) => {
+            setImage(undefined)
+            setFilter("all")
+            selectWidth(row.width)
+            setJump({ ...row })
+          }}
+        />
       )}
     </div>
   )
@@ -437,14 +504,13 @@ function ExportDialog({ run, close }: { run: Run; close: () => void }) {
   )
 }
 
-function Requirement({ run }: { run: Run }) {
-  const goal = run.plan.goal
-  if (goal.length <= 100) return <h1>{goal}</h1>
+export function Requirement({ goal, heading: Heading = "h1" }: { goal: string; heading?: "h1" | "h2" }) {
+  if (goal.length <= 100) return <Heading>{goal}</Heading>
   const first = goal.split(/(?<=[.!?])\s|\n/)[0]!
   const title = first.length <= 112 ? first : first.slice(0, 104).replace(/\s+\S*$/, "") + "…"
   return (
     <>
-      <h1>{title}</h1>
+      <Heading>{title}</Heading>
       <details class="long-goal">
         <summary>Full requirement</summary>
         <p>{goal}</p>
@@ -610,7 +676,7 @@ function Detail({
             <Menu run={r} open={open} remove={() => setRemove(true)} />
           </div>
         </div>
-        <Requirement run={r} />
+        <Requirement goal={r.plan.goal} />
         <div class="row metadata wrap">
           <span>
             <Icon name="globe" size={15} />
@@ -722,15 +788,7 @@ function Detail({
         )}
       </div>
       {tab === "Checks" ? (
-        <>
-          {r.notes.reporter && r.activity?.length ? (
-            <details class="report-note" open={r.notes.reporter.length < 550}>
-              <summary>Reporter · note</summary>
-              <p>{r.notes.reporter}</p>
-            </details>
-          ) : null}
-          <Results r={r} />
-        </>
+        <Results r={r} />
       ) : tab === "Agent work" ? (
         <AgentWork run={r} />
       ) : tab === "Plan" ? (

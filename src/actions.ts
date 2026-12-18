@@ -63,6 +63,7 @@ export const keyboardKey = z.enum([
   "Backspace",
   "Delete",
 ])
+export const clockTime = /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)/
 export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("look"), offset: z.number().int().min(0).max(5000).optional() }),
   target.extend({ op: z.literal("click") }),
@@ -103,6 +104,8 @@ export const actionSchema = z.discriminatedUnion("op", [
       "valid",
       "contains",
       "excludes",
+      "clock-time",
+      "has-text",
       "text",
       "value",
       "selected",
@@ -119,7 +122,16 @@ export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("audit"),
     ...point,
-    probe: z.enum(["render", "layout", "accessibility", "hit-test", "keyboard", "health", "explore"]),
+    probe: z.enum([
+      "render",
+      "layout",
+      "accessibility",
+      "hit-test",
+      "keyboard",
+      "health",
+      "same-document",
+      "explore",
+    ]),
   }),
   z.strictObject({ op: z.literal("observe"), ...point, actual: z.string().trim().min(1).max(900) }),
 ])
@@ -145,9 +157,9 @@ export const descriptions: Record<Action["op"], string> = {
   back: "Navigate back within the test session.",
   reset: "Return to the configured entry page. Preserves this browser session.",
   checkpoint:
-    "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",
+    "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. For dynamic content, clock-time finds a valid H:MM or HH:MM and has-text requires non-blank visible text. Both need a specific element and no comparison text. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",
   audit:
-    "Run an instrumented probe on the current state under a checkpoint id. The optional offline explore probe uses Bombadil.",
+    "Run an instrumented probe on the current state under a checkpoint id. Use same-document after the flow to check for page reloads since entry. The optional offline explore probe uses Bombadil.",
   observe:
     "Record a qualitative observation with a screenshot for manual review. This cannot produce a pass.",
 }

@@ -15,7 +15,7 @@ import {
   type Finding,
   type Plan,
 } from "./model.ts"
-import { assertScope, Observation } from "./observation.ts"
+import { Observation } from "./observation.ts"
 import { LimitReached, tool, type RoleTool } from "./pi.ts"
 import type { Resolved } from "./plan.ts"
 import type { Scratch } from "./scratch.ts"
@@ -49,13 +49,19 @@ export class BrowserSession {
   private replayable = true
   private count = 0
   private visits = 0
+  private submissions?: Set<string>
   private lastPage?: Awaited<ReturnType<Observation["snapshot"]>>
   constructor(options: Options) {
     this.options = options
     const { plan, kit, res, clean } = options
-    this.view = new Observation(kit.page, res, clean)
+    if (plan.effect === "commit") this.submissions = new Set()
+    this.view = new Observation(kit.page, res, clean, !!this.submissions, options.traffic.approved)
     this.remaining = plan.maxSteps ?? MAX_STEPS
     this.required = [...(plan.agent?.checkpoints ?? plan.request.recording?.checkpoints ?? [])]
+  }
+  closeSubmission() {
+    this.submissions = undefined
+    this.options.traffic.submissionClosed = true
   }
   get steps() {
     return [...this.history]
@@ -73,7 +79,13 @@ export class BrowserSession {
     }))
   }
   get recording() {
-    if (!this.replayable || this.missing.length || !this.actions.length) return
+    if (
+      this.options.plan.effect === "commit" ||
+      !this.replayable ||
+      this.missing.length ||
+      !this.actions.length
+    )
+      return
     const { clean } = this.options
     if (
       this.actions.some((a) => Object.values(a).some((v) => typeof v === "string" && clean(v) !== v)) ||
@@ -115,8 +127,12 @@ export class BrowserSession {
       scratch.put("actions.json", this.history)
     }
   }
-  private canonical(a: Action): Action {
-    return "ref" in a && a.ref ? actionSchema.parse(this.view.expand(a)) : a
+  private canonical(a: Action) {
+    if (!("ref" in a && a.ref)) return a
+    // A valid live reference may expand to a path too long to save. Keep
+    // the public action bounds and omit replay for this session only.
+    const parsed = actionSchema.safeParse(this.view.expand(a))
+    return parsed.success ? parsed.data : undefined
   }
   private async evidenceFor(a: Extract<Action, { id: string }>) {
     const { kit, res, clean, scratch, id, traffic, signal } = this.options
@@ -151,8 +167,23 @@ export class BrowserSession {
         actual: clean(result.actual),
         advice: result.advice && clean(result.advice),
       }
-    } else data = { source: "browser", ...(await measure(a, this.view, kit.fixture, clean)) }
-    assertScope(kit.page, res)
+    } else {
+      data = { source: "browser", ...(await measure(a, this.view, kit.fixture, clean)) }
+      // A redacted observation can hide a public word that was compared
+      // successfully. Retain the authored operand, never the private value.
+      if (
+        a.text &&
+        ["contains", "excludes", "text", "value", "selected", "accessible-name"].includes(a.state) &&
+        data.status !== "inconclusive" &&
+        clean(a.text) !== a.text &&
+        scratch.cleanBrief(a.text) === a.text &&
+        this.options.plan.goal.toLowerCase().includes(a.text.toLowerCase())
+      ) {
+        const outcome = data.status === "pass" ? "passed" : "failed"
+        data.actual = `Live browser comparison ${outcome} before masking. Tested ${a.state} ${JSON.stringify(a.text.slice(0, 200))} on ${this.view.describe(a)}.`
+      }
+    }
+    this.view.assertScope()
     const detail =
       a.op === "checkpoint"
         ? "Check " +
@@ -167,8 +198,8 @@ export class BrowserSession {
     const finding: Finding = {
       ...data,
       id: a.id,
-      title: clean(title).slice(0, 240),
-      expected: clean(expected).slice(0, 600),
+      title: (planned ? scratch.cleanBrief : clean)(title).slice(0, 240),
+      expected: (planned ? scratch.cleanBrief : clean)(expected).slice(0, 600),
       steps: this.steps,
       evidence: await kit.capture(),
     }
@@ -188,6 +219,8 @@ export class BrowserSession {
     const { page, fixture } = kit
     const view = this.view
     const target = (t: Target) => visibleOne(view.locate(t))
+    // A top-level payment redirect may need up to a minute of human review.
+    const activation = this.submissions && res.profile.pauseRedirects ? { timeout: 75000 } : actionTimeout
     const describe = (t: Target) => view.describe(t)
     let detail = ""
     switch (a.op) {
@@ -210,8 +243,8 @@ export class BrowserSession {
           el = await target(a)
           detail = "Click " + describe(a)
         }
-        await guard(el)
-        await el.click(actionTimeout)
+        await guard(el, { submissions: this.submissions })
+        await el.click(activation)
         break
       }
       case "focus":
@@ -225,7 +258,7 @@ export class BrowserSession {
       case "type":
       case "fill": {
         const el = await target(a)
-        await guard(el)
+        await guard(el, { submissions: this.submissions, literal: !!a.text })
         const value = input(a, fixture)
         if (a.op === "type") {
           if (!(await el.isEditable()) || value.length > 300 || /[\n\r]/.test(value))
@@ -253,16 +286,16 @@ export class BrowserSession {
         const el = hasTarget(a) ? await target(a) : page.locator(":focus").last()
         if (a.key === "Enter" || a.key === "Space") {
           if (!(await el.count())) throw new InputError("Focus a known control before activating it.")
-          await guard(el, true)
+          await guard(el, { submissions: this.submissions, enter: a.key === "Enter" })
         }
-        if (hasTarget(a)) await el.press(a.key, actionTimeout)
+        if (hasTarget(a) || a.key === "Enter" || a.key === "Space") await el.press(a.key, activation)
         else await page.keyboard.press(a.key)
         detail = "Press " + a.key + (hasTarget(a) ? " on " + describe(a) : "")
         break
       }
       case "select": {
         const el = await target(a)
-        await guard(el)
+        await guard(el, { submissions: this.submissions })
         await el.selectOption(a.by === "value" ? { value: a.option } : { label: a.option }, actionTimeout)
         detail = "Select “" + a.option + "” in " + describe(a)
         break
@@ -278,7 +311,7 @@ export class BrowserSession {
           await page.mouse.wheel(dx, dy)
         } else {
           const el = await target(a)
-          await guard(el)
+          await guard(el, { submissions: this.submissions })
           await el.scrollIntoViewIfNeeded(actionTimeout)
           const b = await el.boundingBox()
           if (!b) throw new InputError("No visible drag target.")
@@ -309,11 +342,19 @@ export class BrowserSession {
         break
       }
       case "back":
+        if (this.options.plan.effect === "commit" && this.options.traffic.postNavigation)
+          throw new InputError(
+            "Back could resubmit a form. Use an on-page link or check the existing evidence.",
+          )
         await page.goBack({ waitUntil: "domcontentloaded", timeout: 12000 })
         detail = "Navigate back"
         break
       case "reset":
-        await page.goto(entry(res), { waitUntil: "domcontentloaded", timeout: 15000 })
+        if (this.options.plan.effect === "commit")
+          throw new InputError("A submitting journey cannot be restarted.")
+        const response = await page.goto(entry(res), { waitUntil: "domcontentloaded", timeout: 15000 })
+        this.view.assertScope()
+        if (response && !response.ok()) throw new InputError(`Entry returned HTTP ${response.status()}.`)
         await page
           .locator(res.profile.ready || "body")
           .first()
@@ -321,7 +362,7 @@ export class BrowserSession {
         detail = "Return to the entry page"
         break
     }
-    assertScope(page, res)
+    this.view.assertScope()
     await kit.settle()
     this.log(a.op, detail)
     return { ok: true }
@@ -350,7 +391,7 @@ export class BrowserSession {
     return createHash("sha256").update(JSON.stringify(shape)).digest("hex").slice(0, 24)
   }
   async dispatch(raw: unknown, expectedAnchor?: string | null): Promise<unknown> {
-    const { signal, kit, res } = this.options
+    const { signal, kit } = this.options
     signal.throwIfAborted()
     const parsed = actionSchema.safeParse(raw)
     if (!parsed.success) {
@@ -373,7 +414,9 @@ export class BrowserSession {
     const at = Date.now()
     let ok = false
     try {
-      assertScope(kit.page, res)
+      // Back or a denied navigation may land on a browser error page.
+      // Only a reset to the configured entry can recover without reading it.
+      if (a.op !== "reset" || this.options.plan.effect === "commit") this.view.assertScope()
       const canonical = this.canonical(a)
       const anchor = await this.anchor(a)
       if (expectedAnchor !== undefined && expectedAnchor !== anchor)
@@ -381,8 +424,9 @@ export class BrowserSession {
           "The recorded control changed. Stopped before interacting with a different target.",
         )
       const result = await this.perform(a)
-      assertScope(kit.page, res)
-      if (a.op !== "look") {
+      this.view.assertScope()
+      if (!canonical) this.replayable = false
+      else if (a.op !== "look") {
         this.actions.push(canonical)
         this.anchors.push(anchor)
       }

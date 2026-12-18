@@ -57,12 +57,14 @@ export function saveCase(
   request: unknown,
   revision: string,
   prepared?: Record<string, string>,
+  requiresCommit?: boolean,
 ) {
   const file = join(caseDir, key.parse(name) + ".json")
   const entry: SavedCase = {
     name,
     request: requestSchema.parse(request),
     revision,
+    requiresCommit: requiresCommit || undefined,
     prepared,
     updated: new Date().toISOString(),
   }
@@ -77,6 +79,7 @@ export function loadCase(name: string): SavedCase {
     name,
     request: requestSchema.parse(data.request),
     revision: String(data.revision),
+    requiresCommit: data.requiresCommit === true ? true : undefined,
     prepared: data.prepared,
     updated: String(data.updated),
   }

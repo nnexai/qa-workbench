@@ -107,6 +107,11 @@ export const recipeSchema = z
       ctx.addIssue({ code: "custom", message: "A text or value check needs text or a fixture key." })
   })
 export type Recipe = z.infer<typeof recipeSchema>
+// An exact path, or a subtree when it ends in a slash. Root is always literal.
+const scopedPaths = z
+  .array(z.string().regex(/^\/(?!\/)[^\s?#\\]*$/))
+  .max(40)
+  .optional()
 export const profileSchema = z.strictObject({
   url: httpUrl,
   description: z.string().trim().max(200).default(""),
@@ -134,14 +139,9 @@ export const profileSchema = z.strictObject({
     .max(8)
     .optional(),
   // SPA read endpoints and agent writes are explicit opt-ins, separate from trusted journey permissions.
-  readPaths: z
-    .array(z.string().regex(/^\/(?!\/)[^\s?#\\]*$/))
-    .max(40)
-    .optional(),
-  agentWritePaths: z
-    .array(z.string().regex(/^\/(?!\/)[^\s?#\\]*$/))
-    .max(40)
-    .optional(),
+  readPaths: scopedPaths,
+  agentWritePaths: scopedPaths,
+  agentCommitPaths: scopedPaths,
   allowScripts: z.boolean().optional(),
   writePaths: z
     .array(z.string().regex(/^\/[^\s?#]*$/))
@@ -267,6 +267,8 @@ export type Environment = {
   allowScripts?: boolean
   readPaths?: string[]
   agentWritePaths?: string[]
+  agentCommitPaths?: string[]
+  commitOrigins?: string[]
   defaultFixture?: string
 }
 export type Plan = {
@@ -329,6 +331,8 @@ export type Run = {
   verdict: Verdict
   browser?: string
   rows: Row[]
+  /** Computed for the local web view, including runs saved before the storyboard. */
+  imageHashes?: Record<string, string>
   events: Progress[]
   coverage: Coverage
   notes: Partial<Record<Role, string>>
@@ -348,6 +352,8 @@ export type Listing = Pick<Run, "id" | "started" | "ended" | "verdict" | "covera
   widths: number[]
 }
 export type SavedCase = {
+  // Preview a submitting case as such. Starting it always needs fresh approval.
+  requiresCommit?: true
   name: string
   request: Request
   revision: string
@@ -356,7 +362,7 @@ export type SavedCase = {
 }
 export type Catalog = {
   environments: Environment[]
-  cases: SavedCase[]
+  cases: (SavedCase & { latest?: Pick<Listing, "id" | "started" | "verdict"> })[]
   runs: Listing[]
   models: Models
   active?: string

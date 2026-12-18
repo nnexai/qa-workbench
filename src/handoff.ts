@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { zipSync } from "fflate"
 import { z } from "zod"
@@ -96,8 +96,19 @@ const pretty = (value: unknown) => JSON.stringify(value, null, 2) + "\n"
 function evidence(id: string, name?: string) {
   if (!name || !imageName.test(name)) return
   const path = join(runPath(id), name)
-  if (!existsSync(path)) return
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return
   return { file: name, sha256: createHash("sha256").update(readFileSync(path)).digest("hex") }
+}
+
+// A stream reuses hashes for immutable screenshots as checkpoints arrive.
+// Keep old and live reports readable even after individual files are removed.
+export function withScreenshots(run: Run, hashes: Record<string, string> = {}) {
+  for (const { evidence: name } of run.rows) {
+    if (!name || hashes[name]) continue
+    const ref = evidence(run.id, name)
+    if (ref) hashes[ref.file] = ref.sha256
+  }
+  return { ...run, imageHashes: hashes }
 }
 
 // Explicitly select fields. Do not copy the raw plan, fixture and account aliases, model notes or timeline.

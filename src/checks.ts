@@ -75,7 +75,25 @@ export async function hits(locator: Locator) {
   })
 }
 export async function probe(page: Page, id: string, traffic: Traffic): Promise<Result> {
+  if (id === "same-document") {
+    const n = traffic.documentChanges
+    return {
+      status: n === undefined ? "inconclusive" : n ? "fail" : "pass",
+      expected: "Keep the original page loaded throughout the flow.",
+      actual:
+        n === undefined
+          ? "Document changes were not tracked."
+          : `${n} top-level document replacements since entry. In-page routes and hash changes are excluded.`,
+    }
+  }
   if (id === "render") {
+    if (traffic.response !== undefined && traffic.response >= 400)
+      return {
+        status: "fail",
+        expected: "A successful entry response with visible page content.",
+        actual: `The entry page returned HTTP ${traffic.response}.`,
+        advice: "Check the configured entry link and the availability of this deployment.",
+      }
     const visible = await page.evaluate(
       () =>
         !!document.body.innerText.trim() ||

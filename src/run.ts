@@ -169,7 +169,13 @@ export function timeoutFor(plan: Plan) {
   )
 }
 export function start(plan: Plan, opts: Options = {}) {
-  if (plan.effect === "commit" && !opts.allowCommit)
+  const submitting = plan.checks.some((check) => check.effect === "commit")
+  if (
+    submitting !== (plan.effect === "commit") ||
+    (submitting && (plan.widths.length !== 1 || plan.checks.length !== 1 || !!plan.retestFrom))
+  )
+    throw new InputError("A submission must run alone at one width without replaying recorded actions.")
+  if (submitting && !opts.allowCommit)
     throw new InputError("This plan submits a transaction. Authorize this one execution explicitly.")
   if (plan.revision !== revision(resolve(plan.target), plan.checks))
     throw new InputError("Environment changed. Refresh the plan first.")

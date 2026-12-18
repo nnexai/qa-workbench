@@ -36,7 +36,7 @@ The bundled workshop has a deliberate pricing defect. At 390 px the summary show
 - **Name a target** in **Environments** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Add fixtures and signed-in accounts only when needed.
 - **Load a requirement** from text or Markdown or submit a [formal JSON request](examples/test.json). Quoted labels such as `test sample for heading "New entry" and button "Save"` also work as local visibility checks.
 
-**Preview plan** lets you inspect the proposed scope before visiting the site. **Plan and run** opens the entry page for planning and proceeds automatically when the plan has no declared gaps. A test that can submit a transaction requires a separately configured journey and one-run approval.
+**Preview plan** lets you inspect the proposed scope before visiting the site. **Plan and run** opens the entry page for planning and proceeds automatically when the plan has no declared gaps. A submitting journey always needs fresh approval. For an authorized test checkout, see [Sandbox submissions](docs/agent-runs.md#sandbox-submissions).
 
 [Agent runs](docs/agent-runs.md) covers planning, tools, scripts, models, the review loop and costs. [Configuration](docs/configuration.md) explains data, permissions, accounts and local journeys.
 
@@ -71,6 +71,8 @@ Run a saved test with `node src/cli.ts run --case NAME --json`. Review a new pla
 
 ## Read the evidence
 
+In **Runs → Checks**, follow the screenshots from left to right at the selected width. A count groups consecutive identical captures. Open a screen, use the left and right arrow keys to step through the journey, and choose a checkpoint to jump to its finding. Selecting a screenshot zooms to original size.
+
 | Result | Meaning |
 | --- | --- |
 | Passed | All required observations were reached and every measured check passed. |
@@ -79,7 +81,7 @@ Run a saved test with `node src/cli.ts run --case NAME --json`. Review a new pla
 | Inconclusive | Evidence is missing, a required resource was blocked or execution could not finish. |
 | Cancelled | The run was stopped. Prior observations remain available. |
 
-A check that reveals a defect still counts as reached. The local browser makes the comparisons. The reviewer can ask for more evidence, and the reporter can summarize it. Neither can change a recorded outcome. Check the planned criteria before relying on a result. An automated accessibility scan alone cannot establish conformance.
+A failed entry response such as HTTP 404 fails the page readiness check. A journey blocked at that entry stays inconclusive. A check that reveals a defect still counts as reached. The local browser makes the comparisons. The reviewer can ask for more evidence, and the reporter can summarize it. Neither can change a recorded outcome. Check the planned criteria before relying on a result. An automated accessibility scan alone cannot establish conformance.
 
 Open **Export** on a completed run to preview a Markdown brief or download grouped findings and their schema. Screenshots are optional. These commands work with the web server stopped.
 

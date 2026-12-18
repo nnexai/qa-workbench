@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { authDir, config, moduleDir } from "./local.ts"
-import { askPiWithPrompt, scrubber, runnerDefault } from "./pi.ts"
+import { askPiWithPrompt, scrubber, requirementScrubber, runnerDefault } from "./pi.ts"
 import { survey } from "./survey.ts"
 import { usageTotals } from "./metrics.ts"
 import { keepDraft, Scratch, runtimes } from "./scratch.ts"
@@ -46,6 +46,8 @@ const planningInstructions = [
   "If required input blocks progress, that is sufficient unless explicit invalid styling is requested.",
   "Check a price once in the requested summary; do not require totals or quantity controls at other stages without a requirement.",
   "Never assume a particular widget exists.",
+  "Treat conditional instructions like 'if challenged' or 'in case prompted' as steps, not mandatory checkpoints. Verify the requested outcome. Require a branch only if the user asks to test that branch specifically.",
+  "Plan each checkpoint at its target screen before leaving that state.",
   "Keep process requests like scripting, reporting or rechecking in steps, never checkpoints.",
   "Plan how the executor can explore unknown controls, batch repeatable steps, and recover when blocked.",
   "Do not prescribe invented selectors or assume site behavior.",
@@ -54,7 +56,6 @@ const planningInstructions = [
   "For multiple variations prepare a compact input matrix in a shared JSON file.",
   "Keep the plan concise.",
   "Include only behaviors requested.",
-  "Never perform transactions.",
   "Finish with strategy, steps, checkpoints and gaps.",
 ].join(" ")
 
@@ -259,6 +260,8 @@ export function resolve(target: string, cfg = config()): Resolved {
     allowScripts: profile.allowScripts,
     readPaths: profile.readPaths,
     agentWritePaths: profile.agentWritePaths,
+    agentCommitPaths: profile.agentCommitPaths,
+    commitOrigins: profile.commitOrigins,
   }
   return { env, profile, fixtureApp: builtin ? target : undefined }
 }
@@ -372,7 +375,12 @@ export async function plan(
   input: unknown,
   cfg: Config = config(),
   signal?: AbortSignal,
-  options: { values?: unknown; survey?: boolean; prepared?: Record<string, string> } = {},
+  options: {
+    allowCommit?: boolean
+    values?: unknown
+    survey?: boolean
+    prepared?: Record<string, string>
+  } = {},
 ): Promise<Plan> {
   const req = parse(input)
   const extraValues = options.values === undefined ? undefined : fixtureValues.parse(options.values)
@@ -406,6 +414,13 @@ export async function plan(
     req.checks?.includes("agent") ||
     !!req.agentPlan ||
     (!!req.usePi && !req.checks && !req.assertions?.length)
+  const submitting = !!(wantsAgent && options.allowCommit)
+  if (submitting) {
+    if (adHoc || env.builtin)
+      throw new InputError("Use a named sandbox environment to authorize an agent submission.")
+    if (req.widths && req.widths.length !== 1)
+      throw new InputError("A submitting journey must run at one width. Choose one width.")
+  }
   if (extraValues && !wantsAgent)
     throw new InputError("One-run input files are for autonomous tests. Enable agent execution.")
   if (req.recording) {
@@ -478,10 +493,11 @@ export async function plan(
     models.planner ??= preferred!
     models.executor ??= preferred!
     const fixture = { ...profile.fixtures[req.fixture ?? profile.fixture ?? ""], ...extraValues }
-    const clean = scrubber(fixture)
+    const clean = requirementScrubber(fixture, req.goal)
+    const cleanPage = scrubber(fixture)
     const request = {
       goal: clean(req.goal),
-      application: clean(env.description),
+      application: cleanPage(env.description),
       viewport: "One current viewport. The runner repeats the same ids at every selected width.",
       locale: env.locale,
       fixtureKeys: Object.keys(fixture),
@@ -489,12 +505,14 @@ export async function plan(
       stepLimit: req.maxSteps ?? MAX_STEPS,
       capabilities: {
         scripts,
-        probes: genericIds,
+        probes: [...genericIds, "same-document"],
         propertyExploration: isEditor(res),
-        approvedWritePaths: !!profile.agentWritePaths?.length,
+        approvedWritePaths:
+          !!profile.agentWritePaths?.length || (submitting && !!profile.agentCommitPaths?.length),
+        sandboxSubmission: submitting,
       },
     }
-    scratch = new Scratch(clean)
+    scratch = new Scratch(cleanPage, clean)
     if (agent?.checkpoints.some((c) => c.requirement && !request.goal.includes(c.requirement)))
       throw new InputError("The plan refers to a different requirement. Refresh the plan first.")
     if (agent && options.prepared) scratch.seed(options.prepared)
@@ -505,14 +523,18 @@ export async function plan(
         tool: "plan",
         description: "Read the requirement and identify testable outcomes.",
       })
-      const entry = options.survey ? await survey(res, req, scratch, clean, signal) : undefined
+      const entry = options.survey ? await survey(res, req, scratch, cleanPage, signal) : undefined
       const draft = await askPiWithPrompt(
         "planner",
         models,
-        planningInstructions,
+        planningInstructions +
+          (submitting
+            ? " Plan only the requested sandbox order. Permit one payment through the approved checkout and return, with fixture keys for private data. Never plan a retry."
+            : " Never perform transactions."),
         { ...request, entry },
         groundedPlanSchema(request.goal),
         {
+          sandboxCommit: submitting,
           span: scratch.span,
           tools: scratch.tools("planner", scripts, signal),
           signal,
@@ -544,16 +566,12 @@ export async function plan(
     env.checks.push({
       id: "agent",
       title: "Autonomous browser test",
-      effect: "interact",
+      effect: submitting ? "commit" : "interact",
       required: [...agent.checkpoints.map((c) => c.id), "agent-outcome"],
       instructions: agent.steps,
     })
     if (profile.agentWritePaths?.length)
-      warnings.push(
-        "Browser writes are allowed only at these configured paths: " +
-          profile.agentWritePaths.join(", ") +
-          ".",
-      )
+      warnings.push("Browser interaction paths: " + profile.agentWritePaths.join(", ") + ".")
   }
   if (!ids.length && !req.assertions?.length) {
     ids = ["render", "layout", "accessibility", "health"]
@@ -590,12 +608,17 @@ export async function plan(
       if ("from" in step && step.from && (!fixture || !Object.hasOwn(profile.fixtures[fixture]!, step.from)))
         throw new InputError(`The chosen fixture needs a value for “${step.from}”.`)
     }
-  const widths = req.widths ?? (recipes.length === 1 ? recipes[0]?.widths : undefined) ?? env.widths
+  const widths =
+    req.widths ??
+    (recipes.length === 1 ? recipes[0]?.widths : undefined) ??
+    (submitting ? [env.widths[0]!] : env.widths)
   if (req.account && !profile.accountReady && effect !== "inspect")
     throw new InputError(
       "Set accountReady on this environment to verify the selected login before interacting.",
     )
   if (effect === "commit") {
+    if (submitting && profile.agentCommitPaths?.length)
+      warnings.push("Additional submission POST paths: " + profile.agentCommitPaths.join(", ") + ".")
     if (profile.commitOrigins?.length)
       warnings.push(
         "Approved HTTPS destinations for this submission: " + profile.commitOrigins.join(", ") + ".",

@@ -61,6 +61,30 @@ export function code(v: Verdict) {
 }
 
 export const rank: Outcome[] = ["fail", "inconclusive", "review", "pass"]
+export type Screen = { rows: Row[]; primary: Row; hash: string }
+export function storyboard(run: Pick<Run, "rows" | "imageHashes">, width: number) {
+  const screens: Screen[] = []
+  // Rows arrive in capture order. The findings below are sorted by severity,
+  // and a return to a previous page is a new step in the journey.
+  let previous: Screen | undefined
+  for (const row of run.rows) {
+    if (row.width !== width || !row.evidence) continue
+    const hash = run.imageHashes ? run.imageHashes[row.evidence] : row.evidence
+    if (!hash) {
+      previous = undefined
+      continue
+    }
+    if (previous?.hash === hash) {
+      previous.rows.push(row)
+      if (rank.indexOf(row.status) < rank.indexOf(previous.primary.status)) previous.primary = row
+    } else {
+      previous = { rows: [row], primary: row, hash }
+      screens.push(previous)
+    }
+  }
+  return screens
+}
+
 export type Group = { name: string; status: Outcome; rows: Row[] }
 export function groups(r: Run) {
   const all = new Map<string, Group>()

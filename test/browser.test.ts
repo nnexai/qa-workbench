@@ -149,7 +149,13 @@ test("pasted URLs, named step recipes, restricted writes, and unreachable observ
   const remote = async (target: string) =>
     start(await plan({ target, goal: "Load", checks: ["render"], widths: [600] })).done
   assert.equal((await remote(url)).verdict, "pass")
-  assert.equal((await remote(url + "/bad")).verdict, "inconclusive")
+  const unavailable = await remote(url + "/bad")
+  assert.equal(unavailable.verdict, "fail")
+  assert.match(unavailable.rows[0]!.actual, /HTTP 503/)
+  const downstream = await start(
+    await plan({ target: url + "/bad", goal: "Layout", checks: ["layout"], widths: [600] }),
+  ).done
+  assert.equal(downstream.verdict, "inconclusive")
   const restricted = await remote(url + "/write")
   assert.equal(restricted.verdict, "inconclusive")
   assert.equal(writes, 0)

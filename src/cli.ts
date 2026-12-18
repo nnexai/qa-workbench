@@ -63,7 +63,7 @@ const help = `QA Workbench
   --no-scripts            Disable analysis and browser scripts
   --no-survey             Plan without inspecting the entry page first
   --steps N               Browser step limit per width (default 200)
-  --allow-commit          Permit one explicitly planned submitting journey
+  --allow-commit          Plan or authorize one sandbox submission, including --agent
   --save NAME             Save the test plan locally
 
 Use npm run qa -- <command> from the checkout. Exit codes: pass 0, fail 1,
@@ -347,13 +347,14 @@ async function cli() {
     values: data,
     survey: cmd !== "plan" && !v["no-survey"],
     prepared: saved?.prepared,
+    allowCommit: v["allow-commit"] || saved?.requiresCommit,
   }).finally(() => {
     process.off("SIGINT", abort)
     process.off("SIGTERM", abort)
   })
   if (saved && p.revision !== saved.revision && cmd !== "plan")
     throw new InputError("The saved test or environment has changed. Review the plan before saving again.")
-  if (v.save) saveCase(v.save, frozen(p), p.revision, preparedFiles(p))
+  if (v.save) saveCase(v.save, frozen(p), p.revision, preparedFiles(p), !!p.agent && p.effect === "commit")
   if (cmd === "plan") return print(p)
   return execute(p)
 }

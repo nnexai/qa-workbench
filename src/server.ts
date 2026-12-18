@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { once } from "node:events"
 import { randomUUID } from "node:crypto"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { build } from "esbuild"
 import { z } from "zod"
@@ -38,7 +38,7 @@ import { changeSummary } from "./insights.ts"
 import { active, cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
 import { report } from "./report.ts"
-import { archive, handoff, markdown } from "./handoff.ts"
+import { archive, handoff, markdown, withScreenshots } from "./handoff.ts"
 
 const envDraft = z.strictObject({
   name: key,
@@ -52,6 +52,8 @@ const envDraft = z.strictObject({
   allowScripts: z.boolean().optional(),
   readPaths: profileSchema.shape.readPaths,
   agentWritePaths: profileSchema.shape.agentWritePaths,
+  agentCommitPaths: profileSchema.shape.agentCommitPaths,
+  commitOrigins: profileSchema.shape.commitOrigins,
   screenshots: z.boolean().optional(),
 })
 function newEnvironment(raw: unknown) {
@@ -76,6 +78,8 @@ function permissions(raw: unknown) {
       allowScripts: true,
       readPaths: true,
       agentWritePaths: true,
+      agentCommitPaths: true,
+      commitOrigins: true,
       screenshots: true,
     })
     .parse(raw)
@@ -139,6 +143,25 @@ function json(res: ServerResponse, data: unknown, status = 200) {
   res.end(JSON.stringify(data))
 }
 
+function savedTests(runs: Catalog["runs"]): Catalog["cases"] {
+  return cases().map((saved) => {
+    const expected = JSON.stringify(saved.request)
+    const current = runs.find((r) => {
+      if (r.target !== saved.request.target || r.goal !== saved.request.goal) return false
+      try {
+        const { plan: p } = getRun(r.id)
+        return p.revision === saved.revision && JSON.stringify(frozen(p)) === expected
+      } catch {
+        // A missing report or one-run private inputs cannot match a saved case.
+        return false
+      }
+    })
+    return current
+      ? { ...saved, latest: { id: current.id, started: current.started, verdict: current.verdict } }
+      : saved
+  })
+}
+
 type Pending = { plan: Plan; previous?: string; expires: number }
 export async function serve(port: number) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new InputError("Invalid port.")
@@ -200,10 +223,11 @@ export async function serve(port: number) {
       if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))
       if (path === "/api/catalog") {
         const c = config()
+        const runs = history()
         const data: Catalog = {
           environments: environments(c),
-          cases: cases(),
-          runs: history(),
+          cases: savedTests(runs),
+          runs,
           active: active(),
           models: c.models,
           pi,
@@ -217,7 +241,7 @@ export async function serve(port: number) {
       if (!match) return json(res, { error: "Unknown resource." }, 404)
       const [, id, asset] = match
       const run = getRun(id!)
-      if (!asset) return json(res, run)
+      if (!asset) return json(res, withScreenshots(run))
       if (asset === "comparison") return json(res, changeSummary(run) ?? null)
       if (asset === "scratch") {
         const name = new URL(req.url!, url).searchParams.get("name")
@@ -228,8 +252,9 @@ export async function serve(port: number) {
         const controller = new AbortController()
         res.on("close", () => controller.abort())
         res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive" })
+        const hashes = {}
         for await (const snapshot of changes(id!, controller.signal)) {
-          res.write("data: " + JSON.stringify(snapshot) + "\n\n")
+          res.write("data: " + JSON.stringify(withScreenshots(snapshot, hashes)) + "\n\n")
         }
         res.end()
         return
@@ -265,8 +290,11 @@ export async function serve(port: number) {
         return
       }
       if (/^shot-\d+\.png$/.test(asset) && run.rows.some((r) => r.evidence === asset)) {
+        const file = join(runPath(id!), asset)
+        if (!lstatSync(file, { throwIfNoEntry: false })?.isFile())
+          return json(res, { error: "Screenshot no longer available." }, 404)
         res.setHeader("Content-Type", "image/png")
-        res.end(readFileSync(join(runPath(id!), asset)))
+        res.end(readFileSync(file))
         return
       }
       return json(res, { error: "Unknown file." }, 404)
@@ -285,6 +313,7 @@ export async function serve(port: number) {
           input: z.unknown().optional(),
           values: z.unknown().optional(),
           survey: z.boolean().optional(),
+          allowCommit: z.boolean().optional(),
           previous: z.string().optional(),
           saved: key.optional(),
         })
@@ -303,7 +332,9 @@ export async function serve(port: number) {
           p = replay(input.previous)
         } catch (error) {
           if (!(error instanceof InputError) || !error.message.includes("changed")) throw error
-          p = await plan(frozen(original), config(), controller.signal)
+          p = await plan(frozen(original), config(), controller.signal, {
+            allowCommit: original.effect === "commit",
+          })
           p.warnings.unshift(
             "The environment or recipe has changed. This is a new plan for the original checks. Review the destination, steps and permissions.",
           )
@@ -313,6 +344,7 @@ export async function serve(port: number) {
           values: input.values,
           survey: input.survey,
           prepared: saved?.prepared,
+          allowCommit: saved ? saved.requiresCommit : input.allowCommit,
         })
       if (controller.signal.aborted) return
       if (saved && p.revision !== saved.revision)
@@ -342,7 +374,13 @@ export async function serve(port: number) {
           throw new InputError("That test name already exists. Choose another.")
         return json(
           res,
-          saveCase(name, frozen(preview.plan), preview.plan.revision, preparedFiles(preview.plan)),
+          saveCase(
+            name,
+            frozen(preview.plan),
+            preview.plan.revision,
+            preparedFiles(preview.plan),
+            !!preview.plan.agent && preview.plan.effect === "commit",
+          ),
         )
       }
       const plannedRetest = preview.plan.retestFrom

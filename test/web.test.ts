@@ -7,9 +7,15 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import { launch } from "../src/browser.ts"
 import { configSchema } from "../src/model.ts"
-import { config, init, saveConfig } from "../src/local.ts"
+import { config, init, saveConfig, loadCase, removeCase, getRun, runPath, write } from "../src/local.ts"
 import { serve } from "../src/server.ts"
-import { history } from "../src/run.ts"
+import { history, start } from "../src/run.ts"
+import { hasPi } from "../src/pi.ts"
+import { join } from "node:path"
+import { plan } from "../src/plan.ts"
+import { summary, storyboard } from "../src/results.ts"
+import { withScreenshots } from "../src/handoff.ts"
+import { copyFileSync, writeFileSync, unlinkSync } from "node:fs"
 
 init()
 test("local API accepts only same-origin actions and single-use previews", async (t) => {
@@ -40,6 +46,7 @@ test("local API accepts only same-origin actions and single-use previews", async
   const sse = await (await fetch(ui.url + "/api/runs/" + id + "/events", { headers })).text()
   assert(sse.includes('"verdict":"running"'))
   assert(sse.includes('"verdict":"fail"'))
+  assert.match(sse, /"imageHashes":\{"shot-1\.png":"[0-9a-f]{64}"/)
   for (const name of ["report.html", "result.json", "shot-1.png"]) {
     const res = await fetch(ui.url + "/api/runs/" + id + "/" + name, { headers })
     assert.equal(res.status, 200)
@@ -145,7 +152,10 @@ test("web journey from a description through save, progress, evidence, replay, a
     const { violations } = await (window as any).axe.run(document, {
       runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
     })
-    return violations.map((v: { id: string }) => v.id)
+    return violations.map((v: { id: string; nodes: { html: string }[] }) => ({
+      id: v.id,
+      nodes: v.nodes.map((n) => n.html),
+    }))
   })
   assert.deepEqual(violations, [])
   await page.getByRole("button", { name: /View screenshot for/ }).click()
@@ -178,6 +188,16 @@ test("web journey from a description through save, progress, evidence, replay, a
   assert.match((await download).suggestedFilename(), /evidence.zip$/)
   await page.keyboard.press("Escape")
   await page.getByRole("link", { name: "Saved tests" }).click()
+  const search = page.getByRole("searchbox", { name: "Search saved tests" })
+  await search.fill("no-result-here")
+  await page.getByText("No saved tests match these filters.").waitFor()
+  await page.getByRole("button", { name: "Clear filters" }).click()
+  assert.equal(await search.inputValue(), "")
+  await search.fill("VALidation sample")
+  assert.equal(
+    await page.getByRole("link", { name: /Latest run/ }).getAttribute("href"),
+    "#runs/" + history()[0]?.id,
+  )
   await page.getByRole("button", { name: "Preview", exact: true }).click()
   await modal.getByText("4 required observations").waitFor()
   await page.keyboard.press("Escape")
@@ -207,6 +227,8 @@ test("web journey from a description through save, progress, evidence, replay, a
   await modal.getByText("Network permissions").click()
   await modal.getByLabel("Read-only POST paths").fill("/bootstrap\n/search")
   await modal.getByLabel("Agent write paths").fill("/draft/")
+  await modal.getByLabel("Sandbox checkout origins").fill("https://gateway.invalid")
+  await modal.getByLabel("Sandbox submission POST paths").fill("/submit")
   await modal.getByRole("button", { name: "Save permissions" }).click()
   await modal.waitFor({ state: "hidden" })
   await permissions.click()
@@ -215,6 +237,8 @@ test("web journey from a description through save, progress, evidence, replay, a
   assert(!(await modal.getByLabel("Allow isolated Python and JavaScript").isChecked()))
   assert.equal(await modal.getByLabel("Read-only POST paths").inputValue(), "/bootstrap\n/search")
   assert.equal(await modal.getByLabel("Agent write paths").inputValue(), "/draft/")
+  assert.equal(await modal.getByLabel("Sandbox checkout origins").inputValue(), "https://gateway.invalid")
+  assert.equal(await modal.getByLabel("Sandbox submission POST paths").inputValue(), "/submit")
   assert.equal(config().environments.stage?.fixtures.draft?.title, "Test")
   await page.keyboard.press("Escape")
   await page.getByRole("link", { name: "Models" }).click()
@@ -268,4 +292,187 @@ test("reviewing an old run restores its checks and surfaces a changed environmen
   assert.deepEqual(preview.plan.checks, p.plan.checks)
   assert(preview.plan.warnings[0].includes("changed"))
   assert.notEqual(preview.plan.revision, p.plan.revision)
+})
+
+test(
+  "sandbox opt-in is separate from preview approval and is cleared by editing and loading a saved case",
+  { skip: !hasPi() },
+  async (t) => {
+    saveConfig(
+      configSchema.parse({
+        models: { executor: { model: "test/executor", thinking: "low" } },
+        environments: {
+          checkout: {
+            url: "https://merchant.invalid/",
+            allowModels: true,
+            commitOrigins: ["https://gateway.invalid"],
+          },
+          ordinary: { url: "https://site.invalid/", allowModels: true },
+        },
+      }),
+    )
+    const ui = await serve(0)
+    t.after(() => ui.close())
+    const browser = await launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    page.setDefaultTimeout(5000)
+    await page.goto(ui.url)
+    await page.locator("header").getByRole("button", { name: "New test" }).click()
+    const modal = page.getByRole("dialog")
+    const text = modal.getByRole("textbox", { name: "What should we test?" })
+    const intent = modal.getByRole("checkbox", { name: "Plan one sandbox submission" })
+    const confirm = modal.getByRole("checkbox", { name: /authorize one submission/ })
+    const run = modal.getByRole("button", { name: "Run test", exact: true })
+    const btn = (name: string) => modal.getByRole("button", { name, exact: true })
+    await text.fill("test ordinary for checkout")
+    assert.equal(await intent.count(), 0)
+    await text.fill("test checkout for one sandbox order")
+    await intent.check()
+    await btn("Inspect and plan").waitFor()
+    await text.fill("test ordinary for checkout")
+    await text.fill("test checkout for one sandbox order")
+    assert(!(await intent.isChecked()))
+    await btn("JSON").click()
+    await modal.getByLabel("Structured request").fill(
+      JSON.stringify({
+        target: "checkout",
+        goal: "One order",
+        usePi: true,
+        agentPlan: {
+          strategy: "Order once",
+          steps: ["Check confirmation."],
+          checkpoints: [{ id: "receipt", title: "Receipt", expected: "Confirmation." }],
+        },
+      }),
+    )
+    await intent.check()
+    await btn("Preview plan").click()
+    await run.waitFor()
+    assert(await run.isDisabled())
+    assert(!(await confirm.isChecked()))
+    await confirm.check()
+    assert(await run.isEnabled())
+    await btn("Edit").click()
+    assert(!(await intent.isChecked()))
+    await intent.check()
+    await btn("Preview plan").click()
+    await run.waitFor()
+    assert(await run.isDisabled())
+    await btn("Save as test").click()
+    await modal.getByLabel("Test name").fill("sandbox-submit")
+    await btn("Save test").click()
+    await modal.getByText(/Saved as/).waitFor()
+    const saved = loadCase("sandbox-submit")
+    assert(saved.requiresCommit)
+    assert(!JSON.stringify(saved).includes("allowCommit"))
+    await page.keyboard.press("Escape")
+    await page.getByRole("link", { name: "Saved tests" }).click()
+    await page
+      .locator("article")
+      .filter({ hasText: "sandbox-submit" })
+      .getByRole("button", { name: "Preview", exact: true })
+      .click()
+    await run.waitFor()
+    assert(await run.isDisabled())
+    assert(!(await confirm.isChecked()))
+    removeCase("sandbox-submit")
+  },
+)
+
+test("old screenshots group by adjacent content per width and jump to a filtered-out check", async (t) => {
+  saveConfig(configSchema.parse({}))
+  const job = start(
+    await plan({ target: "sample", goal: "Two widths", checks: ["validation"], widths: [390, 1024] }),
+  )
+  await job.done
+  const run = getRun(job.id)
+  const root = runPath(run.id)
+  const original = run.rows.find((r) => r.evidence)!
+  assert(original)
+  // Simulate an existing journey before the storyboard. The same image
+  // returns after another screen and must remain a separate visit.
+  const path = (n: number) => join(root, "shot-" + n + ".png")
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 840 } })
+  page.setDefaultTimeout(5000)
+  await page.setContent("<h1>Another screen</h1>")
+  writeFileSync(path(3), await page.screenshot())
+  for (const n of [2, 4, 5, 6]) copyFileSync(path(1), path(n))
+  copyFileSync(path(3), path(7))
+  copyFileSync(path(3), path(8))
+  run.rows = Array.from({ length: 8 }, (_, i) => ({
+    ...original,
+    id: "case-" + (i % 4),
+    title: "Checkpoint " + ((i % 4) + 1),
+    status: i === 1 ? "fail" : "pass",
+    width: i < 4 ? 390 : 1024,
+    evidence: "shot-" + (i + 1) + ".png",
+    time: i,
+  }))
+  for (const n of [9, 10]) {
+    copyFileSync(path(n === 9 ? 3 : 1), path(n))
+    run.rows.push({
+      ...original,
+      id: "extra-" + n,
+      title: "Extra " + n,
+      status: "pass",
+      width: 390,
+      evidence: "shot-" + n + ".png",
+      time: n,
+    })
+  }
+  write(join(root, "run.json"), run)
+  write(join(root, "summary.json"), summary(run))
+  const screens = storyboard(withScreenshots(run), 390)
+  assert.deepEqual(
+    screens.map((s) => s.rows.length),
+    [2, 1, 1, 1, 1],
+  )
+  assert.equal(screens[0]?.primary.status, "fail")
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  await page.goto(ui.url + "/#runs/" + run.id)
+  const strip = page.locator(".story")
+  await strip.waitFor()
+  const modal = page.getByRole("dialog")
+  assert.equal(await strip.locator(".frame").count(), 5)
+  assert(await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth))
+  await strip.getByRole("button", { name: "Scroll to later screenshots" }).click()
+  await page.waitForFunction(() => document.querySelector(".filmstrip")!.scrollLeft > 0)
+  assert.equal(await strip.locator(".frame-count").innerText(), "+1")
+  await page.getByLabel("Screenshot width").selectOption("1024")
+  assert.equal(await strip.locator(".frame").count(), 2)
+  await page.locator(".filters button").filter({ hasText: "Failed" }).click()
+  assert.equal(await page.locator("article.finding").count(), 1)
+  await strip.locator(".frame").first().click()
+  await modal.waitFor()
+  await modal.getByRole("button", { name: "Next screenshot" }).click()
+  assert.equal(await modal.getByRole("img").getAttribute("src"), "/api/runs/" + run.id + "/shot-7.png")
+  await page.keyboard.press("ArrowLeft")
+  await page.keyboard.press("ArrowRight")
+  assert(await modal.getByRole("button", { name: "Next screenshot" }).isDisabled())
+  await modal.getByRole("button", { name: /Checkpoint 4/ }).click()
+  const focused = page.locator(".finding-title:focus")
+  await focused.waitFor()
+  assert.match(await focused.innerText(), /Checkpoint 4/)
+  assert.equal(await focused.getAttribute("aria-expanded"), "true")
+  assert.equal(
+    await page.locator(".finding:has(.finding-title:focus) .preview img").getAttribute("src"),
+    "/api/runs/" + run.id + "/shot-8.png",
+  )
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    assert(
+      await page
+        .locator(".filmstrip")
+        .evaluate(
+          (el) =>
+            el.clientHeight === el.scrollHeight && document.documentElement.scrollWidth === window.innerWidth,
+        ),
+    )
+  }
+  unlinkSync(path(6))
+  assert.equal(withScreenshots(run).imageHashes["shot-6.png"], undefined)
 })

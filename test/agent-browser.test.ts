@@ -195,6 +195,35 @@ qa.checkpoint(id="script",title="Scripted field",expected="Filled",label="First 
     })
     assert.equal(rows.at(-1)?.status, "pass")
   }
+  // A control underneath many component wrappers must be usable by ref,
+  // even when an exceptionally long path cannot be stored for replay.
+  const nested = async (depth: number) => {
+    await page.evaluate((depth) => {
+      let parent = document.body
+      for (let i = 0; i < depth; i++) parent = parent.appendChild(document.createElement("test-panel"))
+      const button = parent.appendChild(document.createElement("button"))
+      button.textContent = "Panel " + depth
+      button.onclick = () => {
+        document.body.dataset.active = String(depth)
+      }
+    }, depth)
+    const control = (await session.inspect()).controls.find((c) => c.name === "Panel " + depth)
+    assert(control)
+    await session.dispatch({ op: "click", ref: control.ref })
+    assert.equal(await page.locator("body").getAttribute("data-active"), String(depth))
+  }
+  await nested(24)
+  const saved = session.recording?.actions.at(-1)
+  assert(saved?.op === "click" && saved.selector && saved.selector.length <= 480)
+  await nested(56)
+  assert.equal(session.recording, undefined)
+  await assert.rejects(session.dispatch({ op: "click", selector: "a".repeat(481) }), /480/)
+  await page.goto("about:blank")
+  await assert.rejects(session.dispatch({ op: "look" }), /allowed origin/)
+  await assert.rejects(session.dispatch({ op: "back" }), /allowed origin/)
+  await session.dispatch({ op: "reset" })
+  assert.equal(page.url(), app.url)
+  assert((await session.inspect()).headings.includes("Printmaking workshop"))
   session.remaining = 1
   await session.dispatch({ op: "look" })
   await assert.rejects(session.dispatch({ op: "click", ref: 1 }), LimitReached)

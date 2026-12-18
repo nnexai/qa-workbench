@@ -60,6 +60,7 @@ export function Composer({
   const [ids, setIds] = useState<string[]>(req?.checks || [])
   const [preview, setPreview] = useState<Preview>()
   const [busy, setBusy] = useState(false)
+  const [submission, setSubmission] = useState(false)
   const [allow, setAllow] = useState(false)
   const [reuse, setReuse] = useState(true)
   const [err, setErr] = useState("")
@@ -71,12 +72,14 @@ export function Composer({
   const textBox = useRef<HTMLTextAreaElement>(null)
   const head = useRef<HTMLDivElement>(null)
   function clean() {
+    setSubmission(false)
     setErr("")
     setAllow(false)
     setSaved("")
     setSaving(false)
   }
   function setTarget(t: string) {
+    setSubmission(false)
     if (prefill(t) !== current) {
       setIds([])
       setAccount("")
@@ -177,7 +180,7 @@ export function Composer({
         throw new Error("The new data file needs these fields: " + fresh.join(", ") + ".")
       const result = await api<Preview>(
         "plan",
-        source ?? { input: input(), values, survey: run },
+        source ?? { input: input(), values, survey: run, allowCommit: !!(submissionEnv && submission) },
         controller.signal,
       )
       if (controller.signal.aborted) return
@@ -186,6 +189,7 @@ export function Composer({
         started(task.id)
         return
       }
+      setSubmission(false)
       setPreview(result)
       setSaveName(toName(result.plan.goal))
     } catch (e) {
@@ -225,7 +229,7 @@ export function Composer({
     try {
       const result = await api(kind, {
         token: preview!.token,
-        allowCommit: allow,
+        allowCommit: kind === "start" && allow,
         fresh: preview!.plan.retestFrom && !reuse ? true : undefined,
         ...(kind === "save" ? { name: saveName } : {}),
       })
@@ -243,6 +247,33 @@ export function Composer({
   const p = preview?.plan
   const piAvailable = configured && (env?.allowModels || /^https?:\/\//i.test(current))
   const autonomous = piAvailable && pi && !ids.length && !advanced
+  // This choice lives outside both request formats. Loading a saved case
+  // or replaying a plan still requires a separate confirmation at start.
+  function checkoutEnvironment() {
+    try {
+      const value = advanced ? JSON.parse(json) : undefined
+      if (
+        advanced
+          ? !value ||
+            value.usePi === false ||
+            value.recording ||
+            value.assertions?.length ||
+            (value.checks && !value.checks.includes("agent"))
+          : !autonomous
+      )
+        return
+      const candidate = advanced ? data.environments.find((e) => e.name === value.target) : env
+      if (
+        configured &&
+        candidate?.allowModels &&
+        (candidate.commitOrigins?.length || candidate.agentCommitPaths?.length)
+      )
+        return candidate
+    } catch {
+      // Show malformed JSON errors only when the author requests a preview.
+    }
+  }
+  const submissionEnv = checkoutEnvironment()
   async function readRequirement(file?: File) {
     if (!file) return
     if (file.size > 48000) {
@@ -352,7 +383,10 @@ export function Composer({
                   class="code"
                   rows={10}
                   value={json}
-                  onInput={(e) => setJson(e.currentTarget.value)}
+                  onInput={(e) => {
+                    setSubmission(false)
+                    setJson(e.currentTarget.value)
+                  }}
                   spellcheck={false}
                 />
               </label>
@@ -405,15 +439,24 @@ export function Composer({
                 {piAvailable && !ids.length && (
                   <div class={"agent-choice" + (pi ? " enabled" : "")}>
                     <label class="checkbox">
-                      <input type="checkbox" checked={pi} onChange={(e) => setPi(e.currentTarget.checked)} />
+                      <input
+                        type="checkbox"
+                        checked={pi}
+                        onChange={(e) => {
+                          setSubmission(false)
+                          setPi(e.currentTarget.checked)
+                        }}
+                      />
                       <b>Run autonomously with AI</b>
                     </label>
                     {pi && (
                       <>
                         <p>
-                          Choose Plan and run to inspect the entry page and test the requirement.
-                          Preview plan skips the visit. Your model provider receives the goal, visible
-                          page text and evidence. Keep secrets out of the request.
+                          {submissionEnv && submission
+                            ? "Inspect and plan visits the entry page. You will review the plan before execution."
+                            : "Choose Plan and run to inspect the entry page and test the requirement."}{" "}
+                          Preview plan skips the visit. Your model provider receives the goal, visible page
+                          text and evidence. Keep secrets out of the request.
                         </p>
                         <div class="row wrap spread">
                           {data.runtimes?.length && env?.allowScripts !== false ? (
@@ -584,11 +627,12 @@ export function Composer({
                             <input
                               type="checkbox"
                               checked={ids.includes(c.id)}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                setSubmission(false)
                                 setIds(
                                   e.currentTarget.checked ? [...ids, c.id] : ids.filter((k) => k !== c.id),
                                 )
-                              }
+                              }}
                             />
                             {c.title}
                           </label>
@@ -598,6 +642,23 @@ export function Composer({
                   )}
                 </details>
               </>
+            )}
+            {submissionEnv && (
+              <div class="agent-choice">
+                <label class="checkbox caution">
+                  <input
+                    type="checkbox"
+                    checked={submission}
+                    disabled={busy}
+                    onChange={(e) => setSubmission(e.currentTarget.checked)}
+                  />
+                  Plan one sandbox submission
+                </label>
+                <p>
+                  Use a test account and sandbox payment data only. This uses one width and requires
+                  confirmation before running.
+                </p>
+              </div>
             )}
           </div>
         )}
@@ -648,7 +709,7 @@ export function Composer({
                   onClick={() => load(undefined, true)}
                 >
                   <Icon name="play" size={15} />
-                  {planning ? "Planning…" : "Plan and run"}
+                  {planning ? "Planning…" : submissionEnv && submission ? "Inspect and plan" : "Plan and run"}
                 </button>
               )}
             </>

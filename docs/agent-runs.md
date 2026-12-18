@@ -49,15 +49,19 @@ Here is a complete JSON request for `run --file FILE` or `run --file -`. The his
 | Review | Check expectations, measurements, scripts and steps for the current width. Request up to five specific follow-up checks while the page is still open. After a follow-up the reviewer checks the new evidence once more. |
 | Reporting | Summarize measured outcomes, gaps and reproduction steps across widths. The host computes the verdict independently. |
 
-Pass `--no-survey` to skip the first page inspection. Previewing a plan always skips this visit. A transient failure or invalid reply gets one fresh attempt after a short delay. Execution resumes from the live browser state and existing evidence. The runner retains earlier observations. A failed assertion is recorded as a finding and testing can continue.
+Pass `--no-survey` to skip the first page inspection. Previewing a plan always skips this visit. A transient failure or invalid reply normally gets one fresh attempt after a short delay. A submitting executor gets one attempt in total. Execution resumes from the live browser state and existing evidence. The runner retains earlier observations. A failed assertion is recorded as a finding and testing can continue.
 
 Use **Runs → Agent work** to inspect activity by role, open scripts and read the private scratch files. The timeline shows browser lifecycle, warnings and measured work. Use **Plan** to compare the original requirement with the intended checks.
+
+Record each checkpoint while its state is visible, including inside a batch or script. Conditional instructions such as “if prompted” belong in the plan as steps. An optional prompt can be absent when the requested outcome is verified. For a required challenge test, explicitly request the challenge itself and specify its expected behavior.
 
 ### Tools and scripts
 
 The executor receives numbered controls, headings, focus state and a bounded visible-text snapshot. It can act by reference, role and accessible name, label or CSS selector. It can click visible text, fill or type, fill several fields with Tab, press keys, use a select, hover, scroll, drag, wait, return or reset. Each viewport has up to 200 actions including browser calls from scripts and batches. Set `--steps N` to reduce this budget.
 
 The host validates each command against [the action schema](../src/actions.ts). A checkpoint compares the live state with the expected value. An audit runs a browser probe such as layout, focus, hit testing, health or axe. The layout probe also flags small scroll ranges of one to three pixels in compact groups of controls. Check those locations with always-visible scrollbars. A qualitative observation always goes to review. Bombadil property exploration is available on the two bundled editors, via the `explore` probe. Its separate browser checks a known local invariant.
+
+For a dynamic list, target one visible row. Use `state="clock-time"` for a displayed H:MM or HH:MM and `state="has-text"` for nonblank text. Use an exact comparison when the requirement names a particular value. The `same-document` audit counts top-level document replacements since entry and ignores changes to the hash or in-page history. An ambiguous time target or truncated comparison can be retried on a narrower element before the runner records an outcome.
 
 All roles can list, read and write a shared directory of small text files. The planner might save `matrix.json`. The executor can read that matrix and write a script. The reviewer can inspect `actions.json` and `checks.json` and run an independent analysis. These files reflect the current width. The full history across widths is kept in the run log. Managed evidence files are read-only to the roles.
 
@@ -75,9 +79,28 @@ The Node equivalent can use `import qa from "./qa.cjs"` in a `.mjs` file and `qa
 
 The host probes the sandbox before advertising script support. Linux uses system Python 3 and Bubblewrap with user namespaces. macOS attempts system Python 3 and `sandbox-exec`. Each script receives a temporary copy of the scratch files and a small set of runtime libraries. A successful script can return bounded text files. Scripts have resource and time limits. An unavailable sandbox disables scripts. Use `--no-scripts` or disable them in **Environments → Permissions** at any time.
 
+## Sandbox submissions
+
+Only use a disposable system where you are authorized to place a test order. Configure a named environment, turn on models and set the smallest necessary **Network permissions** in **Environments → Permissions**. Keep cart edits in `agentWritePaths`. Put final same-origin POSTs and return callbacks in `agentCommitPaths`. List the sandbox provider under `commitOrigins` as an exact HTTPS origin. Unfamiliar HTTPS navigations require separate approval when `pauseRedirects` is enabled. See [configuration](configuration.md#permissions).
+
+Use synthetic fixtures and refer to keys in the goal. The executor should fill card and challenge fields with `from`. Keep private values out of the request. Common role words such as “guest” in a requirement remain readable even when a display-name fixture uses the same word. Comparisons run before the browser masks observed values. A bracketed fixture marker cannot be used as literal comparison text.
+
+In **New test**, choose **Plan one sandbox submission**. This option appears for enabled environments with checkout origins or submission paths. **Inspect and plan** reads the entry page and pauses for review. Check the destination, steps, width and any warnings, then authorize one submission for this run.
+
+For a CLI preview, use a requirement file and a named local fixture. Review the saved plan first. Replace the example names with local aliases.
+
+```sh
+node src/cli.ts plan sandbox --requirement "$HOME/checkout.md" --fixture trial --agent --allow-commit --save sandbox-checkout
+node src/cli.ts run --case sandbox-checkout --allow-commit --jsonl
+```
+
+The flag on `plan` prepares a submitting plan without running it. The separate flag on `run` grants permission for that execution. A fresh request can also use `run --agent --allow-commit` directly. A submitting agent defaults to the environment’s first width. Explicitly choosing several widths is rejected. Saved cases remember that they require confirmation. Approval never goes into request JSON or transfers to the next start.
+
+The runner prevents automatic submission retries and excludes payment flows from recorded replay. It restricts browser history after form submissions and closes payment permissions before review follow-ups. A repeated payment control can be blocked even if the previous attempt timed out. Controls, forms and provider behavior vary. Check the provider’s outcome before authorizing another execution.
+
 ## Make the next run cheaper
 
-**Run again** offers to use previous browser steps first for a complete guest run with a reviewer, guarded recordings for every width and no agent write permissions. This reopens the browser, measures each checkpoint and submits the new evidence to the reviewer. A changed control returns the unfinished steps to the executor in the same live session. A measured failure is retained. Newly typed requests never start actions from history.
+**Run again** offers to use previous browser steps first for a complete guest run with a reviewer, guarded recordings for every width and no agent write permissions. This reopens the browser, measures each checkpoint and submits the new evidence to the reviewer. A changed control returns the unfinished steps to the executor in the same live session. A measured failure is retained. If the recording compared a literal clock reading absent from the requirement, the executor starts fresh. Newly typed requests never start actions from history.
 
 ```sh
 node src/cli.ts replay RUN_ID --jsonl
@@ -122,4 +145,4 @@ The monthly JSON Lines receipts in `data/usage` hold opaque IDs, timing, role, m
 
 ## Trust boundaries
 
-Only the workbench extension supplies tools to each ephemeral Pi process. Built-in shell and host file tools, other extensions, repository context, MCP and saved sessions are disabled. The model may still receive sensitive text from the page. Secret filtering, field masks and risky-control detection are best effort. Use disposable environments, limit network access independently and review the allowed paths. Keep payments and destructive actions outside agent permissions. For transactions, use a trusted submitting journey with explicit approval for each execution.
+Only the workbench extension supplies tools to each ephemeral Pi process. Built-in shell and host file tools, other extensions, repository context, MCP and saved sessions are disabled. The model may still receive sensitive text from the page. Secret filtering, field masks and risky-control detection are best effort. Use disposable environments, limit network access independently and review the allowed paths. Keep real payment systems and destructive actions outside agent permissions. Use explicit approval for each disposable sandbox transaction.

@@ -22,7 +22,7 @@ import {
   type Recording,
 } from "./model.ts"
 import { resolve, revision } from "./plan.ts"
-import { scrubber } from "./pi.ts"
+import { scrubber, requirementScrubber } from "./pi.ts"
 import { executeAgent, reportRoles } from "./agent.ts"
 import { BrowserSession } from "./session.ts"
 import { Scratch } from "./scratch.ts"
@@ -82,7 +82,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   const rows: Row[] = []
   const values = { ...profile.fixtures[p.fixture ?? ""], ...inputs }
   const clean = scrubber(values)
-  const scratch = new Scratch(clean)
+  const scratch = new Scratch(clean, requirementScrubber(values, p.goal))
   const notes: Partial<Record<Role, string>> = {}
   let warm: Recording | undefined
   let priorSteps: Record<number, Recording> | undefined
@@ -118,7 +118,8 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
       if (priorSteps) event("Rechecking recorded actions in fresh browser sessions before review.", "agent")
       else event("Previous steps unavailable. Starting with the executor.", "warning")
     }
-    if (!scratch.files["request.json"]) scratch.put("request.json", { goal: clean(p.goal), widths: p.widths })
+    if (!scratch.files["request.json"])
+      scratch.put("request.json", { goal: scratch.cleanBrief(p.goal), widths: p.widths })
     if (!scratch.files["plan.json"])
       scratch.put("plan.json", p.agent ?? p.checks.map((c) => ({ id: c.id, title: clean(c.title) })))
   }
@@ -169,6 +170,12 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
               const masks = [
                 "input[type=password]",
                 "input[type=email]",
+                "input[autocomplete*='cc-' i],input[autocomplete='one-time-code' i]",
+                ...(p.effect === "commit" && p.agent
+                  ? [
+                      "input:not([type=button],[type=submit],[type=checkbox],[type=radio]),textarea,[contenteditable=true]",
+                    ]
+                  : []),
                 ...profile.masks,
                 ...(options.mask ?? []),
               ]
@@ -209,7 +216,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             })
             if (check.id === "agent") {
               const recording = await executeAgent(ctx, session, priorSteps?.[width] ?? warm)
-              if (recording && !p.inputKeys?.length) {
+              if (recording && p.effect !== "commit" && !p.inputKeys?.length) {
                 send({ type: "recording", width, recording })
                 warm ??= recording
               }

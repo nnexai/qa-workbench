@@ -2,6 +2,7 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { getRun, runPath } from "./local.ts"
 import { MAX_STEPS, recordingSchema, type Listing, type Plan, type Run } from "./model.ts"
+import { clockTime } from "./actions.ts"
 import { measures, compare } from "./metrics.ts"
 
 function sameScope(next: Plan, prior: Plan) {
@@ -43,6 +44,16 @@ export function reusableSteps(r: Run, p: Plan, writePaths?: string[]) {
   for (const width of p.widths) {
     const record = recordingSchema.safeParse(r.recordings[width])
     if (!record.success || !record.data.anchors || record.data.actions.length > (p.maxSteps ?? MAX_STEPS))
+      return
+    // A previous live clock reading is not an expectation for the next run.
+    // Preserve the recording for inspection, but let the executor find new data.
+    if (
+      record.data.actions.some(
+        (a) =>
+          a.op === "checkpoint" &&
+          a.text?.match(new RegExp(clockTime, "g"))?.some((t) => !p.goal.includes(t)),
+      )
+    )
       return
     recordings[width] = record.data
   }

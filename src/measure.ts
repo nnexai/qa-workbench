@@ -1,5 +1,5 @@
 import type { Locator } from "playwright-core"
-import type { Assertion, Target } from "./actions.ts"
+import { clockTime, type Assertion, type Target } from "./actions.ts"
 import type { Observation } from "./observation.ts"
 import { InputError, type Outcome } from "./model.ts"
 import { hits } from "./checks.ts"
@@ -10,6 +10,10 @@ export function hasTarget(t: Target) {
 export function input(t: { from?: string; text?: string }, fixture: Record<string, string>) {
   if (t.from && t.text !== undefined) throw new InputError("Supply text or a fixture key, not both.")
   if (t.from && !Object.hasOwn(fixture, t.from)) throw new InputError("Unknown fixture key.")
+  if (t.text && /\[fixture [^\]]+\]/i.test(t.text))
+    throw new InputError(
+      "A fixture marker is redacted. Use from with its key or the actual text from the requirement.",
+    )
   const value = t.from ? fixture[t.from] : t.text
   if (value === undefined) throw new InputError("Supply text or a fixture key for this operation.")
   return value
@@ -70,7 +74,9 @@ export async function measure(
       const page = await o.comparisonText()
       const present = includes(page.text, value())
       if (!present && page.truncated)
-        return { status: "inconclusive", actual: "The visible text was truncated. Check a specific control." }
+        throw new InputError(
+          "The visible text was truncated. Retry this id on a smaller target. No result was recorded.",
+        )
       return result(
         present === (state === "contains"),
         (present ? "Found " : "Did not find ") +
@@ -166,8 +172,34 @@ export async function measure(
   if (["contains", "excludes"].includes(state) && !value().trim())
     throw new InputError("Use a nonempty comparison.")
   const { text: observed, truncated } = await o.comparisonText(el)
+  if (state === "clock-time" || state === "has-text") {
+    if (s.text !== undefined || s.from)
+      throw new InputError("Use contains or text for a fixed comparison. Dynamic checks take only a target.")
+    const found = state === "clock-time" ? observed.match(clockTime)?.[0] : observed.trim()
+    if (!found && truncated)
+      throw new InputError("The text was truncated. Retry this id on a smaller target.")
+    if (
+      !found &&
+      state === "clock-time" &&
+      !s.strictTarget &&
+      clockTime.test((await o.comparisonText()).text)
+    )
+      throw new InputError(
+        "There is a time elsewhere on the page. Select the intended row, or use strictTarget=true if this exact element must contain the time. No result was recorded.",
+      )
+    const description = state === "clock-time" ? "Clock time" : "Nonblank text"
+    return result(
+      !!found,
+      description +
+        (found ? " found: " + JSON.stringify(found.slice(0, 160)) : " not found") +
+        " · observed " +
+        JSON.stringify(clean(observed).slice(0, 320)),
+    )
+  }
   if (truncated && (state === "text" || !includes(observed, value())))
-    return { status: "inconclusive", actual: "The element text was truncated. Check a more specific target." }
+    throw new InputError(
+      "The element text was truncated. Retry this id on a smaller target. No result was recorded.",
+    )
   if (
     !s.strictTarget &&
     value().trim() &&
@@ -180,12 +212,18 @@ export async function measure(
   return compare(observed)
 }
 
-export async function guard(el: Locator, enter = false) {
-  const blocked = await el.evaluate((node, enter) => {
-    const risky =
-      /\b(?:pay(?:ment)?(?: now)?|place (?:an? )?order|purchase|buy now|book now|confirm (?:order|booking)|subscribe|send|delete|erase|transfer|sign out|log out|bestellen|bezahlen|kaufen|zahlungspflichtig|buchen|löschen|senden|payer|acheter|commander|supprimer)\b/i
-    function sensitive(e: Element) {
-      const label = [
+// Track activations across single actions, batches and scripts in this one
+// browser. An indeterminate click consumes the attempt as well.
+export async function guard(
+  el: Locator,
+  options: { enter?: boolean; submissions?: Set<string>; literal?: boolean } = {},
+) {
+  const { blocked, card, sensitive, action } = await el.evaluate((node, enter) => {
+    const unsafe = /\b(?:subscribe|send|delete|erase|transfer|sign out|log out|löschen|senden|supprimer)\b/i
+    const payment =
+      /\b(?:pay(?:ment)?(?: now)?|place (?:an? )?order|purchase|buy now|book now|confirm (?:order|booking)|bestellen|bezahlen|kaufen|zahlungspflichtig|buchen|payer|acheter|commander)\b/i
+    const label = (e: Element) =>
+      [
         e.getAttribute("aria-label"),
         e.getAttribute("title"),
         e.matches("input[type=submit],input[type=button]") ? e.getAttribute("value") : "",
@@ -193,16 +231,37 @@ export async function guard(el: Locator, enter = false) {
       ]
         .filter(Boolean)
         .join(" ")
-      return (
-        risky.test(label) ||
-        e.matches("input[type=file],input[type=password],input[autocomplete^='cc-'],a[download]")
-      )
-    }
-    const button = node.closest("a,button,[role=button],input[type=submit],input[type=button]")
-    if (sensitive(button ?? node)) return true
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLowerCase()
+    const activator = "a,button,[role=button],input[type=submit],input[type=button],input[type=image]"
+    const control = node.closest(activator) ?? node
     const form = node.closest("form")
-    return !!enter && !!form && Array.from(form.querySelectorAll("button,input[type=submit]")).some(sensitive)
-  }, enter)
-  if (blocked)
+    const candidates =
+      enter && form && !control.matches(activator)
+        ? [
+            control,
+            ...form.querySelectorAll(
+              "button:not([type]),button[type=submit],input[type=submit],input[type=image]",
+            ),
+          ]
+        : [control]
+    const blocked = candidates.some(
+      (e) => e.matches("input[type=file],input[type=password],a[download]") || unsafe.test(label(e)),
+    )
+    const card = control.matches("input[autocomplete*='cc-' i],input[autocomplete='one-time-code' i]")
+    // A field labelled "Payment card" is still sensitive. Editing or
+    // focusing it does not consume the attempt on the actual Pay button.
+    const sensitive = candidates.some((e) => payment.test(label(e)))
+    const button = candidates.find((e) => e.matches(activator) && payment.test(label(e)))
+    return { blocked, card, sensitive, action: button ? location.origin + " " + label(button) : null }
+  }, !!options.enter)
+  if (blocked || ((card || sensitive) && !options.submissions))
     throw new InputError("This control may submit a sensitive action. Stop before it and record a gap.")
+  if (card && options.literal) throw new InputError("Use a fixture key with from for test payment data.")
+  if (action && options.submissions) {
+    if (options.submissions.has(action))
+      throw new InputError("This payment action was already attempted. Check the outcome without retrying.")
+    options.submissions.add(action)
+  }
 }

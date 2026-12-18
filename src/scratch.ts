@@ -278,7 +278,9 @@ export class Scratch {
   private events: Events = {}
   private runs = 0
   private clean: (s: string) => string
-  constructor(clean: (s: string) => string) {
+  readonly cleanBrief: (s: string) => string
+  constructor(clean: (s: string) => string, cleanBrief = clean) {
+    this.cleanBrief = cleanBrief
     this.clean = clean
   }
   seed(inputs: Record<string, string>) {
@@ -355,9 +357,12 @@ export class Scratch {
         ({ name, offset = 0 }) => {
           if (!Object.hasOwn(this.files, name)) throw new InputError("File missing. List files first.")
           this.log({ role, tool: "read", description: "Read " + name, width })
-          const body = this.files[name]!
+          const redact = ["request.json", "plan.json", "checks.json", "result.json"].includes(name)
+            ? this.cleanBrief
+            : this.clean
+          const body = redact(this.files[name]!)
           return {
-            content: this.clean(body.slice(offset, offset + 12000)),
+            content: body.slice(offset, offset + 12000),
             more: body.length > offset + 12000,
           }
         },

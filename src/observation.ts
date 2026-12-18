@@ -4,18 +4,27 @@ import type { Resolved } from "./plan.ts"
 import { entry } from "./browser.ts"
 import { InputError } from "./model.ts"
 
-export function assertScope(page: Page, res: Resolved) {
+export function assertScope(page: Page, res: Resolved, allowCommit = false, approved?: ReadonlySet<string>) {
   const destination = page.url().split("#")[0]!
-  if (
-    res.fixtureApp
-      ? destination !== entry(res)
-      : new URL(destination).origin !== new URL(res.profile.url).origin
-  )
-    throw new InputError("The page left the allowed origin. No page data was shared.")
+  if (res.fixtureApp) {
+    if (destination === entry(res)) return
+  } else {
+    const url = new URL(destination)
+    if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) {
+      if (url.origin === new URL(res.profile.url).origin) return
+      if (
+        allowCommit &&
+        url.protocol === "https:" &&
+        (res.profile.commitOrigins?.includes(url.origin) || approved?.has(url.origin))
+      )
+        return
+    }
+  }
+  throw new InputError("The page left the allowed origin. No page data was shared.")
 }
 
 const controls =
-  "button,a[href],input:not([type=hidden]),select,textarea,summary,dialog,[role]:not([role=presentation]),[contenteditable=true],[tabindex],[draggable=true],[onclick],h1,h2,h3,[class*=picker i],[class*=wheel i],[class*=drum i],[class*=slider i]"
+  "button,a[href],input:not([type=hidden]),select,textarea,summary,dialog,[role]:not([role=presentation]),[contenteditable=true],[tabindex],[draggable=true],[onclick],h1,h2,h3,time,li:has(time,button),tr:has(td),[class*=picker i],[class*=wheel i],[class*=drum i],[class*=slider i]"
 type Signature = { path: string; tag: string; type?: string; name: string; role?: string }
 export class Observation {
   private last = 0
@@ -24,13 +33,21 @@ export class Observation {
   private page: Page
   private res: Resolved
   private clean: (s: string) => string
-  constructor(page: Page, res: Resolved, clean: (s: string) => string) {
+  readonly assertScope: () => void
+  constructor(
+    page: Page,
+    res: Resolved,
+    clean: (s: string) => string,
+    allowCommit = false,
+    approved?: ReadonlySet<string>,
+  ) {
+    this.assertScope = () => assertScope(page, res, allowCommit, approved)
     this.page = page
     this.res = res
     this.clean = clean
   }
   private async readPage(offset = 0) {
-    assertScope(this.page, this.res)
+    this.assertScope()
     const masks = this.res.profile.masks
     const raw = await this.page.locator(controls).evaluateAll(
       (nodes, { masks, offset }) => {
@@ -80,10 +97,15 @@ export class Observation {
             let i = 1
             for (let prev = node.previousElementSibling; prev; prev = prev.previousElementSibling)
               if (prev.localName === node.localName) i++
-            parts.unshift(node.localName + ":nth-of-type(" + i + ")")
+            // Skip the positional suffix on a unique sibling. Deep component
+            // trees can otherwise exceed the saved-action selector limit.
+            let indexed = i > 1
+            for (let next = node.nextElementSibling; !indexed && next; next = next.nextElementSibling)
+              indexed = next.localName === node.localName
+            parts.unshift(CSS.escape(node.localName) + (indexed ? ":nth-of-type(" + i + ")" : ""))
             node = node.parentElement
           }
-          return parts.join(" > ")
+          return parts.join(">")
         }
         // Give useful static text (summaries, prices, hints) real references too.
         const blocks = Array.from(document.querySelectorAll("p,li,div,td,dt,dd,small,output"))
@@ -166,7 +188,7 @@ export class Observation {
       },
       { masks, offset },
     )
-    assertScope(this.page, this.res)
+    this.assertScope()
     return raw
   }
   async snapshot(offset = 0) {

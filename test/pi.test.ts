@@ -209,6 +209,12 @@ test(
       assert(!allowed.includes("qa_script"))
       assert(!allowed.includes("qa_browser_script"))
       assert.equal(allowed.includes("qa_click"), call.model === "executor")
+      if (call.model === "planner") assert.match(payload, /conditional instructions/i)
+      if (call.model === "executor") {
+        assert.match(payload, /Record each qa_checkpoint immediately/)
+        assert.match(payload, /Never pay/)
+      }
+      if (call.model === "reviewer") assert.match(payload, /optional step/i)
       if (["reviewer", "reporter"].includes(call.model)) {
         assert(payload.includes("Save is disabled."))
         assert(payload.includes("enabled"))
@@ -353,6 +359,13 @@ test(
     // review and reporting need model turns when all action guards match.
     assert.equal(replay(r.id).retestFrom, r.id)
     assert.equal(replay(r.id, true).retestFrom, undefined)
+    const volatile = structuredClone(r)
+    const assertion = volatile.recordings![320]!.actions.find((a) => a.op === "checkpoint")!
+    assertion.state = "contains"
+    assertion.text = "Live slot 12:45"
+    assert(!reusableSteps(volatile, volatile.plan))
+    volatile.plan.goal += " at 12:45"
+    assert(reusableSteps(volatile, volatile.plan))
     assert(!reusableSteps(r, r.plan, ["/drafts/"]))
     assert(!reusableSteps(r, { ...r.plan, account: "signed-in" }))
     assert(!reusableSteps(r, { ...r.plan, goal: "Another requirement" }))

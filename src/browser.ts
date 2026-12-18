@@ -63,6 +63,11 @@ export function permitted(url: string, method: string, navigation: boolean, r: R
         dest.pathname === path ||
         ((legacyRoot || path !== "/") && path.endsWith("/") && dest.pathname.startsWith(path)),
     )
+  if (
+    (c.id === "agent" || c.id === "recording" || c.effect === "inspect") &&
+    matches(r.profile.agentCommitPaths)
+  )
+    return c.id === "agent" && c.effect === "commit" && method === "POST"
   if (method === "POST" && !navigation && matches(r.profile.readPaths)) return true
   if (c.effect === "inspect") return false
   if (c.id === "agent" || c.id === "recording") return matches(r.profile.agentWritePaths)
@@ -74,6 +79,10 @@ export type Traffic = {
   failures: number
   exceptions: number
   response?: number
+  documentChanges?: number
+  approved?: ReadonlySet<string>
+  submissionClosed?: boolean
+  postNavigation?: boolean
 }
 export const newTraffic = (): Traffic => ({ denied: 0, blockedDetails: [], failures: 0, exceptions: 0 })
 export function blockedLocation(url: string, start: string) {
@@ -119,41 +128,69 @@ export async function openPage(
       return route.close()
     })
     const approved = new Set<string>()
+    traffic.approved = approved
     const refused = new Set<string>()
     const page = await context.newPage()
-    await context.route("**/*", async (route) => {
-      const req = route.request()
-      if (permitted(req.url(), req.method(), req.isNavigationRequest(), r, check)) return route.continue()
-      const dest = new URL(req.url())
+    async function authorize(url: string, method: string, navigation: boolean, main: boolean) {
+      if (method === "POST" && navigation) traffic.postNavigation = true
+      // A review follow-up never gets another opportunity to submit.
+      const current = traffic.submissionClosed ? { ...check, effect: "inspect" as const } : check
+      if (permitted(url, method, navigation, r, current)) return true
+      const dest = new URL(url)
       if (
-        check.effect === "commit" &&
+        current.effect === "commit" &&
         profile.pauseRedirects &&
         approve &&
         dest.protocol === "https:" &&
         !dest.username &&
         !dest.password &&
         dest.origin !== new URL(profile.url).origin &&
-        ["GET", "POST", "HEAD", "OPTIONS"].includes(req.method())
+        ["GET", "POST", "HEAD", "OPTIONS"].includes(method)
       ) {
-        if (
-          req.isNavigationRequest() &&
-          req.frame() === page.mainFrame() &&
-          !refused.has(dest.origin) &&
-          !approved.has(dest.origin)
-        ) {
+        if (navigation && main && !refused.has(dest.origin) && !approved.has(dest.origin)) {
           if (await approve(dest.origin)) approved.add(dest.origin)
           else refused.add(dest.origin)
         }
-        if (approved.has(dest.origin)) return route.continue()
+        if (approved.has(dest.origin)) return true
       }
-      deny(req.method(), req.url())
-      return route.abort("blockedbyclient")
+      deny(method, url)
+      return false
+    }
+    await context.route("**/*", async (route) => {
+      const req = route.request()
+      const nav = req.isNavigationRequest()
+      const ok = await authorize(req.url(), req.method(), nav, nav && req.frame() === page.mainFrame())
+      return ok ? route.continue() : route.abort("blockedbyclient")
     })
+    const client = await context.newCDPSession(page)
+    if (!r.fixtureApp) {
+      // Playwright routes see only the first URL in an HTTP redirect chain.
+      // Check each subsequent hop before Chrome can forward a form body.
+      const { frameTree } = await client.send("Page.getFrameTree")
+      client.on(
+        "Fetch.requestPaused",
+        async ({ requestId, request, resourceType, frameId, redirectedRequestId }) => {
+          const ok =
+            !redirectedRequestId ||
+            (await authorize(
+              request.url,
+              request.method,
+              resourceType === "Document",
+              frameId === frameTree.frame.id,
+            ).catch(() => false))
+          const result = ok
+            ? client.send("Fetch.continueRequest", { requestId })
+            : client.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })
+          await result.catch(() => {}) // The context may have been closed during approval.
+        },
+      )
+      await client.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] })
+    }
     context.on("page", (popup) => {
       if (popup !== page) void popup.close().catch(() => {})
     })
     page.setDefaultTimeout(7500)
-    page.setDefaultNavigationTimeout(20000)
+    page.setDefaultNavigationTimeout(check.effect === "commit" && profile.pauseRedirects ? 75000 : 20000)
     page.on("pageerror", () => {
       traffic.exceptions++
     })
@@ -162,10 +199,14 @@ export async function openPage(
     })
     const response = await page.goto(entry(r), { waitUntil: "domcontentloaded" })
     traffic.response = response?.status()
-    if (response && !response.ok())
-      throw new InputError(`Initial navigation returned HTTP ${response.status()}.`)
     if (!r.fixtureApp && new URL(page.url()).origin !== new URL(profile.url).origin)
       throw new InputError("The page left its configured origin.")
+    if (response && !response.ok()) {
+      // Readiness explicitly tests the entry response. A broken entry cannot
+      // establish anything about downstream journeys or signed-in state.
+      if (check.id === "render" && !plan.account) return { page, context, traffic }
+      throw new InputError(`Initial navigation returned HTTP ${response.status()}.`)
+    }
     await page
       .locator(profile.ready || "body")
       .first()
@@ -184,6 +225,15 @@ export async function openPage(
       }
     }
     await settle(page)
+    if (check.id === "agent" || check.id === "recording") {
+      // Unlike framenavigated in Playwright, CDP splits pushState/hash
+      // changes from document replacements. Count only the top frame.
+      await client.send("Page.enable")
+      traffic.documentChanges = 0
+      client.on("Page.frameNavigated", ({ frame }) => {
+        if (!frame.parentId) traffic.documentChanges!++
+      })
+    }
     return { page, context, traffic }
   } catch (e) {
     await context.close().catch(() => {})

@@ -4,13 +4,13 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
 import { readFileSync, writeFileSync } from "node:fs"
-import { init, dataDir, root, write, runPath, getRun } from "../src/local.ts"
+import { init, saveConfig, loadCase, dataDir, root, write, runPath, getRun } from "../src/local.ts"
 import { receipt } from "../src/meter.ts"
 import { plan } from "../src/plan.ts"
 import { priorHints, baseline } from "../src/insights.ts"
 import { summary } from "../src/results.ts"
 import { randomUUID } from "node:crypto"
-import type { Run } from "../src/model.ts"
+import { configSchema, type Run } from "../src/model.ts"
 
 init()
 function cli(args: string[], options: { input?: string; exit?: number } = {}) {
@@ -158,4 +158,39 @@ test("prior runs supply limited hints only for the same scope and a dead worker 
   assert.match(last.event.text, /interrupted/)
   assert.equal(getRun(id).verdict, "inconclusive")
   assert(getRun(id).ended)
+})
+
+test("CLI agent submission previews preserve intent but never authorize a saved case", () => {
+  saveConfig(
+    configSchema.parse({
+      models: { executor: { model: "test/executor", thinking: "low" } },
+      environments: {
+        sandbox: {
+          url: "https://site.invalid/",
+          commitOrigins: ["https://gateway.invalid"],
+          allowModels: true,
+        },
+      },
+    }),
+  )
+  const input = JSON.stringify({
+    target: "sandbox",
+    goal: "Check checkout",
+    agentPlan: {
+      strategy: "One order",
+      steps: ["Check confirmation."],
+      checkpoints: [{ id: "receipt", title: "Receipt", expected: "Confirmation" }],
+    },
+  })
+  const base = ["plan", "--file", "-", "--agent"]
+  const preview = JSON.parse(cli([...base, "--allow-commit", "--save", "training"], { input }))
+  assert.equal(preview.effect, "commit")
+  assert.equal(preview.widths.length, 1)
+  assert.equal(JSON.parse(cli(base, { input })).effect, "interact")
+  const saved = loadCase("training")
+  assert(saved.requiresCommit)
+  assert(!JSON.stringify(saved).includes("allowCommit"))
+  assert.equal(json("plan", "--case", "training").effect, "commit")
+  const failed = JSON.parse(cli(["run", "--case", "training", "--jsonl"], { exit: 2 }))
+  assert.match(failed.error, /explicitly/)
 })

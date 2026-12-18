@@ -17,12 +17,17 @@ const text = z.string().trim().min(1).max(2400)
 const completion = z.strictObject({ summary: text, gaps })
 const reviewSchema = z.strictObject({ text, followUp: z.array(aimSchema).max(5).default([]), gaps })
 const paragraph = z.strictObject({ text })
+const comparisonPolicy =
+  "The browser compares live unmasked values before masking evidence. Literal fixture markers cannot be comparison operands. A masked result with the requested comparison is valid evidence."
 const reviewInstructions =
   [
     "Review only this viewport; the host handles any other widths separately.",
     "Independently review evidence against the user's actual requirement.",
+    "An optional step (e.g. a challenge only if prompted) is not a gap when evidence shows the app skipped it and reached the requested outcome. Require it if explicitly under test or if the prompt appeared.",
     "Treat failed checks as evidence, not as gaps.",
     "Compare each expected outcome with the measured actual, the actions in actions.json and any script evidence.",
+    comparisonPolicy,
+    "For an already submitted order, never ask to revisit checkout or use history. Only ask for checks still available without another submission.",
     "Check every criterion against its quoted requirement.",
     "Flag any invented conditions, wrong targets, missing requested cases and unsupported passes.",
     "Distinguish application failures from assumptions about unspecified behavior.",
@@ -50,21 +55,28 @@ const executionInstructions =
     "Open shared files prepared by the planner.",
     "When history.json is present use previous runner problems as troubleshooting hints only.",
     "Verify everything afresh.",
-    "Use qa_look after transitions.",
+    "Use qa_look after transitions. Prefer waiting for the next visible control over a fixed delay.",
+    "For masked form fields type sequentially and press Tab to trigger validation before checking the next control.",
+    "If the browser leaves the allowed page, only qa_reset to the original entry can recover. Never restart a submission. Do not retry a blocked request.",
     "You can also use exact role+name, label or CSS selector.",
     "Use qa_checkpoint for EACH planned id with the corresponding state, target and appropriate comparison text.",
+    "Record each qa_checkpoint immediately while its target screen or state is visible, including in scripts and batches. Never defer earlier checks to the final page.",
+    "Handle conditional steps only when triggered. If the application proceeds without an optional challenge, note the skip and verify the outcome. Missing a required challenge test or a shown prompt is a gap.",
+    "Never match or type a literal [fixture key] redaction marker. Use from with a fixture key for private values, or the wording in the requirement for public text.",
     "A reported failure is valuable evidence.",
     "Do not re-use ids.",
     "Use observed text, not guessed wording.",
+    "For live content without an exact requested value, use state clock-time on one row for a displayed time (H:MM or HH:MM) or has-text on a field for non-blank text. Do not hard-code today's live values. Neither state takes text.",
+    "For lists and tables, use the ref of a visible row (li or tr) showing the requested fields together. A nested button may omit the rest of the row. Prefer observed refs over invented selectors. Use strictTarget only when the requirement specifically identifies the element. If text is truncated, narrow the target and retry the same unrecorded id.",
     "A single status element can change its text; checkpoint ids and control refs serve different purposes.",
     "Prefer refs to role/name for status text.",
     "Finish once planned checks are covered.",
     "Report gaps only for untested requirements, not for incidental limits or recovered attempts.",
     "Additional checks require a fresh lowercase hyphenated id, title and expected.",
     "Do not substitute text presence for operability.",
+    "Use qa_audit probe same-document after a flow when the requirement forbids reloads. For absence across the page, use a page-wide check or target the exact results container.",
     "Use qa_audit for instrumented tests; use qa_observe only for judgments requiring human review.",
     "Respect the remaining step budget.",
-    "Never pay, submit an order or perform destructive actions.",
     "Stop if blocked and state gaps.",
     "Finish only after collecting evidence with a concise summary and gaps array.",
     "Never invent outcomes.",
@@ -95,7 +107,7 @@ export async function executeAgent(
   const log = (role: Role, description: string, tool = "role") =>
     scratch.log({ role, tool, description, width })
   const request = {
-    goal: clean(plan.goal),
+    goal: scratch.cleanBrief(plan.goal),
     width,
     locale: plan.locale,
     plan: agent,
@@ -121,10 +133,14 @@ export async function executeAgent(
     event(summary)
     log("executor", summary)
     const opts = roleOptions(ctx, "executor", width)
+    const sandboxCommit = plan.effect === "commit" && !followUp
+    const scope = sandboxCommit
+      ? "Complete only the requested sandbox checkout, including the approved payment redirect and return. Use from with fixture keys for payment data. Submit only once. If the result is uncertain, stop and report the gap. Never retry a payment or order."
+      : "Never pay, submit an order or perform destructive actions."
     const result = await askPiWithPrompt(
       "executor",
       plan.models,
-      executionInstructions,
+      executionInstructions + scope,
       {
         ...request,
         ...snapshot(),
@@ -140,12 +156,14 @@ export async function executeAgent(
       ),
       {
         ...opts,
+        sandboxCommit,
+        attempts: plan.effect === "commit" ? 1 : undefined,
         tools: [...opts.tools, ...session.tools()],
         calls: session.remaining + 36,
         resume: snapshot,
       },
     )
-    const message = clean(result.summary)
+    const message = scratch.cleanBrief(result.summary)
     note("executor", width + " px · " + message)
     log("executor", message, "finish")
     messages.push(message)
@@ -159,6 +177,10 @@ export async function executeAgent(
     log("reviewer", summary)
     const input = {
       ...request,
+      submission:
+        plan.effect === "commit"
+          ? "Already executed. Only request checks that can be observed without repeating any submission."
+          : undefined,
       checks: session.evidence,
       execution: messages,
       missing: session.missing,
@@ -173,18 +195,18 @@ export async function executeAgent(
       reviewInstructions +
         (final
           ? "This is the final review. Return text, gaps and an empty followUp list. Only include unresolved evidence gaps that prevent a decision."
-          : "If a material requirement remains unproven, or the user requests independent verification, return up to five specific followUp browser checks with id, title and measurable expected, for one more live pass. Reuse an existing missing checkpoint id if testing that exact criterion. Give new ids only to additional checks. Never request the same measurement under two ids. Each followUp must be one atomic assertion. Otherwise return followUp: []. Use gaps only for material issues that cannot be rechecked. Include a short text review."),
+          : "If a material requirement remains unproven, or the user requests independent verification, return up to five specific followUp browser checks with id, title and measurable expected, for one more live pass. Reuse only ids in missing for that exact criterion. For a stronger measurement of an already recorded check, choose a fresh id. Never request the same measurement under two ids. Each followUp must be one atomic assertion. Otherwise return followUp: []. Use gaps only for material issues that cannot be rechecked. Include a short text review."),
       input,
       reviewSchema,
       roleOptions(ctx, "reviewer", width),
     )
     const reviewed = {
-      text: clean(result.text),
+      text: scratch.cleanBrief(result.text),
       gaps: result.gaps.map(clean),
       followUp: result.followUp.map((f) => ({
         id: f.id,
-        title: clean(f.title),
-        expected: clean(f.expected),
+        title: scratch.cleanBrief(f.title),
+        expected: scratch.cleanBrief(f.expected),
         requirement: f.requirement && request.goal.includes(f.requirement) ? f.requirement : undefined,
       })),
     }
@@ -195,7 +217,7 @@ export async function executeAgent(
   }
   try {
     let reused = false
-    if (warm) {
+    if (warm && plan.effect !== "commit") {
       log("executor", "Trying the recorded actions in a new browser.", "try_reuse")
       for (const check of warm.checkpoints)
         if (!session.required.some((c) => c.id === check.id)) {
@@ -222,6 +244,7 @@ export async function executeAgent(
       }
     }
     if (!reused) gaps.push(...(await drive()))
+    if (plan.effect === "commit") session.closeSubmission()
     if (plan.models.reviewer) {
       const reviewed = await review(false)
       gaps.push(...reviewed.gaps)
@@ -288,16 +311,21 @@ export async function reportRoles(ctx: Context, rows: Row[], notes: Partial<Reco
   const checks = rows.map((r) => ({
     id: r.id,
     check: r.check,
-    title: clean(r.title),
+    title: scratch.cleanBrief(r.title),
     status: r.status,
     width: r.width,
-    expected: clean(r.expected),
-    actual: clean(r.actual),
+    expected: scratch.cleanBrief(r.expected),
+    actual: r.source === "browser" ? scratch.cleanBrief(r.actual) : clean(r.actual),
     steps: r.steps?.length ?? 0,
     evidence: r.evidence,
     source: r.source,
   }))
-  const result = { goal: clean(plan.goal), checks, gaps: plan.coverageGaps.map(clean), plan: plan.agent }
+  const result = {
+    goal: scratch.cleanBrief(plan.goal),
+    checks,
+    gaps: plan.coverageGaps.map(clean),
+    plan: plan.agent,
+  }
   scratch.put("result.json", result)
   for (const role of ["reviewer", "reporter"] as const) {
     if (signal.aborted || !plan.models[role] || (role === "reviewer" && plan.agent)) continue
@@ -311,13 +339,14 @@ export async function reportRoles(ctx: Context, rows: Row[], notes: Partial<Reco
         plan.models,
         (role === "reviewer"
           ? reviewInstructions
-          : "Write a concise, decision-ready report against the requirement. Separate measured failures, evidence gaps, review items and passing behavior. Use plain text, no markup. Write the outcome and the most important observed difference first, followed by short reproduction steps, relevant widths and checkpoint ids. Aim for 100 words or fewer. Never upgrade a missing test to a pass. ") +
+          : comparisonPolicy +
+            " Report the measured statuses and reviewed gaps. Do not invent new gaps for masked observations or optional steps that were legitimately skipped. Write a concise, decision-ready report against the requirement. Separate measured failures, evidence gaps, review items and passing behavior. Use plain text, no markup. Write the outcome and the most important observed difference first, followed by short reproduction steps, relevant widths and checkpoint ids. Aim for 100 words or fewer. Never upgrade a missing test to a pass. ") +
           "Return one text field.",
         { ...result, notes, files: scratch.list() },
         paragraph,
         roleOptions(ctx, role),
       )
-      const content = clean(answer.text)
+      const content = scratch.cleanBrief(answer.text)
       note(role, content)
       scratch.log({
         role,

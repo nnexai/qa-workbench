@@ -89,18 +89,19 @@ Open **Environments → Permissions** or edit the named entry inside `environmen
 | `resources` | Extra permitted origins for non-navigation GET and HEAD resources. |
 | `readPaths` | Verified read-only, same-origin POST endpoints such as SPA bootstrap and search. Applies to non-navigation requests in all modes. |
 | `agentWritePaths` | Same-origin writes permitted for autonomous actions and their recorded regressions. Use reversible operations only. |
+| `agentCommitPaths` | Additional same-origin POST paths for an authorized agent submission, including the return from a payment provider. These take precedence over broader read or agent write permissions. |
 | `writePaths` | Same-origin request paths permitted for configured interactive or submitting journeys. An ending slash permits a path prefix. Otherwise the path must match exactly. |
 | `commitOrigins` | Exact HTTPS origins for an explicitly authorized submission, without a trailing slash. Only use confirmed test providers. |
 | `pauseRedirects` | Pause an unknown HTTPS main-frame redirect on a submitting run for up to 60 seconds. Review the exact host in the app or use `qa allow-origin RUN_ID ORIGIN`. Approval applies only to this run. |
-| `screenshots`, `masks` | Opt into guest screenshots and add sensitive CSS selectors to mask. Password and email inputs are masked by default. |
+| `screenshots`, `masks` | Opt into guest screenshots and add sensitive CSS selectors to mask. Password, email, card autocomplete and one-time code fields are masked by default. Agent submissions also mask text-entry fields. |
 | `allowModels` | Allow the configured agent models and prefer them for unstructured tests on this named environment. `--no-agent` uses local checking. |
 | `allowScripts` | Set to `false` to restrict agents to browser actions and shared files without Python or JavaScript execution. |
 
-For path lists, `/search` matches only the exact path and `/catalog/` matches the whole subtree. In `readPaths` and `agentWritePaths` the root path `/` is always literal. Use `--read-paths /bootstrap,/search` for one pasted URL. A blocked request appears with its method and path, without query parameters. Check that a POST really is read-only before allowing it. An agent never inherits a trusted journey’s write or submission permissions.
+For path lists, `/search` matches only the exact path and `/catalog/` matches the whole subtree. In `readPaths`, `agentWritePaths` and `agentCommitPaths` the root path `/` is always literal. Use `--read-paths /bootstrap,/search` for one pasted URL. A blocked request appears with its method and path, without query parameters. Check that a POST really is read-only before allowing it. Agents do not inherit `writePaths` from trusted journeys. An authorized agent submission can use the configured `commitOrigins` and separately approved redirects.
 
-Use `inspect` for observation, `interact` for approved reversible actions and `commit` for a submission. A commit must be the only check at one viewport. It needs the web checkbox or the explicit CLI flag `--allow-commit`. Approval is never saved as part of a test. There are no automatic submission retries. A timeout or cancellation cannot undo an action that has already reached the server.
+Use `inspect` for observation, `interact` for approved reversible actions and `commit` for a submission. A commit must be the only check at one viewport. It needs the web checkbox or the explicit CLI flag `--allow-commit`. Approval is never saved as part of a test. There are no automatic submission retries. A timeout or cancellation cannot undo an action that has already reached the server. See [Sandbox submissions](agent-runs.md#sandbox-submissions) for agent tests.
 
-The browser policy provides limited filtering. Use separate network isolation for sensitive work. It disables service workers and WebSockets and filters intercepted requests. Reads can have side effects. HTTP redirects, resource loading, trusted modules and backend actions can escape browser-level controls. Use a disposable tenant, restrict outbound traffic separately and stub real payments and messages.
+The browser policy provides limited filtering. Use separate network isolation for sensitive work. It disables service workers and WebSockets and checks intercepted requests, including subsequent HTTP redirect hops on the controlled page. Reads can have side effects. HTTP redirects, resource loading, trusted modules and backend actions can escape browser-level controls. Use a disposable tenant, restrict outbound traffic separately and stub real payments and messages.
 
 ## Agent roles
 

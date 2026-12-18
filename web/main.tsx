@@ -3,9 +3,11 @@ import { useCallback, useEffect, useState } from "preact/hooks"
 import type { Catalog, Models, Role, Environment } from "../src/model.ts"
 import { RecentUsage } from "./agent-work.tsx"
 import { Composer } from "./composer.tsx"
-import { Runs } from "./run-view.tsx"
+import { Requirement, Runs } from "./run-view.tsx"
 import {
   api,
+  Badge,
+  displayDate,
   Icon,
   Mark,
   message,
@@ -21,12 +23,69 @@ type Shared = { data: Catalog; open: Open; refresh: Refresh }
 function Saved({ data, open, refresh }: Shared) {
   const [del, setDel] = useState("")
   const [err, setErr] = useState("")
+  const [query, setQuery] = useState("")
+  const [target, setTarget] = useState("")
+  const targets = [...new Set(data.cases.map((c) => c.request.target))].sort()
+  const scope = targets.includes(target) ? target : ""
+  const terms = query.toLowerCase().trim().split(/\s+/)
+  const list = data.cases.filter(({ name, request }) => {
+    if (scope && request.target !== scope) return false
+    const text = [name, targetLabel(request.target), request.goal, ...(request.checks ?? [])]
+      .join(" ")
+      .toLowerCase()
+    return terms.every((t) => text.includes(t))
+  })
   return (
     <section class="page">
       <h1>Saved tests</h1>
       <p class="lede">Rerun the same checks and widths without asking a model to plan again.</p>
+      {data.cases.length > 0 && (
+        <div class="row wrap saved-filters">
+          <label class="search">
+            <Icon name="find" size={16} />
+            <input
+              type="search"
+              aria-label="Search saved tests"
+              placeholder="Search saved tests"
+              value={query}
+              onInput={(e) => setQuery(e.currentTarget.value)}
+            />
+            <span class="count" aria-live="polite">
+              {list.length}
+            </span>
+          </label>
+          {targets.length > 1 && (
+            <select
+              aria-label="Filter by environment"
+              value={scope}
+              onChange={(e) => setTarget(e.currentTarget.value)}
+            >
+              <option value="">All environments</option>
+              {targets.map((t) => (
+                <option key={t} value={t}>
+                  {targetLabel(t)}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+      {data.cases.length > 0 && !list.length && (
+        <div class="empty">
+          <p>No saved tests match these filters.</p>
+          <button
+            class="btn"
+            onClick={() => {
+              setQuery("")
+              setTarget("")
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
       <div class="cardgrid">
-        {data.cases.map((c) => (
+        {list.map((c) => (
           <article key={c.name} class="card">
             <div class="row spread">
               <span class="overline">
@@ -37,15 +96,24 @@ function Saved({ data, open, refresh }: Shared) {
                 <Icon name="trash" size={16} />
               </button>
             </div>
-            <h2>{c.request.goal}</h2>
+            <Requirement goal={c.request.goal} heading="h2" />
             <p>
               {targetLabel(c.request.target)} · {c.request.widths?.join(" / ")} px
             </p>
             <div class="row wrap chips">
+              {c.requiresCommit && <span class="caution">Requires submission approval</span>}
               {c.request.checks?.map((id) => (
                 <code key={id}>{id}</code>
               ))}
             </div>
+            {c.latest ? (
+              <a class="row wrap saved-result" href={"#runs/" + c.latest.id}>
+                <Badge value={c.latest.verdict} /> Latest run · {displayDate(c.latest.started)}
+                <Icon name="right" size={14} />
+              </a>
+            ) : (
+              <span class="minor">No matching run yet</span>
+            )}
             <div class="card-bottom">
               <button class="btn" onClick={() => open({ input: c.request })}>
                 Edit copy
@@ -117,7 +185,17 @@ function accessFields(env?: Environment) {
         Agents can interact with visible controls. The goal, visible text and evidence may go to your model
         provider. Use disposable test data.
       </Notice>
-      <details class="advanced" open={!!(env?.readPaths?.length || env?.agentWritePaths?.length)}>
+      <details
+        class="advanced"
+        open={
+          !!(
+            env?.readPaths?.length ||
+            env?.agentWritePaths?.length ||
+            env?.agentCommitPaths?.length ||
+            env?.commitOrigins?.length
+          )
+        }
+      >
         <summary>Network permissions</summary>
         <p class="helper">
           One same-origin path per line. A trailing slash on a named path allows its subtree. The root path
@@ -149,6 +227,31 @@ function accessFields(env?: Environment) {
         <p class="helper">
           Also applies when replaying recorded actions. Keep payment and destructive endpoints out of this
           list.
+        </p>
+        <label>
+          Sandbox submission POST paths
+          <textarea
+            name="agentCommitPaths"
+            class="path-list"
+            rows={2}
+            defaultValue={env?.agentCommitPaths?.join("\n") || ""}
+            placeholder="/sandbox/orders"
+          />
+        </label>
+        <label>
+          Sandbox checkout origins
+          <textarea
+            name="commitOrigins"
+            class="path-list"
+            rows={2}
+            defaultValue={env?.commitOrigins?.join("\n") || ""}
+            placeholder="https://checkout.example.invalid"
+          />
+        </label>
+        <p class="helper">
+          Use disposable test systems only. Enter one exact HTTPS origin per line, without a path or trailing
+          slash. Submitting journeys can visit these origins and send data there. Each run needs your
+          approval.
         </p>
       </details>
     </>
@@ -249,6 +352,8 @@ function Environments({ data, open, refresh }: Shared) {
                   screenshots: !!form.screenshots,
                   readPaths: paths(form.readPaths),
                   agentWritePaths: paths(form.agentWritePaths),
+                  agentCommitPaths: paths(form.agentCommitPaths),
+                  commitOrigins: paths(form.commitOrigins),
                 }
                 if (permit) {
                   await api("permissions", { name: permit.name, ...access })
