@@ -77,6 +77,7 @@ export type Traffic = {
   denied: number
   blockedDetails: string[]
   failures: number
+  httpErrors?: Record<string, number>
   exceptions: number
   response?: number
   documentChanges?: number
@@ -85,6 +86,17 @@ export type Traffic = {
   postNavigation?: boolean
 }
 export const newTraffic = (): Traffic => ({ denied: 0, blockedDetails: [], failures: 0, exceptions: 0 })
+export function httpSummary(traffic: Traffic) {
+  const codes = Object.entries(traffic.httpErrors ?? {}).map(([code, n]) =>
+    n === 1 ? code : code + " × " + n,
+  )
+  return (
+    traffic.failures +
+    " HTTP error response" +
+    (traffic.failures === 1 ? "" : "s") +
+    (codes.length ? " (" + codes.join(", ") + ")" : "")
+  )
+}
 export function blockedLocation(url: string, start: string) {
   const dest = new URL(url)
   if (!["https:", "http:", "ws:", "wss:"].includes(dest.protocol)) return "another origin"
@@ -195,7 +207,11 @@ export async function openPage(
       traffic.exceptions++
     })
     page.on("response", (response) => {
-      if (response.status() >= 400) traffic.failures++
+      const code = response.status()
+      if (code < 400) return
+      traffic.failures++
+      const counts = (traffic.httpErrors ??= {})
+      counts[code] = (counts[code] ?? 0) + 1
     })
     const response = await page.goto(entry(r), { waitUntil: "domcontentloaded" })
     traffic.response = response?.status()

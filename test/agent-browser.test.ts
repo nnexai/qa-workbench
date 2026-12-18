@@ -195,6 +195,92 @@ qa.checkpoint(id="script",title="Scripted field",expected="Filled",label="First 
     })
     assert.equal(rows.at(-1)?.status, "pass")
   }
+  // Bind the live amount once. A later action reuses the id, never a copied price.
+  await page.evaluate(() => {
+    const card = document.createElement("article")
+    card.innerHTML =
+      '<h3>Day session</h3><span><span id="price"><span>€</span><span>18.50</span></span></span>'
+    document.body.append(card)
+  })
+  const check = { op: "checkpoint", selector: "#price", title: "Live price", expected: "The correct fare" }
+  await assert.rejects(
+    session.dispatch({ ...check, id: "with-text", state: "price", text: "€18.50" }),
+    /Omit text/,
+  )
+  await assert.rejects(
+    session.dispatch({ ...check, id: "unrelated", state: "visible", against: "first-price" }),
+    /Only price/,
+  )
+  const priceRef = (await session.inspect()).controls.find((c) => c.price && c.name.includes("18.50"))
+  assert(priceRef)
+  await assert.rejects(
+    session.dispatch({ ...check, id: "literal", selector: 'span:has-text("€18.50")#price', state: "price" }),
+    /stable locator/,
+  )
+  await session.dispatch({
+    ...check,
+    selector: undefined,
+    ref: priceRef.ref,
+    id: "first-price",
+    state: "price",
+    currency: "EUR",
+  })
+  assert.match(rows.at(-1)!.actual, /Day session.+€18.50/)
+  const before = session.recording?.anchors?.at(-1)
+  assert(before)
+  await page.locator("#price").evaluate((e) => {
+    e.textContent = "18,49 EUR"
+  })
+  const priced = await session.batch([
+    { ...check, id: "now-lower", state: "lower-price", against: "first-price" },
+    { ...check, id: "unchanged", state: "same-price", against: "first-price" },
+  ])
+  assert.equal(priced.error, undefined)
+  assert.deepEqual(
+    rows.slice(-3).map((r) => r.status),
+    ["pass", "pass", "fail"],
+  )
+  assert.match(rows.at(-1)!.actual, /18,49 EUR is lower than €18.50 .first-price./)
+  assert((session.recording?.actions ?? []).some((a) => a.op === "checkpoint" && a.against === "first-price"))
+  assert.equal(session.recording?.anchors?.at(-1), before)
+  await page.getByText("Day session", { exact: true }).evaluate((e) => {
+    e.textContent = "Evening session"
+  })
+  await assert.rejects(
+    session.dispatch({ ...check, id: "reordered", state: "price" }, before),
+    /control changed/,
+  )
+  const ephemeral = randomUUID()
+  await page.evaluate((id) => {
+    const block = document.createElement("section")
+    block.id = "active-panel-" + id
+    block.innerHTML = "<button>Inspect panel</button>"
+    document.body.append(block)
+  }, ephemeral)
+  const panel = (await session.inspect()).controls.find((c) => c.name === "Inspect panel")
+  assert(panel)
+  await session.dispatch({ op: "focus", ref: panel.ref })
+  const selection = session.recording?.actions.at(-1),
+    fingerprint = session.recording?.anchors?.at(-1)
+  assert(selection?.op === "focus" && selection.selector && !selection.selector.includes(ephemeral))
+  assert(fingerprint)
+  await page.locator("#active-panel-" + ephemeral).evaluate((el, id) => {
+    el.id = "active-panel-" + id
+  }, randomUUID())
+  await session.dispatch(selection, fingerprint)
+  const latest = (await session.inspect()).controls.find((c) => c.name === "Inspect panel")
+  assert(latest)
+  await session.dispatch({ op: "click", ref: latest.ref })
+  const named = session.recording?.actions.at(-1),
+    identity = session.recording?.anchors?.at(-1)
+  assert.deepEqual(named, { op: "click", role: "button", name: "Inspect panel" })
+  assert(identity)
+  await page.getByText("Inspect panel", { exact: true }).evaluate((el) => {
+    const newer = document.createElement("section")
+    newer.append(el)
+    document.body.prepend(newer)
+  })
+  await session.dispatch(named, identity)
   // A control underneath many component wrappers must be usable by ref,
   // even when an exceptionally long path cannot be stored for replay.
   const nested = async (depth: number) => {
@@ -203,18 +289,18 @@ qa.checkpoint(id="script",title="Scripted field",expected="Filled",label="First 
       for (let i = 0; i < depth; i++) parent = parent.appendChild(document.createElement("test-panel"))
       const button = parent.appendChild(document.createElement("button"))
       button.textContent = "Panel " + depth
-      button.onclick = () => {
+      button.onfocus = () => {
         document.body.dataset.active = String(depth)
       }
     }, depth)
     const control = (await session.inspect()).controls.find((c) => c.name === "Panel " + depth)
     assert(control)
-    await session.dispatch({ op: "click", ref: control.ref })
+    await session.dispatch({ op: "focus", ref: control.ref })
     assert.equal(await page.locator("body").getAttribute("data-active"), String(depth))
   }
   await nested(24)
   const saved = session.recording?.actions.at(-1)
-  assert(saved?.op === "click" && saved.selector && saved.selector.length <= 480)
+  assert(saved?.op === "focus" && saved.selector && saved.selector.length <= 480)
   await nested(56)
   assert.equal(session.recording, undefined)
   await assert.rejects(session.dispatch({ op: "click", selector: "a".repeat(481) }), /480/)

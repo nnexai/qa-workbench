@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { writeFileSync } from "node:fs"
 import { z } from "zod"
 import type { Browser } from "playwright-core"
-import { launch, openPage, settle, newTraffic } from "./browser.ts"
+import { launch, openPage, settle, newTraffic, httpSummary } from "./browser.ts"
 import { probe, runBuiltin, runSteps, type Kit } from "./checks.ts"
 import { waitForOrigin } from "./redirect.ts"
 import { explore } from "./explore.ts"
@@ -233,7 +233,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
         } finally {
           if (traffic.denied || traffic.exceptions || traffic.failures)
             event(
-              `Browser observations · ${traffic.denied} requests blocked, ${traffic.failures} HTTP error responses, ${traffic.exceptions} uncaught exceptions.`,
+              `Browser observations · ${traffic.denied} requests blocked, ${httpSummary(traffic)}, ${traffic.exceptions} uncaught exceptions.`,
               "system",
             )
           await context.close().catch(() => {})
@@ -268,6 +268,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
           width,
           name: check.id,
           ok: completed && !traffic.denied,
+          httpErrors: traffic.httpErrors,
           problem: signal.aborted
             ? "cancelled"
             : traffic.denied

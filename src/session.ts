@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { createHash } from "node:crypto"
-import { actionSchema, descriptions, type Action, type Target } from "./actions.ts"
+import { Prices } from "./prices.ts"
+import { actionSchema, descriptions, priceStates, type Action, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
 import { probe, type Kit } from "./checks.ts"
 import { explore } from "./explore.ts"
@@ -50,6 +51,7 @@ export class BrowserSession {
   private count = 0
   private visits = 0
   private submissions?: Set<string>
+  private prices = new Prices()
   private lastPage?: Awaited<ReturnType<Observation["snapshot"]>>
   constructor(options: Options) {
     this.options = options
@@ -127,11 +129,16 @@ export class BrowserSession {
       scratch.put("actions.json", this.history)
     }
   }
-  private canonical(a: Action) {
+  private async canonical(a: Action): Promise<Action | undefined> {
     if (!("ref" in a && a.ref)) return a
+    const expanded = this.view.expand(a)
+    if (a.op === "click" && this.replayable && this.options.plan.effect !== "commit") {
+      const named = await this.view.namedControl(a.ref)
+      if (named) return { op: "click", ...named }
+    }
     // A valid live reference may expand to a path too long to save. Keep
     // the public action bounds and omit replay for this session only.
-    const parsed = actionSchema.safeParse(this.view.expand(a))
+    const parsed = actionSchema.safeParse(expanded)
     return parsed.success ? parsed.data : undefined
   }
   private async evidenceFor(a: Extract<Action, { id: string }>) {
@@ -168,7 +175,7 @@ export class BrowserSession {
         advice: result.advice && clean(result.advice),
       }
     } else {
-      data = { source: "browser", ...(await measure(a, this.view, kit.fixture, clean)) }
+      data = { source: "browser", ...(await measure(a, this.view, kit.fixture, clean, this.prices)) }
       // A redacted observation can hide a public word that was compared
       // successfully. Retain the authored operand, never the private value.
       if (
@@ -190,6 +197,8 @@ export class BrowserSession {
           this.view.describe(a) +
           " · " +
           a.state +
+          (a.against ? " against " + a.against : "") +
+          (a.currency ? " in " + a.currency : "") +
           (a.from ? " fixture " + a.from : a.text !== undefined ? " " + JSON.stringify(clean(a.text)) : "")
         : a.op === "audit"
           ? "Run " + a.probe
@@ -370,6 +379,10 @@ export class BrowserSession {
   // Match recorded actions to the identity of the original control. A DOM
   // reordering must not make a positional selector click the next button.
   private async anchor(a: Action) {
+    if (a.op === "checkpoint" && priceStates.some((state) => state === a.state) && hasTarget(a)) {
+      const field = await this.view.priceField(await visibleOne(this.view.locate(a)))
+      return field.item ? createHash("sha256").update(field.item).digest("hex").slice(0, 24) : null
+    }
     if (!["fill", "type", "click", "click_text", "press", "select", "drag", "focus", "hover"].includes(a.op))
       return null
     const t = a as Target
@@ -417,7 +430,7 @@ export class BrowserSession {
       // Back or a denied navigation may land on a browser error page.
       // Only a reset to the configured entry can recover without reading it.
       if (a.op !== "reset" || this.options.plan.effect === "commit") this.view.assertScope()
-      const canonical = this.canonical(a)
+      const canonical = await this.canonical(a)
       const anchor = await this.anchor(a)
       if (expectedAnchor !== undefined && expectedAnchor !== anchor)
         throw new InputError(

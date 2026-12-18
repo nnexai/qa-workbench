@@ -329,6 +329,7 @@ aside h2 {
 }
 .count {
   background: #e8ebf1;
+  color: var(--text);
   border-radius: 6px;
   min-width: 24px;
   text-align: center;
@@ -350,7 +351,8 @@ aside h2 {
   box-shadow: 0 0 0 3px #5a45d317;
   border-color: #9587e4;
 }
-.search input {
+.search input,
+.search input:focus-visible {
   margin: 0;
   border: 0;
   padding: 9px 0;
@@ -1280,7 +1282,7 @@ textarea {
 }
 input::placeholder,
 textarea::placeholder {
-  color: #7a849a;
+  color: var(--muted);
 }
 input:disabled,
 select:disabled {

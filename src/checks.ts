@@ -1,7 +1,7 @@
 import axe from "axe-core"
 import { setTimeout as delay } from "node:timers/promises"
 import { type Page, type Locator } from "playwright-core"
-import { settle, type Traffic } from "./browser.ts"
+import { settle, httpSummary, type Traffic } from "./browser.ts"
 import { InputError, type Finding, type Outcome, type Plan, type Step } from "./model.ts"
 
 export type Kit = {
@@ -114,7 +114,7 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
     return {
       status: exceptions || failures ? "review" : "pass",
       expected: "No uncaught exceptions or HTTP errors while loading.",
-      actual: `${exceptions} uncaught exceptions · ${failures} HTTP error responses.`,
+      actual: `${exceptions} uncaught exceptions · ${httpSummary(traffic)}.`,
       advice:
         exceptions || failures
           ? "Inspect the failing requests in a disposable session. Some applications handle HTTP errors intentionally."

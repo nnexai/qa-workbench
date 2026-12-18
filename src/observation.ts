@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright-core"
 import type { Target } from "./actions.ts"
 import type { Resolved } from "./plan.ts"
 import { entry } from "./browser.ts"
+import { displayedPrice } from "./prices.ts"
 import { InputError } from "./model.ts"
 
 export function assertScope(page: Page, res: Resolved, allowCommit = false, approved?: ReadonlySet<string>) {
@@ -50,7 +51,7 @@ export class Observation {
     this.assertScope()
     const masks = this.res.profile.masks
     const raw = await this.page.locator(controls).evaluateAll(
-      (nodes, { masks, offset }) => {
+      (nodes, { masks, offset, pricePattern }) => {
         const tidy = (s: string | null | undefined) => s?.replace(/\s+/g, " ").trim().slice(0, 140) ?? ""
         const mask = masks.length ? masks.join(",") : null
         const hidden = (e: Element) => {
@@ -86,13 +87,20 @@ export class Observation {
           const parts: string[] = []
           let node: Element | null = e
           while (node) {
-            if (
-              node.id &&
-              /^[a-z][\w-]{0,80}$/i.test(node.id) &&
-              document.querySelectorAll("#" + node.id).length === 1
-            ) {
-              parts.unshift("#" + node.id)
-              break
+            if (/^[a-z][\w-]{0,80}$/i.test(node.id)) {
+              // An id containing a per-session UUID will not survive replay.
+              // Use its stable prefix only when that identifies a single node.
+              const volatile = node.id.search(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{16,}/i)
+              const key =
+                volatile < 0
+                  ? "#" + node.id
+                  : volatile >= 4
+                    ? CSS.escape(node.localName) + '[id^="' + node.id.slice(0, volatile) + '"]'
+                    : ""
+              if (key && document.querySelectorAll(key).length === 1) {
+                parts.unshift(key)
+                break
+              }
             }
             let i = 1
             for (let prev = node.previousElementSibling; prev; prev = prev.previousElementSibling)
@@ -107,7 +115,29 @@ export class Observation {
           }
           return parts.join(">")
         }
-        // Give useful static text (summaries, prices, hints) real references too.
+        // Include leaf prices alongside the product headings in DOM order,
+        // even if the amount and its currency live in separate spans.
+        const pattern = new RegExp(pricePattern, "u")
+        const hasPrice = (e: Element) => {
+          const text = e.textContent?.trim()
+          return !!text && text.length <= 64 && pattern.test(tidy(text))
+        }
+        const priceFields = new Set<Element>()
+        for (const e of document.querySelectorAll(
+          "span,div,strong,b,td,p,dd,small,output,[itemprop=price]",
+        )) {
+          if (
+            !hasPrice(e) ||
+            Array.from(e.children).some(hasPrice) ||
+            masked(e) ||
+            (mask && e.querySelector(mask)) ||
+            hidden(e)
+          )
+            continue
+          priceFields.add(e)
+          if (priceFields.size >= 40) break
+        }
+        // Give useful static text (summaries, hints) real references too.
         const blocks = Array.from(document.querySelectorAll("p,li,div,td,dt,dd,small,output"))
           .filter(
             (e) =>
@@ -117,7 +147,12 @@ export class Observation {
               !hidden(e),
           )
           .slice(0, 40)
-        const visible = [...new Set([...nodes.filter((e) => !hidden(e)), ...blocks])]
+        const interactive = [...new Set([...nodes.filter((e) => !hidden(e)), ...priceFields])]
+        if (priceFields.size)
+          interactive.sort((a, b) =>
+            a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+          )
+        const visible = [...new Set([...interactive, ...blocks])]
         const results = visible.slice(offset, offset + 70).map((e) => {
           const el = e as HTMLInputElement
           const rect = el.getBoundingClientRect()
@@ -151,6 +186,7 @@ export class Observation {
           return {
             path: selector(el),
             tag: el.localName,
+            price: priceFields.has(e) || undefined,
             name,
             role: el.getAttribute("role") ?? undefined,
             type: el.localName === "input" ? el.type : undefined,
@@ -186,7 +222,7 @@ export class Observation {
           results,
         }
       },
-      { masks, offset },
+      { masks, offset, pricePattern: displayedPrice.source },
     )
     this.assertScope()
     return raw
@@ -239,6 +275,20 @@ export class Observation {
     const { ref, ...rest } = t
     return { ...rest, selector }
   }
+  // A transient overlay can move to a new position between visits. Use an
+  // accessible name only if it resolves uniquely to the inspected element.
+  async namedControl(ref: number): Promise<Target | undefined> {
+    const sig = this.refs.get(ref)
+    if (!sig?.name || sig.name !== this.clean(sig.name)) return
+    const kind = sig.role ?? (sig.tag === "a" ? "link" : sig.tag)
+    const role = (
+      ["button", "link", "radio", "checkbox", "tab", "option", "switch", "menuitem"] as const
+    ).find((v) => v === kind)
+    if (!role) return
+    const candidate = { role, name: sig.name }
+    const named = this.locate(candidate)
+    if ((await named.count()) === 1 && (await named.and(this.locate({ ref })).count()) === 1) return candidate
+  }
   describe(t: Target) {
     const ref = t.ref && this.refs.get(t.ref)
     return this.clean(
@@ -259,6 +309,34 @@ export class Observation {
           : p.getByText(name!, { exact: true })
     if (visible) loc = loc.filter({ visible: true })
     return nth === undefined ? loc : loc.nth(nth)
+  }
+  async priceField(el: Locator) {
+    const field = await el.evaluate((e, masks) => {
+      const mask = masks.join(",")
+      const privateText = (n: Element) => !!mask && !!(n.closest(mask) || n.querySelector(mask))
+      if (privateText(e) || e.matches("input,textarea,[contenteditable=true],html,body")) return null
+      const display = (e as HTMLElement).innerText?.trim().slice(0, 128) ?? ""
+      // Inspect a local product card or table row, never use a distant page title.
+      for (
+        let box = e.parentElement;
+        box && !box.matches("html,body,main,[role=main]");
+        box = box.parentElement
+      ) {
+        const labels = new Set<string>()
+        for (const h of box.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading],th[scope=row]")) {
+          if (privateText(h) || !h.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+            continue
+          const text = (h as HTMLElement).innerText?.trim().replace(/\s+/g, " ").slice(0, 160)
+          if (text) labels.add(text)
+          if (labels.size > 1) break
+        }
+        if (labels.size) return { display, item: labels.size === 1 ? [...labels][0] : undefined }
+        if (box.matches("article,li,tr,[role=row],[role=listitem]")) break
+      }
+      return { display, item: undefined }
+    }, this.res.profile.masks)
+    if (!field) throw new InputError("Select one unmasked price field.")
+    return { ...field, item: field.item && this.clean(field.item) }
   }
   // Only for comparisons inside the browser host. Never expose the raw text to tools or scripts.
   async comparisonText(el?: Locator): Promise<{ text: string; truncated: boolean }> {

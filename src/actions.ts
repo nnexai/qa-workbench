@@ -64,6 +64,7 @@ export const keyboardKey = z.enum([
   "Delete",
 ])
 export const clockTime = /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)/
+export const priceStates = ["price", "same-price", "lower-price", "higher-price"] as const
 export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("look"), offset: z.number().int().min(0).max(5000).optional() }),
   target.extend({ op: z.literal("click") }),
@@ -105,6 +106,7 @@ export const actionSchema = z.discriminatedUnion("op", [
       "contains",
       "excludes",
       "clock-time",
+      ...priceStates,
       "has-text",
       "text",
       "value",
@@ -118,6 +120,8 @@ export const actionSchema = z.discriminatedUnion("op", [
     from: key.optional(),
     caseSensitive: z.boolean().optional(),
     strictTarget: z.boolean().optional(),
+    against: key.optional(),
+    currency: z.string().trim().min(1).max(3).optional(),
   }),
   z.strictObject({
     op: z.literal("audit"),
@@ -157,7 +161,7 @@ export const descriptions: Record<Action["op"], string> = {
   back: "Navigate back within the test session.",
   reset: "Return to the configured entry page. Preserves this browser session.",
   checkpoint:
-    "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. For dynamic content, clock-time finds a valid H:MM or HH:MM and has-text requires non-blank visible text. Both need a specific element and no comparison text. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",
+    "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. For dynamic content, clock-time finds a valid H:MM or HH:MM and has-text requires non-blank visible text. Both need a specific element and no comparison text. For prices use state price on a single price including currency. Compare to an earlier price with lower-price, higher-price or same-price and against set to that checkpoint id. Optional currency accepts an ISO code or symbol. Price checks never take text. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",
   audit:
     "Run an instrumented probe on the current state under a checkpoint id. Use same-document after the flow to check for page reloads since entry. The optional offline explore probe uses Bombadil.",
   observe:

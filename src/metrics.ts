@@ -34,6 +34,7 @@ export type Span = {
   firstTokenMs?: number
   usage?: Usage
   receipt?: string
+  httpErrors?: Record<string, number>
 }
 export type RecordSpan = (span: Span) => void
 const tokens = (n: unknown) => (typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0)
@@ -126,6 +127,12 @@ export function measures(r: Run, now = Date.now()) {
   const planningMs = roles.find((a) => a.role === "planner")?.elapsedMs ?? 0
   const executionMs = Math.max(0, (r.ended ? Date.parse(r.ended) : now) - Date.parse(r.started))
   const actions = trace.filter((s) => s.kind === "action")
+  const httpErrors: Record<string, number> = {}
+  for (const s of trace)
+    if (s.kind === "check")
+      for (const [code, n] of Object.entries(s.httpErrors ?? {})) {
+        if (/^[45]\d\d$/.test(code)) httpErrors[code] = (httpErrors[code] ?? 0) + n
+      }
   const issues = trace.flatMap((s) => (s.problem ? [s.problem] : []))
   const unique = (rows: Row[]) => [...new Set(rows.map((r) => r.check + "/" + r.id))]
   const blocked = [...new Set(r.rows.flatMap((row) => row.blockedDetails ?? []))]
@@ -161,6 +168,7 @@ export function measures(r: Run, now = Date.now()) {
     unverified: unique(r.rows.filter((row) => row.status === "inconclusive")),
     blocked,
     issues: [...new Set(issues)],
+    ...(Object.keys(httpErrors).length ? { httpErrors } : {}),
     toolErrors: trace.filter((t) => t.kind === "tool" && !t.ok).length,
     actionErrors: actions.filter((t) => !t.ok).length,
     bottlenecks: trace

@@ -48,6 +48,7 @@ const planningInstructions = [
   "Never assume a particular widget exists.",
   "Treat conditional instructions like 'if challenged' or 'in case prompted' as steps, not mandatory checkpoints. Verify the requested outcome. Require a branch only if the user asks to test that branch specifically.",
   "Plan each checkpoint at its target screen before leaving that state.",
+  "For relative or restored prices, plan a baseline checkpoint with the amount and its currency together, then a later price comparison against that checkpoint. Use one checkpoint per price. Do not prescribe an exchange rate.",
   "Keep process requests like scripting, reporting or rechecking in steps, never checkpoints.",
   "Plan how the executor can explore unknown controls, batch repeatable steps, and recover when blocked.",
   "Do not prescribe invented selectors or assume site behavior.",

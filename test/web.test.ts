@@ -148,16 +148,17 @@ test("web journey from a description through save, progress, evidence, replay, a
   assert.equal(history()[0]?.verdict, "fail")
   await page.getByRole("button", { name: "1024 px", exact: true }).click()
   await page.evaluate(axe.source)
-  const violations = await page.evaluate(async () => {
-    const { violations } = await (window as any).axe.run(document, {
-      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+  const scan = () =>
+    page.evaluate(async () => {
+      const { violations } = await (window as any).axe.run(document, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      })
+      return violations.map((v: { id: string; nodes: { html: string }[] }) => ({
+        id: v.id,
+        nodes: v.nodes.map((n) => n.html),
+      }))
     })
-    return violations.map((v: { id: string; nodes: { html: string }[] }) => ({
-      id: v.id,
-      nodes: v.nodes.map((n) => n.html),
-    }))
-  })
-  assert.deepEqual(violations, [])
+  assert.deepEqual(await scan(), [])
   await page.getByRole("button", { name: /View screenshot for/ }).click()
   await modal.getByRole("img").waitFor()
   await page.keyboard.press("Escape")
@@ -189,6 +190,8 @@ test("web journey from a description through save, progress, evidence, replay, a
   await page.keyboard.press("Escape")
   await page.getByRole("link", { name: "Saved tests" }).click()
   const search = page.getByRole("searchbox", { name: "Search saved tests" })
+  await search.waitFor()
+  assert.deepEqual(await scan(), [])
   await search.fill("no-result-here")
   await page.getByText("No saved tests match these filters.").waitFor()
   await page.getByRole("button", { name: "Clear filters" }).click()

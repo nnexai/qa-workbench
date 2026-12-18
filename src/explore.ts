@@ -23,6 +23,33 @@ function bomb(args: string[], signal: AbortSignal) {
     )
   })
 }
+// A bounded trace can end with a time-limit marker instead of a snapshot.
+// Only that terminal marker is expected. Other reader errors invalidate the run.
+export function draftSamples(trace: string) {
+  const lines = trace.split(/\r?\n/).filter((line) => line.trim())
+  return lines.flatMap((line, index): { blank: boolean; disabled: boolean }[] => {
+    let entry
+    try {
+      entry = JSON.parse(line)
+    } catch {
+      throw new InputError("Bombadil returned an unreadable trace record.")
+    }
+    if (
+      index === lines.length - 1 &&
+      !entry?.metadata &&
+      entry?.error?.kind === "time_limit" &&
+      entry.action == null
+    )
+      return []
+    if (entry?.error || !Array.isArray(entry?.metadata?.snapshots))
+      throw new InputError("Bombadil returned an incomplete trace record.")
+    const draft = entry.metadata.snapshots.find((s: { name: string }) => s?.name === "draft")?.value
+    if (draft == null) return []
+    if (typeof draft.blank !== "boolean" || typeof draft.disabled !== "boolean")
+      throw new InputError("Bombadil returned an invalid draft observation.")
+    return [{ blank: draft.blank, disabled: draft.disabled }]
+  })
+}
 export async function explore(
   res: Resolved,
   runId: string,
@@ -53,13 +80,7 @@ export async function explore(
     signal,
   )
   const raw = await bomb(["trace", path, "--json"], signal)
-  const samples = raw.out
-    .trim()
-    .split("\n")
-    .map(
-      (line) => JSON.parse(line).metadata.snapshots.find((s: { name: string }) => s.name === "draft")?.value,
-    )
-    .filter(Boolean)
+  const samples = draftSamples(raw.out)
   const blanks = samples.filter((s) => s.blank === true)
   const observed = blanks.some((s) => s.disabled === false)
   if (!blanks.length || !samples.some((s) => s.blank === false))

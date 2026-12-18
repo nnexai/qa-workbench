@@ -10,6 +10,8 @@ import { init, config, getRun, moduleDir, root, runPath, saveConfig } from "../s
 import { start, cancel, replay, history, active } from "../src/run.ts"
 import { plan } from "../src/plan.ts"
 import { configSchema } from "../src/model.ts"
+import { draftSamples } from "../src/explore.ts"
+import { measures } from "../src/metrics.ts"
 import { report } from "../src/report.ts"
 import { writeFileSync } from "node:fs"
 init()
@@ -152,6 +154,8 @@ test("pasted URLs, named step recipes, restricted writes, and unreachable observ
   const unavailable = await remote(url + "/bad")
   assert.equal(unavailable.verdict, "fail")
   assert.match(unavailable.rows[0]!.actual, /HTTP 503/)
+  assert.equal(measures(unavailable).httpErrors?.["503"], 1)
+  assert(unavailable.events.some((e) => e.text.includes("HTTP error response (503)")))
   const downstream = await start(
     await plan({ target: url + "/bad", goal: "Layout", checks: ["layout"], widths: [600] }),
   ).done
@@ -189,6 +193,22 @@ test("pasted URLs, named step recipes, restricted writes, and unreachable observ
   assert.equal(writes, 0)
 })
 const supported = ["linux-x64", "linux-arm64", "darwin-arm64"].includes(process.platform + "-" + process.arch)
+test("a terminal Bombadil time limit preserves measurements without hiding trace errors", () => {
+  const row = (blank: boolean) =>
+    JSON.stringify({ metadata: { snapshots: [{ name: "draft", value: { blank, disabled: blank } }] } })
+  const end = JSON.stringify({ action: null, action_template_key: null, error: { kind: "time_limit" } })
+  const snapshots = [row(false), row(true)].join("\n")
+  assert.deepEqual(draftSamples(snapshots + "\n" + end + "\n"), [
+    { blank: false, disabled: false },
+    { blank: true, disabled: true },
+  ])
+  assert.deepEqual(draftSamples(end), [])
+  assert.throws(() => draftSamples(end + "\n" + snapshots), /incomplete/)
+  assert.throws(() => draftSamples(snapshots + "\n" + end.replace("time_limit", "interrupted")), /incomplete/)
+  assert.throws(() => draftSamples(snapshots + '\n{"metadata":'), /unreadable/)
+  assert.throws(() => draftSamples(row(true).replace('"disabled":true', '"disabled":0')), /invalid draft/)
+})
+
 test(
   "optional Bombadil trace proves the trigger was exercised",
   { skip: !supported || !existsSync(join(root, "node_modules/.bin/bombadil")) },

@@ -63,6 +63,18 @@ The host validates each command against [the action schema](../src/actions.ts). 
 
 For a dynamic list, target one visible row. Use `state="clock-time"` for a displayed H:MM or HH:MM and `state="has-text"` for nonblank text. Use an exact comparison when the requirement names a particular value. The `same-document` audit counts top-level document replacements since entry and ignores changes to the hash or in-page history. An ambiguous time target or truncated comparison can be retried on a narrower element before the runner records an outcome.
 
+To check a sale price, record a baseline and compare it with a later observation at the same width. Target one amount with its visible currency. Use a price reference from the current snapshot or a selector that identifies the product independently of its price.
+
+```python
+qa.checkpoint(id="regular", selector="#item-price", state="price", currency="EUR")
+qa.click(role="button", name="Apply discount")
+qa.checkpoint(id="sale", selector="#item-price", state="lower-price", against="regular")
+qa.click(role="button", name="Remove discount")
+qa.checkpoint(id="restored", selector="#item-price", state="same-price", against="regular")
+```
+
+`lower-price` and `higher-price` require a strict difference. `same-price` requires equality. A currency mismatch fails the check. The runner compares nonnegative amounts with up to two decimals exactly, including decimal commas and periods. A bare dollar sign does not establish a particular dollar currency. Ranges, ambiguous separators and multiple prices in one field prompt a narrower selection. Set `strictTarget=true` to require a readable amount in that field. A recording takes a new baseline on every execution and checks the local product heading when one is available.
+
 All roles can list, read and write a shared directory of small text files. The planner might save `matrix.json`. The executor can read that matrix and write a script. The reviewer can inspect `actions.json` and `checks.json` and run an independent analysis. These files reflect the current width. The full history across widths is kept in the run log. Managed evidence files are read-only to the roles.
 
 The executor also has a browser script tool. For example, an isolated Python script might perform this sequence when the plan has a `blank-save` criterion.
@@ -119,7 +131,7 @@ node src/cli.ts run --case pair-total --json
 node src/cli.ts compare RUN_ID SECOND_RUN_ID
 ```
 
-Promotion saves a browser recording for one width. The runner expands ephemeral references, keeps fixture keys and records control fingerprints. An unexpected target can stop playback before an action. A test failure can make a useful regression. Incomplete runs, one-run input, subjective observations, property exploration and unsafe-to-save actions may prevent recording. Only promote a flow you can repeat safely.
+Promotion saves a browser recording for one width. The runner saves a unique accessible role and name for a clicked reference when possible. It keeps fixture keys and records control fingerprints. It avoids embedding per-session UUIDs in generated selectors. An unexpected target can stop playback before an action. A test failure can make a useful regression. Incomplete runs, one-run input, subjective observations, property exploration and unsafe-to-save actions may prevent recording. Only promote a flow you can repeat safely.
 
 A repeat of the same requirement can use a previous result to identify earlier tool errors, blocked requests or missing evidence. Matching requires the same environment revision, goal, identity, fixture and widths. The worker must measure the current page again. The UI can show the previous outcome and changed checkpoints.
 
@@ -136,7 +148,7 @@ node src/cli.ts usage --days 30
 
 - **Events** emits JSON Lines. Follow a run in progress or read the saved ledger after completion. `run --jsonl` includes a terminal `result` or `error` record. Planning takes place before the run ID is allocated.
 - **Diagnose** separates browser failures from tool and provider problems. It shows what later succeeded, failed steps, unanswered questions, network restrictions, review requests, the slowest calls and the previous comparable result.
-- **Metrics** reports planning and execution time, steps, scripts, retries, model and tool time, token use, price coverage and provider latency. Without an ID it aggregates completed runs, including median and p95 durations, repeated problems and breakdowns by execution mode and runner version. Nested timings overlap. Avoid adding tool, role and action times together.
+- **Metrics** reports planning and execution time, steps, scripts, retries, model and tool time, token use, price coverage and provider latency. A run with HTTP errors also includes counts by response code under `httpErrors`. The timeline shows the same counts without request URLs. Without an ID it aggregates completed runs, including median and p95 durations, repeated problems and breakdowns by execution mode and runner version. Nested timings overlap. Avoid adding tool, role and action times together.
 - **Usage** reads the local ledger, including calls for abandoned previews and failed attempts. It groups by role and model. The **Models** screen shows the last 30 days. Open the usage summary under **Agent work** for a single run.
 
 Input, output, cache reads and cache writes are tracked separately. Reasoning tokens, when provided, are included in output. The total uses the provider message's total when available. `calls`, `metered` and `priced` show how complete the data is. Missing prices remain unavailable. A catalog estimate in USD can differ from an invoice or a subscription charge. A provider-supplied zero is recorded as zero. Check the pricing source before relying on a number.

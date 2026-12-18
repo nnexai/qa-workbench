@@ -1,5 +1,6 @@
 import type { Locator } from "playwright-core"
-import { clockTime, type Assertion, type Target } from "./actions.ts"
+import type { Prices } from "./prices.ts"
+import { clockTime, priceStates, type Assertion, type Target } from "./actions.ts"
 import type { Observation } from "./observation.ts"
 import { InputError, type Outcome } from "./model.ts"
 import { hits } from "./checks.ts"
@@ -31,8 +32,14 @@ export async function measure(
   o: Observation,
   fixture: Record<string, string>,
   clean: (s: string) => string,
+  prices: Prices,
 ): Promise<{ status: Outcome; actual: string }> {
   const state = s.state
+  const price = priceStates.some((v) => state === v)
+  if (!price && (s.against !== undefined || s.currency !== undefined))
+    throw new InputError("Only price measurements accept against or currency.")
+  if (price && (s.text !== undefined || s.from))
+    throw new InputError("Prices are measured live. Omit text and from.")
   const label = o.describe(s)
   const result = (ok: boolean, actual: string) => ({
     status: ok ? ("pass" as const) : ("fail" as const),
@@ -171,6 +178,13 @@ export async function measure(
   }
   if (["contains", "excludes"].includes(state) && !value().trim())
     throw new InputError("Use a nonempty comparison.")
+  if (price) {
+    const { display, item } = await o.priceField(el)
+    if ([s.selector, s.name, s.label].some((target) => target && display && target.includes(display)))
+      throw new InputError("Use the price ref or a stable locator independent of the amount.")
+    const { ok, detail } = prices.check(s, display)
+    return { status: ok ? "pass" : "fail", actual: clean((item || label) + " · " + detail) }
+  }
   const { text: observed, truncated } = await o.comparisonText(el)
   if (state === "clock-time" || state === "has-text") {
     if (s.text !== undefined || s.from)
