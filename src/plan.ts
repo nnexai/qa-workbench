@@ -8,6 +8,7 @@ import {
   httpUrl,
   profileSchema,
   requestSchema,
+  visibleRole,
   type Check,
   type Config,
   type Environment,
@@ -128,7 +129,24 @@ function fromRecipe(id: string, r: Recipe): Check {
     id,
     title: r.title,
     effect: r.effect,
-    instructions: r.instructions,
+    instructions: r.instructions.length
+      ? r.instructions
+      : (r.steps ?? []).map((step) => {
+          switch (step.op) {
+            case "expect":
+              return step.title
+            case "audit":
+              return step.title
+            case "click":
+              return "Activate the configured control."
+            case "press":
+              return `Press ${step.key}.`
+            case "wait":
+              return "Wait for the next control to appear."
+            case "fill":
+              return "Enter the configured fixture value."
+          }
+        }),
     required: r.required ?? r.steps!.flatMap((step) => ("id" in step ? [step.id] : [])),
   }
 }
@@ -164,6 +182,7 @@ export function resolve(target: string, cfg = config()): Resolved {
     fixtures: Object.keys(profile.fixtures),
     accounts: Object.keys(profile.accounts),
     defaultFixture: profile.fixture,
+    journeys: recipes.map((c) => c.id),
     checks: [...recipes, ...(builtin ? sampleChecks : []), ...standard],
     screenshots: profile.screenshots,
     allowModels: profile.allowModels,
@@ -205,13 +224,46 @@ function normalize(s: string) {
     " " +
     s
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
       .trim() +
     " "
   )
 }
+// A quoted UI label must never become an action keyword. Accept only complete visibility requests.
+function visibleAssertions(goal: string): Request["assertions"] {
+  const assertions: NonNullable<Request["assertions"]> = []
+  let remainder = goal.trim()
+  const clause =
+    /^(?:(?:check(?: for)?|verify|find|expect|there is)\s+)?(?:(?:a|an|the)\s+)?(?:visible\s+)?(text|shows?|contains?|button|heading|link|textbox|checkbox|combobox|tab)\s+(?:(?:named|called)\s+)?(?:"([^"\n]+)"|“([^”\n]+)”|'([^'\n]+)')/i
+  while (remainder) {
+    const m = remainder.match(clause)
+    if (!m) return
+    const name = (m[2] || m[3] || m[4])!.trim()
+    const role = visibleRole.safeParse(m[1]!.toLowerCase())
+    if (!name || name.length > 200 || assertions.length >= 10)
+      throw new InputError("Use up to ten quoted labels of 1–200 characters each.")
+    if (role.success)
+      assertions.push({ title: `Visible ${role.data} named “${name}”`, role: role.data, name })
+    else assertions.push({ title: `Visible text “${name}”`, selector: "body", text: name })
+    remainder = remainder.slice(m[0].length).trim()
+    if (!remainder || remainder === ".") return assertions
+    const separator = remainder.match(/^(?:,\s*(?:and\s+)?|and\s+)/i)
+    if (!separator) return
+    remainder = remainder.slice(separator[0].length).trim()
+  }
+}
 function infer(req: Request, res: Resolved) {
+  if (/["“”]|(?:^|\s)'[^']+'/u.test(req.goal)) return []
   const words = normalize(req.goal)
+  const comparable = (s: string) =>
+    normalize(s)
+      .trim()
+      .replace(/^(?:check|verify|test) /, "")
+  const exact = res.env.checks.filter(
+    (c) =>
+      res.env.journeys.includes(c.id) && comparable(c.title) && comparable(c.title) === comparable(req.goal),
+  )
+  if (exact.length === 1) return [exact[0]!.id]
   const all = /^(?:full |deep |quick )?(?:page )?(?:scan|audit|check|test|checks|smoke test)$/.test(
     words.trim(),
   )
@@ -227,14 +279,18 @@ function infer(req: Request, res: Resolved) {
     ]
   return res.env.checks
     .filter((c) =>
-      [c.id, ...(res.profile.recipes[c.id]?.keywords ?? keywords[c.id] ?? [])].some((term) =>
-        words.includes(normalize(term)),
+      [c.id, ...(res.profile.recipes[c.id]?.keywords ?? keywords[c.id] ?? [])].some(
+        (term) => !!normalize(term).trim() && words.includes(normalize(term)),
       ),
     )
     .map((c) => c.id)
 }
 export async function plan(input: unknown, cfg: Config = config(), signal?: AbortSignal): Promise<Plan> {
   const req = parse(input)
+  if (!req.checks && !req.assertions?.length) {
+    const inferred = visibleAssertions(req.goal)
+    if (inferred) req.assertions = inferred
+  }
   const res = resolve(req.target, cfg)
   const { profile, env } = res
   const warnings: string[] = []
@@ -297,6 +353,10 @@ export async function plan(input: unknown, cfg: Config = config(), signal?: Abor
         throw new InputError(`The chosen fixture needs a value for “${step.from}”.`)
     }
   const widths = req.widths ?? (recipes.length === 1 ? recipes[0]?.widths : undefined) ?? env.widths
+  if (req.account && !profile.accountReady && effect !== "inspect")
+    throw new InputError(
+      "Set accountReady on this environment to verify the selected login before interacting.",
+    )
   if (effect === "commit") {
     if (profile.commitOrigins?.length)
       warnings.push(

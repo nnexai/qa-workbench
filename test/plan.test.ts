@@ -78,6 +78,45 @@ test("environment aliases, URLs and structured requests use the same check contr
   assert.equal((await plan(frozen(formal))).checks.length, 1)
 })
 
+test("quoted labels and phrases are observations and never select a submitting journey", async () => {
+  const p = await plan('test preview for heading "Editor" and button "Publish", text “Draft validation”')
+  assert.equal(p.effect, "inspect")
+  assert.equal(p.request.assertions?.length, 3)
+  assert.deepEqual(
+    p.checks.map((c) => c.id),
+    ["assertions"],
+  )
+  assert.deepEqual((await plan(frozen(p))).request.assertions, p.request.assertions)
+  const quoted = await plan("test preview for button named 'Publish'")
+  assert.equal(quoted.effect, "inspect")
+  assert.equal(quoted.coverageGaps.length, 0)
+  const ambiguous = await plan('test preview for button "Publish" then submit')
+  assert.equal(ambiguous.effect, "inspect")
+  assert(ambiguous.coverageGaps.length)
+  assert.equal((await plan("test preview for draft validation")).effect, "interact")
+  await assert.rejects(
+    plan({
+      target: "preview",
+      goal: "Invalid",
+      assertions: [{ title: "Bad role", role: "script", name: "bad" }],
+    }),
+  )
+})
+test("configured journeys match full titles and non-English keywords without matching punctuation", async () => {
+  const c = structuredClone(cfg)
+  c.environments.preview!.recipes.edit!.title = "Check keyboard behavior in the list"
+  c.environments.preview!.recipes.edit!.keywords = ["表單", "écriture", "!!!"]
+  for (const term of ["表單", "Écriture", "keyboard behavior in the list"]) {
+    const p = await plan("test preview for " + term, c)
+    assert.deepEqual(
+      p.checks.map((c) => c.id),
+      ["edit"],
+    )
+    assert(p.checks[0]!.instructions.length)
+  }
+  assert((await plan("test preview for draft", c)).coverageGaps.length)
+})
+
 test("unknown scope is a coverage gap even if fallback diagnostics pass", async () => {
   const p = await plan("test preview for invalidated memberships")
   assert(p.coverageGaps.length > 0)
@@ -137,6 +176,8 @@ test("an account is local, scoped to a profile and disables screenshots", async 
   assert.equal(p.account, "reader")
   assert.equal(p.screenshots, false)
   assert(!JSON.stringify(p).includes("reader.json"))
+  await assert.rejects(plan({ ...req, checks: ["edit"] }), /accountReady/)
+  await assert.rejects(plan({ ...req, checks: ["submit"] }), /accountReady/)
   await assert.rejects(plan({ ...req, target: address }), /account/)
 })
 test("a submitting recipe cannot fan out, silently run or inherit approval", async () => {

@@ -49,6 +49,22 @@ test("offline editor distinguishes broken and corrected behavior at both widths"
   }
   assert.equal(history().length, 2)
 })
+test("a description checks accessible names and rendered text without activating controls", async () => {
+  const p = await plan({
+    target: "sample",
+    goal: 'heading "New entry", button "Save", textbox "Title", text "Ready to save" and button "Done"',
+    widths: [320],
+  })
+  assert.equal(p.effect, "inspect")
+  const r = await start(p).done
+  assert.deepEqual(
+    r.rows.map((o) => o.status),
+    ["pass", "pass", "pass", "pass", "fail"],
+  )
+  assert.equal(r.coverage.reached, 5)
+  assert.equal(r.rows.at(-1)?.actual, "No visible match.")
+})
+
 test("navigation failures and interrupted runs never pass", async () => {
   const p = await plan("test sample for keyboard")
   const task = start(p)

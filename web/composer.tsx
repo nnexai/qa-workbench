@@ -271,7 +271,7 @@ export function Composer({
                   />
                 </label>
                 <div class="helper">
-                  Paste a URL or start with an environment. Add the behavior you want to check.
+                  Paste a URL or start with an environment. Try <code>test sample for button "Save"</code>.
                 </div>
                 <div class="row wrap targets">
                   {data.environments.map((t) => (
@@ -288,32 +288,30 @@ export function Composer({
                     </button>
                   ))}
                 </div>
-                {env &&
-                  !env.builtin &&
-                  env.checks.some((c) => c.instructions.length > 1 || c.effect !== "inspect") && (
-                    <div class="recipes">
-                      <small>Configured journeys</small>
-                      {env.checks
-                        .filter((c) => c.instructions.length > 1 || c.effect !== "inspect")
-                        .map((c) => (
-                          <button
-                            class="recipe"
-                            key={c.id}
-                            onClick={() => {
-                              setText(`test ${env.name} for ${c.title}`)
-                              setIds([c.id])
-                              setWidths("")
-                            }}
-                          >
-                            <span>{c.title}</span>
-                            <small>
-                              {c.effect === "commit" ? "Submits once" : "Select"}{" "}
-                              <Icon name="right" size={14} />
-                            </small>
-                          </button>
-                        ))}
-                    </div>
-                  )}
+                {env && !env.builtin && env.journeys.length > 0 && (
+                  <div class="recipes">
+                    <small>Configured journeys</small>
+                    {env.checks
+                      .filter((c) => env.journeys.includes(c.id))
+                      .map((c) => (
+                        <button
+                          class="recipe"
+                          key={c.id}
+                          onClick={() => {
+                            setText(`test ${env.name} for ${c.title}`)
+                            setIds([c.id])
+                            setWidths("")
+                          }}
+                        >
+                          <span>{c.title}</span>
+                          <small>
+                            {c.effect === "commit" ? "Submits once" : "Select"}{" "}
+                            <Icon name="right" size={14} />
+                          </small>
+                        </button>
+                      ))}
+                  </div>
+                )}
                 {ids.length > 0 && (
                   <div class="row wrap">
                     <span class="minor">Explicit checks · {ids.join(", ")}</span>

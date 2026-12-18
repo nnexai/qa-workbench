@@ -144,6 +144,7 @@ export const configSchema = z.strictObject({
 })
 export type Config = z.infer<typeof configSchema>
 
+export const visibleRole = z.enum(["button", "heading", "link", "textbox", "checkbox", "combobox", "tab"])
 export const requestSchema = z.strictObject({
   target: z.union([key, httpUrl]),
   goal: z.string().trim().min(1).max(1500),
@@ -153,7 +154,12 @@ export const requestSchema = z.strictObject({
   fixture: key.optional(),
   usePi: z.boolean().default(false),
   assertions: z
-    .array(z.strictObject({ title: label, selector, text: z.string().min(1).max(400).optional() }))
+    .array(
+      z.union([
+        z.strictObject({ title: label, selector, text: z.string().min(1).max(400).optional() }),
+        z.strictObject({ title: label, role: visibleRole, name: z.string().trim().min(1).max(200) }),
+      ]),
+    )
     .max(10)
     .optional(),
 })
@@ -178,6 +184,7 @@ export type Environment = {
   widths: number[]
   fixtures: string[]
   accounts: string[]
+  journeys: string[]
   checks: Check[]
   screenshots: boolean
   allowModels: boolean

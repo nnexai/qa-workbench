@@ -24,6 +24,8 @@ If browser discovery fails, set `CHROME` to the executable path and run `npm run
 
 **Save as test** freezes the selected checks, inputs by alias and viewport widths. Replays use the recorded plan without calling a model. When the environment or recipe has changed, the CLI stops and the web app presents the revised plan for review. A submitting journey always requires a separate, one-run opt-in.
 
+For a quick read-only assertion, try `test sample for heading "New entry" and button "Save"`. Quoted labels check for visible controls by accessible name. The runner does not activate them. Use `text "Ready to save"` to check a visible phrase. These checks also work on pasted URLs.
+
 ## Headless use
 
 ```sh

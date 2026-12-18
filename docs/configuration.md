@@ -4,6 +4,12 @@ Start with **Environments → Add environment**. Choose a URL you are authorized
 
 A bare URL always uses the anonymous inspection policy, even if it matches a configured environment. Select the alias to use the environment's permissions and fixtures. Use ordinary URLs without secrets, personal identifiers or signed parameters. Local reports retain the request.
 
+## Checking visible content from a description
+
+Use one or more quoted expectations, separated by commas or `and`. For example, `test sample for heading "New entry", textbox "Title" and button "Save"` checks three elements at each configured width. Supported roles are `button`, `heading`, `link`, `textbox`, `checkbox`, `combobox` and `tab`. Labels match accessible names exactly. Use `text "Ready to save"` for case-sensitive text on the rendered page.
+
+Each assertion waits up to 2.5 seconds after the page readiness check. Configure a ready selector for slow applications. A quoted label is treated as data. For a sequence of actions use a journey. An unsupported quoted request falls back to diagnostics with a coverage gap when using local matching.
+
 ## A formal request
 
 ```json
@@ -13,7 +19,8 @@ A bare URL always uses the anonymous inspection policy, even if it matches a con
   "widths": [390, 1280],
   "checks": ["layout", "accessibility"],
   "assertions": [
-    { "title": "The editor is present", "selector": "main h1", "text": "Editor" }
+    { "title": "The editor is present", "selector": "main h1", "text": "Editor" },
+    { "title": "Save is named", "role": "button", "name": "Save" }
   ]
 }
 ```
@@ -28,7 +35,7 @@ From **Add data**, register a fixture called `draft` with a few string values.
 { "title": "Field notes" }
 ```
 
-Create a journey named `edit-title`. Adapt selectors and expectations to your test application. This example checks the initial disabled control, fills a title, moves focus and checks the resulting value and action. The configured title is compared in memory.
+Create a journey named `edit-title`. The optional `instructions` array supplies plain-language reproduction steps for reports and external agents. Adapt selectors and expectations to your test application. This example checks the initial disabled control, fills a title, moves focus and checks the resulting value and action. The configured title is compared in memory.
 
 ```json
 {
@@ -64,7 +71,7 @@ node src/cli.ts run "test staging for title validation" --account reader
 
 The login helper saves target-origin web storage and cookies applicable to the target host. It discards the temporary browser and omits unrelated identity-provider origins. Refresh an existing alias with `--replace`. Do not put credentials in the command line. The helper does not persist session storage or support every sign-in mechanism.
 
-Alternatively, place a Playwright storage state file in `accounts/` next to `workspace.json` and register its filename in the UI. Protect the file as a credential. Use `accountReady` on the environment to check that the authenticated page really appeared. A missing marker prevents a pass. Automatic screenshots are off for authenticated runs.
+Alternatively, place a Playwright storage state file in `accounts/` next to `workspace.json` and register its filename in the UI. Protect the file as a credential. Use `accountReady` on the environment to check that the authenticated page really appeared. For an account inspection a missing marker leaves a coverage gap. Interacting and submitting require a signed-in marker before execution. Automatic screenshots are off for authenticated runs.
 
 ## Permissions
 

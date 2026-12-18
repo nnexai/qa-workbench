@@ -1,4 +1,5 @@
 import axe from "axe-core"
+import { setTimeout as delay } from "node:timers/promises"
 import { type Page, type Locator } from "playwright-core"
 import { settle, type Traffic } from "./browser.ts"
 import { InputError, type Finding, type Outcome, type Plan, type Step } from "./model.ts"
@@ -310,15 +311,30 @@ export async function runBuiltin(kit: Kit, id: string, title: string, plan: Plan
   } else if (id === "assertions") {
     for (const [i, a] of (plan.request.assertions ?? []).entries()) {
       step(a.title)
-      const el = page.locator(a.selector).first()
-      const visible = await el.isVisible()
-      const pass = visible && (!a.text || (await el.innerText()).includes(a.text))
+      const candidates =
+        "role" in a ? page.getByRole(a.role, { name: a.name, exact: true }) : page.locator(a.selector)
+      const el = candidates.filter({ visible: true }).first()
+      const expectedText = "text" in a ? a.text : undefined
+      const end = Date.now() + 2500
+      let visible = false
+      let pass = false
+      do {
+        visible = await el.isVisible()
+        pass = visible && (!expectedText || (await el.innerText({ timeout: 1000 })).includes(expectedText))
+        if (pass || Date.now() >= end) break
+        await delay(100)
+      } while (true)
       const status: Outcome = pass ? "pass" : "fail"
       record({
         id: "assert-" + (i + 1),
         title: a.title,
         status,
-        expected: a.text ? "Visible element with the specified text." : "Visible element.",
+        expected:
+          "role" in a
+            ? `Visible ${a.role} with accessible name “${a.name}”.`
+            : expectedText
+              ? "Visible element with the specified text."
+              : "Visible element.",
         actual: pass ? "Condition met." : visible ? "The requested text was missing." : "No visible match.",
         evidence: await capture(),
       })
