@@ -104,14 +104,52 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
     }
   }
   if (id === "layout") {
-    const { viewport, content } = await page.evaluate(() => ({
-      viewport: document.documentElement.clientWidth,
-      content: document.documentElement.scrollWidth,
-    }))
+    const { viewport, content, scrollbars } = await page.evaluate(() => {
+      // A one-pixel underline outside a tab bar can create a complete vertical
+      // scrollbar even when the page itself fits. Measure the scroll ranges,
+      // which are observable with both overlay and classic scrollbars.
+      const scrollbars: string[] = []
+      const modal = document.querySelector("dialog[open],[role=dialog][aria-modal=true]")
+      const candidates = (modal ?? document).querySelectorAll(
+        "nav, [role=navigation], [role=group], [role=toolbar], [role=tablist], :has(> button + button)",
+      )
+      for (const el of Array.from(candidates).slice(0, 200)) {
+        if (!el.clientHeight || el.clientHeight > 120 || !el.clientWidth || el.closest("[hidden],[inert]"))
+          continue
+        const style = getComputedStyle(el)
+        if (style.visibility !== "visible" || style.opacity === "0" || style.scrollbarWidth === "none")
+          continue
+        const near = (px: number, mode: string) => px > 0 && px <= 3 && (mode === "auto" || mode === "scroll")
+        const x = el.scrollWidth - el.clientWidth,
+          y = el.scrollHeight - el.clientHeight
+        const ranges = []
+        if (near(x, style.overflowX)) ranges.push(x + " px horizontal")
+        if (near(y, style.overflowY)) ranges.push(y + " px vertical")
+        if (!ranges.length) continue
+        const box = el.getBoundingClientRect()
+        const role = el.getAttribute("role") ?? ""
+        const kind = ["tablist", "toolbar", "group", "navigation"].includes(role) ? role : "control strip"
+        scrollbars.push(
+          `${kind} at (${Math.round(box.left + scrollX)}, ${Math.round(box.top + scrollY)}) · ${ranges.join(", ")} scroll range`,
+        )
+        if (scrollbars.length >= 5) break
+      }
+      return {
+        viewport: document.documentElement.clientWidth,
+        content: document.documentElement.scrollWidth,
+        scrollbars,
+      }
+    })
     return {
-      status: content > viewport + 1 ? "review" : "pass",
-      expected: "The document fits within the viewport.",
-      actual: `${content} px of content in a ${viewport} px viewport.${content > viewport ? ` Overflow of ${content - viewport} px.` : ""}`,
+      status: content > viewport + 1 || scrollbars.length ? "review" : "pass",
+      expected: "The document fits the viewport and compact controls have no stray scrollbars.",
+      actual: [
+        `${content} px of content in a ${viewport} px viewport.${content > viewport ? ` Overflow of ${content - viewport} px.` : ""}`,
+        ...scrollbars,
+      ].join(" "),
+      advice: scrollbars.length
+        ? "Check these controls with scrollbars set to always show. A border or active indicator may extend beyond the container."
+        : undefined,
     }
   }
   if (id === "hit-test") {

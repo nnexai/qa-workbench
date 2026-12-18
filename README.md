@@ -63,7 +63,7 @@ node src/cli.ts usage --days 30
 
 | Action | What runs again |
 | --- | --- |
-| **Run again** or `replay RUN_ID` | The original plan. Autonomous tests keep their model configuration and prepared inputs. |
+| **Run again** or `replay RUN_ID` | The original plan and model settings. Eligible guest tests try recorded steps first, measure the page again and send the new evidence for review. Use `--fresh` to start with the executor. |
 | **Save as test** or `run … --save NAME` | A named plan with checks, fixture aliases and viewport widths. An agent plan uses the configured models for execution. |
 | **Save as regression** or `promote RUN_ID NAME --widths 390` | A completed, replayable sequence of browser actions and assertions from one width. No model is called when it runs. |
 

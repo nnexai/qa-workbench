@@ -324,10 +324,11 @@ export async function serve(port: number) {
       return json(res, { token, plan: p })
     }
     if (path === "/api/start" || path === "/api/save") {
-      const { token, allowCommit, name, overwrite } = z
+      const { token, allowCommit, name, overwrite, fresh } = z
         .strictObject({
           token: z.string().uuid(),
           allowCommit: z.boolean().optional(),
+          fresh: z.boolean().optional(),
           name: key.optional(),
           overwrite: z.boolean().optional(),
         })
@@ -344,7 +345,14 @@ export async function serve(port: number) {
           saveCase(name, frozen(preview.plan), preview.plan.revision, preparedFiles(preview.plan)),
         )
       }
-      current = start(preview.plan, { allowCommit, previous: preview.previous })
+      const plannedRetest = preview.plan.retestFrom
+      if (fresh) delete preview.plan.retestFrom
+      try {
+        current = start(preview.plan, { allowCommit, previous: preview.previous })
+      } catch (error) {
+        if (plannedRetest) preview.plan.retestFrom = plannedRetest
+        throw error
+      }
       const task = current
       previews.delete(token)
       void task.done

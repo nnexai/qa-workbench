@@ -27,7 +27,7 @@ const help = `QA Workbench
   qa run --file examples/test.json
   qa run --case title                Execute a saved test
   qa run ENV --requirement FILE --agent   Test a requirement from local text or Markdown
-  qa replay ID                       Rerun a plan with its original execution mode
+  qa replay ID [--fresh]             Remeasure a plan, reusing eligible browser steps before review
   qa promote ID NAME [--widths N]    Save the measured actions as a model-free regression
   qa scratch ID [FILENAME]           List or read local files shared between roles
   qa allow-origin ID ORIGIN           Approve an exact pending HTTPS host for one run
@@ -59,6 +59,7 @@ const help = `QA Workbench
   --account NAME          Use the saved account state for this environment
   --agent, --pi           Plan and execute with configured models
   --no-agent              Use local checks only
+  --fresh                 Start replay with the executor, skipping the earlier action sequence
   --no-scripts            Disable analysis and browser scripts
   --no-survey             Plan without inspecting the entry page first
   --steps N               Browser step limit per width (default 200)
@@ -74,6 +75,7 @@ async function cli() {
     options: {
       json: { type: "boolean" },
       jsonl: { type: "boolean" },
+      fresh: { type: "boolean" },
       schema: { type: "boolean" },
       out: { type: "string" },
       "include-images": { type: "boolean" },
@@ -105,6 +107,7 @@ async function cli() {
     },
   })
   const [cmd, ...args] = pos
+  if (v.fresh && cmd !== "replay") throw new InputError("Use --fresh with replay.")
   if (v.jsonl && (v.json || !["run", "test", "replay"].includes(cmd ?? "")))
     throw new InputError("Use --jsonl with run, test or replay, on its own.")
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2))
@@ -312,7 +315,7 @@ async function cli() {
     process.exitCode = ok ? 0 : 2
     return
   }
-  if (cmd === "replay") return execute(replay(args[0] || ""), args[0])
+  if (cmd === "replay") return execute(replay(args[0] || "", v.fresh), args[0])
   if (!["run", "plan", "test"].includes(cmd)) throw new InputError(help)
   if ([!!v.file, !!v.case, !!args.length].filter(Boolean).length !== 1)
     throw new InputError("Provide one request, --file or --case.")

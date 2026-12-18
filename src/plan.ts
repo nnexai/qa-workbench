@@ -74,8 +74,8 @@ const standard = [
   ),
   base(
     "layout",
-    "Horizontal overflow",
-    "Compare document width with the viewport after fonts and layout settle.",
+    "Layout and overflow",
+    "Check the document width and look for stray scrollbars in compact groups of controls.",
   ),
   base(
     "accessibility",
@@ -133,7 +133,18 @@ const sampleChecks: Check[] = [
 const keywords: Record<string, string[]> = {
   render: ["render", "load", "smoke", "readiness", "opens", "loads"],
   accessibility: ["accessibility", "accessible", "axe", "a11y", "wcag", "labels"],
-  layout: ["layout", "responsive", "overflow", "narrow", "desktop", "mobile", "small screen", "width"],
+  layout: [
+    "layout",
+    "responsive",
+    "overflow",
+    "scrollbar",
+    "scrollbars",
+    "narrow",
+    "desktop",
+    "mobile",
+    "small screen",
+    "width",
+  ],
   "hit-test": [
     "hit test",
     "hit-test",

@@ -12,6 +12,7 @@ import { plan } from "../src/plan.ts"
 import { start, replay, promote, history } from "../src/run.ts"
 import { readScratch, preparedFiles } from "../src/scratch.ts"
 import { measures, compare } from "../src/metrics.ts"
+import { reusableSteps } from "../src/insights.ts"
 import { localUsage } from "../src/meter.ts"
 import { launch } from "../src/browser.ts"
 import { serve } from "../src/server.ts"
@@ -238,7 +239,23 @@ test(
     await page.getByText(/Last 30 days/).click()
     await page.getByText("11 of 11 calls reported tokens.", { exact: false }).waitFor()
     await page.goto(ui.url + "/#runs/" + r.id)
-    await button("Agent work").click()
+    const strip = page.getByRole("group", { name: "Report sections" })
+    for (const width of [320, 390, 801, 1250]) {
+      await page.setViewportSize({ width, height: 820 })
+      for (const tab of ["Checks", "Timeline", "Plan", "Agent work"]) {
+        await button(tab).click()
+        const fits = await strip.evaluate(
+          (el) =>
+            el.scrollWidth === el.clientWidth &&
+            el.scrollHeight === el.clientHeight &&
+            new Set(Array.from(el.children, (c) => c.getBoundingClientRect().top)).size === 1,
+        )
+        assert(fits, tab + " should fit on one row without scrollbars at " + width)
+      }
+    }
+    await button("Checks").click()
+    await page.getByTitle("View model usage").click()
+    await page.locator(".usage-details[open]").waitFor()
     await page.getByText("Reviewer · note", { exact: true }).click()
     await page.locator(".agent-note p").filter({ hasText: "Verified the correction" }).waitFor()
     await button("cases.json").click()
@@ -330,5 +347,75 @@ test(
     await button("Plan and run").click()
     await page.getByText(/Choose fresh one-run data or/).waitFor()
     assert.equal(calls.length, 16)
+    await page.keyboard.press("Escape")
+
+    // A reviewed retest is a fresh measurement of the same guest flow. Only
+    // review and reporting need model turns when all action guards match.
+    assert.equal(replay(r.id).retestFrom, r.id)
+    assert.equal(replay(r.id, true).retestFrom, undefined)
+    assert(!reusableSteps(r, r.plan, ["/drafts/"]))
+    assert(!reusableSteps(r, { ...r.plan, account: "signed-in" }))
+    assert(!reusableSteps(r, { ...r.plan, goal: "Another requirement" }))
+    assert(!reusableSteps(r, { ...r.plan, models: { executor: r.plan.models.executor! } }))
+    assert(!reusableSteps({ ...r, verdict: "cancelled" }, r.plan))
+    const reviewed = () => {
+      routes.reviewer!.push(["qa_finish", { text: "Rechecked Save.", followUp: [], gaps: [] }])
+      routes.reporter!.push(["qa_finish", { text: "Blank title still failed." }])
+    }
+    reviewed()
+    await page.goto(ui.url + "/#runs/" + r.id)
+    await button("Run again").click()
+    const reuse = page.getByLabel("Use the previous browser steps first")
+    assert(await reuse.isChecked())
+    await reuse.uncheck()
+    await page.getByText("Let the executor choose fresh actions for this plan.").waitFor()
+    await reuse.check()
+    await button("Run test").click()
+    await page.waitForFunction((old) => location.hash !== "#runs/" + old, r.id)
+    await button("Run again").waitFor({ timeout: 30000 })
+    const retest = getRun(history()[0]!.id)
+    assert.equal(retest.verdict, "fail")
+    assert.equal(retest.previous, r.id)
+    assert.equal(retest.baseline, r.id)
+    await page.locator(".comparison summary").click()
+    await page.getByText(/1,278 fewer tokens/).waitFor()
+    assert.deepEqual(retest.coverage, r.coverage)
+    assert.deepEqual(compare(r, retest).changes, [])
+    assert.deepEqual(measures(retest).reusedWidths, [320])
+    assert.equal(measures(retest).usage.calls, 2)
+    assert.deepEqual(
+      calls.slice(16).map((call) => JSON.parse(call).model),
+      ["reviewer", "reporter"],
+    )
+    assert(!retest.trace?.some((s) => s.kind === "role" && s.role === "executor"))
+    assert(readScratch(retest.id, "history.json").includes("invalid_reply"))
+
+    // Simulate a changed control after the blank checkpoint. Resume in the
+    // live browser, preserving earlier evidence instead of refilling the form.
+    const changed = getRun(r.id)
+    changed.recordings![320]!.anchors![3] = "0".repeat(24)
+    write(join(runPath(r.id), "run.json"), changed)
+    routes.executor!.push(
+      [
+        "qa_batch",
+        {
+          actions: [
+            { op: "fill", label: "Title", from: "title" },
+            { op: "checkpoint", id: "recovery", role: "button", name: "Save", state: "enabled" },
+          ],
+        },
+      ],
+      ["qa_finish", { summary: "Finished after checking a changed control.", gaps: [] }],
+    )
+    reviewed()
+    const adapted = await start(replay(r.id), { previous: r.id }).done
+    assert.deepEqual(adapted.coverage, r.coverage)
+    assert.deepEqual(compare(r, adapted).changes, [])
+    assert.equal(adapted.rows.filter((row) => row.id === "blank").length, 1)
+    assert(adapted.activity?.some((a) => a.tool === "resume"))
+    assert.equal(measures(adapted).actionErrors, 1)
+    assert.deepEqual(measures(adapted).reusedWidths, [])
+    assert.equal(measures(adapted).usage.calls, 4)
+    assert(calls[18]?.includes("recorded control changed"))
   },
 )

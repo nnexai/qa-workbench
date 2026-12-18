@@ -2,11 +2,20 @@ import type { Coverage, Listing, Outcome, Row, Run, Verdict } from "./model.ts"
 
 export function followUps(r: Pick<Run, "plan" | "activity">) {
   const planned = new Set(r.plan.agent?.checkpoints.map((c) => c.id))
-  return (r.activity ?? []).flatMap((a) =>
-    a.tool === "follow_up" && a.width && a.checkpoint && !planned.has(a.checkpoint.id)
-      ? [{ width: a.width, checkpoint: a.checkpoint }]
-      : [],
-  )
+  const seen = new Set<string>()
+  return (r.activity ?? []).flatMap((a) => {
+    if (
+      !["follow_up", "carried_check"].includes(a.tool) ||
+      !a.width ||
+      !a.checkpoint ||
+      planned.has(a.checkpoint.id)
+    )
+      return []
+    const key = a.width + "/" + a.checkpoint.id
+    if (seen.has(key)) return []
+    seen.add(key)
+    return [{ width: a.width, checkpoint: a.checkpoint }]
+  })
 }
 export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
   const expected = r.plan.checks.flatMap((c) =>

@@ -5,8 +5,12 @@ import type { Role, Run } from "../src/model.ts"
 import { api, Icon, message, Modal, Notice, type Refresh } from "./ui.tsx"
 
 const number = (n: number) => n.toLocaleString("en-US")
+export function count(n: number, label: string, plural = label + "s") {
+  return number(n) + " " + (n === 1 ? label : plural)
+}
 const seconds = (ms: number) => (ms / 1000).toFixed(1) + "s"
 export function usageLabel(u: ReturnType<typeof usageTotals>) {
+  if (!u.calls) return "No model calls"
   const known = u.metered > 0
   const cost =
     u.usd === undefined
@@ -16,7 +20,7 @@ export function usageLabel(u: ReturnType<typeof usageTotals>) {
         "$" +
         u.usd.toFixed(u.usd < 0.01 ? 4 : 3)
   return (
-    (known ? number(u.total) + " tokens" + (u.metered < u.calls ? " (partial)" : "") : "Tokens unavailable") +
+    (known ? count(u.total, "token") + (u.metered < u.calls ? " (partial)" : "") : "Tokens unavailable") +
     " · " +
     cost
   )
@@ -50,7 +54,7 @@ export function RecentUsage() {
         {data.models.map(({ model, usage }) => (
           <div key={model}>
             <b>{model || "Unknown model"}</b>
-            <span>{usage.calls} calls</span>
+            <span>{count(usage.calls, "call")}</span>
             <span>{usageLabel(usage)}</span>
           </div>
         ))}
@@ -69,11 +73,12 @@ export function UsageDetails({ run }: { run: Run }) {
   return (
     <details class="agent-note usage-details">
       <summary>
-        {usageLabel(usage)} · {usage.calls} model calls
+        {usageLabel(usage)} · {count(usage.calls, "model call")}
       </summary>
       <p>
-        Planning {seconds(stats.planningMs)} · Execution {seconds(stats.executionMs)} · {stats.actions}{" "}
-        browser steps · {stats.retries} retries · {stats.followUps} review requests
+        Planning {seconds(stats.planningMs)} · Execution {seconds(stats.executionMs)} ·{" "}
+        {count(stats.actions, "browser step")} · {count(stats.retries, "retry", "retries")} ·{" "}
+        {count(stats.followUps, "review request")}
       </p>
       <p>
         {usage.metered ? (
@@ -91,7 +96,7 @@ export function UsageDetails({ run }: { run: Run }) {
           <div key={item.role}>
             <b>{label(item.role)}</b>
             <span>
-              {seconds(item.elapsedMs)} · {item.usage.calls} calls
+              {seconds(item.elapsedMs)} · {count(item.usage.calls, "call")}
             </span>
             <span>{usageLabel(item.usage)}</span>
           </div>
@@ -146,6 +151,8 @@ export function AgentWork({ run }: { run: Run }) {
           .map((role) => {
             const events = activity.filter((a) => a.role === role)
             const model = run.plan.models[role]!
+            const calls = run.trace?.filter((s) => s.kind === "model" && s.role === role).length
+            const reused = run.ended && calls === 0 && events.some((e) => e.tool === "reuse")
             return (
               <button
                 key={role}
@@ -155,10 +162,22 @@ export function AgentWork({ run }: { run: Run }) {
               >
                 <b>{label(role)}</b>
                 <small>
-                  {events.length ? events.length + " events" : run.ended ? "No actions" : "Waiting"}
+                  {events.length ? count(events.length, "event") : run.ended ? "No actions" : "Waiting"}
                 </small>
-                <span title={model.model}>{model.model.split("/").at(-1)}</span>
-                <small>{model.thinking} thinking</small>
+                {reused ? (
+                  <>
+                    <span>{role === "planner" ? "Saved plan" : "Recorded steps"}</span>
+                    <small>No model calls</small>
+                  </>
+                ) : (
+                  <>
+                    <span title={model.model}>{model.model.split("/").at(-1)}</span>
+                    <small>
+                      {model.thinking} thinking
+                      {calls ? " · " + count(calls, "call") : ""}
+                    </small>
+                  </>
+                )}
               </button>
             )
           })}
@@ -167,7 +186,7 @@ export function AgentWork({ run }: { run: Run }) {
         <>
           <div class="row spread wrap">
             <h3>Shared files</h3>
-            <span class="minor">{files.length} files · Private to this run</span>
+            <span class="minor">{count(files.length, "file")} · Private to this run</span>
           </div>
           <div class="row wrap file-grid">
             {files.map((f) => (
@@ -193,7 +212,7 @@ export function AgentWork({ run }: { run: Run }) {
         ))}
       <div class="row spread wrap">
         <h3>{filter ? label(filter) + " log" : "Action log"}</h3>
-        <span class="minor">{rows.length} events · Time from first action</span>
+        <span class="minor">{count(rows.length, "event")} · Time from first action</span>
       </div>
       <ol class="work-log">
         {rows.map((row, i) => (

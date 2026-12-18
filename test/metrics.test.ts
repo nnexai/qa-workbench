@@ -94,6 +94,17 @@ test("run metrics distinguish measurement failures, runner trouble, timing and m
   assert.deepEqual(measures(run).failed, ["layout/layout"])
   assert.equal(measures(run).toolErrors, 1)
   assert.equal(compare(run, fixed).changes[0]?.after, "pass")
+  const model: Span = { kind: "model", role: "reviewer", at: 100, ms: 200, ok: true }
+  const unmetered = { ...run, trace: [model] }
+  const priced = {
+    ...run,
+    trace: [{ ...model, usage: normalizeUsage({ input: 10, output: 12, cost: { total: 0.012 } }) }],
+  }
+  assert.equal(compare(priced, unmetered).usdDelta, undefined)
+  assert.equal(compare(priced, unmetered).tokenDelta, undefined)
+  assert.equal(compare(priced, fixed).tokenDelta, -22)
+  assert.equal(compare(priced, fixed).usdDelta, -0.012)
+  assert.equal(compare(priced, fixed).estimated, true)
   const agg = aggregate([run, fixed])
   assert.equal(agg.fullCoverage, 2)
   assert.equal(agg.recurring[0]?.issue, "tool_error")

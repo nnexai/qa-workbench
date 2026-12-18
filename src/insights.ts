@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { getRun, runPath } from "./local.ts"
-import type { Listing, Plan, Run } from "./model.ts"
+import { MAX_STEPS, recordingSchema, type Listing, type Plan, type Run } from "./model.ts"
 import { measures, compare } from "./metrics.ts"
 
 function sameScope(next: Plan, prior: Plan) {
@@ -19,8 +19,41 @@ function sameScope(next: Plan, prior: Plan) {
     JSON.stringify(next.request.readPaths) === JSON.stringify(prior.request.readPaths)
   )
 }
-export function baseline(p: Plan, recent: Listing[]) {
-  for (const item of recent) {
+// Only a requested replay can reuse an earlier action sequence. Similar
+// requirements and automatic history matches never authorize more actions.
+export function reusableSteps(r: Run, p: Plan, writePaths?: string[]) {
+  if (
+    !r.ended ||
+    !["pass", "fail"].includes(r.verdict) ||
+    r.coverage.missing.length ||
+    r.rows.some((row) => row.status === "inconclusive" || row.status === "review") ||
+    !p.agent ||
+    !p.models.reviewer ||
+    p.account ||
+    p.effect !== "interact" ||
+    writePaths?.length ||
+    p.coverageGaps.length ||
+    !sameScope(p, r.plan) ||
+    p.revision !== r.plan.revision ||
+    JSON.stringify(p.agent) !== JSON.stringify(r.plan.agent) ||
+    !r.recordings
+  )
+    return
+  const recordings: NonNullable<Run["recordings"]> = {}
+  for (const width of p.widths) {
+    const record = recordingSchema.safeParse(r.recordings[width])
+    if (!record.success || !record.data.anchors || record.data.actions.length > (p.maxSteps ?? MAX_STEPS))
+      return
+    recordings[width] = record.data
+  }
+  return recordings
+}
+
+export function baseline(p: Plan, recent: Listing[], requested?: string) {
+  // A deliberate replay should compare with the selected source even if the
+  // same goal ran more recently through a different execution path.
+  const source = requested ? recent.find((r) => r.id === requested) : undefined
+  for (const item of source ? [source, ...recent.filter((r) => r !== source)] : recent) {
     if (item.target !== p.target || item.goal !== p.goal || !item.ended || item.verdict === "cancelled")
       continue
     try {
@@ -46,6 +79,9 @@ export function changeSummary(r: Run) {
     id: prior.id,
     previous: prior.verdict,
     durationDeltaMs: result.durationDeltaMs,
+    tokenDelta: result.tokenDelta,
+    usdDelta: result.usdDelta,
+    estimated: result.estimated,
     changes: result.changes,
   }
 }

@@ -12,8 +12,31 @@ import { start } from "../src/run.ts"
 import { BrowserSession } from "../src/session.ts"
 import { scrubber, LimitReached } from "../src/pi.ts"
 import { Scratch, runtimes } from "../src/scratch.ts"
-import type { Kit } from "../src/checks.ts"
+import { probe, type Kit } from "../src/checks.ts"
 init()
+
+test("layout catches a one-pixel scrollbar in a tab strip even when the page fits", async (t) => {
+  const b = await launch()
+  t.after(() => b.close())
+  const page = await b.newPage({ viewport: { width: 390, height: 800 } })
+  await page.setContent(`<!doctype html><style>
+    section { display:flex; overflow-x:auto; }
+    button { position:relative; border:none; height:40px; }
+    button::after { content:""; position:absolute; bottom:-1px; left:0; right:0; height:2px; background:blue; }
+    nav { overflow:auto; height:20px; }
+    nav div {height:140px;}
+  </style>
+  <section role="tablist"><button>Checks</button><button>Plan</button></section>
+  <nav><div>Scrollable menu</div></nav>`)
+  const audit = () => probe(page, "layout", { exceptions: 0, failures: 0, denied: 0, blockedDetails: [] })
+  const bad = await audit()
+  assert.equal(bad.status, "review")
+  assert.match(bad.actual, /tablist .*1 px vertical/)
+  await page.addStyleTag({ content: "button::after { bottom:0 }" })
+  assert.equal((await audit()).status, "pass")
+  await page.addStyleTag({ content: "section { width: 900px }" })
+  assert.match((await audit()).actual, /Overflow of/)
+})
 
 function workspace(url: string) {
   return configSchema.parse({

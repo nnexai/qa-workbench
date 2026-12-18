@@ -108,7 +108,12 @@ export async function executeAgent(
   scratch.put("checks.json", [])
   const messages: string[] = []
   const gaps: string[] = []
-  const snapshot = () => ({ ...session.state, checks: session.evidence, files: scratch.list() })
+  const snapshot = () => ({
+    ...session.state,
+    checks: session.evidence,
+    remainingChecks: messages.length ? session.missing : undefined,
+    files: scratch.list(),
+  })
   async function drive(followUp?: unknown) {
     const summary = followUp
       ? "Rechecking the reviewer's request in the live browser."
@@ -123,6 +128,7 @@ export async function executeAgent(
       {
         ...request,
         ...snapshot(),
+        previousAttempts: messages,
         followUp,
         phase: followUp
           ? "Review follow-up. Resolve the requested checks, including any matching missing planned ids. Record each once."
@@ -192,7 +198,16 @@ export async function executeAgent(
     if (warm) {
       log("executor", "Trying the recorded actions in a new browser.", "try_reuse")
       for (const check of warm.checkpoints)
-        if (!session.required.some((c) => c.id === check.id)) session.required.push(check)
+        if (!session.required.some((c) => c.id === check.id)) {
+          session.required.push(check)
+          scratch.log({
+            role: "executor",
+            tool: "carried_check",
+            description: "Recheck · " + check.title,
+            width,
+            checkpoint: check,
+          })
+        }
       const batch = await session.batch(warm.actions, warm.anchors)
       await session.inspect()
       reused = !batch.error && !session.missing.length
@@ -200,7 +215,11 @@ export async function executeAgent(
         messages.push("Reused the measured action sequence in a fresh browser at this width.")
         log("executor", messages[0]!, "reuse")
         note("executor", width + " px · " + messages[0])
-      } else log("executor", "The page differed. Continuing from current browser state.", "resume")
+      } else {
+        const cause = batch.error ?? "Some required evidence is still missing."
+        log("executor", "Continuing from the current browser state. " + cause, "resume")
+        messages.push("An automated sequence stopped after " + batch.results.length + " actions. " + cause)
+      }
     }
     if (!reused) gaps.push(...(await drive()))
     if (plan.models.reviewer) {

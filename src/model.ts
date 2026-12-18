@@ -291,6 +291,7 @@ export type Plan = {
   scripts?: boolean
   inputKeys?: string[]
   previewUsage?: ReturnType<typeof usageTotals>
+  retestFrom?: string
   source: "rules" | "explicit" | "pi"
   fixture?: string
   account?: string

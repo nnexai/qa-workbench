@@ -14,7 +14,7 @@ import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { saveCase, cases, dataDir, getRun, read, root, runDir, runPath, write } from "./local.ts"
 import { InputError, type Listing, type Message, type Plan, type Run } from "./model.ts"
-import { baseline } from "./insights.ts"
+import { baseline, reusableSteps } from "./insights.ts"
 import { measures } from "./metrics.ts"
 import { runtimeVersion } from "./meter.ts"
 import { startDraft, restoreDraft } from "./scratch.ts"
@@ -106,13 +106,16 @@ export function removeRun(id: string) {
   getRun(id)
   rmSync(runPath(id), { recursive: true, force: true })
 }
-export function replay(id: string): Plan {
-  const p = getRun(id).plan
+export function replay(id: string, fresh = false): Plan {
+  const prior = getRun(id)
+  const p = prior.plan
   inputsFor(p)
-  if (p.revision !== revision(resolve(p.target), p.checks))
+  const resolved = resolve(p.target)
+  if (p.revision !== revision(resolved, p.checks))
     throw new InputError("The environment or recipe changed since this run. Review a new plan.")
   if (p.agent) {
-    const next = { ...p, previewUsage: undefined }
+    const retestFrom = !fresh && reusableSteps(prior, p, resolved.profile.agentWritePaths) ? id : undefined
+    const next = { ...p, previewUsage: undefined, retestFrom }
     restoreDraft(next, id)
     return next
   }
@@ -203,7 +206,7 @@ export function start(plan: Plan, opts: Options = {}) {
     update({ type: "event", event: { at: Date.now(), kind: warning ? "warning" : "system", text } })
   let child
   try {
-    r.baseline = baseline(plan, history())
+    r.baseline = baseline(plan, history(), opts.previous)
     mkdirSync(dir, { mode: 0o700 })
     r.version = runtimeVersion()
     const draft = startDraft(id, plan)

@@ -33,9 +33,6 @@ ul,
 fieldset {
   margin: 0;
 }
-body {
-  min-width: 300px;
-}
 button,
 input,
 textarea,
@@ -584,12 +581,17 @@ aside h2 {
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   padding: 7px var(--pad) 0;
   border-bottom: 1px solid var(--line);
   gap: 26px;
 }
 .tabs button {
   padding: 14px 0 13px;
+  white-space: nowrap;
+}
+.tabs .current:after {
+  bottom: 0;
 }
 .tab-body,
 .results,
@@ -1273,6 +1275,16 @@ legend small {
 .planinfo .minor {
   margin-top: 12px;
 }
+.planinfo > .row {
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+.planinfo .strategy {
+  margin-top: 10px;
+}
+.planchecks li > div > div + div {
+  margin-top: 6px;
+}
 .savebox {
   align-items: flex-end;
 }
@@ -1371,7 +1383,7 @@ legend small {
     max-height: none;
   }
   .role {
-    grid-template-columns: 1fr 112px;
+    grid-template-columns: minmax(0, 1fr) 112px;
   }
   .role > div {
     grid-column: 1/-1;
@@ -1515,6 +1527,20 @@ legend small {
   .settings .card {
     padding: 0 16px 14px;
   }
+  .role {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .role label:last-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .role select {
+    width: 125px;
+    margin: 0;
+  }
   .card {
     padding: 18px;
   }
@@ -1539,6 +1565,31 @@ legend small {
   }
   .modal-head h2 {
     font-size: 16px;
+  }
+}
+@media (max-width: 365px) {
+  .top .shell {
+    gap: 8px 5px;
+  }
+  .top .brand {
+    font-size: 15px;
+    gap: 5px;
+  }
+  .top .btn.primary {
+    padding-inline: 8px;
+  }
+  nav a {
+    font-size: 12px;
+  }
+  .modal-body > .footer {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .modal-body > .footer .btn {
+    padding-inline: 7px;
+  }
+  .modal-body > .footer .ghost {
+    padding-inline: 3px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1789,12 +1840,6 @@ legend small {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.tabs {
-  overflow-x: auto;
-}
-.tabs button {
-  white-space: nowrap;
-}
 @media (max-width: 680px) {
   .agent-roles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1813,7 +1858,7 @@ legend small {
     font-size: 12px;
   }
   .tabs {
-    gap: 14px;
+    gap: 0 clamp(10px, 3.8vw, 18px);
     padding-inline: 14px;
   }
   .tabs button {

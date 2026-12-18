@@ -57,7 +57,7 @@ Use **Runs → Agent work** to inspect activity by role, open scripts and read t
 
 The executor receives numbered controls, headings, focus state and a bounded visible-text snapshot. It can act by reference, role and accessible name, label or CSS selector. It can click visible text, fill or type, fill several fields with Tab, press keys, use a select, hover, scroll, drag, wait, return or reset. Each viewport has up to 200 actions including browser calls from scripts and batches. Set `--steps N` to reduce this budget.
 
-The host validates each command against [the action schema](../src/actions.ts). A checkpoint compares the live state with the expected value. An audit runs a browser probe such as layout, focus, hit testing, health or axe. A qualitative observation always goes to review. Bombadil property exploration is available on the two bundled editors, via the `explore` probe. Its separate browser checks a known local invariant.
+The host validates each command against [the action schema](../src/actions.ts). A checkpoint compares the live state with the expected value. An audit runs a browser probe such as layout, focus, hit testing, health or axe. The layout probe also flags small scroll ranges of one to three pixels in compact groups of controls. Check those locations with always-visible scrollbars. A qualitative observation always goes to review. Bombadil property exploration is available on the two bundled editors, via the `explore` probe. Its separate browser checks a known local invariant.
 
 All roles can list, read and write a shared directory of small text files. The planner might save `matrix.json`. The executor can read that matrix and write a script. The reviewer can inspect `actions.json` and `checks.json` and run an independent analysis. These files reflect the current width. The full history across widths is kept in the run log. Managed evidence files are read-only to the roles.
 
@@ -76,6 +76,17 @@ The Node equivalent can use `import qa from "./qa.cjs"` in a `.mjs` file and `qa
 The host probes the sandbox before advertising script support. Linux uses system Python 3 and Bubblewrap with user namespaces. macOS attempts system Python 3 and `sandbox-exec`. Each script receives a temporary copy of the scratch files and a small set of runtime libraries. A successful script can return bounded text files. Scripts have resource and time limits. An unavailable sandbox disables scripts. Use `--no-scripts` or disable them in **Environments → Permissions** at any time.
 
 ## Make the next run cheaper
+
+**Run again** offers to use previous browser steps first for a complete guest run with a reviewer, guarded recordings for every width and no agent write permissions. This reopens the browser, measures each checkpoint and submits the new evidence to the reviewer. A changed control returns the unfinished steps to the executor in the same live session. A measured failure is retained. Newly typed requests never start actions from history.
+
+```sh
+node src/cli.ts replay RUN_ID --jsonl
+node src/cli.ts replay RUN_ID --fresh --jsonl
+```
+
+Uncheck **Use the previous browser steps first** or pass `--fresh` to let the executor choose its actions from the beginning. Both modes reuse the approved plan. Start a new request to plan the requirement again.
+
+For a fixed regression with zero model calls, save the measured actions.
 
 ```sh
 node src/cli.ts scratch RUN_ID

@@ -18,8 +18,8 @@ import {
 } from "./ui.tsx"
 
 import { measures } from "../src/metrics.ts"
-import { AgentWork, Promote, usageLabel } from "./agent-work.tsx"
-import { groups, rank, type Group } from "../src/results.ts"
+import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
+import { followUps, groups, rank, type Group } from "../src/results.ts"
 
 export function PlanInfo({ p }: { p: Plan }) {
   const total = p.checks.reduce((n, c) => n + c.required.length * p.widths.length, 0)
@@ -56,7 +56,7 @@ export function PlanInfo({ p }: { p: Plan }) {
       </div>
       <div class="row spread">
         <h3>{p.agent ? "Execution plan" : "Planned checks"}</h3>
-        <span class="muted">{total} required observations</span>
+        <span class="muted">{count(total, "required observation")}</span>
       </div>
       {p.agent && (
         <div class="strategy">
@@ -467,7 +467,7 @@ function Comparison({ r, select }: { r: Run; select: (id: string) => void }) {
     }
   }, [r.id, r.ended])
   if (!comparison) return null
-  const { changes, previous, id, durationDeltaMs } = comparison
+  const { changes, previous, id, durationDeltaMs, tokenDelta, usdDelta, estimated } = comparison
   const changed = changes.filter((c) => c.after !== "missing" && c.before !== "missing")
   const moved = changes.length - changed.length
   return (
@@ -477,8 +477,22 @@ function Comparison({ r, select }: { r: Run; select: (id: string) => void }) {
         {changed.length ? changed.length + " outcome changes" : moved ? "Different checks" : "Same outcomes"}
       </summary>
       <div>
-        {durationDeltaMs < 0 ? "Faster" : "Slower"} by {(Math.abs(durationDeltaMs) / 1000).toFixed(1)}{" "}
-        seconds. {moved > 0 && moved + " observations have no matching checkpoint id at this width."}
+        {Math.abs(durationDeltaMs) < 50
+          ? "Same duration"
+          : (Math.abs(durationDeltaMs) / 1000).toFixed(1) +
+            " seconds " +
+            (durationDeltaMs < 0 ? "faster" : "slower")}
+        {!!tokenDelta &&
+          " · " +
+            Math.abs(tokenDelta).toLocaleString("en-US") +
+            (tokenDelta < 0 ? " fewer tokens" : " more tokens")}
+        {!!usdDelta &&
+          " · " +
+            (estimated ? "Est. " : "") +
+            "$" +
+            Math.abs(usdDelta).toFixed(3) +
+            (usdDelta < 0 ? " less" : " more")}
+        {moved > 0 && <p>{moved} observations have no matching checkpoint at this width.</p>}
       </div>
       {changed.map((c) => (
         <p key={c.key}>
@@ -503,6 +517,21 @@ function Detail({
   select: (id?: string) => void
 }) {
   const [tab, setTab] = useState("Checks")
+  const sections = useRef<HTMLDivElement>(null)
+  function showWork(usage = false) {
+    setTab("Agent work")
+    requestAnimationFrame(() => {
+      const strip = sections.current
+      if (!strip) return
+      const details = strip.parentElement?.querySelector<HTMLDetailsElement>(".usage-details")
+      if (usage && details) details.open = true
+      const target =
+        usage && details ? details.querySelector("summary") : strip.querySelector("button.current")
+      if (target instanceof HTMLElement) target.focus({ preventScroll: true })
+      if (strip.getBoundingClientRect().bottom + (usage ? 360 : 220) > innerHeight)
+        strip.scrollIntoView({ block: "start" })
+    })
+  }
   const [error, setError] = useState("")
   const [origin, setOrigin] = useState("")
   const [remove, setRemove] = useState(false)
@@ -510,6 +539,7 @@ function Detail({
   const active = r.verdict === "running"
   const stats = measures(r)
   const slices = groups(r)
+  const extra = followUps(r)
   const problem = slices.filter((g) => g.status === "fail").length
   useEffect(() => {
     if (!active) {
@@ -598,7 +628,7 @@ function Detail({
               : duration(r)}
           </span>
           {stats.usage.calls > 0 && (
-            <button class="usage-link" onClick={() => setTab("Agent work")}>
+            <button class="usage-link" title="View model usage" onClick={() => showWork(true)}>
               {usageLabel(stats.usage)}
             </button>
           )}
@@ -622,7 +652,9 @@ function Detail({
                 (row) =>
                   row.status !== "inconclusive" &&
                   row.status === status &&
-                  r.plan.checks.some((c) => c.id === row.check && c.required.includes(row.id)),
+                  (r.plan.checks.some((c) => c.id === row.check && c.required.includes(row.id)) ||
+                    (row.check === "agent" &&
+                      extra.some((e) => e.width === row.width && e.checkpoint.id === row.id))),
               ).length
               return n ? <i key={status} style={{ flex: n }} class={status} /> : null
             })}
@@ -644,9 +676,9 @@ function Detail({
         )}
         {r.plan.agent && (
           <div class="row wrap spread agent-links">
-            <button class="link" onClick={() => setTab("Agent work")}>
+            <button class="link" onClick={() => showWork()}>
               <Icon name="list" size={15} />
-              {r.activity?.length || 0} agent events · {r.scratch?.length || 0} files
+              {count(r.activity?.length || 0, "agent event")} · {count(r.scratch?.length || 0, "file")}
             </button>
             <Promote run={r} refresh={refresh} />
           </div>
@@ -675,7 +707,7 @@ function Detail({
         )}
         {error && <Notice kind="error">{error}</Notice>}
       </div>
-      <div class="tabs" role="group" aria-label="Report sections">
+      <div ref={sections} class="tabs" role="group" aria-label="Report sections">
         {["Checks", ...(r.activity?.length || r.plan.agent ? ["Agent work"] : []), "Timeline", "Plan"].map(
           (t) => (
             <button
@@ -793,6 +825,7 @@ function RunList({ runs, id, select }: { runs: Listing[]; id?: string; select: (
             </div>
             <div class="goal">{r.goal}</div>
             <div class="item-info">
+              {r.previous ? "Recheck · " : ""}
               {statuses[r.verdict]}
               <span>·</span>
               {r.coverage.reached}/{r.coverage.required} observations

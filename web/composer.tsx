@@ -61,6 +61,7 @@ export function Composer({
   const [preview, setPreview] = useState<Preview>()
   const [busy, setBusy] = useState(false)
   const [allow, setAllow] = useState(false)
+  const [reuse, setReuse] = useState(true)
   const [err, setErr] = useState("")
   const [saveName, setSaveName] = useState("")
   const [saved, setSaved] = useState("")
@@ -225,6 +226,7 @@ export function Composer({
       const result = await api(kind, {
         token: preview!.token,
         allowCommit: allow,
+        fresh: preview!.plan.retestFrom && !reuse ? true : undefined,
         ...(kind === "save" ? { name: saveName } : {}),
       })
       if (kind === "save") {
@@ -263,6 +265,23 @@ export function Composer({
           <>
             <h3 class="plan-goal">{p.goal}</h3>
             <PlanInfo p={p} />
+            {p.retestFrom && (
+              <div class="agent-choice">
+                <label class="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={reuse}
+                    onChange={(e) => setReuse(e.currentTarget.checked)}
+                  />
+                  Use the previous browser steps first
+                </label>
+                <p>
+                  {reuse
+                    ? "Measure the current page and send fresh results to the reviewer. The executor can take over if controls change or the reviewer needs another check."
+                    : "Let the executor choose fresh actions for this plan."}
+                </p>
+              </div>
+            )}
             {p.effect === "commit" && (
               <label class="checkbox caution">
                 <input type="checkbox" checked={allow} onChange={(e) => setAllow(e.currentTarget.checked)} />I

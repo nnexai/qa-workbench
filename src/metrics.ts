@@ -134,7 +134,13 @@ export function measures(r: Run, now = Date.now()) {
     verdict: r.verdict,
     version: r.version,
     revision: r.plan.revision,
-    mode: r.plan.agent ? "agent" : r.plan.request.recording ? "recording" : "checks",
+    mode: r.plan.retestFrom
+      ? "retest"
+      : r.plan.agent
+        ? "agent"
+        : r.plan.request.recording
+          ? "recording"
+          : "checks",
     durationMs: planningMs + executionMs,
     planningMs,
     executionMs,
@@ -192,7 +198,17 @@ export function compare(before: Run, after: Run) {
       (after.plan.contextRevision ?? after.plan.revision),
     sameWidths: [...before.plan.widths].sort().join() === [...after.plan.widths].sort().join(),
     durationDeltaMs: last.durationMs - first.durationMs,
-    tokenDelta: last.usage.total - first.usage.total,
+    tokenDelta:
+      first.usage.calls === first.usage.metered && last.usage.calls === last.usage.metered
+        ? last.usage.total - first.usage.total
+        : undefined,
+    usdDelta:
+      first.usage.calls === first.usage.priced &&
+      last.usage.calls === last.usage.priced &&
+      first.usage.priced + last.usage.priced > 0
+        ? Math.round(((last.usage.usd ?? 0) - (first.usage.usd ?? 0)) * 1e9) / 1e9
+        : undefined,
+    estimated: [first, last].some((r) => r.usage.priced > 0 && r.usage.pricing !== "provider"),
     changes,
   }
 }

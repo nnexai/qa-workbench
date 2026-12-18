@@ -7,7 +7,7 @@ import { launch, openPage, settle, newTraffic } from "./browser.ts"
 import { probe, runBuiltin, runSteps, type Kit } from "./checks.ts"
 import { waitForOrigin } from "./redirect.ts"
 import { explore } from "./explore.ts"
-import { priorHints } from "./insights.ts"
+import { priorHints, reusableSteps } from "./insights.ts"
 import { getRun, moduleDir, runPath } from "./local.ts"
 import {
   InputError,
@@ -85,6 +85,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   const scratch = new Scratch(clean)
   const notes: Partial<Record<Role, string>> = {}
   let warm: Recording | undefined
+  let priorSteps: Record<number, Recording> | undefined
   const ctx = {
     plan: p,
     signal,
@@ -107,6 +108,15 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
       if (past) scratch.put("history.json", past)
     } catch {
       /* Previous evidence is optional. */
+    }
+    if (p.retestFrom) {
+      try {
+        priorSteps = reusableSteps(getRun(p.retestFrom), p, profile.agentWritePaths)
+      } catch {
+        /* The original run may have been deleted after preview. */
+      }
+      if (priorSteps) event("Rechecking recorded actions in fresh browser sessions before review.", "agent")
+      else event("Previous steps unavailable. Starting with the executor.", "warning")
     }
     if (!scratch.files["request.json"]) scratch.put("request.json", { goal: clean(p.goal), widths: p.widths })
     if (!scratch.files["plan.json"])
@@ -198,7 +208,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
               onAction: (span) => send({ type: "span", span }),
             })
             if (check.id === "agent") {
-              const recording = await executeAgent(ctx, session, warm)
+              const recording = await executeAgent(ctx, session, priorSteps?.[width] ?? warm)
               if (recording && !p.inputKeys?.length) {
                 send({ type: "recording", width, recording })
                 warm ??= recording
