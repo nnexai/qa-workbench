@@ -1,0 +1,114 @@
+# Test a requirement with agents
+
+## First run
+
+1. Install the Pi CLI, sign in with a provider and verify that `pi --version` works from the shell that starts QA Workbench. The tool integration has been exercised with `@earendil-works/pi-coding-agent` 1.10.0.
+2. Run `node src/cli.ts doctor`. Look for a browser and an available runner. Python and JavaScript are optional. Browser tools and batches work without either script runtime.
+3. In **Models**, choose **Use for all roles** and **Save models**, or fill in individual `provider/model` identifiers. A faster model often works well for execution and reporting. Use a stronger model for planning and review when the requirements are ambiguous.
+4. Choose **New test → Try a requirement** to test the bundled workshop. **Plan and run** inspects the initial page and starts the test. **Preview plan** lets you review the strategy and planned checkpoints first. A model preview can cost tokens even when discarded.
+
+The planner and executor can share one configured model. If you set only one of them, it also handles the other role. Leave review or reporting blank to skip it. With all roles blank, explicitly requesting `--agent` uses the local runner default, when available, at medium thinking for all four roles. The app never changes the runner's own settings.
+
+A model-enabled named environment with configured roles uses agent planning by default for a free-form goal. Use `--no-agent` for local matching. Explicit check IDs and structured assertions keep their own scope. The built-in `sample` and `control` editors default to deterministic checks.
+
+## Input options
+
+The UI can load plain text or Markdown after you select an environment or paste a URL. Enter one requirement of up to 12,000 characters, including line breaks. These examples assume a configured test environment called `staging`.
+
+```sh
+node src/cli.ts test staging for keyboard navigation in the date picker
+node src/cli.ts run staging --agent --requirement "$HOME/requirement.md" --widths 390,1280
+node src/cli.ts run staging --agent --requirement - < "$HOME/requirement.md"
+node src/cli.ts run staging --agent --requirement "$HOME/requirement.md" --fixture pair --account reader
+node src/cli.ts run "$TARGET_URL" --agent --requirement "$HOME/requirement.md" --data "$HOME/inputs.json"
+```
+
+For the last command, set `TARGET_URL` to an authorized HTTP(S) URL. It needs no saved environment. A pasted URL uses a guest browser with screenshots off. Use `--read-paths /bootstrap,/search` only if those specific same-origin POSTs are known to be read-only. Configure other network permissions on a named environment.
+
+The optional one-run input file is a flat JSON object, for example `{"first":"Test A","second":"Test B"}`. Agents receive the field names. The browser resolves the values locally when an action asks for a field. Screenshots, automatic replay and saving are disabled for this input mode. Keep credentials out of descriptions and data files. See [configuration](configuration.md) for aliases and signed-in testing.
+
+Here is a complete JSON request for `run --file FILE` or `run --file -`. The historical field name `usePi` corresponds to `--agent` and its alias `--pi`.
+
+```json
+{
+  "target": "workshop",
+  "goal": "Check the total for two participants at €12 each. Review must be disabled until both names are present. Stop at the summary.",
+  "widths": [390, 1024],
+  "usePi": true,
+  "scripts": true,
+  "maxSteps": 100
+}
+```
+
+## What the roles do
+
+| Stage | What happens |
+| --- | --- |
+| Planning | For a direct run, inspect a read-only entry page. Derive a strategy, ordered steps, named expectations and gaps. Each generated check must quote the supporting words from the request. The runner verifies the quote occurs in the request. Human review still matters for interpretation. Prepare a test matrix in shared files when useful. |
+| Execution | Start a new browser session per width. Inspect live controls, run actions and scripts, use built-in probes and measure each expectation. A complete recorded sequence can be tried at the next width. Changed controls can hand execution back to the model. |
+| Review | Check expectations, measurements, scripts and steps for the current width. Request up to five specific follow-up checks while the page is still open. After a follow-up the reviewer checks the new evidence once more. |
+| Reporting | Summarize measured outcomes, gaps and reproduction steps across widths. The host computes the verdict independently. |
+
+Pass `--no-survey` to skip the first page inspection. Previewing a plan always skips this visit. A transient failure or invalid reply gets one fresh attempt after a short delay. Execution resumes from the live browser state and existing evidence. The runner retains earlier observations. A failed assertion is recorded as a finding and testing can continue.
+
+Use **Runs → Agent work** to inspect activity by role, open scripts and read the private scratch files. The timeline shows browser lifecycle, warnings and measured work. Use **Plan** to compare the original requirement with the intended checks.
+
+### Tools and scripts
+
+The executor receives numbered controls, headings, focus state and a bounded visible-text snapshot. It can act by reference, role and accessible name, label or CSS selector. It can click visible text, fill or type, fill several fields with Tab, press keys, use a select, hover, scroll, drag, wait, return or reset. Each viewport has up to 200 actions including browser calls from scripts and batches. Set `--steps N` to reduce this budget.
+
+The host validates each command against [the action schema](../src/actions.ts). A checkpoint compares the live state with the expected value. An audit runs a browser probe such as layout, focus, hit testing, health or axe. A qualitative observation always goes to review. Bombadil property exploration is available on the two bundled editors, via the `explore` probe. Its separate browser checks a known local invariant.
+
+All roles can list, read and write a shared directory of small text files. The planner might save `matrix.json`. The executor can read that matrix and write a script. The reviewer can inspect `actions.json` and `checks.json` and run an independent analysis. These files reflect the current width. The full history across widths is kept in the run log. Managed evidence files are read-only to the roles.
+
+The executor also has a browser script tool. For example, an isolated Python script might perform this sequence when the plan has a `blank-save` criterion.
+
+```python
+import qa
+
+qa.fill(label="Title", text="")
+qa.press(key="Tab")
+qa.checkpoint(id="blank-save", role="button", name="Save", state="disabled")
+```
+
+The Node equivalent can use `import qa from "./qa.cjs"` in a `.mjs` file and `qa.press({key: "Tab"})`. Use `from_="first"` in Python or `{from: "first"}` in JavaScript for a fixture lookup. Scripts call the same browser dispatcher as individual tools. They receive no Playwright handle or direct network connection.
+
+The host probes the sandbox before advertising script support. Linux uses system Python 3 and Bubblewrap with user namespaces. macOS attempts system Python 3 and `sandbox-exec`. Each script receives a temporary copy of the scratch files and a small set of runtime libraries. A successful script can return bounded text files. Scripts have resource and time limits. An unavailable sandbox disables scripts. Use `--no-scripts` or disable them in **Environments → Permissions** at any time.
+
+## Make the next run cheaper
+
+```sh
+node src/cli.ts scratch RUN_ID
+node src/cli.ts scratch RUN_ID actions.json
+node src/cli.ts promote RUN_ID pair-total --widths 390
+node src/cli.ts run --case pair-total --json
+node src/cli.ts compare RUN_ID SECOND_RUN_ID
+```
+
+Promotion saves a browser recording for one width. The runner expands ephemeral references, keeps fixture keys and records control fingerprints. An unexpected target can stop playback before an action. A test failure can make a useful regression. Incomplete runs, one-run input, subjective observations, property exploration and unsafe-to-save actions may prevent recording. Only promote a flow you can repeat safely.
+
+A repeat of the same requirement can use a previous result to identify earlier tool errors, blocked requests or missing evidence. Matching requires the same environment revision, goal, identity, fixture and widths. The worker must measure the current page again. The UI can show the previous outcome and changed checkpoints.
+
+## Observe runs and model use
+
+```sh
+node src/cli.ts run "test workshop for the total price for two participants" --agent --jsonl
+node src/cli.ts events RUN_ID --follow
+node src/cli.ts diagnose RUN_ID
+node src/cli.ts metrics RUN_ID
+node src/cli.ts metrics --target workshop --last 20
+node src/cli.ts usage --days 30
+```
+
+- **Events** emits JSON Lines. Follow a run in progress or read the saved ledger after completion. `run --jsonl` includes a terminal `result` or `error` record. Planning takes place before the run ID is allocated.
+- **Diagnose** separates browser failures from tool and provider problems. It shows what later succeeded, failed steps, unanswered questions, network restrictions, review requests, the slowest calls and the previous comparable result.
+- **Metrics** reports planning and execution time, steps, scripts, retries, model and tool time, token use, price coverage and provider latency. Without an ID it aggregates completed runs, including median and p95 durations, repeated problems and breakdowns by execution mode and runner version. Nested timings overlap. Avoid adding tool, role and action times together.
+- **Usage** reads the local ledger, including calls for abandoned previews and failed attempts. It groups by role and model. The **Models** screen shows the last 30 days. Open the usage summary under **Agent work** for a single run.
+
+Input, output, cache reads and cache writes are tracked separately. Reasoning tokens, when provided, are included in output. The total uses the provider message's total when available. `calls`, `metered` and `priced` show how complete the data is. Missing prices remain unavailable. A catalog estimate in USD can differ from an invoice or a subscription charge. A provider-supplied zero is recorded as zero. Check the pricing source before relying on a number.
+
+The monthly JSON Lines receipts in `data/usage` hold opaque IDs, timing, role, model, thinking, error categories, token counts and available costs. They exclude prompts and page data and survive run deletion. Remove the corresponding monthly file separately to clear that usage history.
+
+## Trust boundaries
+
+Only the workbench extension supplies tools to each ephemeral Pi process. Built-in shell and host file tools, other extensions, repository context, MCP and saved sessions are disabled. The model may still receive sensitive text from the page. Secret filtering, field masks and risky-control detection are best effort. Use disposable environments, limit network access independently and review the allowed paths. Keep payments and destructive actions outside agent permissions. For transactions, use a trusted submitting journey with explicit approval for each execution.

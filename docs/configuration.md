@@ -2,13 +2,13 @@
 
 Start with **Environments → Add environment**. Choose a URL you are authorized to test, an alias such as `staging`, viewport widths and an optional selector that only appears when the page is ready. The UI writes an entry to your local `workspace.json`. Run `node src/cli.ts doctor` to find it.
 
-A bare URL always uses the anonymous inspection policy, even if it matches a configured environment. Select the alias to use the environment's permissions and fixtures. Use ordinary URLs without secrets, personal identifiers or signed parameters. Local reports retain the request.
+A pasted URL always starts anonymously, even if it matches a configured environment. Opt into agent interaction for that request with the checkbox or `--agent`. Select the alias to use the environment's permissions and fixtures. Use ordinary URLs without secrets, personal identifiers or signed parameters. Local reports retain the request.
 
 ## Checking visible content from a description
 
-Use one or more quoted expectations, separated by commas or `and`. For example, `test sample for heading "New entry", textbox "Title" and button "Save"` checks three elements at each configured width. Supported roles are `button`, `heading`, `link`, `textbox`, `checkbox`, `combobox` and `tab`. Labels match accessible names exactly. Use `text "Ready to save"` for case-sensitive text on the rendered page.
+With local checks selected, use one or more quoted expectations, separated by commas or `and`. For example, `test sample for heading "New entry", textbox "Title" and button "Save"` checks three elements at each configured width. Supported roles are `button`, `heading`, `link`, `textbox`, `checkbox`, `combobox` and `tab`. Labels match accessible names exactly. Use `text "Ready to save"` for case-sensitive text on the rendered page.
 
-Each assertion waits up to 2.5 seconds after the page readiness check. Configure a ready selector for slow applications. A quoted label is treated as data. For a sequence of actions use a journey. An unsupported quoted request falls back to diagnostics with a coverage gap when using local matching.
+Each assertion waits up to 2.5 seconds after the page readiness check. Configure a ready selector for slow applications. A quoted label is treated as data. For a sequence of actions, choose agent execution or a journey. An unsupported quoted request falls back to diagnostics with a coverage gap when using local matching.
 
 ## A formal request
 
@@ -25,9 +25,12 @@ Each assertion waits up to 2.5 seconds after the page readiness check. Configure
 }
 ```
 
-Paste this into **New test → JSON**, or put a file outside the checkout and pass it with `run --file`. Explicit check IDs control scope. Each simple assertion inspects the initial rendered page. For multi-step work, use a journey.
+Paste this into **New test → JSON**, or put a file outside the checkout and pass it with `run --file`. Explicit check IDs control scope. Each simple assertion inspects the initial rendered page. For multi-step work, choose an agent goal or a journey.
 
 ## Fixtures and journeys
+
+For one autonomous run, choose **Fixtures, account and viewport → Choose one-run fixture data** or pass `--data FILE` with a flat JSON object. The runner merges those values over the named fixture. It keeps the file contents in memory and offers the field names to the agent. One-run data disables screenshots, saving and replay. Use synthetic values. An application can repeat or transform an input in visible content.
+
 
 From **Add data**, register a fixture called `draft` with a few string values.
 
@@ -75,7 +78,7 @@ Alternatively, place a Playwright storage state file in `accounts/` next to `wor
 
 ## Permissions
 
-Edit the named entry inside `environments` in the local workspace. Optional fields include the following.
+Open **Environments → Permissions** or edit the named entry inside `environments` in the local workspace.
 
 | Setting | Meaning |
 | --- | --- |
@@ -84,28 +87,24 @@ Edit the named entry inside `environments` in the local workspace. Optional fiel
 | `fixture`, `fixtures`, `accounts` | Default fixture, fixture map, and account aliases pointing to local state filenames. |
 | `recipes` | Named browser journeys. Use a step list or a trusted module. |
 | `resources` | Extra permitted origins for non-navigation GET and HEAD resources. |
-| `writePaths` | Same-origin request paths permitted for interactive or submitting journeys. An ending slash permits a path prefix. Otherwise the path must match exactly. |
+| `readPaths` | Verified read-only, same-origin POST endpoints such as SPA bootstrap and search. Applies to non-navigation requests in all modes. |
+| `agentWritePaths` | Same-origin writes permitted for autonomous actions and their recorded regressions. Use reversible operations only. |
+| `writePaths` | Same-origin request paths permitted for configured interactive or submitting journeys. An ending slash permits a path prefix. Otherwise the path must match exactly. |
 | `commitOrigins` | Exact HTTPS origins for an explicitly authorized submission, without a trailing slash. Only use confirmed test providers. |
 | `pauseRedirects` | Pause an unknown HTTPS main-frame redirect on a submitting run for up to 60 seconds. Review the exact host in the app or use `qa allow-origin RUN_ID ORIGIN`. Approval applies only to this run. |
 | `screenshots`, `masks` | Opt into guest screenshots and add sensitive CSS selectors to mask. Password and email inputs are masked by default. |
-| `allowModels` | Permit explicitly requested Pi roles for this environment. |
+| `allowModels` | Allow the configured agent models and prefer them for unstructured tests on this named environment. `--no-agent` uses local checking. |
+| `allowScripts` | Set to `false` to restrict agents to browser actions and shared files without Python or JavaScript execution. |
+
+For path lists, `/search` matches only the exact path and `/catalog/` matches the whole subtree. In `readPaths` and `agentWritePaths` the root path `/` is always literal. Use `--read-paths /bootstrap,/search` for one pasted URL. A blocked request appears with its method and path, without query parameters. Check that a POST really is read-only before allowing it. An agent never inherits a trusted journey’s write or submission permissions.
 
 Use `inspect` for observation, `interact` for approved reversible actions and `commit` for a submission. A commit must be the only check at one viewport. It needs the web checkbox or the explicit CLI flag `--allow-commit`. Approval is never saved as part of a test. There are no automatic submission retries. A timeout or cancellation cannot undo an action that has already reached the server.
 
 The browser policy provides limited filtering. Use separate network isolation for sensitive work. It disables service workers and WebSockets and filters intercepted requests. Reads can have side effects. HTTP redirects, resource loading, trusted modules and backend actions can escape browser-level controls. Use a disposable tenant, restrict outbound traffic separately and stub real payments and messages.
 
-## Pi roles
+## Agent roles
 
-Install the Pi CLI separately and configure its provider locally. In **Models** choose a provider/model and thinking level per role. Leave unused roles blank. Enable model use for the environment and select **Use configured Pi roles** or pass `--pi`. The built-in examples support opt-in roles.
-
-| Role | Scope |
-| --- | --- |
-| Planner | Receives the goal and available non-submitting check descriptions. Returns registered IDs and coverage gaps. |
-| Executor | May select one additional read-only diagnostic at the first width. It cannot add actions or submit anything. |
-| Reviewer | Receives check IDs, titles, widths, outcomes and gaps. Suggests verification work. |
-| Reporter | Summarizes the same limited packet. It cannot change the measured verdict. |
-
-Each role gets a separate ephemeral Pi process without tools, extensions, MCP, repository context or saved sessions. Explicit checks skip model planning. The executor is skipped for submitting runs. A bad planner result stops planning. Other role failures are logged and leave the measured checks intact. The runner does not include raw page contents, screenshots, account state or fixture records in model packets. Use neutral titles and goals because those fields can be sent to a provider.
+See [Agent runs](agent-runs.md) for model selection, live interaction, script isolation and review. For a formal autonomous specification, provide `target`, `goal` and `"usePi": true`. Omit `checks` and `assertions` to let the planner propose the work. A formal request with explicit checks bypasses autonomous planning.
 
 ## Trusted modules
 

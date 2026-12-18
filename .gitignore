@@ -31,3 +31,12 @@ recipes/
 brief.md
 findings.json
 findings.schema.json
+
+# Local tooling and telemetry
+__pycache__/
+*.pyc
+scratch/
+usage/
+metrics.json
+events.jsonl
+prepared.json

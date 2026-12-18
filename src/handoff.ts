@@ -6,7 +6,7 @@ import { z } from "zod"
 import { runPath, write } from "./local.ts"
 import { InputError, type Run } from "./model.ts"
 import { redact } from "./pi.ts"
-import { groups } from "./results.ts"
+import { groups, followUps } from "./results.ts"
 
 const text = z.string()
 const count = z.number().int().nonnegative()
@@ -24,6 +24,7 @@ const groupSchema = z.strictObject({
         status,
         expected: text,
         actual: text,
+        source: z.enum(["browser", "audit", "observation", "completion"]).optional(),
         steps: z.array(text).optional().describe("Checkpoint-specific steps, otherwise see the journey."),
         advice: text.optional().describe("Suggestion for follow-up. Confirm it independently."),
         evidence: z
@@ -61,6 +62,20 @@ export const handoffSchema = z.strictObject({
     gaps: z.array(text),
   }),
   cautions: z.array(text),
+  criteria: z
+    .array(
+      z.strictObject({
+        id: text,
+        title: text,
+        expected: text,
+        requirement: text.optional(),
+        results: z.array(z.strictObject({ width: count, ref: text.optional(), status })),
+      }),
+    )
+    .optional()
+    .describe(
+      "Planned acceptance checks. A missing measurement is inconclusive and has no evidence reference.",
+    ),
   journeys: z.array(z.strictObject({ id: text, title: text, steps: z.array(text) })),
   findings: z
     .array(groupSchema)
@@ -100,6 +115,7 @@ export function handoff(r: Run): Handoff {
       status: o.status,
       expected: clean(o.expected),
       actual: clean(o.actual),
+      ...(o.source ? { source: o.source } : {}),
       ...(o.steps?.length ? { steps: o.steps.map(clean) } : {}),
       ...(o.advice ? { advice: clean(o.advice) } : {}),
       ...(o.evidence ? { evidence: evidence(r.id, o.evidence) } : {}),
@@ -120,6 +136,17 @@ export function handoff(r: Run): Handoff {
     cautions.push(
       "Some required observations were not reached. Check the coverage list before drawing conclusions.",
     )
+  const criteria = (p.agent ?? p.request.recording)?.checkpoints.map((checkpoint) => ({
+    checkpoint,
+    widths: [...p.widths],
+  }))
+  for (const { width, checkpoint } of followUps(r)) {
+    const match = criteria?.find(
+      (item) => item.checkpoint.id === checkpoint.id && item.checkpoint.expected === checkpoint.expected,
+    )
+    if (match) match.widths.push(width)
+    else criteria?.push({ checkpoint, widths: [width] })
+  }
   return handoffSchema.parse({
     format: "qa-workbench/v1",
     run: {
@@ -139,6 +166,24 @@ export function handoff(r: Run): Handoff {
     },
     coverage: { ...r.coverage, gaps: p.coverageGaps.map(clean) },
     cautions,
+    ...(criteria
+      ? {
+          criteria: criteria.map(({ checkpoint: c, widths }) => ({
+            id: c.id,
+            title: clean(c.title),
+            expected: clean(c.expected),
+            ...(c.requirement ? { requirement: clean(c.requirement) } : {}),
+            results: widths.map((width) => {
+              const observation = observations
+                .find((group) => group.key === (p.agent ? "agent/" : "recording/") + c.id)
+                ?.observations.find((o) => o.width === width)
+              return observation
+                ? { width, status: observation.status, ref: observation.ref }
+                : { width, status: "inconclusive" }
+            }),
+          })),
+        }
+      : {}),
     journeys: p.checks.map((c) => ({ id: c.id, title: clean(c.title), steps: c.instructions.map(clean) })),
     findings: observations.filter((o) => o.status !== "pass"),
     passed: observations.filter((o) => o.status === "pass"),
@@ -176,6 +221,24 @@ export function markdown(b: Handoff) {
   ]
   if (c.gaps.length || c.missing.length)
     lines.push("## Coverage gaps", "", ...[...c.gaps, ...c.missing].map((g) => "- " + md(g)), "")
+  if (b.criteria?.length) {
+    lines.push("## Acceptance criteria", "")
+    for (const c of b.criteria)
+      lines.push(
+        "- **" +
+          md(c.title) +
+          "**" +
+          (c.requirement ? " · “" + md(c.requirement) + "”" : "") +
+          " — " +
+          c.results
+            .map(
+              (o) =>
+                o.width + " px " + labels[o.status] + (o.ref ? " (\`" + o.ref + "\`)" : " (not measured)"),
+            )
+            .join(", "),
+      )
+    lines.push("")
+  }
   lines.push("## Findings", "")
   if (!b.findings.length)
     lines.push(

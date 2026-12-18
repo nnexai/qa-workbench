@@ -369,7 +369,7 @@ aside h2 {
   display: grid;
   gap: 9px;
   overflow: auto;
-  max-height: calc(100vh - 156px);
+  max-height: calc(100vh - 196px);
   padding: 4px;
   margin: -4px;
   scrollbar-width: thin;
@@ -1546,4 +1546,352 @@ legend small {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Requirement entry and the shared agent workspace. */
+.card-bottom,
+.modal-body > .footer {
+  flex-wrap: wrap;
+}
+.file-picker {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  flex-direction: row;
+  gap: 7px;
+  position: relative;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--purple);
+  cursor: pointer;
+}
+.file-picker input[type="file"] {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+.file-picker:focus-within {
+  outline: 2px solid var(--purple);
+  outline-offset: 3px;
+}
+.agent-choice,
+.strategy,
+.report-note,
+.agent-note {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 14px 16px;
+}
+.agent-choice.enabled,
+.strategy {
+  border-color: #d8d1ff;
+  background: #f7f6ff;
+}
+.agent-choice p,
+.strategy p,
+.criteria p,
+.agent-note p,
+.report-note p,
+.long-goal p {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agent-choice p {
+  margin: 8px 0 12px;
+}
+.agent-choice .inline-field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.inline-field input[type="number"] {
+  width: 75px;
+  padding: 5px 8px;
+}
+.path-list {
+  margin-top: 5px;
+  min-height: 60px;
+  font: 13px/1.5 monospace;
+}
+.advanced .helper {
+  margin: 8px 0 12px;
+}
+.defaults {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.strategy small {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.criteria {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+}
+.criteria > div {
+  border-left: 2px solid #d3cbff;
+  padding: 0 12px;
+}
+.agent-links {
+  margin-top: 16px;
+  gap: 12px;
+}
+.agent-links button {
+  font-size: 13px;
+}
+.agent-note,
+.report-note {
+  background: #fafbff;
+}
+.report-note {
+  margin: 18px 28px 0;
+}
+.agent-note summary,
+.report-note summary {
+  font-weight: 600;
+}
+.agent-note p,
+.report-note p,
+.long-goal p {
+  margin-top: 12px;
+}
+.long-goal summary {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  color: var(--purple);
+  min-height: 24px;
+}
+.long-goal p {
+  margin: 7px 0 14px;
+}
+.comparison {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.comparison summary {
+  color: var(--text);
+  min-height: 24px;
+}
+.comparison .link {
+  margin-top: 6px;
+}
+.result-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.result-line > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.agent-links button,
+.metadata .usage-link {
+  min-height: 24px;
+}
+.agent-work {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.agent-work h2 {
+  font-size: 17px;
+}
+.agent-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 10px;
+}
+.agent-roles button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  border-radius: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  min-width: 0;
+}
+.agent-roles button:hover,
+.agent-roles button.selected {
+  border-color: #b4a8fe;
+  background: var(--pale);
+}
+.agent-roles span {
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-roles small,
+.work-log small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.file-grid {
+  gap: 7px;
+}
+.file-grid button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-width: 100%;
+}
+.file-preview {
+  padding: 18px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #f5f6fb;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  max-height: 58vh;
+  overflow: auto;
+  margin: 0;
+}
+.work-log {
+  list-style: none;
+  padding: 0;
+}
+.work-log li {
+  display: grid;
+  grid-template-columns: 68px 135px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.work-log li.error {
+  color: #953318;
+}
+.work-log time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.tabs {
+  overflow-x: auto;
+}
+.tabs button {
+  white-space: nowrap;
+}
+@media (max-width: 680px) {
+  .agent-roles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .report-note {
+    margin: 14px 14px 0;
+  }
+  .work-log li {
+    grid-template-columns: 58px 1fr;
+    gap: 5px;
+  }
+  .work-log li > div {
+    grid-column: 2;
+  }
+  .agent-links button {
+    font-size: 12px;
+  }
+  .tabs {
+    gap: 14px;
+    padding-inline: 14px;
+  }
+  .tabs button {
+    font-size: 12px;
+  }
+  .modal-body > .footer .grow {
+    display: none;
+  }
+}
+
+.history-filters {
+  margin: 0 0 12px;
+  gap: 4px;
+}
+.history-filters button {
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.history-filters .selected,
+.history-filters button:hover {
+  background: #e8e5fb;
+  color: #482fad;
+}
+.usage-link {
+  font-size: 12px;
+  color: var(--purple);
+}
+.usage-link:hover {
+  text-decoration: underline;
+}
+.usage-roles {
+  display: grid;
+  gap: 9px;
+  margin: 12px 0;
+}
+.usage-roles > div {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 2fr;
+  gap: 12px;
+  align-items: baseline;
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+@media (max-width: 680px) {
+  .usage-roles > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+}
+
+.settings .recent-usage {
+  margin: 20px auto;
+  overflow-wrap: anywhere;
+}
+.recent-usage .usage-roles > div {
+  grid-template-columns: 1.75fr 0.7fr 1.65fr;
+}
+
+.composer-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 17px;
+}
+.extra-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 14px;
+}
+.extra-input .link {
+  justify-self: start;
+}
+.criteria small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.55;
 }

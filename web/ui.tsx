@@ -142,13 +142,14 @@ export function Notice({ children, kind = "info" }: { children: ComponentChildre
     </div>
   )
 }
-export const api = async <T = any,>(path: string, payload?: unknown): Promise<T> => {
+export const api = async <T = any,>(path: string, payload?: unknown, signal?: AbortSignal): Promise<T> => {
   const headers: Record<string, string> = {
     "X-QA-Key": document.querySelector<HTMLMetaElement>('meta[name="qa-key"]')!.content,
   }
   if (payload !== undefined) headers["Content-Type"] = "application/json"
   const res = await fetch("/api/" + path, {
     headers,
+    signal,
     method: payload === undefined ? "GET" : "POST",
     body: payload === undefined ? undefined : JSON.stringify(payload),
   })
@@ -174,6 +175,12 @@ export const targetLabel = (s: string) => {
     return s
   }
 }
-export type OpenTest = { input?: string | object; previous?: string; saved?: string; name?: string }
+export type OpenTest = {
+  input?: string | object
+  inputKeys?: string[]
+  previous?: string
+  saved?: string
+  name?: string
+}
 export type Open = (options: OpenTest) => void
 export type Refresh = () => Promise<void>

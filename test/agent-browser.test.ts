@@ -1,0 +1,233 @@
+import "./support.ts"
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { workshop } from "./fixture-spa.ts"
+import { configSchema, MAX_STEPS, type Finding } from "../src/model.ts"
+import { init, saveConfig } from "../src/local.ts"
+import { launch, openPage, permitted, settle, blockedLocation } from "../src/browser.ts"
+import { plan, resolve } from "../src/plan.ts"
+import { groups } from "../src/results.ts"
+import { start } from "../src/run.ts"
+import { BrowserSession } from "../src/session.ts"
+import { scrubber, LimitReached } from "../src/pi.ts"
+import { Scratch, runtimes } from "../src/scratch.ts"
+import type { Kit } from "../src/checks.ts"
+init()
+
+function workspace(url: string) {
+  return configSchema.parse({
+    models: { executor: { model: "example/test", thinking: "low" } },
+    environments: {
+      studio: {
+        url,
+        ready: "#choose",
+        readPaths: ["/bootstrap"],
+        writePaths: ["/pay"],
+        agentWritePaths: ["/drafts/"],
+        allowModels: true,
+        masks: ["#mask"],
+        widths: [390],
+        fixtures: { pair: { first: "SampleFirst", second: "SampleSecond" } },
+        fixture: "pair",
+      },
+    },
+  })
+}
+test("a typed browser session explores a custom picker, handles a form and records evidence without exposing fixture data", async (t) => {
+  const app = await workshop()
+  t.after(app.close)
+  const cfg = workspace(app.url)
+  const aims = [
+    { id: "blocked", title: "Incomplete pair", expected: "Review is disabled." },
+    { id: "details", title: "Review details", expected: "Two participants at 11:00 with fabric." },
+    { id: "total", title: "Price", expected: "Two places cost €24." },
+  ]
+  const p = await plan(
+    {
+      target: "studio",
+      goal: "Verify a pair booking",
+      agentPlan: { strategy: "Review the booking", steps: ["Check price."], checkpoints: aims },
+      usePi: true,
+    },
+    cfg,
+  )
+  const res = resolve(p.target, cfg)
+  const browser = await launch()
+  t.after(() => browser.close())
+  const { page, traffic } = await openPage(browser, p, res, p.checks[0]!, 390)
+  const rows: Finding[] = []
+  const fixture = res.profile.fixtures.pair!
+  const kit: Kit = {
+    page,
+    width: 390,
+    fixture,
+    record: (f) => rows.push(f),
+    capture: async () => undefined,
+    settle: () => settle(page),
+    step: () => {},
+    audit: async () => {},
+  }
+  const signal = new AbortController().signal
+  const clean = scrubber(fixture)
+  const scratch = new Scratch(clean)
+  const session = new BrowserSession({ kit, signal, scratch, plan: p, res, traffic, id: randomUUID(), clean })
+  const view = await session.inspect()
+  assert(!JSON.stringify(view).includes("masked-canary"))
+  assert.equal(view.controls.filter((c) => c.name === "Dismiss").length, 1)
+  assert(view.controls.some((c) => c.role === "spinbutton" && c.activeItem === "9"))
+  assert(!view.controls.some((c) => c.name === "Pay now"))
+  await session.dispatch({ op: "click_text", text: "Dismiss" })
+  assert(!(await page.locator("#banner").isVisible()))
+  const id = view.controls.find((c) => c.name === "First participant")!.ref
+  await session.dispatch({ op: "fill", ref: id, from: "first" })
+  await session.dispatch({ op: "click", role: "button", name: "Add participant" })
+  await session.dispatch({
+    op: "checkpoint",
+    role: "button",
+    name: "Review booking",
+    id: "blocked",
+    state: "disabled",
+  })
+  const result = await session.batch([
+    {
+      op: "fill_form",
+      fields: [
+        { label: "First participant", from: "first" },
+        { label: "Second participant", from: "second" },
+      ],
+    },
+    { op: "select", label: "Material", option: "Fabric" },
+    { op: "wheel", role: "spinbutton", dy: 70 },
+    { op: "wait", ms: 125 },
+    { op: "drag", selector: "#clock", dy: -35 },
+    { op: "click", role: "button", name: "Review booking" },
+    { op: "checkpoint", id: "details", state: "contains", text: "2 participants · fabric · 11:00" },
+    { op: "checkpoint", id: "total", selector: "#total", state: "text", text: "Total €24" },
+  ])
+  assert(!result.error, JSON.stringify(result))
+  assert.deepEqual(
+    rows.map((f) => f.status),
+    ["pass", "pass", "fail"],
+  )
+  assert(rows[2]?.actual.includes("Total €12"))
+  assert(session.recording?.actions.every((a) => !("ref" in a)))
+  assert(!JSON.stringify([scratch.files, rows, session.recording]).includes("SampleFirst"))
+  // A value echoed by a test page should compare locally before the model sees the scrubbed output.
+  await page.evaluate((name) => {
+    const greeting = document.createElement("p")
+    greeting.id = "greeting"
+    greeting.innerText = "Welcome " + name
+    document.body.append(greeting)
+  }, fixture.first!)
+  const echo = {
+    op: "checkpoint",
+    title: "Echo",
+    state: "contains",
+    from: "first",
+    expected: "The fixture name is displayed.",
+  }
+  await session.dispatch({ ...echo, id: "field-echo", selector: "#greeting" })
+  await session.dispatch({ ...echo, id: "page-echo" })
+  assert.deepEqual(
+    rows.slice(-2).map((row) => row.status),
+    ["pass", "pass"],
+  )
+  assert(
+    !JSON.stringify([await session.inspect(), scratch.files, rows, session.recording]).includes(
+      "SampleFirst",
+    ),
+  )
+  await assert.rejects(session.dispatch({ op: "click_text", text: "Pay now" }), /sensitive/)
+  await assert.rejects(
+    session.dispatch({ op: "press", role: "button", name: "Pay now", key: "Enter" }),
+    /sensitive/,
+  )
+  await assert.rejects(session.dispatch({ op: "evaluate", body: "ignored" }))
+  assert(!app.received.includes("POST /pay"))
+  await session.dispatch({ op: "back" })
+  await session.dispatch({ op: "type", label: "First participant", text: "Changed" })
+  assert.equal(await page.locator("#first").inputValue(), "Changed")
+  await session.dispatch({ op: "reset" })
+  assert.equal(await page.locator("#first").inputValue(), "")
+  // A saved positional field must stop if the same DOM slot now has a different identity.
+  const recorded = session.recording?.anchors?.[1]
+  await page.locator("#first").evaluate((el) => el.setAttribute("placeholder", "Changed field"))
+  assert(recorded)
+  await assert.rejects(
+    session.dispatch({ op: "fill", selector: "#first", text: "Should never appear" }, recorded),
+    /control changed/,
+  )
+  assert.equal(await page.locator("#first").inputValue(), "")
+  await page.locator("#first").evaluate((el) => el.removeAttribute("placeholder"))
+  if (runtimes().includes("Python")) {
+    const tool = session.tools().find((t) => t.name === "qa_browser_script")!
+    await tool.run({
+      name: "driver.py",
+      code: `import qa
+assert qa.look()["headings"] == ["Printmaking workshop"]
+qa.fill(label="First participant", text="Scripted")
+qa.checkpoint(id="script",title="Scripted field",expected="Filled",label="First participant",state="value",text="Scripted")
+`,
+    })
+    assert.equal(rows.at(-1)?.status, "pass")
+  }
+  session.remaining = 1
+  await session.dispatch({ op: "look" })
+  await assert.rejects(session.dispatch({ op: "click", ref: 1 }), LimitReached)
+  assert.equal(session.remaining, 0)
+  assert.equal(p.maxSteps, MAX_STEPS)
+})
+
+test("SPA reads and agent writes are separate from recipe privileges and diagnostics do not leak queries", async (t) => {
+  const app = await workshop()
+  t.after(app.close)
+  const cfg = workspace(app.url + "?extra=1")
+  saveConfig(cfg)
+  const res = resolve("studio", cfg)
+  const p = await plan({
+    target: "studio",
+    goal: "Read page",
+    checks: ["layout", "render"],
+    usePi: false,
+    widths: [390, 1024],
+  })
+  const check = p.checks[0]!
+  const agent = { ...check, id: "agent", effect: "interact" as const }
+  assert(permitted(app.url + "bootstrap?query=a", "POST", false, res, check))
+  assert(!permitted(app.url + "bootstrap", "DELETE", false, res, check))
+  assert(!permitted(app.url + "bootstrap", "POST", true, res, check))
+  const rootOnly = { ...res, profile: { ...res.profile, readPaths: ["/"], agentWritePaths: ["/"] } }
+  assert(permitted(app.url, "POST", false, rootOnly, check))
+  assert(!permitted(app.url + "pay", "POST", false, rootOnly, check))
+  assert(!permitted(app.url + "pay", "POST", false, rootOnly, agent))
+  assert(!permitted(app.url + "bootstrap-other", "POST", false, res, check))
+  assert(!permitted("https://other.invalid/bootstrap", "POST", false, res, check))
+  assert(!permitted(app.url + "pay", "POST", false, res, agent))
+  assert(permitted(app.url + "drafts/1", "PUT", false, res, agent))
+  assert(!permitted(app.url + "drafts/1", "PUT", false, res, check))
+  assert.equal(
+    blockedLocation("https://other.invalid/asset?token=a#hash", app.url),
+    "https://other.invalid/asset",
+  )
+  const r = await start(p).done
+  assert.equal(r.verdict, "inconclusive")
+  assert.equal(r.coverage.reached, 4)
+  const network = groups(r).filter((g) => g.name === "restricted")
+  assert.equal(network.length, 1)
+  assert.deepEqual(
+    network[0]?.rows.map((o) => o.width),
+    [390, 1024],
+  )
+  assert.deepEqual(network[0]?.rows[0]?.blockedDetails, ["POST /telemetry"])
+  assert(!JSON.stringify(r).includes("private-canary"))
+  assert(!app.received.includes("POST /telemetry"))
+  assert(r.events.some((e) => e.text === "Blocked POST /telemetry"))
+  cfg.environments.studio!.readPaths = []
+  delete cfg.environments.studio!.ready
+  saveConfig(cfg)
+  const setup = await start(await plan({ target: "studio", goal: "Read", checks: ["render"], usePi: false }))
+    .done
+  assert(setup.rows.some((r) => r.blockedDetails?.includes("POST /bootstrap")))
+  assert(!JSON.stringify(setup).includes("local-canary"))
+})

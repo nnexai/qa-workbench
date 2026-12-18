@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+  <meta name="viewport" content="width=device-width" />
+  <meta charset="utf-8" /><title>Open studio</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    body {
+      margin: 0;
+      color: #242b33;
+      background: #f1ece6;
+      font: 16px/1.5 system-ui;
+    }
+    main,
+    aside {
+      max-width: 570px;
+      padding: 24px;
+      margin: 30px auto;
+      background: #fff;
+      border-radius: 20px;
+    }
+    aside {
+      border: 2px solid #264946;
+    }
+    header {
+      font-weight: bold;
+      letter-spacing: 2px;
+      color: #516766;
+    }
+    h1 {
+      font-size: 30px;
+      line-height: 1.1;
+      margin: 0.6em 0;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+    }
+    input,
+    button,
+    select {
+      font: inherit;
+      border: 1px solid #d5dad9;
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    input,
+    select {
+      width: 100%;
+      margin: 4px 0 15px;
+    }
+    button {
+      background: #265e57;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled {
+      background: #758884;
+      cursor: default;
+    }
+    #add {
+      background: #f2f1e8;
+      color: #223a36;
+      margin-bottom: 16px;
+    }
+    #clock {
+      border: 1px solid #b5c5c6;
+      background: #f2f5f4;
+      text-align: center;
+      padding: 15px;
+      margin-bottom: 18px;
+      border-radius: 10px;
+      font-weight: bold;
+    }
+    small {
+      display: block;
+      color: #546364;
+    }
+    #total {
+      font-weight: 600;
+      font-size: 23px;
+    }
+    @media (max-width: 600px) {
+      main,
+      aside {
+        margin: 12px;
+        padding: 18px;
+      }
+    }
+  </style>
+  <main>
+    <header>OPEN STUDIO</header>
+    <div id="loading">Preparing workshops…</div>
+    <section id="choose" hidden>
+      <h1>Printmaking workshop</h1>
+      <p>€12 per person · Saturday</p>
+      <label>First participant<input id="first" /></label>
+      <button id="add">Add participant</button>
+      <label hidden id="extra">Second participant<input id="second" /></label>
+      <label
+        >Material<select id="material">
+          <option>Paper</option>
+          <option>Fabric</option>
+        </select></label
+      >
+      <small>Time · Scroll or drag up for the next hour</small>
+      <div
+        id="clock"
+        tabindex="0"
+        role="spinbutton"
+        aria-label="Start time"
+        aria-valuenow="9"
+        aria-valuemin="9"
+        aria-valuemax="17"
+      >
+        09:00
+      </div>
+      <button id="next" disabled>Review booking</button>
+    </section>
+    <section id="review" hidden>
+      <h1>Booking summary</h1>
+      <div id="details"></div>
+      <p id="total" role="status"></p>
+      <button id="edit">Edit booking</button> <button id="pay">Pay now</button>
+    </section>
+  </main>
+  <aside id="banner" aria-label="Preferences">
+    <span style="display: inline-block; width: 0; height: 0; overflow: hidden">Dismiss</span>
+    <p>Choose your preferences to get started.</p>
+    <button id="ok">Dismiss</button>
+  </aside>
+  <script>
+    const $ = (s) => document.getElementById(s)
+    let hour = 9,
+      dragStart
+    const update = () => {
+      $("next").disabled = !$("first").value.trim() || (!$("extra").hidden && !$("second").value.trim())
+    }
+    const change = (d) => {
+      hour = Math.min(17, Math.max(9, hour + d))
+      $("clock").textContent = String(hour).padStart(2, "0") + ":00"
+      $("clock").setAttribute("aria-valuenow", hour)
+    }
+    $("add").onclick = () => {
+      $("extra").hidden = false
+      $("add").hidden = true
+      update()
+    }
+    $("ok").onclick = () => {
+      $("banner").hidden = true
+    }
+    $("first").oninput = $("second").oninput = update
+    $("clock").addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault()
+        change(Math.sign(e.deltaY))
+      },
+      { passive: false },
+    )
+    $("clock").onpointerdown = (e) => {
+      dragStart = e.clientY
+      e.currentTarget.setPointerCapture(e.pointerId)
+    }
+    $("clock").onpointerup = (e) => {
+      if (Math.abs(dragStart - e.clientY) > 10) change(Math.sign(dragStart - e.clientY))
+    }
+    $("next").onclick = () => {
+      $("choose").hidden = true
+      $("review").hidden = false
+      history.pushState({ summary: true }, "", "#summary")
+      const n = $("extra").hidden ? 1 : 2
+      $("details").textContent =
+        n +
+        (n === 1 ? " participant" : " participants") +
+        " · " +
+        $("material").value +
+        " · " +
+        $("clock").textContent
+      $("total").textContent = "Total €" + (innerWidth < 600 ? 12 : n * 12)
+    }
+    window.onpopstate = () => {
+      $("choose").hidden = false
+      $("review").hidden = true
+    }
+    $("edit").onclick = () => history.back()
+    $("pay").onclick = () => {
+      if (location.protocol !== "file:") fetch("/pay", { method: "POST" })
+    }
+    const show = () => {
+      $("loading").hidden = true
+      $("choose").hidden = false
+    }
+    if (location.protocol === "file:") show()
+    else
+      fetch("/bootstrap", { method: "POST" })
+        .then(show)
+        .catch(() => {
+          $("loading").textContent = "Setup unavailable"
+        })
+  </script>
+</html>

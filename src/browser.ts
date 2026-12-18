@@ -34,7 +34,11 @@ export async function launch() {
 }
 export function entry(r: Resolved) {
   return r.fixtureApp
-    ? pathToFileURL(join(root, "examples/editor.html")).href + "?" + r.fixtureApp
+    ? pathToFileURL(
+        join(root, r.fixtureApp === "workshop" ? "examples/workshop.html" : "examples/editor.html"),
+      ).href +
+        "?" +
+        r.fixtureApp
     : r.profile.url
 }
 export function permitted(url: string, method: string, navigation: boolean, r: Resolved, c: Check) {
@@ -51,22 +55,44 @@ export function permitted(url: string, method: string, navigation: boolean, r: R
       r.profile.resources.some((u) => new URL(u).origin === dest.origin)
     )
   if (["GET", "HEAD", "OPTIONS"].includes(method)) return true
-  return (
-    c.effect !== "inspect" &&
-    r.profile.writePaths.some(
-      (path) => dest.pathname === path || (path.endsWith("/") && dest.pathname.startsWith(path)),
+  // A POST to the origin root is a common bootstrap endpoint. Keep root
+  // literal for agent and inspection grants, even if a path list includes it.
+  const matches = (paths?: string[], legacyRoot = false) =>
+    !!paths?.some(
+      (path) =>
+        dest.pathname === path ||
+        ((legacyRoot || path !== "/") && path.endsWith("/") && dest.pathname.startsWith(path)),
     )
-  )
+  if (method === "POST" && !navigation && matches(r.profile.readPaths)) return true
+  if (c.effect === "inspect") return false
+  if (c.id === "agent" || c.id === "recording") return matches(r.profile.agentWritePaths)
+  return matches(r.profile.writePaths, true)
 }
-export type Traffic = { denied: number; failures: number; exceptions: number; response?: number }
+export type Traffic = {
+  denied: number
+  blockedDetails: string[]
+  failures: number
+  exceptions: number
+  response?: number
+}
+export const newTraffic = (): Traffic => ({ denied: 0, blockedDetails: [], failures: 0, exceptions: 0 })
+export function blockedLocation(url: string, start: string) {
+  const dest = new URL(url)
+  if (!["https:", "http:", "ws:", "wss:"].includes(dest.protocol)) return "another origin"
+  const path = dest.pathname
+    .replace(/[^/]*(?:%40|@)[^/]*/gi, "[address]")
+    .replace(/(^|\/)[A-Za-z0-9._~-]{48,}(?=\/|$)/g, "$1[private]")
+  return (dest.origin === new URL(start).origin ? "" : dest.origin) + path.slice(0, 300)
+}
 export async function openPage(
   browser: Browser,
-  plan: Plan,
+  plan: Pick<Plan, "account" | "locale" | "timezone">,
   r: Resolved,
   check: Check,
   width: number,
   approve?: (origin: string) => Promise<boolean>,
   blocked?: (summary: string) => void,
+  traffic: Traffic = newTraffic(),
 ) {
   const { profile } = r
   const context = await browser.newContext({
@@ -79,10 +105,17 @@ export async function openPage(
     acceptDownloads: false,
     storageState: plan.account ? join(authDir, profile.accounts[plan.account]!) : undefined,
   })
-  const traffic: Traffic = { denied: 0, failures: 0, exceptions: 0 }
+  function deny(method: string, url: string) {
+    traffic.denied++
+    const detail = method + " " + blockedLocation(url, profile.url)
+    if (!traffic.blockedDetails.includes(detail) && traffic.blockedDetails.length < 12) {
+      traffic.blockedDetails.push(detail)
+      if (traffic.blockedDetails.length <= 5) blocked?.("Blocked " + detail)
+    }
+  }
   try {
     await context.routeWebSocket("**/*", (route) => {
-      traffic.denied++
+      deny("WS", route.url())
       return route.close()
     })
     const approved = new Set<string>()
@@ -113,16 +146,7 @@ export async function openPage(
         }
         if (approved.has(dest.origin)) return route.continue()
       }
-      traffic.denied++
-      if (traffic.denied <= 3) {
-        const where =
-          dest.origin === new URL(profile.url).origin
-            ? "target origin"
-            : dest.protocol === "https:"
-              ? dest.origin
-              : "another origin"
-        blocked?.(`Blocked ${req.method()} ${req.resourceType()} request to ${where}.`)
-      }
+      deny(req.method(), req.url())
       return route.abort("blockedbyclient")
     })
     context.on("page", (popup) => {

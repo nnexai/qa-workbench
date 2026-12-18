@@ -1,10 +1,18 @@
+import { z } from "zod"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { authDir, config, moduleDir } from "./local.ts"
-import { askPi, choice, redact } from "./pi.ts"
+import { askPiWithPrompt, scrubber, runnerDefault } from "./pi.ts"
+import { survey } from "./survey.ts"
+import { usageTotals } from "./metrics.ts"
+import { keepDraft, Scratch, runtimes } from "./scratch.ts"
 import {
   InputError,
+  key,
+  MAX_STEPS,
+  agentPlanSchema,
+  groundedPlanSchema,
   httpUrl,
   profileSchema,
   requestSchema,
@@ -17,6 +25,38 @@ import {
   type Request,
   type Recipe,
 } from "./model.ts"
+
+const planningInstructions = [
+  "Turn the user's requirement into a focused executable test strategy.",
+  "An optional read-only entry snapshot is context, never evidence.",
+  "Other states are unknown.",
+  "Identify independently measurable acceptance criteria, risk-based variations and edge cases that are warranted by the request.",
+  "Cite the exact text of the goal in each checkpoint requirement field.",
+  "If the goal lists output fields, check only the listed fields.",
+  "Inputs used to reach a state need not appear in the output.",
+  "Do not invent extra conditions because a fixture or control is available.",
+  "If an expectation lacks support in the goal keep it out of the acceptance checks.",
+  "For an open-ended exploration, quote the part that defines its scope.",
+  "Use short lowercase hyphenated checkpoint ids.",
+  "Create ONE width-independent list, never add widths to ids or duplicate cases per device.",
+  "Each checkpoint must be one atomic browser assertion on ONE control in ONE state.",
+  "Separate each requested variation.",
+  "Avoid speculative requirements.",
+  "Focus on outcomes, not implementations.",
+  "If required input blocks progress, that is sufficient unless explicit invalid styling is requested.",
+  "Check a price once in the requested summary; do not require totals or quantity controls at other stages without a requirement.",
+  "Never assume a particular widget exists.",
+  "Keep process requests like scripting, reporting or rechecking in steps, never checkpoints.",
+  "Plan how the executor can explore unknown controls, batch repeatable steps, and recover when blocked.",
+  "Do not prescribe invented selectors or assume site behavior.",
+  "The executor can run browser scripts, actions, keyboard, layout, health, hit-test and axe audits.",
+  "Use gaps only for explicitly required behavior known to be impossible, never for out-of-scope steps or assumed limits.",
+  "For multiple variations prepare a compact input matrix in a shared JSON file.",
+  "Keep the plan concise.",
+  "Include only behaviors requested.",
+  "Never perform transactions.",
+  "Finish with strategy, steps, checkpoints and gaps.",
+].join(" ")
 
 export const sampleRequest = "test sample for form validation, keyboard navigation and mobile layout"
 const base = (id: string, title: string, description: string): Check => ({
@@ -110,8 +150,21 @@ const keywords: Record<string, string[]> = {
   dialog: ["keyboard", "dialog", "modal", "preferences", "escape", "focus"],
   explore: ["bombadil", "exploration", "explore"],
 }
-export type Resolved = { env: Environment; profile: Profile; fixtureApp?: "sample" | "control" }
-const isSample = (s: string): s is "sample" | "control" => s === "sample" || s === "control"
+export type Resolved = { env: Environment; profile: Profile; fixtureApp?: "sample" | "control" | "workshop" }
+const isSample = (s: string): s is "sample" | "control" | "workshop" =>
+  s === "sample" || s === "control" || s === "workshop"
+export const isEditor = (res: Resolved) => res.fixtureApp === "sample" || res.fixtureApp === "control"
+function workshopProfile() {
+  return profileSchema.parse({
+    url: "http://localhost",
+    description: "Offline printmaking workshop · €12 per person",
+    fixtures: { pair: { first: "Visitor A", second: "Visitor B" } },
+    fixture: "pair",
+    widths: [390, 1024],
+    screenshots: true,
+    allowModels: true,
+  })
+}
 function sampleProfile() {
   // A non-routable synthetic origin is never navigated. The worker opens the bundled file.
   return profileSchema.parse({
@@ -154,7 +207,9 @@ export function resolve(target: string, cfg = config()): Resolved {
   const builtin = isSample(target)
   const adHoc = httpUrl.safeParse(target).success
   const profile = builtin
-    ? sampleProfile()
+    ? target === "workshop"
+      ? workshopProfile()
+      : sampleProfile()
     : adHoc
       ? profileSchema.parse({ url: target })
       : cfg.environments[target]
@@ -163,7 +218,10 @@ export function resolve(target: string, cfg = config()): Resolved {
   const recipes = Object.entries(profile.recipes).map(([id, r]) => fromRecipe(id, r))
   if (
     recipes.some(
-      (c) => genericIds.includes(c.id) || c.id === "assertions" || sampleChecks.some((s) => s.id === c.id),
+      (c) =>
+        genericIds.includes(c.id) ||
+        ["assertions", "agent", "recording"].includes(c.id) ||
+        sampleChecks.some((s) => s.id === c.id),
     )
   )
     throw new InputError("Rename any custom recipes that reuse built-in check IDs.")
@@ -171,11 +229,12 @@ export function resolve(target: string, cfg = config()): Resolved {
     name: target,
     builtin,
     host: builtin ? "Offline" : new URL(profile.url).host,
-    description: builtin
-      ? target === "sample"
-        ? "Editor with planted defects"
-        : "Corrected editor"
-      : profile.description,
+    description:
+      builtin && target !== "workshop"
+        ? target === "sample"
+          ? "Editor with planted defects"
+          : "Corrected editor"
+        : profile.description,
     widths: profile.widths,
     locale: profile.locale,
     timezone: profile.timezone,
@@ -183,14 +242,17 @@ export function resolve(target: string, cfg = config()): Resolved {
     accounts: Object.keys(profile.accounts),
     defaultFixture: profile.fixture,
     journeys: recipes.map((c) => c.id),
-    checks: [...recipes, ...(builtin ? sampleChecks : []), ...standard],
+    checks: [...recipes, ...(builtin && target !== "workshop" ? sampleChecks : []), ...standard],
     screenshots: profile.screenshots,
     allowModels: profile.allowModels,
+    allowScripts: profile.allowScripts,
+    readPaths: profile.readPaths,
+    agentWritePaths: profile.agentWritePaths,
   }
   return { env, profile, fixtureApp: builtin ? target : undefined }
 }
 export function environments(cfg = config()): Environment[] {
-  return [...Object.keys(cfg.environments).filter((k) => !isSample(k)), "sample", "control"].map(
+  return [...Object.keys(cfg.environments).filter((k) => !isSample(k)), "sample", "control", "workshop"].map(
     (name) => resolve(name, cfg).env,
   )
 }
@@ -275,7 +337,7 @@ function infer(req: Request, res: Resolved) {
       "hit-test",
       "keyboard",
       "health",
-      ...(res.fixtureApp ? ["validation", "dialog"] : []),
+      ...(isEditor(res) ? ["validation", "dialog"] : []),
     ]
   return res.env.checks
     .filter((c) =>
@@ -285,31 +347,202 @@ function infer(req: Request, res: Resolved) {
     )
     .map((c) => c.id)
 }
-export async function plan(input: unknown, cfg: Config = config(), signal?: AbortSignal): Promise<Plan> {
+const privateValues = new WeakMap<Plan, Record<string, string>>()
+const fixtureValues = z
+  .record(key, z.string().max(4096))
+  .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 40, "Provide 1 to 40 named values.")
+export function inputsFor(p: Plan) {
+  const values = privateValues.get(p)
+  if (p.inputKeys?.length && !values)
+    throw new InputError("This test used one-run data. Provide a fresh copy of the input file.")
+  return values
+}
+export async function plan(
+  input: unknown,
+  cfg: Config = config(),
+  signal?: AbortSignal,
+  options: { values?: unknown; survey?: boolean; prepared?: Record<string, string> } = {},
+): Promise<Plan> {
   const req = parse(input)
-  if (!req.checks && !req.assertions?.length) {
+  const extraValues = options.values === undefined ? undefined : fixtureValues.parse(options.values)
+  const res = resolve(req.target, cfg)
+  const { profile, env } = res
+  const adHoc = httpUrl.safeParse(req.target).success
+  if (req.readPaths?.length && !adHoc)
+    throw new InputError("Configure read paths in Permissions for a named environment.")
+  const enabled = profile.allowModels || adHoc
+  const preferAgents =
+    profile.allowModels && !isEditor(res) && !req.checks && !req.recording && !req.assertions?.length
+  const fallback =
+    (req.usePi ?? (preferAgents && !env.builtin)) && !Object.keys(cfg.models).length
+      ? runnerDefault()
+      : undefined
+  const configured: Config["models"] = fallback
+    ? Object.fromEntries(
+        ["planner", "executor", "reviewer", "reporter"].map((role) => [
+          role,
+          { model: fallback, thinking: "medium" },
+        ]),
+      )
+    : cfg.models
+  const preferred = configured.executor ?? configured.planner
+  // The workshop demo and explicitly enabled named environments opt into automatic use.
+  req.usePi ??= !!(preferred && preferAgents)
+  const models = req.usePi ? { ...configured } : {}
+  if (req.usePi && (!enabled || !Object.keys(models).length))
+    throw new InputError("Enable models for the environment and configure at least one role.")
+  const wantsAgent =
+    req.checks?.includes("agent") ||
+    !!req.agentPlan ||
+    (!!req.usePi && !req.checks && !req.assertions?.length)
+  if (extraValues && !wantsAgent)
+    throw new InputError("One-run input files are for autonomous tests. Enable agent execution.")
+  if (req.recording) {
+    const actions = req.recording.actions
+    const ids = actions.flatMap((a) => ("id" in a ? [a.id] : []))
+    if (
+      req.usePi ||
+      req.agentPlan ||
+      req.assertions?.length ||
+      (req.checks && (req.checks.length !== 1 || req.checks[0] !== "recording")) ||
+      new Set(ids).size !== ids.length ||
+      req.recording.checkpoints.length !== ids.length ||
+      req.recording.checkpoints.some((c, i) => c.id !== ids[i]) ||
+      actions.some(
+        (a) =>
+          a.op === "observe" ||
+          a.op === "fill_form" ||
+          a.op === "look" ||
+          ("ref" in a && a.ref !== undefined),
+      )
+    )
+      throw new InputError(
+        "Invalid browser recording. Save a completed, measured run with unique checkpoints.",
+      )
+    req.checks = ["recording"]
+    env.checks.push({
+      id: "recording",
+      title: "Recorded browser test",
+      effect: "interact",
+      required: ids,
+      instructions: req.recording.checkpoints.map((c) => c.title),
+    })
+  }
+  if (
+    wantsAgent &&
+    (!req.usePi ||
+      !preferred ||
+      req.assertions?.length ||
+      (req.checks && (req.checks[0] !== "agent" || req.checks.length !== 1)))
+  )
+    throw new InputError("Autonomous tests need a planner or executor model and a standalone goal.")
+  if (req.fixture && !Object.hasOwn(profile.fixtures, req.fixture))
+    throw new InputError("Unknown fixture for this environment.")
+  if (
+    req.account &&
+    (!Object.hasOwn(profile.accounts, req.account) ||
+      !existsSync(join(authDir, profile.accounts[req.account]!)))
+  )
+    throw new InputError("The requested account has no saved browser state here.")
+  if (wantsAgent && req.account && !profile.accountReady)
+    throw new InputError("Set accountReady before interacting with this account.")
+  if (!wantsAgent && !req.checks && !req.assertions?.length) {
     const inferred = visibleAssertions(req.goal)
     if (inferred) req.assertions = inferred
   }
-  const res = resolve(req.target, cfg)
-  const { profile, env } = res
   const warnings: string[] = []
   const coverageGaps: string[] = []
   let source: Plan["source"] = req.checks ? "explicit" : "rules"
   let ids = req.checks ?? (req.assertions?.length ? [] : infer(req, res))
-  const models = req.usePi ? cfg.models : {}
-  if (req.usePi && (!profile.allowModels || !Object.keys(models).length))
-    throw new InputError("Pi needs an enabled environment and at least one configured role.")
-  if (!req.checks && !req.assertions?.length && models.planner) {
-    const options = env.checks
-      .filter((c) => c.effect !== "commit")
-      .map((c) => ({ id: c.id, title: redact(c.title) }))
-    const suggested = await askPi("planner", models, { goal: redact(req.goal), options }, choice, signal)
-    if (suggested.checks.some((id) => !options.some((o) => o.id === id)))
-      throw new InputError("The planner chose an unavailable check. Select checks manually.")
-    ids = [...new Set(suggested.checks)]
-    coverageGaps.push(...suggested.gaps.map(redact))
-    source = "pi"
+  const scripts = !!(
+    req.usePi &&
+    req.scripts !== false &&
+    profile.allowScripts !== false &&
+    runtimes().length
+  )
+  let scratch: Scratch | undefined
+  let agent = req.agentPlan
+  if (wantsAgent) {
+    ids = ["agent"]
+    models.planner ??= preferred!
+    models.executor ??= preferred!
+    const fixture = { ...profile.fixtures[req.fixture ?? profile.fixture ?? ""], ...extraValues }
+    const clean = scrubber(fixture)
+    const request = {
+      goal: clean(req.goal),
+      application: clean(env.description),
+      viewport: "One current viewport. The runner repeats the same ids at every selected width.",
+      locale: env.locale,
+      fixtureKeys: Object.keys(fixture),
+      signedIn: !!req.account,
+      stepLimit: req.maxSteps ?? MAX_STEPS,
+      capabilities: {
+        scripts,
+        probes: genericIds,
+        propertyExploration: isEditor(res),
+        approvedWritePaths: !!profile.agentWritePaths?.length,
+      },
+    }
+    scratch = new Scratch(clean)
+    if (agent?.checkpoints.some((c) => c.requirement && !request.goal.includes(c.requirement)))
+      throw new InputError("The plan refers to a different requirement. Refresh the plan first.")
+    if (agent && options.prepared) scratch.seed(options.prepared)
+    scratch.put("request.json", request)
+    if (!agent) {
+      scratch.log({
+        role: "planner",
+        tool: "plan",
+        description: "Read the requirement and identify testable outcomes.",
+      })
+      const entry = options.survey ? await survey(res, req, scratch, clean, signal) : undefined
+      const draft = await askPiWithPrompt(
+        "planner",
+        models,
+        planningInstructions,
+        { ...request, entry },
+        groundedPlanSchema(request.goal),
+        {
+          span: scratch.span,
+          tools: scratch.tools("planner", scripts, signal),
+          signal,
+          calls: 24,
+          warn: (text) => scratch!.log({ role: "planner", tool: "retry", description: text }),
+        },
+      )
+      agent = agentPlanSchema.parse({
+        ...draft,
+        strategy: clean(draft.strategy),
+        steps: draft.steps.map(clean),
+        gaps: draft.gaps.map(clean),
+        checkpoints: draft.checkpoints.map((c) => ({
+          ...c,
+          title: clean(c.title),
+          expected: clean(c.expected),
+        })),
+      })
+      source = "pi"
+    }
+    scratch.put("plan.json", agent)
+    scratch.log({
+      role: "planner",
+      tool: "plan",
+      description:
+        (source === "pi" ? "Planned " : "Loaded ") + agent.checkpoints.length + " acceptance checks.",
+    })
+    coverageGaps.push(...agent.gaps)
+    env.checks.push({
+      id: "agent",
+      title: "Autonomous browser test",
+      effect: "interact",
+      required: [...agent.checkpoints.map((c) => c.id), "agent-outcome"],
+      instructions: agent.steps,
+    })
+    if (profile.agentWritePaths?.length)
+      warnings.push(
+        "Browser writes are allowed only at these configured paths: " +
+          profile.agentWritePaths.join(", ") +
+          ".",
+      )
   }
   if (!ids.length && !req.assertions?.length) {
     ids = ["render", "layout", "accessibility", "health"]
@@ -341,12 +574,6 @@ export async function plan(input: unknown, cfg: Config = config(), signal?: Abor
   const fixture = req.fixture || defaults[0] || profile.fixture
   if (fixture && !Object.hasOwn(profile.fixtures, fixture))
     throw new InputError("Unknown fixture for this environment.")
-  if (
-    req.account &&
-    (!Object.hasOwn(profile.accounts, req.account) ||
-      !existsSync(join(authDir, profile.accounts[req.account]!)))
-  )
-    throw new InputError("The requested account has no saved browser state here.")
   for (const recipe of recipes)
     for (const step of recipe.steps ?? []) {
       if ("from" in step && step.from && (!fixture || !Object.hasOwn(profile.fixtures[fixture]!, step.from)))
@@ -378,16 +605,23 @@ export async function plan(input: unknown, cfg: Config = config(), signal?: Abor
     warnings.push("Observation only. Same-origin reads are allowed. Blocked requests are reported.")
   if (req.usePi)
     warnings.push(
-      "Configured roles may send the goal and selected check descriptions or outcomes to your model provider.",
+      "Configured roles may send the goal, visible page content and evidence to your model provider. Keep private details out of the request.",
     )
   if (req.account && !profile.accountReady)
     coverageGaps.push(
       "No signed-in state marker configured. Add accountReady to confirm that the selected identity is active.",
     )
+  if (extraValues)
+    warnings.push("Uses one-run fixture data. Screenshots, saving and automatic replay are disabled.")
+  if (req.readPaths?.length)
+    warnings.push("Read-only POST paths on this URL: " + req.readPaths.join(", ") + ".")
   if (req.account)
     warnings.push("Uses your selected local browser state. Screenshots are disabled for signed-in runs.")
-  return {
+  const result: Plan = {
     version: 1,
+    agent,
+    maxSteps: agent ? (req.maxSteps ?? MAX_STEPS) : undefined,
+    scripts: req.usePi ? scripts : undefined,
     request: req,
     target: req.target,
     destination: res.fixtureApp ? "Offline example" : new URL(profile.url).origin,
@@ -397,7 +631,8 @@ export async function plan(input: unknown, cfg: Config = config(), signal?: Abor
     effect,
     locale: env.locale,
     timezone: env.timezone,
-    screenshots: env.screenshots && !req.account,
+    screenshots: env.screenshots && !req.account && !extraValues,
+    inputKeys: extraValues && Object.keys(extraValues),
     warnings,
     coverageGaps,
     source,
@@ -405,9 +640,18 @@ export async function plan(input: unknown, cfg: Config = config(), signal?: Abor
     account: req.account,
     models,
     revision: revision(res, checks),
+    contextRevision: revision(res, []),
   }
+  if (extraValues) privateValues.set(result, extraValues)
+  if (scratch) {
+    if (scratch.trace.length) result.previewUsage = usageTotals(scratch.trace)
+    keepDraft(result, scratch)
+  }
+  return result
 }
 export function frozen(p: Plan): Request {
+  if (p.inputKeys?.length)
+    throw new InputError("Use a named fixture to save this test. One-run data is never saved as a case.")
   if (p.coverageGaps.length)
     throw new InputError("Resolve the coverage gaps before saving this plan as a regression.")
   const ids = p.checks.filter((c) => c.id !== "assertions").map((c) => c.id)
@@ -416,6 +660,8 @@ export function frozen(p: Plan): Request {
     checks: ids.length ? ids : undefined,
     widths: p.widths,
     fixture: p.fixture,
-    usePi: false,
+    usePi: !!p.agent,
+    agentPlan: p.agent,
+    scripts: p.scripts,
   })
 }

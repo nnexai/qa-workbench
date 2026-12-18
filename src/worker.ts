@@ -3,11 +3,12 @@ import { join } from "node:path"
 import { writeFileSync } from "node:fs"
 import { z } from "zod"
 import type { Browser } from "playwright-core"
-import { launch, openPage, settle } from "./browser.ts"
+import { launch, openPage, settle, newTraffic } from "./browser.ts"
 import { probe, runBuiltin, runSteps, type Kit } from "./checks.ts"
 import { waitForOrigin } from "./redirect.ts"
 import { explore } from "./explore.ts"
-import { moduleDir, runPath } from "./local.ts"
+import { priorHints } from "./insights.ts"
+import { getRun, moduleDir, runPath } from "./local.ts"
 import {
   InputError,
   key,
@@ -17,9 +18,14 @@ import {
   type Plan,
   type Progress,
   type Row,
+  type Role,
+  type Recording,
 } from "./model.ts"
-import { genericIds, resolve, revision } from "./plan.ts"
-import { askPi, nextProbe, paragraph, redact } from "./pi.ts"
+import { resolve, revision } from "./plan.ts"
+import { scrubber } from "./pi.ts"
+import { executeAgent, reportRoles } from "./agent.ts"
+import { BrowserSession } from "./session.ts"
+import { Scratch } from "./scratch.ts"
 
 const findingSchema = z.strictObject({
   id: key,
@@ -28,7 +34,9 @@ const findingSchema = z.strictObject({
   expected: z.string().max(2500),
   actual: z.string().max(4000),
   advice: z.string().max(1500).optional(),
-  steps: z.array(z.string().max(300)).max(25).optional(),
+  steps: z.array(z.string().max(300)).max(200).optional(),
+  source: z.enum(["browser", "audit", "observation", "completion"]).optional(),
+  blockedDetails: z.array(z.string().max(800)).max(12).optional(),
   evidence: z
     .string()
     .regex(/^shot-\d+\.png$/)
@@ -64,12 +72,46 @@ process.once("disconnect", () => {
   void stop()
 })
 
-async function execute(id: string, p: Plan) {
+async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   const resolved = resolve(p.target)
   if (p.revision !== revision(resolved, p.checks))
     throw new InputError("The environment changed. Review a new plan before running.")
   const { profile } = resolved
+  if (p.request.readPaths?.length && !resolved.fixtureApp && /^https?:/i.test(p.target))
+    profile.readPaths = p.request.readPaths
   const rows: Row[] = []
+  const values = { ...profile.fixtures[p.fixture ?? ""], ...inputs }
+  const clean = scrubber(values)
+  const scratch = new Scratch(clean)
+  const notes: Partial<Record<Role, string>> = {}
+  let warm: Recording | undefined
+  const ctx = {
+    plan: p,
+    signal,
+    scratch,
+    clean,
+    event: (message: string, warning = false) => event(message, warning ? "warning" : "agent"),
+    note: (role: Role, text: string) => {
+      notes[role] = [notes[role], text].filter(Boolean).join("\n\n")
+      send({ type: "note", role, text: notes[role]! })
+    },
+  }
+  if (Object.keys(p.models).length) {
+    scratch.attach(id, {
+      span: (span) => send({ type: "span", span }),
+      activity: (activity) => send({ type: "activity", activity }),
+      files: (files) => send({ type: "scratch", files }),
+    })
+    try {
+      const past = priorHints(getRun(id))
+      if (past) scratch.put("history.json", past)
+    } catch {
+      /* Previous evidence is optional. */
+    }
+    if (!scratch.files["request.json"]) scratch.put("request.json", { goal: clean(p.goal), widths: p.widths })
+    if (!scratch.files["plan.json"])
+      scratch.put("plan.json", p.agent ?? p.checks.map((c) => ({ id: c.id, title: clean(c.title) })))
+  }
   async function checkOne(check: Check, width: number) {
     signal.throwIfAborted()
     const seen = new Set<string>()
@@ -83,11 +125,14 @@ async function execute(id: string, p: Plan) {
     }
     event(`${check.title} · ${width} px`)
     let lastStep = ""
+    const traffic = newTraffic()
+    const at = Date.now()
+    let completed = false
     try {
       if (check.id === "explore") {
         record(await explore(resolved, id, width, signal))
       } else {
-        const { page, context, traffic } = await openPage(
+        const { page, context } = await openPage(
           browser!,
           p,
           resolved,
@@ -95,12 +140,13 @@ async function execute(id: string, p: Plan) {
           width,
           (origin) => waitForOrigin(id, origin, signal, (t) => event(t, "warning")),
           (t) => event(t, "warning"),
+          traffic,
         )
         try {
           const kit: Kit = {
             page,
             width,
-            fixture: p.fixture ? { ...profile.fixtures[p.fixture] } : {},
+            fixture: { ...values },
             step: (text) => {
               lastStep = text
               event(text)
@@ -139,25 +185,34 @@ async function execute(id: string, p: Plan) {
             },
           }
           const recipe = profile.recipes[check.id]
-          if (recipe?.module) {
+          if (check.id === "agent" || check.id === "recording") {
+            const session = new BrowserSession({
+              kit,
+              res: resolved,
+              plan: p,
+              traffic,
+              scratch,
+              signal,
+              id,
+              clean,
+              onAction: (span) => send({ type: "span", span }),
+            })
+            if (check.id === "agent") {
+              const recording = await executeAgent(ctx, session, warm)
+              if (recording && !p.inputKeys?.length) {
+                send({ type: "recording", width, recording })
+                warm ??= recording
+              }
+            } else {
+              const recording = p.request.recording!
+              for (const [index, a] of recording.actions.entries())
+                await session.dispatch(a, recording.anchors?.[index])
+            }
+          } else if (recipe?.module) {
             const local = await import(pathToFileURL(join(moduleDir, recipe.module)).href)
             await local.default(kit)
           } else if (recipe?.steps) await runSteps(kit, recipe.steps)
           else await runBuiltin(kit, check.id, check.title, p)
-          if (traffic.denied) {
-            const actual = `${traffic.denied} requests were blocked by the environment policy.`
-            event(actual, "warning")
-            if (check.effect === "inspect")
-              record({
-                id: "restricted",
-                title: "Network scope",
-                status: "inconclusive",
-                expected: "The inspected state loads within the allowed origins and methods.",
-                actual,
-                advice:
-                  "Verify that the page loaded fully. Configure required resource origins in a named environment.",
-              })
-          }
         } finally {
           if (traffic.denied || traffic.exceptions || traffic.failures)
             event(
@@ -169,6 +224,7 @@ async function execute(id: string, p: Plan) {
       }
       const missing = check.required.filter((k) => !seen.has(k))
       if (missing.length) throw new InputError(`Required checkpoints not recorded: ${missing.join(", ")}.`)
+      completed = true
     } catch (e) {
       if (signal.aborted) return
       const actual = safeError(e)
@@ -185,11 +241,47 @@ async function execute(id: string, p: Plan) {
               ? "Check the remote outcome before considering another submission. No retry was attempted."
               : undefined,
         })
+    } finally {
+      send({
+        type: "span",
+        span: {
+          kind: "check",
+          at,
+          ms: Date.now() - at,
+          width,
+          name: check.id,
+          ok: completed && !traffic.denied,
+          problem: signal.aborted
+            ? "cancelled"
+            : traffic.denied
+              ? "scope"
+              : completed
+                ? undefined
+                : "browser",
+        },
+      })
+      if (
+        !signal.aborted &&
+        traffic.denied &&
+        !seen.has("restricted") &&
+        (check.effect === "inspect" || check.id === "agent" || check.id === "recording")
+      ) {
+        record({
+          id: "restricted",
+          title: "Network scope",
+          status: "inconclusive",
+          expected: "The inspected state loads within the allowed origins and methods.",
+          actual: (traffic.denied + " blocked request(s) · " + traffic.blockedDetails.join(" · ")).slice(
+            0,
+            3950,
+          ),
+          blockedDetails: traffic.blockedDetails,
+          advice:
+            "Confirm the affected paths. Add only known read-only POST endpoints to readPaths or trusted assets to resources.",
+        })
+      }
     }
   }
-  const packet = () => ({
-    checks: rows.map((r) => ({ id: r.id, title: redact(r.title), status: r.status, width: r.width })),
-  })
   try {
     if (p.checks.some((c) => c.id !== "explore")) {
       browser = await launch()
@@ -197,56 +289,28 @@ async function execute(id: string, p: Plan) {
       event("Chrome ready. Each check starts in a fresh context.", "system")
     }
     for (const c of p.checks) for (const width of p.widths) await checkOne(c, width)
-    if (p.models.executor && p.effect !== "commit" && browser && !signal.aborted) {
-      const options = genericIds.filter((id) => !p.checks.some((c) => c.id === id))
-      if (options.length) {
-        try {
-          event("Pi is choosing one optional read-only diagnostic.", "agent")
-          const follow = await askPi("executor", p.models, { ...packet(), options }, nextProbe, signal)
-          if (follow.check && !options.includes(follow.check))
-            throw new InputError("The suggested check is outside the allowlist.")
-          send({ type: "note", role: "executor", text: redact(follow.reason) })
-          const next = resolved.env.checks.find((c) => c.id === follow.check)
-          if (next) await checkOne(next, p.widths[0]!)
-        } catch {
-          event("Skipped the optional Pi diagnostic. The planned checks were preserved.", "warning")
-        }
-      }
-    }
   } finally {
     await browser?.close().catch(() => {})
   }
-  for (const role of ["reviewer", "reporter"] as const) {
-    if (!p.models[role] || signal.aborted) continue
-    event(`Pi ${role} is reading checkpoint outcomes.`, "agent")
-    try {
-      const data = await askPi(
-        role,
-        p.models,
-        { ...packet(), gaps: p.coverageGaps.map(redact) },
-        paragraph,
-        signal,
-      )
-      send({ type: "note", role, text: redact(data.text) })
-    } catch {
-      event(`Pi ${role} unavailable. The measured result is unchanged.`, "warning")
-    }
-  }
+  if (Object.keys(p.models).length && !signal.aborted) await reportRoles(ctx, rows, notes)
 }
 
-process.once("message", async ({ id, plan }: { id: string; plan: Plan }) => {
-  try {
-    await execute(id, plan)
-    if (!signal.aborted) send({ type: "finished" })
-  } catch (e) {
-    event(
-      e instanceof InputError
-        ? e.message
-        : "Worker stopped before all checks finished. Check Chrome and the local environment.",
-      "warning",
-    )
-    process.exitCode = 1
-  } finally {
-    if (process.connected) process.disconnect()
-  }
-})
+process.once(
+  "message",
+  async ({ id, plan, inputs }: { id: string; plan: Plan; inputs?: Record<string, string> }) => {
+    try {
+      await execute(id, plan, inputs)
+      if (!signal.aborted) send({ type: "finished" })
+    } catch (e) {
+      event(
+        e instanceof InputError
+          ? e.message
+          : "Worker stopped before all checks finished. Check Chrome and the local environment.",
+        "warning",
+      )
+      process.exitCode = 1
+    } finally {
+      if (process.connected) process.disconnect()
+    }
+  },
+)

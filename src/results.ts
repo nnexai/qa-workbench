@@ -1,9 +1,19 @@
 import type { Coverage, Listing, Outcome, Row, Run, Verdict } from "./model.ts"
 
-export function coverage(r: Pick<Run, "plan" | "rows">): Coverage {
+export function followUps(r: Pick<Run, "plan" | "activity">) {
+  const planned = new Set(r.plan.agent?.checkpoints.map((c) => c.id))
+  return (r.activity ?? []).flatMap((a) =>
+    a.tool === "follow_up" && a.width && a.checkpoint && !planned.has(a.checkpoint.id)
+      ? [{ width: a.width, checkpoint: a.checkpoint }]
+      : [],
+  )
+}
+export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
   const expected = r.plan.checks.flatMap((c) =>
     r.plan.widths.flatMap((w) => c.required.map((id) => `${c.id}/${id} @ ${w}px`)),
   )
+  for (const { width, checkpoint } of followUps(r))
+    expected.push("agent/" + checkpoint.id + " @ " + width + "px")
   const observed = new Set(
     r.rows
       .filter((row) => row.status !== "inconclusive")
@@ -12,7 +22,11 @@ export function coverage(r: Pick<Run, "plan" | "rows">): Coverage {
   const missing = expected.filter((key) => !observed.has(key))
   return { reached: expected.length - missing.length, required: expected.length, missing }
 }
-export function outcome(r: Pick<Run, "plan" | "rows">, finished = true, cancelled = false): Verdict {
+export function outcome(
+  r: Pick<Run, "plan" | "rows" | "activity">,
+  finished = true,
+  cancelled = false,
+): Verdict {
   if (cancelled) return "cancelled"
   if (r.rows.some((row) => row.status === "fail")) return "fail"
   const c = coverage(r)
@@ -42,10 +56,20 @@ export type Group = { name: string; status: Outcome; rows: Row[] }
 export function groups(r: Run) {
   const all = new Map<string, Group>()
   for (const row of r.rows) {
-    const k = row.check + "/" + row.id
+    const isNetwork = row.id === "restricted" && row.title === "Network scope"
+    const k = isNetwork ? "restricted" : row.check + "/" + row.id
     const g = all.get(k) ?? { name: k, status: row.status, rows: [] }
     if (rank.indexOf(row.status) < rank.indexOf(g.status)) g.status = row.status
-    g.rows.push(row)
+    if (isNetwork) {
+      const existing = g.rows.find((r) => r.width === row.width)
+      if (existing) {
+        const paths = [...new Set([...(existing.blockedDetails ?? []), ...(row.blockedDetails ?? [])])]
+        if (paths.length) {
+          existing.blockedDetails = paths
+          existing.actual = "Blocked requests · " + paths.join(" · ")
+        } else if (!existing.actual.includes(row.actual)) existing.actual += " · " + row.actual
+      } else g.rows.push({ ...row })
+    } else g.rows.push(row)
     all.set(k, g)
   }
   return [...all.values()].sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status))

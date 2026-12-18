@@ -1,4 +1,6 @@
 import { z } from "zod"
+import type { Span, usageTotals } from "./metrics.ts"
+import { actionSchema } from "./actions.ts"
 
 export const key = z
   .string()
@@ -131,7 +133,16 @@ export const profileSchema = z.strictObject({
     )
     .max(8)
     .optional(),
-  // Only trusted, named recipes may write. All plain URL and built-in page probes observe only.
+  // SPA read endpoints and agent writes are explicit opt-ins, separate from trusted journey permissions.
+  readPaths: z
+    .array(z.string().regex(/^\/(?!\/)[^\s?#\\]*$/))
+    .max(40)
+    .optional(),
+  agentWritePaths: z
+    .array(z.string().regex(/^\/(?!\/)[^\s?#\\]*$/))
+    .max(40)
+    .optional(),
+  allowScripts: z.boolean().optional(),
   writePaths: z
     .array(z.string().regex(/^\/[^\s?#]*$/))
     .max(40)
@@ -145,14 +156,79 @@ export const configSchema = z.strictObject({
 export type Config = z.infer<typeof configSchema>
 
 export const visibleRole = z.enum(["button", "heading", "link", "textbox", "checkbox", "combobox", "tab"])
+export const MAX_STEPS = 200
+export const checkpointId = key.refine(
+  (v) => !["agent-outcome", "restricted", "unreached"].includes(v),
+  "Reserved checkpoint ID",
+)
+export const aimSchema = z.strictObject({
+  id: checkpointId,
+  title: label,
+  expected: z.string().trim().min(1).max(600),
+  requirement: z.string().trim().min(1).max(600).optional(),
+})
+export type Aim = z.infer<typeof aimSchema>
+export const agentPlanSchema = z.strictObject({
+  strategy: z.string().trim().min(1).max(900),
+  steps: z.array(z.string().trim().min(1).max(340)).min(1).max(20),
+  checkpoints: z
+    .array(aimSchema)
+    .min(1)
+    .max(20)
+    .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Give each checkpoint a unique id."),
+  gaps: z.array(z.string().trim().min(1).max(320)).max(10).default([]),
+})
+export type AgentPlan = z.infer<typeof agentPlanSchema>
+// User-authored plans can stand on their own. A generated criterion needs a
+// verifiable reference back to the text that the planner was actually given.
+export function groundedPlanSchema(goal: string) {
+  const quote = z
+    .string()
+    .trim()
+    .min(1)
+    .max(600)
+    .refine((text) => goal.includes(text), "Copy an exact excerpt of the goal for this criterion.")
+    .describe("The shortest verbatim clause in the goal that asks for this outcome.")
+  return agentPlanSchema.extend({
+    checkpoints: z
+      .array(aimSchema.extend({ requirement: quote }))
+      .min(1)
+      .max(20)
+      .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Give each checkpoint a unique id."),
+  })
+}
+export const recordingSchema = z
+  .strictObject({
+    actions: z.array(actionSchema).min(1).max(MAX_STEPS),
+    anchors: z
+      .array(
+        z
+          .string()
+          .regex(/^[a-f0-9]{24}$/)
+          .nullable(),
+      )
+      .max(MAX_STEPS)
+      .optional(),
+    checkpoints: z.array(aimSchema).min(1).max(MAX_STEPS),
+  })
+  .refine(
+    (r) => !r.anchors || r.anchors.length === r.actions.length,
+    "Each action must have a matching guard entry.",
+  )
+export type Recording = z.infer<typeof recordingSchema>
 export const requestSchema = z.strictObject({
   target: z.union([key, httpUrl]),
-  goal: z.string().trim().min(1).max(1500),
+  goal: z.string().trim().min(1).max(12000),
   checks: z.array(key).min(1).max(16).optional(),
   widths: widths.optional(),
   account: key.optional(),
   fixture: key.optional(),
-  usePi: z.boolean().default(false),
+  usePi: z.boolean().optional(),
+  maxSteps: z.number().int().min(1).max(MAX_STEPS).optional(),
+  scripts: z.boolean().optional(),
+  readPaths: profileSchema.shape.readPaths,
+  agentPlan: agentPlanSchema.optional(),
+  recording: recordingSchema.optional(),
   assertions: z
     .array(
       z.union([
@@ -188,6 +264,9 @@ export type Environment = {
   checks: Check[]
   screenshots: boolean
   allowModels: boolean
+  allowScripts?: boolean
+  readPaths?: string[]
+  agentWritePaths?: string[]
   defaultFixture?: string
 }
 export type Plan = {
@@ -205,7 +284,13 @@ export type Plan = {
   warnings: string[]
   coverageGaps: string[]
   revision: string
+  contextRevision?: string
   models: Models
+  agent?: AgentPlan
+  maxSteps?: number
+  scripts?: boolean
+  inputKeys?: string[]
+  previewUsage?: ReturnType<typeof usageTotals>
   source: "rules" | "explicit" | "pi"
   fixture?: string
   account?: string
@@ -219,10 +304,22 @@ export type Finding = {
   advice?: string
   evidence?: string
   steps?: string[]
+  blockedDetails?: string[]
+  source?: "browser" | "audit" | "observation" | "completion"
 }
 export type Row = Finding & { check: string; width: number; time: number }
 export type Progress = { at: number; text: string; kind: "step" | "agent" | "warning" | "system" }
 export type Coverage = { reached: number; required: number; missing: string[] }
+export type Activity = {
+  at: number
+  role: Role
+  tool: string
+  description: string
+  width?: number
+  step?: number
+  checkpoint?: Aim
+  error?: boolean
+}
 export type Run = {
   id: string
   plan: Plan
@@ -234,6 +331,12 @@ export type Run = {
   events: Progress[]
   coverage: Coverage
   notes: Partial<Record<Role, string>>
+  trace?: Span[]
+  version?: string
+  activity?: Activity[]
+  scratch?: { name: string; bytes: number }[]
+  baseline?: string
+  recordings?: Record<number, Recording>
   previous?: string
 }
 export type Listing = Pick<Run, "id" | "started" | "ended" | "verdict" | "coverage" | "previous"> & {
@@ -243,7 +346,13 @@ export type Listing = Pick<Run, "id" | "started" | "ended" | "verdict" | "covera
   effect: Effect
   widths: number[]
 }
-export type SavedCase = { name: string; request: Request; revision: string; updated: string }
+export type SavedCase = {
+  name: string
+  request: Request
+  revision: string
+  updated: string
+  prepared?: Record<string, string>
+}
 export type Catalog = {
   environments: Environment[]
   cases: SavedCase[]
@@ -251,9 +360,15 @@ export type Catalog = {
   models: Models
   active?: string
   pi: boolean
+  runtimes?: string[]
+  defaultModel?: string
   exampleRequest: string
 }
 export type Message =
+  | { type: "span"; span: Span }
+  | { type: "recording"; width: number; recording: Recording }
+  | { type: "activity"; activity: Activity }
+  | { type: "scratch"; files: NonNullable<Run["scratch"]> }
   | { type: "event"; event: Progress }
   | { type: "row"; row: Row }
   | { type: "browser"; version: string }

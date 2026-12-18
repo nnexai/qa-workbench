@@ -1,10 +1,12 @@
 # QA Workbench
 
-Run browser tests from a short request or a saved specification. The command line and local web app share one TypeScript runner. Each run produces a structured result, a timeline and a standalone HTML report.
+Give the workbench a requirement and a test environment. It can inspect the starting page, plan acceptance checks, drive a real browser, write small scripts, review its evidence and return to the page for a follow-up. Every result includes what was expected, what happened and which parts of the request remain unverified.
+
+The headless TypeScript runner powers both the local web app and the CLI. Use the app to create tests, inspect failures and compare runs. Use the CLI to run unattended tests, read live events or give structured results to another agent.
 
 ## Try it locally
 
-Install Node 24 or 26 and Chrome or Chromium on Linux or macOS. Then run these commands from the checkout.
+Install Node 24 or 26 and Chrome or Chromium on Linux or macOS. Run these commands from the checkout.
 
 ```sh
 npm ci
@@ -12,54 +14,74 @@ npm run demo
 npm start
 ```
 
-Open the loopback address printed by `npm start`. The demo runs twice against a bundled offline editor. The first run should find an empty-title validation bug, an unnamed selector, an Escape failure and a narrow-screen overlap. The corrected editor should pass. No account or model is required.
+Open the loopback address that the server prints. The demo tests a bundled editor with deliberate defects and a corrected control. Expect a failed run and a passing run. It needs no model, account or external application.
 
-If browser discovery fails, set `CHROME` to the executable path and run `npm run qa -- doctor`. Use `npm start -- --port 0` for a free port. Chrome stays sandboxed. The optional Bombadil package provides Linux x64 and ARM64 and Apple Silicon binaries. The main runner works independently of Bombadil.
+If browser discovery fails, set `CHROME` to the executable path. Run `npm run qa -- doctor` to check local paths, the browser, the optional agent runner and isolated script support. Use `npm start -- --port 0` for a free port.
 
-## Three ways to start
+## Test a requirement
 
-- **Describe a test.** Select **New test** and type `test sample for validation and keyboard`. Inspect the selected checks, then run them. The filter buttons and viewport switcher let you inspect the same observation at different sizes.
-- **Paste a URL.** The default inspection opens an anonymous context, checks rendering and samples layout, accessibility and browser errors. Add a goal such as `for mobile layout` to focus the checks. No application-specific actions are inferred on arbitrary URLs.
-- **Use a named environment.** In **Environments**, add a starting URL and a short alias. Attach fixtures, a browser state or a journey. A request such as `test staging for menu dismissal` can now select that journey by its configured keywords.
+Install the Pi CLI separately and configure a provider in Pi. In **Models**, choose the runner default for all roles or set a model and thinking level for each one. The workbench uses the existing local sign-in.
 
-**Save as test** freezes the selected checks, inputs by alias and viewport widths. Replays use the recorded plan without calling a model. When the environment or recipe has changed, the CLI stops and the web app presents the revised plan for review. A submitting journey always requires a separate, one-run opt-in.
+Choose **New test → Try a requirement → Plan and run**. Or run the same offline workshop in a terminal.
 
-For a quick read-only assertion, try `test sample for heading "New entry" and button "Save"`. Quoted labels check for visible controls by accessible name. The runner does not activate them. Use `text "Ready to save"` to check a visible phrase. These checks also work on pasted URLs.
+```sh
+node src/cli.ts run "test workshop for a booking for two people. The summary must show Fabric, 11:00 and €24 total. Check that leaving the second name blank blocks review. Use the time picker and stop before payment." --agent
+```
 
-## Headless use
+The bundled workshop has a deliberate pricing defect. At 390 px the summary shows €12 for two people. At 1024 px it shows €24. The browser runs locally. Using a model can contact a remote provider and incur charges.
+
+### Use your own app
+
+- **Paste a URL** into **New test** and describe the requirement. Select **Run autonomously with AI** to explore and interact. Without that selection, a URL starts with anonymous page checks.
+- **Name a target** in **Environments** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Add fixtures and signed-in accounts only when needed.
+- **Load a requirement** from text or Markdown or submit a [formal JSON request](examples/test.json). Quoted labels such as `test sample for heading "New entry" and button "Save"` also work as local visibility checks.
+
+**Preview plan** lets you inspect the proposed scope before visiting the site. **Plan and run** opens the entry page for planning and proceeds automatically when the plan has no declared gaps. A test that can submit a transaction requires a separately configured journey and one-run approval.
+
+[Agent runs](docs/agent-runs.md) covers planning, tools, scripts, models, the review loop and costs. [Configuration](docs/configuration.md) explains data, permissions, accounts and local journeys.
+
+## Command line
+
+These examples use `node src/cli.ts` directly. Use `npm run qa --` followed by the same arguments if you prefer.
 
 ```sh
 node src/cli.ts plan "test sample for mobile layout"
-node src/cli.ts run "test control for draft validation" --save draft-title
-node src/cli.ts run --case draft-title --json
+node src/cli.ts test control for validation
 node src/cli.ts run --file examples/test.json
-node src/cli.ts test control for accessibility
-node src/cli.ts run "test sample for exploration" --widths 320
-node src/cli.ts list
+node src/cli.ts run staging --requirement "$HOME/requirement.md" --agent --jsonl
+node src/cli.ts list --json
 node src/cli.ts show RUN_ID
-node src/cli.ts replay RUN_ID
 node src/cli.ts cancel RUN_ID
+node src/cli.ts diagnose RUN_ID
+node src/cli.ts metrics RUN_ID
+node src/cli.ts usage --days 30
 ```
 
-Only the optional exploration example uses Bombadil. `--json` writes a single result object to stdout. Exit codes distinguish pass (0), failure (1), invalid or incomplete (2), review (3) and cancellation (130). A passing demo command means both calibration runs behaved as expected, including the deliberate failures.
+`--json` writes one result to stdout. `--jsonl` streams events and a terminal record for a running test. Exit codes distinguish pass (0), failure (1), invalid or incomplete (2), review (3) and cancellation (130). Run `node src/cli.ts help` for all commands.
 
-For a formal test, see [the sample request](examples/test.json). Add `assertions` to check page selectors and optional text. Use **Environments → Add data → Journey** for reusable steps on a configured application. [Configuration and examples](docs/configuration.md) covers fixture aliases, sign-in, permissions, Pi roles and trusted local recipes.
+## Repeat a useful test
 
-## Reading results
+| Action | What runs again |
+| --- | --- |
+| **Run again** or `replay RUN_ID` | The original plan. Autonomous tests keep their model configuration and prepared inputs. |
+| **Save as test** or `run … --save NAME` | A named plan with checks, fixture aliases and viewport widths. An agent plan uses the configured models for execution. |
+| **Save as regression** or `promote RUN_ID NAME --widths 390` | A completed, replayable sequence of browser actions and assertions from one width. No model is called when it runs. |
+
+Run a saved test with `node src/cli.ts run --case NAME --json`. Review a new plan if its environment or recipe has changed. Replaying a browser action can affect the application again.
+
+## Read the evidence
 
 | Result | Meaning |
 | --- | --- |
 | Passed | All required observations were reached and every measured check passed. |
 | Failed | A measured expectation failed. Any remaining coverage gaps are still reported. |
-| Review | The evidence needs interpretation, for example a partially covered button. |
-| Inconclusive | Required evidence is missing, the request has no matching journey, or the worker could not finish. |
+| Review | The evidence needs human interpretation. |
+| Inconclusive | Evidence is missing, a required resource was blocked or execution could not finish. |
 | Cancelled | The run was stopped. Prior observations remain available. |
 
-The default planner matches check names and keywords. Review the plan before relying on its scope. An unmatched request falls back to page diagnostics and records a gap. A passing page scan says nothing about hidden application states. An automated accessibility scan cannot establish conformance.
+A check that reveals a defect still counts as reached. The local browser makes the comparisons. The reviewer can ask for more evidence, and the reporter can summarize it. Neither can change a recorded outcome. Check the planned criteria before relying on a result. An automated accessibility scan alone cannot establish conformance.
 
-## Hand a result to another agent
-
-Choose **Export** on a completed run to preview or copy the Markdown brief. Download the findings as versioned JSON or use the ZIP with both files and a JSON Schema. Screenshots require an explicit selection. The CLI works with the server stopped.
+Open **Export** on a completed run to preview a Markdown brief or download grouped findings and their schema. Screenshots are optional. These commands work with the web server stopped.
 
 ```sh
 node src/cli.ts export latest
@@ -67,13 +89,13 @@ node src/cli.ts export RUN_ID --json
 node src/cli.ts export RUN_ID --out "$HOME/qa-review.zip"
 ```
 
-[External agent guide](docs/agent-exports.md) explains how to group findings, cite evidence and prepare ticket drafts or a review presentation.
+The [external agent guide](docs/agent-exports.md) covers citations, ticket drafts and review presentations.
 
-## Data boundary
+## Local data
 
-The web app listens on IPv4 loopback only. No hosted service or database is required. Configuration, saved tests and browser state default to `~/.config/qa-workbench/`. Results default to `~/.local/share/qa-workbench/runs/`. XDG overrides and `QA_WORKBENCH_HOME` are supported. Keep these directories outside source control.
+The server listens on IPv4 loopback. Configuration, saved tests and browser state default to `~/.config/qa-workbench/`. Evidence and usage receipts default to `~/.local/share/qa-workbench/`. XDG overrides and `QA_WORKBENCH_HOME` are supported. Keep these directories outside source control.
 
-Use disposable data and test environments. A remote test contacts its target. A configured Pi provider may be remote. Test goals, screenshots, traces, URLs and downloaded reports can be sensitive. Review them before sharing. Delete a run from its options menu to remove its local evidence. No background retention job is installed.
+Use disposable data and authorized environments. A remote test contacts its target. Model providers may receive the requirement, visible page text, tool outputs and measured evidence. Review test data, screenshots, scratch files and reports before sharing. Delete a run from its options menu to remove its evidence. Minimal usage receipts are stored separately and include discarded previews.
 
 ## Development
 
@@ -82,4 +104,4 @@ npm run check
 npm test
 ```
 
-Tests use isolated temporary workspaces, synthetic pages and local HTTP servers. The Pi integration test uses a loopback provider if the CLI is installed. No real service, paid model or saved account is needed. See [architecture](docs/architecture.md) for the execution and evidence contracts.
+Tests use temporary workspaces, synthetic pages and local HTTP servers. When Pi is installed, an integration test exercises its actual tool interface with a loopback provider. Isolated script tests run where the required sandbox is available. See [architecture](docs/architecture.md) for the execution and evidence contracts.

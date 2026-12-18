@@ -1,0 +1,249 @@
+import type { Role, Run, Row } from "./model.ts"
+
+export type Usage = {
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  reasoning?: number
+  total: number
+  usd?: number
+  pricing?: "provider" | "estimate"
+}
+export type Span = {
+  kind: "role" | "model" | "tool" | "action" | "check"
+  at: number
+  ms: number
+  ok: boolean
+  role?: Role
+  model?: string
+  thinking?: string
+  width?: number
+  attempt?: number
+  name?: string
+  problem?:
+    | "cancelled"
+    | "timeout"
+    | "limit"
+    | "provider"
+    | "invalid_reply"
+    | "tool_error"
+    | "browser"
+    | "scope"
+    | "aborted"
+  firstTokenMs?: number
+  usage?: Usage
+  receipt?: string
+}
+export type RecordSpan = (span: Span) => void
+const tokens = (n: unknown) => (typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0)
+export function normalizeUsage(raw: unknown): Usage | undefined {
+  if (!raw || typeof raw !== "object") return
+  const u = raw as Record<string, unknown>
+  const input = tokens(u.input),
+    output = tokens(u.output),
+    cacheRead = tokens(u.cacheRead),
+    cacheWrite = tokens(u.cacheWrite)
+  const total = tokens(u.totalTokens) || input + output + cacheRead + cacheWrite
+  if (!total) return
+  const usage: Usage = { input, output, cacheRead, cacheWrite, total }
+  // Reasoning is a subset of output. Never add it again.
+  if (typeof u.reasoning === "number") usage.reasoning = tokens(u.reasoning)
+  const cost = u.cost as { total?: number; totalFromProvider?: boolean } | undefined
+  if (
+    typeof cost?.total === "number" &&
+    Number.isFinite(cost.total) &&
+    cost.total >= 0 &&
+    (cost.total > 0 || cost.totalFromProvider === true)
+  ) {
+    usage.usd = cost.total
+    usage.pricing = cost.totalFromProvider === true ? "provider" : "estimate"
+  }
+  return usage
+}
+
+export function usageTotals(spans: Span[]) {
+  const models = spans.filter((s) => s.kind === "model")
+  const known = models.flatMap((s) => (s.usage ? [s.usage] : []))
+  const priced = known.filter((s) => s.usd !== undefined)
+  const estimates = priced.filter((s) => s.pricing === "estimate").length
+  const sum = (field: "input" | "output" | "cacheRead" | "cacheWrite" | "reasoning" | "total" | "usd") =>
+    known.reduce((n, u) => n + (u[field] ?? 0), 0)
+  return {
+    calls: models.length,
+    metered: known.length,
+    priced: priced.length,
+    input: sum("input"),
+    output: sum("output"),
+    cacheRead: sum("cacheRead"),
+    cacheWrite: sum("cacheWrite"),
+    reasoning: known.some((u) => u.reasoning !== undefined) ? sum("reasoning") : undefined,
+    total: sum("total"),
+    usd: priced.length ? Math.round(sum("usd") * 1e9) / 1e9 : undefined,
+    pricing:
+      priced.length === 0
+        ? "unavailable"
+        : estimates === 0
+          ? "provider"
+          : estimates === priced.length
+            ? "estimate"
+            : "mixed",
+  }
+}
+function distribution(values: number[]) {
+  const sorted = [...values].sort((a, b) => a - b)
+  const at = (p: number) => sorted[Math.ceil(p * sorted.length) - 1]
+  return { samples: values.length, p50: at(0.5), p95: at(0.95) }
+}
+const totalMs = (spans: Span[]) => spans.reduce((sum, t) => sum + t.ms, 0)
+export function breakdown(spans: Span[]) {
+  const keys = [...new Set(spans.filter((s) => s.role).map((s) => s.role!))]
+  return keys.map((role) => {
+    const local = spans.filter((s) => s.role === role)
+    const calls = local.filter((s) => s.kind === "model")
+    const tools = local.filter((s) => s.kind === "tool")
+    const attempts = local.filter((s) => s.kind === "role")
+    return {
+      role,
+      model: local.find((s) => s.model)?.model,
+      thinking: local.find((s) => s.thinking)?.thinking,
+      elapsedMs: totalMs(attempts) + totalMs(local.filter((s) => s.name === "survey")),
+      attempts: attempts.length,
+      retries: attempts.filter((s) => (s.attempt ?? 1) > 1).length,
+      modelMs: totalMs(calls),
+      toolMs: totalMs(tools),
+      toolCalls: tools.length,
+      firstTokenMs: distribution(
+        calls.flatMap((s) => (s.firstTokenMs === undefined ? [] : [s.firstTokenMs])),
+      ),
+      usage: usageTotals(calls),
+    }
+  })
+}
+export function measures(r: Run, now = Date.now()) {
+  const trace = r.trace ?? []
+  const roles = breakdown(trace)
+  const planningMs = roles.find((a) => a.role === "planner")?.elapsedMs ?? 0
+  const executionMs = Math.max(0, (r.ended ? Date.parse(r.ended) : now) - Date.parse(r.started))
+  const actions = trace.filter((s) => s.kind === "action")
+  const issues = trace.flatMap((s) => (s.problem ? [s.problem] : []))
+  const unique = (rows: Row[]) => [...new Set(rows.map((r) => r.check + "/" + r.id))]
+  const blocked = [...new Set(r.rows.flatMap((row) => row.blockedDetails ?? []))]
+  return {
+    id: r.id,
+    verdict: r.verdict,
+    version: r.version,
+    revision: r.plan.revision,
+    mode: r.plan.agent ? "agent" : r.plan.request.recording ? "recording" : "checks",
+    durationMs: planningMs + executionMs,
+    planningMs,
+    executionMs,
+    coverage: r.coverage,
+    coverageGaps: r.plan.coverageGaps.length,
+    roles,
+    usage: usageTotals(trace),
+    actions: actions.length,
+    actionMs: totalMs(actions),
+    scripts: (r.activity ?? []).filter((s) => s.tool === "script").length,
+    retries: roles.reduce((sum, t) => sum + t.retries, 0),
+    followUps: (r.activity ?? []).filter((s) => s.tool === "follow_up").length,
+    reusedWidths: [
+      ...new Set((r.activity ?? []).flatMap((s) => (s.tool === "reuse" && s.width ? [s.width] : []))),
+    ],
+    failed: unique(r.rows.filter((row) => row.status === "fail")),
+    needsReview: unique(r.rows.filter((row) => row.status === "review")),
+    unverified: unique(r.rows.filter((row) => row.status === "inconclusive")),
+    blocked,
+    issues: [...new Set(issues)],
+    toolErrors: trace.filter((t) => t.kind === "tool" && !t.ok).length,
+    actionErrors: actions.filter((t) => !t.ok).length,
+    bottlenecks: trace
+      .filter((s) => s.kind === "model" || s.kind === "tool")
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, 5)
+      .map(({ kind, role, name, ms, at }) => ({ kind, role, name, ms, at })),
+  }
+}
+
+export function compare(before: Run, after: Run) {
+  const first = measures(before),
+    last = measures(after)
+  const signature = (row: Row) =>
+    (["recording", "agent"].includes(row.check) ? "browser" : row.check) + "/" + row.id + "@" + row.width
+  const index = (r: Run) =>
+    new Map(r.rows.filter((o) => o.source !== "completion").map((o) => [signature(o), o]))
+  const a = index(before),
+    b = index(after)
+  const changes = [...new Set([...a.keys(), ...b.keys()])]
+    .filter((k) => a.get(k)?.status !== b.get(k)?.status)
+    .map((key) => ({
+      key,
+      before: a.get(key)?.status ?? "missing",
+      after: b.get(key)?.status ?? "missing",
+      title: (b.get(key) ?? a.get(key))!.title,
+    }))
+  return {
+    before: first,
+    after: last,
+    sameGoal: before.plan.goal === after.plan.goal,
+    sameTarget: before.plan.target === after.plan.target,
+    sameEnvironmentRevision:
+      (before.plan.contextRevision ?? before.plan.revision) ===
+      (after.plan.contextRevision ?? after.plan.revision),
+    sameWidths: [...before.plan.widths].sort().join() === [...after.plan.widths].sort().join(),
+    durationDeltaMs: last.durationMs - first.durationMs,
+    tokenDelta: last.usage.total - first.usage.total,
+    changes,
+  }
+}
+export function aggregate(runs: Run[]) {
+  const done = runs.filter((r) => r.ended)
+  const stats = done.map((r) => measures(r))
+  const verdicts = ["pass", "fail", "review", "inconclusive", "cancelled"] as const
+  const recurrences = new Map<string, Set<string>>()
+  for (const s of stats) {
+    for (const key of [
+      ...s.issues,
+      ...s.blocked.map((path) => "blocked · " + path),
+      ...s.failed.map((id) => "failed · " + id),
+      ...s.unverified.map((id) => "unverified · " + id),
+    ]) {
+      const ids = recurrences.get(key) ?? new Set<string>()
+      ids.add(s.id)
+      recurrences.set(key, ids)
+    }
+  }
+  const metrics = (items: typeof stats) => ({
+    samples: items.length,
+    verdicts: Object.fromEntries(verdicts.map((v) => [v, items.filter((r) => r.verdict === v).length])),
+    durationMs: distribution(items.map((r) => r.durationMs)),
+    tokens: distribution(items.filter((s) => s.usage.metered > 0).map((r) => r.usage.total)),
+    fullCoverage: items.filter(
+      (s) =>
+        s.verdict !== "cancelled" &&
+        !s.coverageGaps &&
+        !s.unverified.length &&
+        s.coverage.required > 0 &&
+        s.coverage.required === s.coverage.reached,
+    ).length,
+    withRetries: items.filter((s) => s.retries > 0).length,
+    withToolErrors: items.filter((s) => s.toolErrors || s.actionErrors).length,
+    withNetworkBlocks: items.filter((s) => s.blocked.length).length,
+  })
+  return {
+    ...metrics(stats),
+    usage: usageTotals(done.flatMap((r) => r.trace ?? [])),
+    byVersion: [...new Set(stats.map((s) => s.version ?? "unknown"))].map((version) => ({
+      version,
+      ...metrics(stats.filter((s) => (s.version ?? "unknown") === version)),
+    })),
+    byMode: [...new Set(stats.map((s) => s.mode))].map((mode) => ({
+      mode,
+      ...metrics(stats.filter((s) => s.mode === mode)),
+    })),
+    recurring: [...recurrences]
+      .filter(([, ids]) => ids.size >= 2)
+      .map(([issue, ids]) => ({ issue, count: ids.size, runs: [...ids] }))
+      .sort((a, b) => b.count - a.count),
+  }
+}

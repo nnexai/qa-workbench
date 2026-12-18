@@ -29,7 +29,8 @@ export async function explore(
   width: number,
   signal: AbortSignal,
 ): Promise<Finding> {
-  if (!res.fixtureApp) throw new InputError("Exploration is available only on the bundled offline editor.")
+  if (!res.fixtureApp || res.fixtureApp === "workshop")
+    throw new InputError("Exploration is available only on the bundled offline editor.")
   const path = join(runPath(runId), `explore-${width}.trace`)
   const logs = await bomb(
     [

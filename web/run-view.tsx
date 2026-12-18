@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
+import type { changeSummary } from "../src/insights.ts"
 import type { Catalog, Listing, Outcome, Plan, Row, Run } from "../src/model.ts"
 import {
   api,
@@ -16,6 +17,8 @@ import {
   type Refresh,
 } from "./ui.tsx"
 
+import { measures } from "../src/metrics.ts"
+import { AgentWork, Promote, usageLabel } from "./agent-work.tsx"
 import { groups, rank, type Group } from "../src/results.ts"
 
 export function PlanInfo({ p }: { p: Plan }) {
@@ -38,7 +41,7 @@ export function PlanInfo({ p }: { p: Plan }) {
         </div>
         <div>
           <small>Fixture</small>
-          <strong>{p.fixture || "None"}</strong>
+          <strong>{p.inputKeys?.length ? "One-run data" : p.fixture || "None"}</strong>
         </div>
         <div>
           <small>Language / time</small>
@@ -52,9 +55,18 @@ export function PlanInfo({ p }: { p: Plan }) {
         </div>
       </div>
       <div class="row spread">
-        <h3>Planned checks</h3>
+        <h3>{p.agent ? "Execution plan" : "Planned checks"}</h3>
         <span class="muted">{total} required observations</span>
       </div>
+      {p.agent && (
+        <div class="strategy">
+          <p>{p.agent.strategy}</p>
+          <small>
+            {p.maxSteps} steps per width ·{" "}
+            {p.scripts ? "Isolated scripts and browser tools" : "Browser tools only"}
+          </small>
+        </div>
+      )}
       <ol class="planchecks">
         {p.checks.map((c, i) => (
           <li key={c.id}>
@@ -69,6 +81,18 @@ export function PlanInfo({ p }: { p: Plan }) {
           </li>
         ))}
       </ol>
+      {p.agent && (
+        <div class="criteria">
+          <h3>Acceptance criteria</h3>
+          {p.agent.checkpoints.map((c) => (
+            <div key={c.id}>
+              <b>{c.title}</b>
+              <p>{c.expected}</p>
+              {c.requirement && <small>From the request · “{c.requirement}”</small>}
+            </div>
+          ))}
+        </div>
+      )}
       {p.coverageGaps.map((g) => (
         <Notice key={g} kind="warn">
           {g}
@@ -79,8 +103,9 @@ export function PlanInfo({ p }: { p: Plan }) {
           {w}
         </Notice>
       ))}
+      {p.previewUsage?.calls ? <p class="minor">Planning · {usageLabel(p.previewUsage)}</p> : null}
       <p class="minor">
-        Planned by {{ rules: "local matching", explicit: "explicit checks", pi: "Pi" }[p.source]} ·{" "}
+        Planned by {{ rules: "local matching", explicit: "explicit checks", pi: "Agent" }[p.source]} ·{" "}
         {p.screenshots ? "Screenshots allowed" : "Screenshots off"}
         {Object.keys(p.models).length ? " · " + Object.keys(p.models).join(", ") : " · No models"}
       </p>
@@ -102,6 +127,9 @@ function Evidence({
   const primary = g.rows.find((r) => r.status === g.status)!
   const [width, setWidth] = useState(primary.width)
   const row = g.rows.find((r) => r.width === width) ?? primary
+  const source = (run.plan.agent ?? run.plan.request.recording)?.checkpoints.find(
+    (c) => c.id === row.id,
+  )?.requirement
   const how = row.steps ?? run.plan.checks.find((c) => c.id === row.check)?.instructions ?? []
   return (
     <article class={`finding ${expanded ? "expanded" : ""}`}>
@@ -143,6 +171,12 @@ function Evidence({
                 </label>
                 <p>{row.actual}</p>
               </div>
+              {source && (
+                <div class="metric">
+                  <label>From the request</label>
+                  <p>“{source}”</p>
+                </div>
+              )}
               {row.advice && (
                 <div class="metric">
                   <label>Next step</label>
@@ -153,8 +187,8 @@ function Evidence({
                 <details class="how">
                   <summary>Reproduction steps</summary>
                   <ol>
-                    {how.map((t) => (
-                      <li key={t}>{t}</li>
+                    {how.map((t, i) => (
+                      <li key={i}>{t}</li>
                     ))}
                   </ol>
                 </details>
@@ -188,7 +222,21 @@ function Results({ r }: { r: Run }) {
   const [image, setImage] = useState<Row>()
   const all = groups(r)
   const filtered = all.filter((g) => filter === "all" || g.status === filter)
-  const gaps = [...r.plan.coverageGaps, ...(r.ended ? r.coverage.missing : [])]
+  const gaps = [
+    ...r.plan.coverageGaps,
+    ...(r.ended
+      ? r.coverage.missing.map((item) => {
+          const [identifier, screen] = item.split(" @ ")
+          const id = identifier?.split("/")[1]
+          if (id === "agent-outcome") {
+            const row = r.rows.find((o) => o.id === id && o.width === parseInt(screen ?? "0"))
+            return (screen ?? "") + " · " + (row?.actual ?? "The agent did not finish this test.")
+          }
+          const label = r.plan.agent?.checkpoints.find((c) => c.id === id)?.title
+          return label ? label + " at " + screen : item
+        })
+      : []),
+  ]
   return (
     <div class="results">
       {!!gaps.length && (
@@ -232,12 +280,13 @@ function Results({ r }: { r: Run }) {
             : "Waiting for the first checkpoint…"}
         </p>
       )}
-      {Object.entries(r.notes).map(([role, text]) => (
-        <Notice key={role}>
-          <b>Pi {role} · suggestion</b>
-          <p>{text}</p>
-        </Notice>
-      ))}
+      {!r.activity?.length &&
+        Object.entries(r.notes).map(([role, text]) => (
+          <Notice key={role}>
+            <b>{role[0]!.toUpperCase() + role.slice(1)} · note</b>
+            <p>{text}</p>
+          </Notice>
+        ))}
       {image && (
         <Modal wide title={image.title + " · " + image.width + " px"} onClose={() => setImage(undefined)}>
           <div class="lightbox">
@@ -388,6 +437,60 @@ function ExportDialog({ run, close }: { run: Run; close: () => void }) {
   )
 }
 
+function Requirement({ run }: { run: Run }) {
+  const goal = run.plan.goal
+  if (goal.length <= 100) return <h1>{goal}</h1>
+  const first = goal.split(/(?<=[.!?])\s|\n/)[0]!
+  const title = first.length <= 112 ? first : first.slice(0, 104).replace(/\s+\S*$/, "") + "…"
+  return (
+    <>
+      <h1>{title}</h1>
+      <details class="long-goal">
+        <summary>Full requirement</summary>
+        <p>{goal}</p>
+      </details>
+    </>
+  )
+}
+function Comparison({ r, select }: { r: Run; select: (id: string) => void }) {
+  const [comparison, set] = useState<ReturnType<typeof changeSummary>>()
+  useEffect(() => {
+    if (!r.ended || !r.baseline) return
+    let stale = false
+    api("runs/" + r.id + "/comparison")
+      .then((result) => {
+        if (!stale) set(result)
+      })
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [r.id, r.ended])
+  if (!comparison) return null
+  const { changes, previous, id, durationDeltaMs } = comparison
+  const changed = changes.filter((c) => c.after !== "missing" && c.before !== "missing")
+  const moved = changes.length - changed.length
+  return (
+    <details class="comparison">
+      <summary>
+        Previous run · {statuses[previous]} ·{" "}
+        {changed.length ? changed.length + " outcome changes" : moved ? "Different checks" : "Same outcomes"}
+      </summary>
+      <div>
+        {durationDeltaMs < 0 ? "Faster" : "Slower"} by {(Math.abs(durationDeltaMs) / 1000).toFixed(1)}{" "}
+        seconds. {moved > 0 && moved + " observations have no matching checkpoint id at this width."}
+      </div>
+      {changed.map((c) => (
+        <p key={c.key}>
+          {c.title} · {c.before} → {c.after}
+        </p>
+      ))}
+      <button class="link" onClick={() => select(id)}>
+        Open previous run <Icon name="arrow" size={14} />
+      </button>
+    </details>
+  )
+}
 function Detail({
   r,
   refresh,
@@ -405,6 +508,7 @@ function Detail({
   const [remove, setRemove] = useState(false)
   const [exporting, setExporting] = useState(false)
   const active = r.verdict === "running"
+  const stats = measures(r)
   const slices = groups(r)
   const problem = slices.filter((g) => g.status === "fail").length
   useEffect(() => {
@@ -448,9 +552,18 @@ function Detail({
                 Cancel
               </button>
             ) : (
-              <button class="btn" onClick={() => open({ previous: r.id })}>
+              <button
+                class="btn"
+                onClick={() =>
+                  open(
+                    r.plan.inputKeys?.length
+                      ? { input: r.plan.request, inputKeys: r.plan.inputKeys }
+                      : { previous: r.id },
+                  )
+                }
+              >
                 <Icon name="refresh" size={15} />
-                Run again
+                {r.plan.inputKeys?.length ? "New run" : "Run again"}
               </button>
             )}
             {r.ended && (
@@ -467,7 +580,7 @@ function Detail({
             <Menu run={r} open={open} remove={() => setRemove(true)} />
           </div>
         </div>
-        <h1>{r.plan.goal}</h1>
+        <Requirement run={r} />
         <div class="row metadata wrap">
           <span>
             <Icon name="globe" size={15} />
@@ -480,8 +593,15 @@ function Detail({
           {r.browser && <span>Chrome {r.browser.split(".")[0]}</span>}
           <span>
             <Icon name="time" size={14} />
-            {duration(r)}
+            {stats.planningMs
+              ? duration({ ...r, started: new Date(Date.parse(r.started) - stats.planningMs).toISOString() })
+              : duration(r)}
           </span>
+          {stats.usage.calls > 0 && (
+            <button class="usage-link" onClick={() => setTab("Agent work")}>
+              {usageLabel(stats.usage)}
+            </button>
+          )}
         </div>
         <div class="scoreline">
           <div class="row spread">
@@ -511,7 +631,28 @@ function Detail({
             )}
           </div>
         </div>
-        {r.previous && (
+        {r.plan.agent && r.ended && problem === 1 && (
+          <div class="result-line">
+            <b>{slices[0]?.rows[0]?.title}</b>
+            {slices[0]?.rows.map((o) => (
+              <span key={o.width}>
+                <span class={"dot " + o.status} />
+                {statuses[o.status]} at {o.width} px
+              </span>
+            ))}
+          </div>
+        )}
+        {r.plan.agent && (
+          <div class="row wrap spread agent-links">
+            <button class="link" onClick={() => setTab("Agent work")}>
+              <Icon name="list" size={15} />
+              {r.activity?.length || 0} agent events · {r.scratch?.length || 0} files
+            </button>
+            <Promote run={r} refresh={refresh} />
+          </div>
+        )}
+        {r.baseline && <Comparison r={r} select={select} />}
+        {r.previous && !r.baseline && (
           <button class="link previous" onClick={() => select(r.previous)}>
             View original run <Icon name="arrow" size={14} />
           </button>
@@ -519,7 +660,9 @@ function Detail({
         {active && (
           <div role="status" class="live">
             <Mark value="running" />
-            {r.events.at(-1)?.text}
+            {(r.activity?.at(-1)?.at ?? 0) > (r.events.at(-1)?.at ?? 0)
+              ? r.activity?.at(-1)?.description
+              : r.events.at(-1)?.text}
           </div>
         )}
         {origin && (
@@ -533,19 +676,31 @@ function Detail({
         {error && <Notice kind="error">{error}</Notice>}
       </div>
       <div class="tabs" role="group" aria-label="Report sections">
-        {["Checks", "Timeline", "Plan"].map((t) => (
-          <button
-            key={t}
-            class={tab === t ? "current" : ""}
-            aria-pressed={tab === t}
-            onClick={() => setTab(t)}
-          >
-            {t}
-          </button>
-        ))}
+        {["Checks", ...(r.activity?.length || r.plan.agent ? ["Agent work"] : []), "Timeline", "Plan"].map(
+          (t) => (
+            <button
+              key={t}
+              class={tab === t ? "current" : ""}
+              aria-pressed={tab === t}
+              onClick={() => setTab(t)}
+            >
+              {t}
+            </button>
+          ),
+        )}
       </div>
       {tab === "Checks" ? (
-        <Results r={r} />
+        <>
+          {r.notes.reporter && r.activity?.length ? (
+            <details class="report-note" open={r.notes.reporter.length < 550}>
+              <summary>Reporter · note</summary>
+              <p>{r.notes.reporter}</p>
+            </details>
+          ) : null}
+          <Results r={r} />
+        </>
+      ) : tab === "Agent work" ? (
+        <AgentWork run={r} />
       ) : tab === "Plan" ? (
         <div class="tab-body">
           <PlanInfo p={r.plan} />
@@ -581,8 +736,14 @@ function Detail({
 }
 function RunList({ runs, id, select }: { runs: Listing[]; id?: string; select: (id: string) => void }) {
   const [query, setQuery] = useState("")
-  const list = runs.filter((r) =>
-    (r.target + " " + r.goal + " " + statuses[r.verdict]).toLowerCase().includes(query.toLowerCase()),
+  const [scope, setScope] = useState("all")
+  const list = runs.filter(
+    (r) =>
+      (scope === "all" ||
+        (scope === "attention"
+          ? ["fail", "review", "inconclusive"].includes(r.verdict)
+          : r.verdict === scope)) &&
+      (r.target + " " + r.goal + " " + statuses[r.verdict]).toLowerCase().includes(query.toLowerCase()),
   )
   return (
     <aside>
@@ -599,6 +760,22 @@ function RunList({ runs, id, select }: { runs: Listing[]; id?: string; select: (
           onInput={(e) => setQuery(e.currentTarget.value)}
         />
       </label>
+      <div class="history-filters row wrap">
+        {[
+          ["all", "All"],
+          ["attention", "Needs attention"],
+          ["pass", "Passed"],
+        ].map(([value, label]) => (
+          <button
+            key={value}
+            class={scope === value ? "selected" : ""}
+            aria-pressed={scope === value}
+            onClick={() => setScope(value!)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <div class="run-items">
         {list.map((r) => (
           <button

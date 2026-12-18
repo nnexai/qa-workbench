@@ -52,12 +52,18 @@ export function config(): Config {
 export function saveConfig(next: Config) {
   write(configPath, configSchema.parse(next))
 }
-export function saveCase(name: string, request: unknown, revision: string) {
+export function saveCase(
+  name: string,
+  request: unknown,
+  revision: string,
+  prepared?: Record<string, string>,
+) {
   const file = join(caseDir, key.parse(name) + ".json")
   const entry: SavedCase = {
     name,
     request: requestSchema.parse(request),
     revision,
+    prepared,
     updated: new Date().toISOString(),
   }
   write(file, entry)
@@ -71,13 +77,17 @@ export function loadCase(name: string): SavedCase {
     name,
     request: requestSchema.parse(data.request),
     revision: String(data.revision),
+    prepared: data.prepared,
     updated: String(data.updated),
   }
 }
 export function cases(): SavedCase[] {
   return readdirSync(caseDir)
     .filter((f) => /^[a-z][a-z0-9-]*\.json$/.test(f))
-    .map((f) => loadCase(f.slice(0, -5)))
+    .map((f) => {
+      const { prepared, ...item } = loadCase(f.slice(0, -5))
+      return item
+    })
     .sort((a, b) => b.updated.localeCompare(a.updated))
 }
 export function removeCase(name: string) {

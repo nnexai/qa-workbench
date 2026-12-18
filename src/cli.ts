@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
+import { setTimeout as delay } from "node:timers/promises"
+import { diagnose } from "./insights.ts"
+import { aggregate, compare, measures } from "./metrics.ts"
+import { localUsage } from "./meter.ts"
 import { join } from "node:path"
 import { exportTo, handoff, markdown, schemaDocument } from "./handoff.ts"
 import { login } from "./accounts.ts"
@@ -8,10 +12,11 @@ import { chrome } from "./browser.ts"
 import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath, saveCase } from "./local.ts"
 import { explain, InputError, type Plan } from "./model.ts"
 import { environments, frozen, parse, plan } from "./plan.ts"
-import { hasPi } from "./pi.ts"
+import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts"
+import { hasPi, runnerDefault } from "./pi.ts"
 import { allowOrigin } from "./redirect.ts"
 import { code, summary } from "./results.ts"
-import { cancel, history, replay, start } from "./run.ts"
+import { active, cancel, history, replay, start, promote } from "./run.ts"
 
 const help = `QA Workbench
 
@@ -21,13 +26,22 @@ const help = `QA Workbench
   qa test sample for mobile layout
   qa run --file examples/test.json
   qa run --case title                Execute a saved test
-  qa replay ID                       Rerun a recorded plan without Pi
+  qa run ENV --requirement FILE --agent   Test a requirement from local text or Markdown
+  qa replay ID                       Rerun a plan with its original execution mode
+  qa promote ID NAME [--widths N]    Save the measured actions as a model-free regression
+  qa scratch ID [FILENAME]           List or read local files shared between roles
   qa allow-origin ID ORIGIN           Approve an exact pending HTTPS host for one run
   qa cancel ID                       Stop a live run
   qa login ENV ALIAS --ready SELECTOR [--replace]
                                       Save a local test sign-in
   qa list [environments|cases]       List recent runs, environments or tests
   qa show ID                         Read a raw result
+  qa events ID [--follow]            Read the event ledger as JSON Lines
+  qa diagnose ID                     Inspect failures, recovery, gaps and evidence
+  qa metrics [ID|latest]             Inspect one trace, or summarize recent runs
+  qa metrics --target ENV --last 20  Compare coverage, timings and repeated problems
+  qa compare ID ID                   Compare two runs by checkpoint and width
+  qa usage [--days 30]               Token and cost receipts, including previews
   qa export ID|latest [--json]       Markdown brief or structured findings
   qa export ID --out PATH            New folder or .zip with brief, data and JSON Schema
   qa export --schema                 Show the agent export schema
@@ -35,14 +49,21 @@ const help = `QA Workbench
   qa doctor                          Check local paths and tools
 
   --json                  Print one machine-readable result
+  --jsonl                 Stream a run and its final status as JSON Lines
   --include-images        Include private screenshots with export --out
   --checks a,b            Explicit check IDs
   --widths 390,1280       One to five viewport widths
   --fixture NAME          Select fixture data by alias
+  --data FILE             One-run JSON fixture values for an agent test
+  --read-paths /a,/b      Allow known read-only POSTs for this pasted URL
   --account NAME          Use the saved account state for this environment
-  --pi                    Use configured roles in an enabled environment
+  --agent, --pi           Plan and execute with configured models
+  --no-agent              Use local checks only
+  --no-scripts            Disable analysis and browser scripts
+  --no-survey             Plan without inspecting the entry page first
+  --steps N               Browser step limit per width (default 200)
   --allow-commit          Permit one explicitly planned submitting journey
-  --save NAME             Save the selected checks for deterministic reuse
+  --save NAME             Save the test plan locally
 
 Use npm run qa -- <command> from the checkout. Exit codes: pass 0, fail 1,
 inconclusive or invalid 2, review 3, cancelled 130.`
@@ -52,6 +73,7 @@ async function cli() {
     allowPositionals: true,
     options: {
       json: { type: "boolean" },
+      jsonl: { type: "boolean" },
       schema: { type: "boolean" },
       out: { type: "string" },
       "include-images": { type: "boolean" },
@@ -66,11 +88,25 @@ async function cli() {
       widths: { type: "string" },
       account: { type: "string" },
       fixture: { type: "string" },
+      data: { type: "string" },
+      "read-paths": { type: "string" },
       pi: { type: "boolean" },
+      agent: { type: "boolean" },
+      "no-agent": { type: "boolean" },
+      "no-scripts": { type: "boolean" },
+      "no-survey": { type: "boolean" },
+      steps: { type: "string" },
+      follow: { type: "boolean" },
+      last: { type: "string" },
+      target: { type: "string" },
+      days: { type: "string" },
+      requirement: { type: "string" },
       "allow-commit": { type: "boolean" },
     },
   })
   const [cmd, ...args] = pos
+  if (v.jsonl && (v.json || !["run", "test", "replay"].includes(cmd ?? "")))
+    throw new InputError("Use --jsonl with run, test or replay, on its own.")
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2))
   if (v.help || !cmd || cmd === "help") return console.log(help)
   init()
@@ -99,6 +135,8 @@ async function cli() {
       node: process.version,
       browser: path || "Missing. Set CHROME to the executable.",
       pi: hasPi(),
+      defaultModel: runnerDefault(),
+      scripts: runtimes(),
       config: configPath,
       data: dataDir,
       environments: envs.map((e) => e.name),
@@ -118,7 +156,63 @@ async function cli() {
     for (const run of all) console.log(`${run.id}  ${run.verdict.padEnd(12)}  ${run.target}  ${run.goal}`)
     return
   }
-  if (cmd === "show") return print(getRun(args[0] || ""))
+  function getId(id?: string) {
+    const value = id === "latest" ? history()[0]?.id : id
+    if (!value) throw new InputError("Choose a run ID or latest.")
+    return value
+  }
+  const limit = (v: string | undefined, defaultValue: number, max: number) => {
+    const count = Number(v ?? defaultValue)
+    if (!Number.isInteger(count) || count <= 0 || count > max)
+      throw new InputError("Choose a count from 1 to " + max + ".")
+    return count
+  }
+  if (cmd === "events") {
+    const id = getId(args[0])
+    let previous = 0
+    const path = join(runPath(id), "events.jsonl")
+    while (true) {
+      const stillActive = active() === id
+      const current = getRun(id)
+      const lines = readFileSync(path, "utf8").split("\n")
+      for (; previous < lines.length - 1; previous++) {
+        const record = JSON.parse(lines[previous]!)
+        console.log(JSON.stringify({ id, seq: previous + 1, ...record }))
+      }
+      if (!v.follow || current.ended || !stillActive) return
+      await delay(350)
+    }
+  }
+  if (cmd === "diagnose") return print(diagnose(getRun(getId(args[0]))))
+  if (cmd === "metrics") {
+    if (args.length) return print(measures(getRun(getId(args[0]))))
+    const recent = history()
+      .filter((r) => r.ended && (!v.target || v.target === r.target))
+      .slice(0, limit(v.last, 30, 500))
+    return print(aggregate(recent.map((r) => getRun(r.id))))
+  }
+  if (cmd === "compare") {
+    if (args.length !== 2) throw new InputError("Use compare ID ID.")
+    return print(compare(getRun(getId(args[0])), getRun(getId(args[1]))))
+  }
+  if (cmd === "usage") return print(localUsage(Date.now() - limit(v.days, 30, 3650) * 86_400_000))
+  if (cmd === "scratch") {
+    if (!args[0] || args.length > 2) throw new InputError("Use scratch ID [FILENAME].")
+    const id = getId(args[0])
+    getRun(id)
+    if (args[1]) return process.stdout.write(readScratch(id, args[1]))
+    return print(scratchFiles(id))
+  }
+  if (cmd === "promote") {
+    if (args.length !== 2) throw new InputError("Use promote ID NAME [--widths N].")
+    const saved = await promote(getId(args[0]), args[1]!, v.widths ? Number(v.widths) : undefined)
+    return print({
+      name: saved.name,
+      widths: saved.request.widths,
+      actions: saved.request.recording?.actions.length,
+    })
+  }
+  if (cmd === "show") return print(getRun(getId(args[0])))
   if (cmd === "export") {
     if (v.schema) return print(schemaDocument())
     if (args.length !== 1) throw new InputError("Choose a completed run ID or latest.")
@@ -144,11 +238,18 @@ async function cli() {
     return print({ cancelling: args[0] })
   }
   async function execute(p: Plan, previous?: string) {
-    let count = 0
+    let count = 0,
+      activityCount = 0
     const task = start(p, {
       previous,
       allowCommit: v["allow-commit"],
+      onEvent: v.jsonl ? (id, m) => console.log(JSON.stringify({ id, ...m })) : undefined,
       onChange: (r) => {
+        if (v.jsonl) return
+        if (!v.json && r.activity && r.activity.length > activityCount) {
+          for (const a of r.activity.slice(activityCount)) console.error(a.role + " · " + a.description)
+          activityCount = r.activity.length
+        }
         if (!v.json && r.events.length > count) {
           console.error(r.events.at(-1)?.text)
           count = r.events.length
@@ -159,9 +260,10 @@ async function cli() {
     process.once("SIGINT", interrupt)
     process.once("SIGTERM", interrupt)
     try {
-      if (!v.json) console.error("Run " + task.id)
+      if (!v.json && !v.jsonl) console.error("Run " + task.id)
       const r = await task.done
-      if (v.json) print(r)
+      if (v.jsonl) console.log(JSON.stringify({ type: "result", ...summary(r), usage: measures(r).usage }))
+      else if (v.json) print(r)
       else {
         for (const row of r.rows)
           console.log(`${row.status.toUpperCase().padEnd(13)} ${row.width}px  ${row.title} — ${row.actual}`)
@@ -169,6 +271,18 @@ async function cli() {
           `\n${r.verdict.toUpperCase()} · ${r.coverage.reached}/${r.coverage.required} observations`,
         )
         for (const gap of [...p.coverageGaps, ...r.coverage.missing]) console.log("Gap · " + gap)
+        const m = measures(r)
+        if (m.usage.calls) {
+          const u = m.usage
+          const tokens = u.metered
+            ? u.total + " tokens (" + u.metered + "/" + u.calls + " calls)"
+            : "Token usage unavailable"
+          const price =
+            u.usd === undefined
+              ? "Cost unavailable"
+              : "$" + u.usd.toFixed(4) + " (" + u.pricing + ", " + u.priced + "/" + u.calls + " calls)"
+          console.log(u.calls + " model calls · " + tokens + " · " + price)
+        }
         console.log(join(runPath(r.id), "report.html"))
       }
       process.exitCode = code(r.verdict)
@@ -203,18 +317,40 @@ async function cli() {
   if ([!!v.file, !!v.case, !!args.length].filter(Boolean).length !== 1)
     throw new InputError("Provide one request, --file or --case.")
   const saved = v.case ? loadCase(v.case) : undefined
-  if (v.file && !existsSync(v.file)) throw new InputError("Test file not found.")
-  const input = saved?.request ?? (v.file ? readFileSync(v.file, "utf8") : args.join(" "))
-  const req = parse(input)
+  if ((v.file === "-" || v.requirement === "-") && v.data === "-")
+    throw new InputError("Read only one file from standard input.")
+  if (v.file && v.file !== "-" && !existsSync(v.file)) throw new InputError("Test file not found.")
+  const readInput = (path: string) => readFileSync(path === "-" ? 0 : path, "utf8")
+  const input = saved?.request ?? (v.file ? readInput(v.file) : args.join(" "))
+  if (v.requirement && (args.length !== 1 || (v.requirement !== "-" && !existsSync(v.requirement))))
+    throw new InputError("Provide one target and a readable requirement file.")
+  const req = v.requirement ? parse({ target: args[0], goal: readInput(v.requirement) }) : parse(input)
   if (v.checks) req.checks = v.checks.split(",")
   if (v.widths) req.widths = v.widths.split(",").map(Number)
   if (v.account) req.account = v.account
   if (v.fixture) req.fixture = v.fixture
-  if (v.pi) req.usePi = true
-  const p = await plan(req)
+  if ((v.agent || v.pi) && v["no-agent"]) throw new InputError("Choose one execution mode.")
+  if (v.pi || v.agent) req.usePi = true
+  if (v["no-agent"]) req.usePi = false
+  if (v["no-scripts"]) req.scripts = false
+  if (v.steps !== undefined) req.maxSteps = Number(v.steps)
+  if (v["read-paths"]) req.readPaths = v["read-paths"].split(",")
+  const data = v.data ? JSON.parse(readInput(v.data)) : undefined
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  process.once("SIGINT", abort)
+  process.once("SIGTERM", abort)
+  const p = await plan(req, config(), controller.signal, {
+    values: data,
+    survey: cmd !== "plan" && !v["no-survey"],
+    prepared: saved?.prepared,
+  }).finally(() => {
+    process.off("SIGINT", abort)
+    process.off("SIGTERM", abort)
+  })
   if (saved && p.revision !== saved.revision && cmd !== "plan")
     throw new InputError("The saved test or environment has changed. Review the plan before saving again.")
-  if (v.save) saveCase(v.save, frozen(p), p.revision)
+  if (v.save) saveCase(v.save, frozen(p), p.revision, preparedFiles(p))
   if (cmd === "plan") return print(p)
   return execute(p)
 }
@@ -223,7 +359,8 @@ cli().catch((error) => {
     (error as NodeJS.ErrnoException).code === "EADDRINUSE"
       ? "That port is in use. Choose another with --port."
       : explain(error)
-  if (process.argv.includes("--json")) console.log(JSON.stringify({ error: message }))
+  if (process.argv.includes("--jsonl")) console.log(JSON.stringify({ type: "error", error: message }))
+  else if (process.argv.includes("--json")) console.log(JSON.stringify({ error: message }))
   else console.error(message)
   process.exitCode = 2
 })

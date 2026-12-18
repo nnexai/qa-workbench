@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { runPath } from "./local.ts"
 import type { Run } from "./model.ts"
+import { groups } from "./results.ts"
+import { measures } from "./metrics.ts"
 
 function esc(s: string | number) {
   return String(s)
@@ -15,7 +17,20 @@ function esc(s: string | number) {
 export function report(r: Run) {
   const { plan: p, coverage: c } = r
   const gaps = [...p.coverageGaps, ...c.missing]
-  const rows = r.rows
+  const { usage, durationMs, actions } = measures(r)
+  const price =
+    usage.usd === undefined
+      ? "Price unavailable"
+      : (usage.priced < usage.calls ? "Partial · " : "") +
+        (usage.pricing === "provider" ? "Provider price" : "Estimated price") +
+        " $" +
+        usage.usd.toFixed(4)
+  const stats = usage.calls
+    ? `<p>${(durationMs / 1000).toFixed(1)} s · ${actions} browser steps · ${usage.calls} model calls<br>
+    ${usage.metered ? usage.total.toLocaleString("en-US") + " tokens" : "Tokens unavailable"} (${usage.metered}/${usage.calls} measured) · ${price}</p>`
+    : ""
+  const rows = groups(r)
+    .flatMap((g) => g.rows)
     .map((row) => {
       let image = ""
       if (row.evidence && /^shot-\d+\.png$/.test(row.evidence)) {
@@ -26,10 +41,11 @@ export function report(r: Run) {
           image = "<p>Image unavailable</p>"
         }
       }
+      const clause = (p.agent ?? p.request.recording)?.checkpoints.find((c) => c.id === row.id)?.requirement
       const steps = row.steps ?? p.checks.find((c) => c.id === row.check)?.instructions ?? []
       return `<article><div><b class="${esc(row.status)}">${esc(row.status)}</b> · ${row.width} px · ${esc(row.check)} / ${esc(row.id)}</div>
       <h2>${esc(row.title)}</h2><dl><dt>Expected</dt><dd>${esc(row.expected)}</dd>
-      <dt>Observed</dt><dd>${esc(row.actual)}</dd>${row.advice ? `<dt>Next step</dt><dd>${esc(row.advice)}</dd>` : ""}</dl>
+      <dt>Observed</dt><dd>${esc(row.actual)}</dd>${clause ? `<dt>Request</dt><dd>“${esc(clause)}”</dd>` : ""}${row.advice ? `<dt>Next step</dt><dd>${esc(row.advice)}</dd>` : ""}</dl>
       ${steps.length ? `<details><summary>Reproduce</summary><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>` : ""}${image}</article>`
     })
     .join("")
@@ -44,9 +60,10 @@ export function report(r: Run) {
   </style><header>QA WORKBENCH &nbsp; / &nbsp; LOCAL REPORT</header><h1>${esc(p.goal)}</h1>
   <b class="${esc(r.verdict)}">${esc(r.verdict)}</b> · ${c.reached} of ${c.required} required observations reached
   <p>${esc(p.target)} · ${esc(p.locale)} · ${esc(p.timezone)} · Chrome ${esc(r.browser || "—")}<br>${esc(r.started)} · ${esc(r.id)}</p>
+  ${stats}
   ${gaps.length ? `<h2>Coverage gaps</h2><ul>${gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>` : ""}
   ${rows}${Object.entries(r.notes)
-    .map(([role, n]) => `<p>${esc(role)} (model suggestion) · ${esc(n)}</p>`)
+    .map(([role, n]) => `<p>${esc(role)} (agent note) · ${esc(n)}</p>`)
     .join("")}
   <details><summary>Timeline</summary>${r.events.map((e) => `<p>${esc(new Date(e.at).toISOString())} · ${esc(e.text)}</p>`).join("")}</details>
   <small>Private report. Review for sensitive content before sharing.</small></html>`

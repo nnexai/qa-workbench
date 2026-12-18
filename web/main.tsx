@@ -1,6 +1,7 @@
 import { render } from "preact"
 import { useCallback, useEffect, useState } from "preact/hooks"
-import type { Catalog, Models, Role } from "../src/model.ts"
+import type { Catalog, Models, Role, Environment } from "../src/model.ts"
+import { RecentUsage } from "./agent-work.tsx"
 import { Composer } from "./composer.tsx"
 import { Runs } from "./run-view.tsx"
 import {
@@ -97,11 +98,68 @@ function Saved({ data, open, refresh }: Shared) {
     </section>
   )
 }
+function accessFields(env?: Environment) {
+  return (
+    <>
+      <label class="checkbox">
+        <input type="checkbox" name="screenshots" defaultChecked={!!env?.screenshots} />
+        Allow local screenshots for guest runs
+      </label>
+      <label class="checkbox">
+        <input type="checkbox" name="allowModels" defaultChecked={!!env?.allowModels} />
+        Enable agent tests by default
+      </label>
+      <label class="checkbox">
+        <input type="checkbox" name="allowScripts" defaultChecked={env?.allowScripts !== false} />
+        Allow isolated Python and JavaScript
+      </label>
+      <Notice>
+        Agents can interact with visible controls. The goal, visible text and evidence may go to your model
+        provider. Use disposable test data.
+      </Notice>
+      <details class="advanced" open={!!(env?.readPaths?.length || env?.agentWritePaths?.length)}>
+        <summary>Network permissions</summary>
+        <p class="helper">
+          One same-origin path per line. A trailing slash on a named path allows its subtree. The root path
+          matches only itself. Leave blank to block writes.
+        </p>
+        <label>
+          Read-only POST paths
+          <textarea
+            name="readPaths"
+            class="path-list"
+            rows={3}
+            defaultValue={env?.readPaths?.join("\n") || ""}
+            placeholder="/search"
+          />
+        </label>
+        <p class="helper">
+          Use only endpoints you have verified do not change state. Applies to inspections too.
+        </p>
+        <label>
+          Agent write paths
+          <textarea
+            name="agentWritePaths"
+            class="path-list"
+            rows={3}
+            defaultValue={env?.agentWritePaths?.join("\n") || ""}
+            placeholder="/drafts/"
+          />
+        </label>
+        <p class="helper">
+          Also applies when replaying recorded actions. Keep payment and destructive endpoints out of this
+          list.
+        </p>
+      </details>
+    </>
+  )
+}
 function Environments({ data, open, refresh }: Shared) {
   const [show, setShow] = useState("")
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState(false)
   const [binding, setBinding] = useState("fixture")
+  const permit = data.environments.find((e) => show === "permissions/" + e.name)
   function close() {
     setShow("")
     setErr("")
@@ -132,6 +190,7 @@ function Environments({ data, open, refresh }: Shared) {
               {[
                 ["Host", env.host],
                 ["Checks", env.checks.length],
+                ["Agent tests", env.allowModels ? "Available" : "Off"],
                 ["Fixtures", env.fixtures.join(", ") || "None"],
                 ["Accounts", env.accounts.join(", ") || "Guest"],
                 ["Widths", env.widths.join(", ") + " px"],
@@ -146,6 +205,11 @@ function Environments({ data, open, refresh }: Shared) {
               {!env.builtin && (
                 <button class="btn" onClick={() => setShow(env.name)}>
                   Add data
+                </button>
+              )}
+              {!env.builtin && (
+                <button class="btn" onClick={() => setShow("permissions/" + env.name)}>
+                  Permissions
                 </button>
               )}
               <button class="btn" onClick={() => open({ input: `test ${env.name} for ` })}>
@@ -164,7 +228,12 @@ function Environments({ data, open, refresh }: Shared) {
         </span>
       </div>
       {show && (
-        <Modal title={show === "+" ? "Add environment" : "Add data to " + show} onClose={close}>
+        <Modal
+          title={
+            permit ? "Permissions · " + permit.name : show === "+" ? "Add environment" : "Add data to " + show
+          }
+          onClose={close}
+        >
           <form
             class="modal-body"
             onSubmit={async (e) => {
@@ -173,7 +242,17 @@ function Environments({ data, open, refresh }: Shared) {
               setBusy(true)
               const form = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
               try {
-                if (show === "+") {
+                const paths = (value?: string) => value?.split(/\s+/).filter(Boolean) ?? []
+                const access = {
+                  allowModels: !!form.allowModels,
+                  allowScripts: !!form.allowScripts,
+                  screenshots: !!form.screenshots,
+                  readPaths: paths(form.readPaths),
+                  agentWritePaths: paths(form.agentWritePaths),
+                }
+                if (permit) {
+                  await api("permissions", { name: permit.name, ...access })
+                } else if (show === "+") {
                   await api("environments", {
                     name: form.name,
                     url: form.url,
@@ -181,8 +260,7 @@ function Environments({ data, open, refresh }: Shared) {
                     timezone: form.timezone || undefined,
                     locale: form.locale || undefined,
                     ready: form.ready || undefined,
-                    allowModels: !!form.allowModels,
-                    screenshots: !!form.screenshots,
+                    ...access,
                     widths: form.widths?.split(/[,\s]+/).map(Number),
                   })
                 } else {
@@ -205,7 +283,9 @@ function Environments({ data, open, refresh }: Shared) {
               }
             }}
           >
-            {show === "+" ? (
+            {permit ? (
+              accessFields(permit)
+            ) : show === "+" ? (
               <>
                 <label>
                   Environment name
@@ -237,18 +317,7 @@ function Environments({ data, open, refresh }: Shared) {
                   Ready selector
                   <input name="ready" placeholder="Optional, e.g. main" />
                 </label>
-                <label class="checkbox">
-                  <input type="checkbox" name="screenshots" />
-                  Allow local screenshots for guest runs
-                </label>
-                <label class="checkbox">
-                  <input type="checkbox" name="allowModels" />
-                  Allow optional Pi roles when requested
-                </label>
-                <Notice>
-                  New environments start with page inspection. Add trusted journeys in your local
-                  configuration to interact with forms.
-                </Notice>
+                {accessFields()}
               </>
             ) : (
               <>
@@ -352,7 +421,7 @@ function Environments({ data, open, refresh }: Shared) {
                 Cancel
               </button>
               <button class="btn primary" disabled={busy}>
-                {show === "+" ? "Add environment" : "Add " + binding}
+                {permit ? "Save permissions" : show === "+" ? "Add environment" : "Add " + binding}
               </button>
             </div>
           </form>
@@ -362,34 +431,42 @@ function Environments({ data, open, refresh }: Shared) {
   )
 }
 const roleText: Record<Role, [string, string]> = {
-  planner: ["Planning", "Match a request to available checks and identify gaps."],
-  executor: ["Execution", "Choose one extra read-only probe after the planned checks."],
-  reviewer: ["Review", "Suggest a follow-up based on the observed outcomes."],
+  planner: ["Planning", "Turn the requirement into a plan and test data."],
+  executor: ["Execution", "Drive the browser, run scripts and collect evidence."],
+  reviewer: ["Review", "Check the evidence and request a live follow-up."],
   reporter: ["Reporting", "Summarize measured results, including missed checks."],
 }
 function Settings({ data, refresh }: Shared) {
   const [status, setStatus] = useState("")
+  const [values, setValues] = useState<Models>(data.models)
+  function change(role: Role, field: "model" | "thinking", value: string) {
+    setValues((current) => ({
+      ...current,
+      [role]: { model: "", thinking: "medium", ...current[role], [field]: value },
+    }))
+    setStatus("Save to use these settings.")
+  }
   const [err, setErr] = useState("")
   return (
     <section class="page settings">
       <div class="row spread">
-        <h1>Pi models</h1>
+        <h1>Models</h1>
         <span class="local">
           <span class={"dot " + (data.pi ? "pass" : "inconclusive")} />
-          {data.pi ? "Pi installed" : "Pi unavailable"}
+          {data.pi ? "Runner ready" : "Runner unavailable"}
         </span>
       </div>
-      <p class="lede">Each role is optional. Leave the model blank to keep it off.</p>
+      <p class="lede">Use one model throughout or choose a model and thinking level for each role.</p>
       <form
         class="card"
         onSubmit={async (e) => {
           e.preventDefault()
-          const obj = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
           const models: Models = {}
           setStatus("")
           setErr("")
           for (const r of Object.keys(roleText) as Role[])
-            if (obj[r]?.trim()) models[r] = { model: obj[r]!.trim(), thinking: obj[r + "-level"] as "low" }
+            if (values[r]?.model.trim())
+              models[r] = { model: values[r]!.model.trim(), thinking: values[r]!.thinking }
           try {
             await api("models", models)
             await refresh()
@@ -399,6 +476,31 @@ function Settings({ data, refresh }: Shared) {
           }
         }}
       >
+        {data.defaultModel && (
+          <div class="row wrap spread defaults">
+            <div>
+              <small>Runner default</small>
+              <p>{data.defaultModel}</p>
+            </div>
+            <button
+              type="button"
+              class="btn"
+              onClick={() => {
+                setValues(
+                  Object.fromEntries(
+                    Object.keys(roleText).map((role) => [
+                      role,
+                      { model: data.defaultModel!, thinking: "medium" },
+                    ]),
+                  ),
+                )
+                setStatus("Save to use these settings.")
+              }}
+            >
+              Use for all roles
+            </button>
+          </div>
+        )}
         {(Object.keys(roleText) as Role[]).map((r) => (
           <div class="role" key={r}>
             <div>
@@ -406,12 +508,21 @@ function Settings({ data, refresh }: Shared) {
               <span>{roleText[r][1]}</span>
             </div>
             <label>
-              Pi model
-              <input name={r} placeholder="provider/model" defaultValue={data.models[r]?.model || ""} />
+              Model
+              <input
+                name={r}
+                placeholder="provider/model"
+                value={values[r]?.model || ""}
+                onInput={(e) => change(r, "model", e.currentTarget.value)}
+              />
             </label>
             <label>
               Thinking
-              <select name={r + "-level"} defaultValue={data.models[r]?.thinking || "low"}>
+              <select
+                name={r + "-level"}
+                value={values[r]?.thinking || "medium"}
+                onChange={(e) => change(r, "thinking", e.currentTarget.value)}
+              >
                 {["off", "minimal", "low", "medium", "high", "xhigh"].map((x) => (
                   <option key={x} value={x}>
                     {x}
@@ -422,9 +533,13 @@ function Settings({ data, refresh }: Shared) {
           </div>
         ))}
         <Notice>
-          Models run only when enabled for the environment and requested for a run. Pi uses its configured
-          provider. The runner decides the verdict and never sends account state, fixture values or
-          screenshots to Pi.
+          A single planner or executor can cover both roles. Leave review or reporting blank to skip it. With
+          all roles blank, explicitly requested agent tests use the runner default when available.
+          <br />
+          The model can read the requirement, visible page text and evidence. Account files and screenshots
+          stay local.
+          <br />
+          Isolated scripts · {data.runtimes?.join(" and ") || "Unavailable"}
         </Notice>
         {err && <Notice kind="error">{err}</Notice>}
         <div class="footer">
@@ -432,6 +547,7 @@ function Settings({ data, refresh }: Shared) {
           <button class="btn primary">Save models</button>
         </div>
       </form>
+      <RecentUsage />
     </section>
   )
 }

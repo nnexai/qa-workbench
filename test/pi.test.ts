@@ -4,37 +4,129 @@ import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import { once } from "node:events"
 import { join } from "node:path"
-import { init, write, saveConfig } from "../src/local.ts"
+import { readFileSync } from "node:fs"
+import { init, write, saveConfig, loadCase, runPath, getRun } from "../src/local.ts"
 import { configSchema, roles } from "../src/model.ts"
 import { hasPi } from "../src/pi.ts"
 import { plan } from "../src/plan.ts"
-import { start } from "../src/run.ts"
+import { start, replay, promote, history } from "../src/run.ts"
+import { readScratch, preparedFiles } from "../src/scratch.ts"
+import { measures, compare } from "../src/metrics.ts"
+import { localUsage } from "../src/meter.ts"
+import { launch } from "../src/browser.ts"
+import { serve } from "../src/server.ts"
+import { handoff } from "../src/handoff.ts"
 
 test(
-  "Pi CLI uses a local test provider for all four roles and cannot change a verdict",
-  { skip: !hasPi(), timeout: 60000 },
+  "native role tools plan, drive, recover, review, recheck and report without choosing the verdict",
+  { skip: !hasPi(), timeout: 90000 },
   async (t) => {
     init()
     const calls: string[] = []
+    const index: Record<string, number> = {}
+    const routes: Record<string, [string, unknown][]> = {
+      planner: [
+        ["qa_write", { name: "cases.json", content: '["empty","corrected"]' }],
+        [
+          "qa_finish",
+          {
+            strategy: "Exercise title validation.",
+            steps: ["Clear Title, blur and check Save."],
+            checkpoints: [
+              {
+                id: "blank",
+                title: "Blank title",
+                expected: "Save is disabled.",
+                requirement: "title validation",
+              },
+            ],
+            gaps: [],
+          },
+        ],
+      ],
+      executor: [
+        ["qa_read", { name: "cases.json" }],
+        [
+          "qa_batch",
+          {
+            actions: [
+              { op: "fill", label: "Title", text: "" },
+              { op: "press", key: "Tab" },
+              { op: "checkpoint", role: "button", name: "Save", id: "blank", state: "disabled" },
+            ],
+          },
+        ],
+        ["malformed", "interrupted reply"],
+        ["qa_finish", { summary: "The measured Save state is unexpected.", gaps: [] }],
+        [
+          "qa_batch",
+          {
+            actions: [
+              { op: "fill", label: "Title", from: "title" },
+              { op: "checkpoint", id: "recovery", role: "button", name: "Save", state: "enabled" },
+            ],
+          },
+        ],
+        ["qa_finish", { summary: "Correction is accepted.", gaps: [] }],
+      ],
+      reviewer: [
+        [
+          "qa_finish",
+          {
+            text: "Check correction too.",
+            followUp: [{ id: "recovery", title: "Correction", expected: "Save is enabled." }],
+            gaps: [],
+          },
+        ],
+        ["qa_finish", { text: "Verified the correction.", followUp: [], gaps: [] }],
+      ],
+      reporter: [["qa_finish", { text: "The model suggests a pass." }]],
+    }
     const server = createServer(async (req, res) => {
       const parts = []
       for await (const part of req) parts.push(part)
-      const data = JSON.parse(Buffer.concat(parts).toString("utf8"))
-      calls.push(JSON.stringify(data))
-      const text =
-        data.model === "planner"
-          ? { checks: ["validation"], gaps: [] }
-          : data.model === "executor"
-            ? { check: "layout", reason: "Inspect the layout as well." }
-            : { text: "The model suggests a pass." }
+      const body = Buffer.concat(parts).toString("utf8")
+      const data = JSON.parse(body)
+      calls.push(body)
+      const role = data.model
+      const n = index[role] ?? 0
+      index[role] = n + 1
+      const [tool, params] = routes[role]?.[n] ?? ["malformed", "unexpected call"]
       res.writeHead(200, { "Content-Type": "text/event-stream" })
-      const chunk = { id: "test", object: "chat.completion.chunk", created: 1, model: data.model }
+      const chunk = { id: "test", object: "chat.completion.chunk", created: 1, model: role }
       const push = (delta: object, finish_reason: string | null) =>
         res.write(
           "data: " + JSON.stringify({ ...chunk, choices: [{ index: 0, delta, finish_reason }] }) + "\n\n",
         )
-      push({ role: "assistant", content: JSON.stringify(text) }, null)
-      push({}, "stop")
+      if (tool === "malformed") {
+        push({ role: "assistant", content: params }, null)
+        push({}, "stop")
+      } else {
+        push(
+          {
+            role: "assistant",
+            tool_calls: [
+              {
+                index: 0,
+                id: "call_" + role + "_" + n,
+                type: "function",
+                function: { name: tool, arguments: JSON.stringify(params) },
+              },
+            ],
+          },
+          null,
+        )
+        push({}, "tool_calls")
+      }
+      res.write(
+        "data: " +
+          JSON.stringify({
+            ...chunk,
+            choices: [],
+            usage: { prompt_tokens: 120, completion_tokens: 22, total_tokens: 142 },
+          }) +
+          "\n\n",
+      )
       res.end("data: [DONE]\n\n")
     })
     server.listen(0, "127.0.0.1")
@@ -51,7 +143,7 @@ test(
           baseUrl: "http://127.0.0.1:" + addr.port + "/v1",
           api: "openai-completions",
           apiKey: "dummy",
-          models: roles.map((id) => ({ id })),
+          models: roles.map((id) => ({ id, cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } })),
         },
       },
     })
@@ -62,22 +154,181 @@ test(
         ),
       }),
     )
-    const p = await plan({ target: "sample", goal: "Test the title", widths: [320], usePi: true })
+    const p = await plan({
+      target: "sample",
+      goal: "Verify title validation and correction",
+      widths: [320],
+      usePi: true,
+      scripts: false,
+    })
     assert.equal(p.source, "pi")
     assert.deepEqual(
       p.checks.map((c) => c.id),
-      ["validation"],
+      ["agent"],
     )
     const r = await start(p).done
-    assert.equal(r.verdict, "fail")
-    assert(r.rows.some((row) => row.id === "layout"))
+    assert.equal(r.verdict, "fail", JSON.stringify([index, r.events, r.rows]))
+    assert.deepEqual(
+      r.rows.map((o) => [o.id, o.status]),
+      [
+        ["blank", "fail"],
+        ["recovery", "pass"],
+        ["agent-outcome", "pass"],
+      ],
+    )
     assert.equal(r.notes.reporter, "The model suggests a pass.")
-    assert.equal(calls.length, 4)
+    assert.deepEqual(r.coverage, { required: 3, reached: 3, missing: [] })
+    assert.deepEqual(
+      handoff(r).criteria?.map((criterion) => criterion.results[0]?.ref),
+      ["agent/blank@320", "agent/recovery@320"],
+    )
+    assert.deepEqual(replay(r.id).models, p.models)
+    assert.deepEqual(preparedFiles(replay(r.id)), { "cases.json": '["empty","corrected"]' })
+    assert.equal(readScratch(r.id, "cases.json"), '["empty","corrected"]')
+    const m = measures(r)
+    assert.equal(m.followUps, 1)
+    assert.equal(m.retries, 1)
+    assert(m.issues.includes("invalid_reply"))
+    assert.equal(m.usage.calls, 11)
+    assert.equal(m.usage.total, 142 * 11)
+    assert.equal(m.usage.priced, 11)
+    assert.deepEqual(m.usage, localUsage(0).usage)
+    assert.deepEqual(JSON.parse(readFileSync(join(runPath(r.id), "metrics.json"), "utf8")).usage, m.usage)
+    assert.equal(calls.length, 11)
+    assert.equal(r.activity?.filter((a) => a.tool === "fill").length, 2)
+    assert(
+      calls.some((body) => body.includes("interrupted or malformed") && body.includes("Save is disabled.")),
+    )
     for (const payload of calls) {
       assert(!payload.includes("Field notes"))
-      assert(!payload.includes("shot-"))
       assert(!payload.includes("storageState"))
-      assert(!JSON.parse(payload).tools?.length)
+      const call = JSON.parse(payload)
+      const allowed = call.tools.map((t: { function: { name: string } }) => t.function.name)
+      assert(allowed.every((s: string) => s.startsWith("qa_")))
+      assert(!allowed.includes("qa_script"))
+      assert(!allowed.includes("qa_browser_script"))
+      assert.equal(allowed.includes("qa_click"), call.model === "executor")
+      if (["reviewer", "reporter"].includes(call.model)) {
+        assert(payload.includes("Save is disabled."))
+        assert(payload.includes("enabled"))
+        assert(payload.includes('\\"steps\\":3'))
+      }
     }
+    assert.equal(handoff(r).criteria?.[0]?.requirement, "title validation")
+    assert.equal(handoff(r).findings[0]?.observations[0]?.steps?.length, 3)
+    await promote(r.id, "validation")
+    const regression = await plan(loadCase("validation").request)
+    assert.deepEqual(regression.models, {})
+    const fast = await start(regression).done
+    assert.equal(fast.verdict, "fail")
+    assert.deepEqual(compare(r, fast).changes, [])
+    assert.equal(measures(fast).actions, 5)
+    assert.equal(calls.length, 11)
+
+    // A human can inspect the completed trace and its files with no additional calls.
+    const ui = await serve(0)
+    t.after(() => ui.close())
+    const browser = await launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 1250, height: 940 } })
+    page.setDefaultTimeout(7500)
+    await page.goto(ui.url + "/#runs/" + r.id)
+    const button = (name: string) => page.getByRole("button", { name, exact: true })
+    await page.getByRole("link", { name: "Models" }).click()
+    await page.getByText(/Last 30 days/).click()
+    await page.getByText("11 of 11 calls reported tokens.", { exact: false }).waitFor()
+    await page.goto(ui.url + "/#runs/" + r.id)
+    await button("Agent work").click()
+    await page.getByText("Reviewer · note", { exact: true }).click()
+    await page.locator(".agent-note p").filter({ hasText: "Verified the correction" }).waitFor()
+    await button("cases.json").click()
+    await page.locator(".file-preview").filter({ hasText: "corrected" }).waitFor()
+    await page.keyboard.press("Escape")
+    await button("Save as regression").click()
+    await page.getByLabel("Test name").fill("web-regression")
+    await button("Save regression").click()
+    await page.getByText("Saved as web-regression").waitFor()
+    assert.equal(loadCase("web-regression").request.usePi, false)
+    await page.locator("header").getByRole("button", { name: "New test" }).click()
+    await button("Try a requirement").click()
+    assert(await page.getByLabel("Run autonomously with AI").isChecked())
+    await button("Plan and run").waitFor()
+    await page.getByLabel("Load a requirement from text or Markdown").setInputFiles({
+      name: "example.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("A second participant is required."),
+    })
+    await page.waitForFunction(() =>
+      document.querySelector("textarea")?.value.includes("A second participant"),
+    )
+    for (const w of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width: w, height: 820 })
+      assert(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth <= window.innerWidth &&
+            document.querySelector("dialog")!.scrollWidth <=
+              document.querySelector("dialog")!.clientWidth + 1,
+        ),
+      )
+    }
+    assert.equal(calls.length, 11)
+    const oneRunValue = "one-run-canary"
+    routes.planner!.push([
+      "qa_finish",
+      {
+        strategy: "Try two participants.",
+        steps: ["Fill the first name and add a participant."],
+        checkpoints: [
+          {
+            id: "incomplete",
+            title: "Missing second name",
+            expected: "Review is disabled.",
+            requirement: "A second participant is required.",
+          },
+        ],
+        gaps: [],
+      },
+    ])
+    routes.executor!.push(
+      [
+        "qa_batch",
+        {
+          actions: [
+            { op: "fill", label: "First participant", from: "guest" },
+            { op: "click_text", text: "Add participant" },
+            { op: "checkpoint", role: "button", name: "Review booking", id: "incomplete", state: "disabled" },
+          ],
+        },
+      ],
+      ["qa_finish", { summary: "The empty name blocked review.", gaps: [] }],
+    )
+    routes.reviewer!.push(["qa_finish", { text: "Verified.", followUp: [], gaps: [] }])
+    routes.reporter!.push(["qa_finish", { text: "Review was disabled." }])
+    await page.getByText("Fixtures, account and viewport").click()
+    await page.getByLabel("Widths in px").fill("390")
+    await page.getByLabel("Choose one-run fixture data").setInputFiles({
+      name: "example.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ guest: oneRunValue })),
+    })
+    await button("Plan and run").click()
+    await page.getByRole("dialog").waitFor({ state: "hidden", timeout: 20000 })
+    await button("New run").waitFor({ timeout: 30000 })
+    const withData = getRun(history()[0]!.id)
+    assert.equal(withData.verdict, "pass", JSON.stringify(withData.events))
+    assert.deepEqual(withData.plan.inputKeys, ["guest"])
+    assert(withData.activity?.some((e) => e.tool === "survey"))
+    assert(!withData.rows.some((o) => o.evidence))
+    assert(!withData.recordings)
+    assert(!JSON.stringify(withData).includes(oneRunValue))
+    assert(!calls.some((s) => s.includes(oneRunValue)))
+    assert.throws(() => replay(withData.id), /one-run/)
+    await button("New run").click()
+    await page.getByText(/Choose a fresh JSON file with fields guest/).waitFor()
+    await page.getByLabel("Choose one-run fixture data").waitFor({ state: "attached" })
+    await button("Plan and run").click()
+    await page.getByText(/Choose fresh one-run data or/).waitFor()
+    assert.equal(calls.length, 16)
   },
 )

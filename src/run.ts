@@ -4,6 +4,7 @@ import {
   appendFileSync,
   existsSync,
   linkSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -11,9 +12,13 @@ import {
 } from "node:fs"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
-import { dataDir, getRun, read, root, runDir, runPath, write } from "./local.ts"
+import { saveCase, cases, dataDir, getRun, read, root, runDir, runPath, write } from "./local.ts"
 import { InputError, type Listing, type Message, type Plan, type Run } from "./model.ts"
-import { resolve, revision } from "./plan.ts"
+import { baseline } from "./insights.ts"
+import { measures } from "./metrics.ts"
+import { runtimeVersion } from "./meter.ts"
+import { startDraft, restoreDraft } from "./scratch.ts"
+import { resolve, revision, plan, frozen, inputsFor } from "./plan.ts"
 import { coverage, outcome, summary } from "./results.ts"
 import { report } from "./report.ts"
 import { saveHandoff } from "./handoff.ts"
@@ -27,6 +32,7 @@ function persist(r: Run) {
 function finalizeReports(r: Run) {
   writeFileSync(join(runPath(r.id), "report.html"), report(r), { mode: 0o600 })
   saveHandoff(r)
+  write(join(runPath(r.id), "metrics.json"), measures(r))
 }
 export function active(): string | undefined {
   if (!existsSync(lock)) return
@@ -45,7 +51,15 @@ export function active(): string | undefined {
     if (existsSync(join(runPath(info.id), "run.json"))) {
       const r = getRun(info.id)
       if (r.verdict === "running") {
-        r.events.push({ at: Date.now(), text: "Run interrupted. The result is incomplete.", kind: "warning" })
+        const event = {
+          at: Date.now(),
+          text: "Run interrupted. The result is incomplete.",
+          kind: "warning" as const,
+        }
+        r.events.push(event)
+        appendFileSync(join(runPath(r.id), "events.jsonl"), JSON.stringify({ type: "event", event }) + "\n", {
+          mode: 0o600,
+        })
         r.verdict = outcome(r, false)
         r.ended = new Date().toISOString()
         persist(r)
@@ -94,8 +108,14 @@ export function removeRun(id: string) {
 }
 export function replay(id: string): Plan {
   const p = getRun(id).plan
+  inputsFor(p)
   if (p.revision !== revision(resolve(p.target), p.checks))
     throw new InputError("The environment or recipe changed since this run. Review a new plan.")
+  if (p.agent) {
+    const next = { ...p, previewUsage: undefined }
+    restoreDraft(next, id)
+    return next
+  }
   return {
     ...p,
     models: {},
@@ -104,17 +124,53 @@ export function replay(id: string): Plan {
     warnings: p.warnings.filter((w) => !w.startsWith("Configured roles")),
   }
 }
+export async function promote(id: string, name: string, width?: number) {
+  const run = getRun(id)
+  if (!run.ended || run.verdict === "cancelled" || !run.plan.agent || !run.recordings)
+    throw new InputError("Choose a completed agent run with recorded measurements.")
+  const widthKey = width ?? Number(Object.keys(run.recordings)[0])
+  const recording = run.recordings[widthKey]
+  if (!recording) throw new InputError("No complete recording at this width.")
+  if (cases().some((c) => c.name === name)) throw new InputError("That test name is already in use.")
+  const p = run.plan
+  inputsFor(p)
+  if (p.revision !== revision(resolve(p.target), p.checks))
+    throw new InputError("The environment changed. Check a fresh run before saving this recording.")
+  const next = await plan({
+    target: p.target,
+    goal: p.goal,
+    recording,
+    readPaths: p.request.readPaths,
+    widths: [widthKey],
+    account: p.account,
+    fixture: p.fixture,
+    usePi: false,
+  })
+  return saveCase(name, frozen(next), next.revision)
+}
 export type Options = {
   allowCommit?: boolean
   previous?: string
   onChange?: (r: Run) => void
+  onEvent?: (id: string, m: Message) => void
   timeoutMs?: number
+}
+export function timeoutFor(plan: Plan) {
+  if (plan.agent)
+    return Math.min(4 * 60 * 60 * 1000, (480_000 + 45_000 * (plan.maxSteps ?? 200)) * plan.widths.length)
+  return Math.min(
+    1_200_000,
+    (plan.effect === "commit" ? 150000 : 60000) +
+      plan.widths.length * plan.checks.length * 30000 +
+      Object.keys(plan.models).length * 120000,
+  )
 }
 export function start(plan: Plan, opts: Options = {}) {
   if (plan.effect === "commit" && !opts.allowCommit)
     throw new InputError("This plan submits a transaction. Authorize this one execution explicitly.")
   if (plan.revision !== revision(resolve(plan.target), plan.checks))
     throw new InputError("Environment changed. Refresh the plan first.")
+  const inputs = inputsFor(plan)
   const id = randomUUID()
   acquire(id)
   const dir = runPath(id)
@@ -130,18 +186,35 @@ export function start(plan: Plan, opts: Options = {}) {
     coverage: { reached: 0, required: 0, missing: [] },
   }
   const update = (m: Message) => {
+    if (m.type === "span") (r.trace ??= []).push(m.span)
+    if (m.type === "recording") (r.recordings ??= {})[m.width] = m.recording
+    if (m.type === "activity") (r.activity ??= []).push(m.activity)
+    if (m.type === "scratch") r.scratch = m.files
     if (m.type === "event") r.events.push(m.event)
     if (m.type === "browser") r.browser = m.version
     if (m.type === "note") r.notes[m.role] = m.text
     if (m.type === "row") r.rows.push(m.row)
-    persist(r)
     appendFileSync(join(dir, "events.jsonl"), JSON.stringify(m) + "\n", { mode: 0o600 })
+    persist(r)
     opts.onChange?.(r)
+    opts.onEvent?.(id, m)
   }
   const log = (text: string, warning = false) =>
     update({ type: "event", event: { at: Date.now(), kind: warning ? "warning" : "system", text } })
   let child
   try {
+    r.baseline = baseline(plan, history())
+    mkdirSync(dir, { mode: 0o700 })
+    r.version = runtimeVersion()
+    const draft = startDraft(id, plan)
+    for (const item of [
+      ...draft.activity.map((activity) => ({
+        at: activity.at,
+        msg: { type: "activity" as const, activity },
+      })),
+      ...draft.trace.map((span) => ({ at: span.at + span.ms, msg: { type: "span" as const, span } })),
+    ].sort((a, b) => a.at - b.at))
+      update(item.msg)
     log("Started the browser worker.")
     child = fork(join(root, "src/worker.ts"), [], {
       cwd: root,
@@ -169,16 +242,7 @@ export function start(plan: Plan, opts: Options = {}) {
     child.kill("SIGTERM")
     kill = setTimeout(() => child.kill("SIGKILL"), 4000)
   }
-  const timeout = setTimeout(
-    () => stop(false),
-    opts.timeoutMs ??
-      Math.min(
-        600000,
-        (plan.effect === "commit" ? 150000 : 60000) +
-          plan.widths.length * plan.checks.length * 30000 +
-          Object.keys(plan.models).length * 48000,
-      ),
-  )
+  const timeout = setTimeout(() => stop(false), opts.timeoutMs ?? timeoutFor(plan))
   const poll = setInterval(() => {
     if (existsSync(join(dir, "cancel.json"))) stop()
   }, 250)
@@ -209,13 +273,14 @@ export function start(plan: Plan, opts: Options = {}) {
       }
     })
   })
-  child.send({ id, plan })
+  child.send({ id, plan, inputs })
   return { id, done, stop }
 }
 export async function* changes(id: string, signal: AbortSignal) {
   const file = join(runPath(id), "run.json")
   let previous = ""
   while (!signal.aborted) {
+    const stillActive = active() === id
     const data = readFileSync(file, "utf8")
     if (data !== previous) {
       previous = data
@@ -223,6 +288,7 @@ export async function* changes(id: string, signal: AbortSignal) {
       yield run
       if (run.verdict !== "running") return
     }
+    if (!stillActive) return
     await delay(250)
   }
 }

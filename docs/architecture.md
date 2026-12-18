@@ -5,17 +5,18 @@ The same headless functions serve two clients. The CLI runs directly and exits w
 ```text
 request text or JSON
     ↓
-environment + approved journeys + optional Pi selection
+environment + optional entry survey + planner or explicit scope
     ↓
 validated plan with required observations and permissions
     ↓
 one child process per run
     ├─ isolated Playwright context per check and width
-    └─ optional Bombadil process for the offline example
+    ├─ live browser tools, bounded scripts and evidence review
+    └─ optional Bombadil process for the offline editor
     ↓
-checkpoint records, timeline, coverage and verdict
+checkpoint records, coverage, verdict and optional reporting
     ↓
-local web app, result JSON, standalone HTML
+live events, local web app, JSON, HTML, Markdown and usage receipts
 ```
 
 ## Where to change things
@@ -24,6 +25,10 @@ local web app, result JSON, standalone HTML
 - [run.ts](../src/run.ts) owns the local run lock, wall-clock budget, cancellation, persisted evidence and replay. [worker.ts](../src/worker.ts) owns the browser lifecycle. A failed browser job leaves any recorded observations in place.
 - [browser.ts](../src/browser.ts) applies per-context permissions, readiness and authentication. [checks.ts](../src/checks.ts) contains the reusable probes, step interpreter and the kit passed to trusted modules.
 - [explore.ts](../src/explore.ts) checks a native Bombadil trace for both required states. Only the local editor is eligible. The explorer and Playwright never drive the same page. A new Playwright run supplies independent evidence. Keep the original trace for timing-sensitive observations.
+- [agent.ts](../src/agent.ts) manages execution, review, one follow-up round and reporting. [pi.ts](../src/pi.ts) starts ephemeral roles. [bridge.mjs](../src/bridge.mjs) registers the tools over a private process channel and reports model timings and usage.
+- [session.ts](../src/session.ts) gives interactive tools, scripts, batch actions and promoted recordings a common dispatcher. [observation.ts](../src/observation.ts) inspects visible controls. [measure.ts](../src/measure.ts) compares actual state and expected values.
+- [scratch.ts](../src/scratch.ts) keeps preview files in memory and attaches the shared directory to a run. [sandbox.py](../src/sandbox.py) receives copies of text files. Scripted browser calls pass through the same validated action interface.
+- [metrics.ts](../src/metrics.ts) summarizes run traces. [meter.ts](../src/meter.ts) writes per-call usage receipts. [insights.ts](../src/insights.ts) selects comparable history and diagnoses failures.
 - [results.ts](../src/results.ts) calculates coverage and outcomes. [report.ts](../src/report.ts) escapes untrusted text and embeds local evidence in a script-free HTML file.
 - [handoff.ts](../src/handoff.ts) builds the versioned findings, Markdown brief and portable archive from measured observations. Its JSON Schema is generated from the same validator used when writing the record.
 - [server.ts](../src/server.ts) binds to loopback, checks host and origin, and requires a one-use server-side plan token for execution. The Preact app follows server-sent events. It has no direct browser automation credentials.
@@ -32,11 +37,13 @@ local web app, result JSON, standalone HTML
 
 Each required observation is identified by journey, assertion ID and viewport width. The report groups repeated failures across widths while retaining individual evidence. Only a recorded pass, failure or review satisfies reachability. Missing IDs, partial runs, blocked inspection requests and unsupported goals prevent green results. A measured failure takes precedence over missing coverage. Cancellation keeps earlier evidence but stops further work.
 
-A run directory contains `run.json`, `summary.json`, `events.jsonl`, `report.html`, `brief.md`, `findings.json` and optional PNGs or native traces. The JSON snapshot is the machine-readable result. Browser state, fixture maps and trusted scripts are separate in the configuration directory. Local reports can still contain the original goal, explicit inputs, selected target, page observations and sensitive screenshots.
+A run directory contains `run.json`, `summary.json`, `events.jsonl`, `report.html`, `brief.md`, `findings.json`, `metrics.json` and optional PNGs, scratch files or native traces. The JSON snapshot is the machine-readable result. Browser state, fixture maps and trusted scripts are separate in the configuration directory. Local reports can still contain the original goal, explicit inputs, selected target, page observations and sensitive screenshots.
 
 ## Boundaries of this prototype
 
 - One active run per data directory. No distributed scheduling, background service or cloud storage.
 - Chromium-based browsers on the current machine. Responsive viewport checks do not emulate all hardware, browsers or assistive technologies.
 - Repeating a plan repeats the selected checks with current data. It does not roll back a server or reproduce every timing-dependent event. Keep backend state disposable.
-- Agent roles choose among registered checks and summarize evidence. New business rules require an assertion or a trusted journey. General-purpose autonomous exploration of remote sites is deliberately outside this prototype.
+- A browser can measure the assertion the agent chose. The plan, target and comparison can still misinterpret a requirement. Check reported gaps and the underlying evidence. Agent roles do not assign a passing verdict directly.
+- A planner can inspect the initial page before a direct run. This disposable context does not provide acceptance evidence. A failed or discarded preview can incur metered calls without creating a run.
+- See [agent runs](agent-runs.md) for permissions, script isolation and limits.

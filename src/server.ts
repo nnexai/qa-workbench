@@ -31,8 +31,11 @@ import {
   type Plan,
 } from "./model.ts"
 import { environments, frozen, plan, sampleRequest } from "./plan.ts"
-import { hasPi } from "./pi.ts"
-import { active, cancel, changes, history, removeRun, replay, start } from "./run.ts"
+import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts"
+import { hasPi, runnerDefault } from "./pi.ts"
+import { localUsage } from "./meter.ts"
+import { changeSummary } from "./insights.ts"
+import { active, cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
 import { report } from "./report.ts"
 import { archive, handoff, markdown } from "./handoff.ts"
@@ -46,6 +49,9 @@ const envDraft = z.strictObject({
   timezone: z.string().optional(),
   ready: z.string().optional(),
   allowModels: z.boolean().optional(),
+  allowScripts: z.boolean().optional(),
+  readPaths: profileSchema.shape.readPaths,
+  agentWritePaths: profileSchema.shape.agentWritePaths,
   screenshots: z.boolean().optional(),
 })
 function newEnvironment(raw: unknown) {
@@ -59,6 +65,23 @@ function newEnvironment(raw: unknown) {
     throw new InputError("Check the locale and time zone.")
   }
   c.environments[name] = env
+  saveConfig(c)
+  return { name }
+}
+function permissions(raw: unknown) {
+  const { name, ...updates } = envDraft
+    .pick({
+      name: true,
+      allowModels: true,
+      allowScripts: true,
+      readPaths: true,
+      agentWritePaths: true,
+      screenshots: true,
+    })
+    .parse(raw)
+  const c = config()
+  if (!Object.hasOwn(c.environments, name)) throw new InputError("Choose a local environment.")
+  c.environments[name] = profileSchema.parse({ ...c.environments[name], ...updates })
   saveConfig(c)
   return { name }
 }
@@ -174,6 +197,7 @@ export async function serve(port: number) {
     if (!header && !(req.method === "GET" && req.headers["sec-fetch-site"] === "same-origin"))
       return json(res, { error: "Refresh the local app." }, 403)
     if (req.method === "GET") {
+      if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))
       if (path === "/api/catalog") {
         const c = config()
         const data: Catalog = {
@@ -183,6 +207,8 @@ export async function serve(port: number) {
           active: active(),
           models: c.models,
           pi,
+          runtimes: runtimes(),
+          defaultModel: pi ? runnerDefault() : undefined,
           exampleRequest: sampleRequest,
         }
         return json(res, data)
@@ -192,6 +218,11 @@ export async function serve(port: number) {
       const [, id, asset] = match
       const run = getRun(id!)
       if (!asset) return json(res, run)
+      if (asset === "comparison") return json(res, changeSummary(run) ?? null)
+      if (asset === "scratch") {
+        const name = new URL(req.url!, url).searchParams.get("name")
+        return json(res, name ? { name, content: readScratch(id!, name) } : scratchFiles(id!))
+      }
       if (asset === "pending") return json(res, { origin: pendingOrigin(id!)?.origin })
       if (asset === "events") {
         const controller = new AbortController()
@@ -252,13 +283,19 @@ export async function serve(port: number) {
       const input = z
         .strictObject({
           input: z.unknown().optional(),
+          values: z.unknown().optional(),
+          survey: z.boolean().optional(),
           previous: z.string().optional(),
           saved: key.optional(),
         })
         .parse(raw)
       if ([input.input !== undefined, !!input.previous, !!input.saved].filter(Boolean).length !== 1)
         throw new InputError("Choose one test source.")
+      if (input.values !== undefined && input.input === undefined)
+        throw new InputError("One-run data needs a new request.")
       const saved = input.saved ? loadCase(input.saved) : undefined
+      const controller = new AbortController()
+      res.once("close", () => controller.abort())
       let p: Plan
       if (input.previous) {
         const original = getRun(input.previous).plan
@@ -266,12 +303,18 @@ export async function serve(port: number) {
           p = replay(input.previous)
         } catch (error) {
           if (!(error instanceof InputError) || !error.message.includes("changed")) throw error
-          p = await plan(frozen(original))
+          p = await plan(frozen(original), config(), controller.signal)
           p.warnings.unshift(
             "The environment or recipe has changed. This is a new plan for the original checks. Review the destination, steps and permissions.",
           )
         }
-      } else p = await plan(saved?.request ?? input.input)
+      } else
+        p = await plan(saved?.request ?? input.input, config(), controller.signal, {
+          values: input.values,
+          survey: input.survey,
+          prepared: saved?.prepared,
+        })
+      if (controller.signal.aborted) return
       if (saved && p.revision !== saved.revision)
         p.warnings.unshift("This environment has changed since the test was saved. Review the new plan.")
       for (const [token, item] of previews) if (item.expires < Date.now()) previews.delete(token)
@@ -296,7 +339,10 @@ export async function serve(port: number) {
         if (!name) throw new InputError("Name your saved test.")
         if (!overwrite && cases().some((c) => c.name === name))
           throw new InputError("That test name already exists. Choose another.")
-        return json(res, saveCase(name, frozen(preview.plan), preview.plan.revision))
+        return json(
+          res,
+          saveCase(name, frozen(preview.plan), preview.plan.revision, preparedFiles(preview.plan)),
+        )
       }
       current = start(preview.plan, { allowCommit, previous: preview.previous })
       const task = current
@@ -323,6 +369,14 @@ export async function serve(port: number) {
       const { name } = z.strictObject({ name: key }).parse(raw)
       removeCase(name)
       return json(res, { ok: true })
+    }
+    if (path === "/api/permissions") return json(res, permissions(raw))
+    if (path === "/api/promote") {
+      const { id, name, width } = z
+        .strictObject({ id: z.uuid(), name: key, width: z.number().int().positive().optional() })
+        .parse(raw)
+      const saved = await promote(id, name, width)
+      return json(res, { name: saved.name })
     }
     if (path === "/api/environments") return json(res, newEnvironment(raw))
     if (path === "/api/bind") return json(res, addBinding(raw))

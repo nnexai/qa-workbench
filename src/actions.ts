@@ -1,0 +1,153 @@
+import { z } from "zod"
+
+// Model calls, isolated scripts and recordings share a vocabulary and a budget.
+const short = z.string().trim().min(1).max(240)
+const key = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/)
+const text = z.string().max(800)
+const css = z
+  .string()
+  .min(1)
+  .max(480)
+  .refine((s) => !s.includes(">>"), "Use a plain CSS selector.")
+export const target = z.strictObject({
+  ref: z.number().int().positive().optional(),
+  selector: css.optional(),
+  role: z
+    .enum([
+      "button",
+      "link",
+      "textbox",
+      "checkbox",
+      "radio",
+      "switch",
+      "combobox",
+      "listbox",
+      "option",
+      "heading",
+      "dialog",
+      "tab",
+      "status",
+      "menuitem",
+      "slider",
+      "spinbutton",
+      "alert",
+      "group",
+      "row",
+      "cell",
+    ])
+    .optional(),
+  name: short.optional(),
+  label: short.optional(),
+  nth: z.number().int().min(0).max(500).optional(),
+})
+const field = target.extend({ from: key.optional(), text: text.optional() })
+const point = { id: key, title: short.optional(), expected: z.string().min(1).max(600).optional() }
+const motion = {
+  dx: z.number().min(-4000).max(4000).optional(),
+  dy: z.number().min(-4000).max(4000).optional(),
+}
+export const keyboardKey = z.enum([
+  "Tab",
+  "Shift+Tab",
+  "Escape",
+  "Enter",
+  "Space",
+  "ArrowDown",
+  "ArrowUp",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "Backspace",
+  "Delete",
+])
+export const actionSchema = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("look"), offset: z.number().int().min(0).max(5000).optional() }),
+  target.extend({ op: z.literal("click") }),
+  target.extend({ op: z.literal("focus") }),
+  target.extend({ op: z.literal("hover") }),
+  z.strictObject({
+    op: z.literal("click_text"),
+    text: short,
+    exact: z.boolean().optional(),
+    nth: target.shape.nth,
+  }),
+  field.extend({ op: z.literal("fill") }),
+  field.extend({ op: z.literal("type"), replace: z.boolean().optional() }),
+  z.strictObject({ op: z.literal("fill_form"), fields: z.array(field).min(1).max(24) }),
+  target.extend({ op: z.literal("press"), key: keyboardKey }),
+  target.extend({ op: z.literal("select"), option: short, by: z.enum(["label", "value"]).optional() }),
+  target.extend({ op: z.literal("wheel"), ...motion }),
+  target.extend({ op: z.literal("drag"), ...motion }),
+  target.extend({ op: z.literal("wait"), ms: z.number().int().min(0).max(6000).optional() }),
+  z.strictObject({ op: z.literal("back") }),
+  z.strictObject({ op: z.literal("reset") }),
+  target.extend({
+    op: z.literal("checkpoint"),
+    ...point,
+    state: z.enum([
+      "visible",
+      "hidden",
+      "enabled",
+      "disabled",
+      "focused",
+      "unfocused",
+      "unobstructed",
+      "checked",
+      "unchecked",
+      "expanded",
+      "collapsed",
+      "invalid",
+      "valid",
+      "contains",
+      "excludes",
+      "text",
+      "value",
+      "selected",
+      "accessible-name",
+      "count",
+      "empty",
+      "nonempty",
+    ]),
+    text: text.optional(),
+    from: key.optional(),
+    caseSensitive: z.boolean().optional(),
+    strictTarget: z.boolean().optional(),
+  }),
+  z.strictObject({
+    op: z.literal("audit"),
+    ...point,
+    probe: z.enum(["render", "layout", "accessibility", "hit-test", "keyboard", "health", "explore"]),
+  }),
+  z.strictObject({ op: z.literal("observe"), ...point, actual: z.string().trim().min(1).max(900) }),
+])
+export type Action = z.infer<typeof actionSchema>
+export type Target = z.infer<typeof target>
+export type Assertion = Extract<Action, { op: "checkpoint" }>
+export const descriptions: Record<Action["op"], string> = {
+  look: "Inspect visible text, headings, focus and numbered controls. Use offset to read more controls.",
+  click: "Click one control by ref, exact role and name, label or CSS selector. nth is zero-based.",
+  click_text: "Click visible text. Ignores hidden and zero-size matches. Exact by default.",
+  focus: "Focus a control without activating it.",
+  hover: "Hover the pointer over a control.",
+  type: "Type text with keyboard events. Replaces the field with select-all by default. Set replace=false to append.",
+  fill: "Replace a field using text (including empty string) OR a fixture alias from. Use aliases for personal data.",
+  fill_form:
+    "Fill several fields by ref, label or selector, pressing Tab after each field. Each field consumes two steps including Tab.",
+  press:
+    "Press one key on the focused element, or on the specified target. Supports Tab, Escape, Enter, Space and arrows.",
+  select: "Choose an option in a native select by visible option label or value.",
+  drag: "Drag from the center of the target by relative dx, dy pixels.",
+  wheel: "Scroll by dx, dy pixels over the target or over the viewport.",
+  wait: "Wait for a visible control, or for ms (up to 6000).",
+  back: "Navigate back within the test session.",
+  reset: "Return to the configured entry page. Preserves this browser session.",
+  checkpoint:
+    "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",
+  audit:
+    "Run an instrumented probe on the current state under a checkpoint id. The optional offline explore probe uses Bombadil.",
+  observe:
+    "Record a qualitative observation with a screenshot for manual review. This cannot produce a pass.",
+}
