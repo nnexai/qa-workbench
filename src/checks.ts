@@ -1,0 +1,327 @@
+import axe from "axe-core"
+import { type Page, type Locator } from "playwright-core"
+import { settle, type Traffic } from "./browser.ts"
+import { InputError, type Finding, type Outcome, type Plan, type Step } from "./model.ts"
+
+export type Kit = {
+  page: Page
+  width: number
+  fixture: Record<string, string>
+  step: (text: string) => void
+  record: (row: Finding) => void
+  capture: (options?: {
+    mask?: string[]
+    clip?: { x: number; y: number; width: number; height: number }
+  }) => Promise<string | undefined>
+  audit: (probe: string, id: string, title: string) => Promise<void>
+  settle: () => Promise<void>
+}
+type Result = Omit<Finding, "id" | "title" | "evidence">
+export async function hits(locator: Locator) {
+  return locator.evaluateAll((controls) => {
+    const modal = document.querySelector("dialog[open],[role=dialog][aria-modal=true]")
+    const visible = controls.filter((el) => {
+      if (modal && !modal.contains(el)) return false
+      const style = getComputedStyle(el)
+      return !(
+        el.matches(":disabled,[aria-disabled=true]") ||
+        el.closest("[inert],[hidden]") ||
+        style.visibility !== "visible" ||
+        style.pointerEvents === "none" ||
+        Number(style.opacity) === 0
+      )
+    })
+    let count = 0,
+      samples = 0,
+      intercepted = 0
+    const issues: string[] = []
+    for (const [i, el] of visible.slice(0, 200).entries()) {
+      const r = el.getBoundingClientRect()
+      let left = Math.max(0, r.left),
+        right = Math.min(innerWidth, r.right),
+        top = Math.max(0, r.top),
+        bottom = Math.min(innerHeight, r.bottom)
+      for (let node = el.parentElement; node; node = node.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(node),
+          box = node.getBoundingClientRect()
+        if (overflowX !== "visible") {
+          left = Math.max(left, box.left)
+          right = Math.min(right, box.right)
+        }
+        if (overflowY !== "visible") {
+          top = Math.max(top, box.top)
+          bottom = Math.min(bottom, box.bottom)
+        }
+      }
+      if (right - left < 8 || bottom - top < 8) continue
+      count++
+      for (const dx of [0.12, 0.5, 0.88])
+        for (const dy of [0.15, 0.5, 0.85]) {
+          const x = left + (right - left) * dx,
+            y = top + (bottom - top) * dy
+          const hit = document.elementFromPoint(x, y)
+          samples++
+          if (!el.contains(hit)) {
+            intercepted++
+            if (issues.length < 3)
+              issues.push(
+                `${el.localName} ${i + 1} → ${hit?.localName || "none"} at (${Math.round(x)}, ${Math.round(y)})`,
+              )
+          }
+        }
+    }
+    return { count, samples, intercepted, issues, truncated: visible.length > 200 }
+  })
+}
+export async function probe(page: Page, id: string, traffic: Traffic): Promise<Result> {
+  if (id === "render") {
+    const visible = await page.evaluate(
+      () =>
+        !!document.body.innerText.trim() ||
+        Array.from(document.querySelectorAll("canvas,img,svg")).some(
+          (e) => e.getBoundingClientRect().width > 0,
+        ),
+    )
+    return {
+      status: visible ? "pass" : "inconclusive",
+      expected: "Visible page content after navigation.",
+      actual: visible
+        ? `Content rendered. HTTP ${traffic.response ?? "local"}.`
+        : "No rendered content was observed.",
+    }
+  }
+  if (id === "health") {
+    const { exceptions, failures } = traffic
+    return {
+      status: exceptions || failures ? "review" : "pass",
+      expected: "No uncaught exceptions or HTTP errors while loading.",
+      actual: `${exceptions} uncaught exceptions · ${failures} HTTP error responses.`,
+      advice:
+        exceptions || failures
+          ? "Inspect the failing requests in a disposable session. Some applications handle HTTP errors intentionally."
+          : undefined,
+    }
+  }
+  if (id === "layout") {
+    const { viewport, content } = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      content: document.documentElement.scrollWidth,
+    }))
+    return {
+      status: content > viewport + 1 ? "review" : "pass",
+      expected: "The document fits within the viewport.",
+      actual: `${content} px of content in a ${viewport} px viewport.${content > viewport ? ` Overflow of ${content - viewport} px.` : ""}`,
+    }
+  }
+  if (id === "hit-test") {
+    const h = await hits(page.locator("button,a[href],input,select,textarea,[role=button],[role=combobox]"))
+    return {
+      status: h.count === 0 ? "inconclusive" : h.intercepted || h.truncated ? "review" : "pass",
+      expected: "Visible controls receive pointer input at sampled points.",
+      actual: h.count
+        ? `${h.count} controls · ${h.intercepted} of ${h.samples} points intercepted. ${h.issues.join(" · ")}${h.truncated ? " First 200 controls sampled." : ""}`.trim()
+        : "No visible controls were available to sample.",
+      advice: h.intercepted
+        ? "Check the reported positions after scrolling. A partial overlap may be intentional."
+        : undefined,
+    }
+  }
+  if (id === "accessibility") {
+    await page.evaluate(axe.source)
+    const snapshot = await page.evaluate(async () => {
+      const result = await (window as any).axe.run(document, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      })
+      return {
+        rules: result.violations.map(
+          (v: { id: string; nodes: unknown[] }) => v.id + " (" + v.nodes.length + ")",
+        ) as string[],
+        passes: result.passes.length as number,
+        incomplete: result.incomplete.length as number,
+      }
+    })
+    return {
+      status: snapshot.rules.length ? "review" : snapshot.passes ? "pass" : "inconclusive",
+      expected: "No automated accessibility violations in this rendered state.",
+      actual: [
+        snapshot.rules.length ? "Violations: " + snapshot.rules.join(", ") : "No violations reported.",
+        `${snapshot.passes} rules passed · ${snapshot.incomplete} incomplete.`,
+      ].join(" "),
+      advice:
+        "Incomplete rules need manual inspection. This scan does not establish accessibility conformance.",
+    }
+  }
+  if (id === "keyboard") {
+    const trail = []
+    for (const key of ["Tab", "Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key)
+      await settle(page)
+      trail.push(
+        await page.evaluate(() => {
+          const e = document.activeElement
+          if (!e || e === document.body) return { name: "no page focus", visible: false }
+          const box = e.getBoundingClientRect(),
+            x = box.x + box.width / 2,
+            y = box.y + box.height / 2
+          return {
+            name: e.localName,
+            visible: box.width > 0 && box.height > 0 && e.contains(document.elementFromPoint(x, y)),
+          }
+        }),
+      )
+    }
+    return {
+      status: trail.some((t) => !t.visible) ? "review" : "pass",
+      expected: "Tab twice, then Shift+Tab. Focused controls should be visible.",
+      actual: trail.map((t) => t.name + (t.visible ? "" : " (verify visibility)")).join(" → "),
+      advice:
+        "This short sample covers focus visibility. Dialog exit and complete keyboard journeys require specific checks.",
+    }
+  }
+  throw new InputError("Unsupported probe.")
+}
+
+export async function runSteps(kit: Kit, steps: Step[]) {
+  const { page, fixture, record, step, capture } = kit
+  for (const s of steps) {
+    if (s.op === "audit") {
+      await kit.audit(s.probe, s.id, s.title)
+      continue
+    }
+    const el = page.locator(s.selector)
+    if (s.op === "click") {
+      step("Activate a configured control")
+      await el.click()
+    }
+    if (s.op === "wait") {
+      step("Wait for a checkpoint")
+      await el.waitFor({ state: "visible" })
+    }
+    if (s.op === "fill") {
+      step("Enter a fixture value")
+      await el.fill(fixture[s.from]!)
+    }
+    if (s.op === "press") {
+      step(`Press ${s.key}`)
+      await el.press(s.key)
+    }
+    if (s.op === "expect") {
+      step(s.title)
+      await el.waitFor({ state: "visible" })
+      await kit.settle()
+      const value = s.from ? fixture[s.from] : s.text
+      const matched =
+        s.state === "disabled"
+          ? await el.isDisabled()
+          : s.state === "enabled"
+            ? await el.isEnabled()
+            : s.state === "focused"
+              ? await el.evaluate((e) => document.activeElement === e)
+              : s.state === "checked"
+                ? await el.isChecked()
+                : s.state === "contains"
+                  ? (await el.innerText()).includes(value!)
+                  : s.state === "value"
+                    ? (await el.inputValue()) === value
+                    : await el.isVisible()
+      record({
+        id: s.id,
+        title: s.title,
+        status: matched ? "pass" : "fail",
+        expected:
+          s.state === "contains"
+            ? "Contains the expected text."
+            : s.state === "value"
+              ? "Matches the expected value."
+              : `Control is ${s.state}.`,
+        actual: matched ? "Condition met." : "Condition not met.",
+        evidence: await capture(),
+      })
+    }
+  }
+}
+
+export async function runBuiltin(kit: Kit, id: string, title: string, plan: Plan) {
+  const { page, fixture, step, record, capture } = kit
+  if (id === "validation") {
+    const field = page.getByRole("textbox", { name: "Title" }),
+      save = page.getByRole("button", { name: "Save", exact: true })
+    step("Enter a valid title")
+    await field.fill(fixture.title || "Draft")
+    const canSave = await save.isEnabled()
+    record({
+      id: "valid",
+      title: "A valid entry can be saved",
+      status: canSave ? "pass" : "fail",
+      expected: "Save is enabled for a valid title.",
+      actual: canSave ? "Save was enabled." : "Save was disabled.",
+    })
+    step("Clear the title and leave the field")
+    await field.clear()
+    await field.press("Tab")
+    await page.locator("#status.error").waitFor()
+    if ((await field.inputValue()) !== "") throw new InputError("The empty state could not be reached.")
+    const disabled = await save.isDisabled()
+    record({
+      id: "empty",
+      title: "Empty title prevents saving",
+      status: disabled ? "pass" : "fail",
+      expected: "Save is disabled when the editor displays a required-field error.",
+      actual: disabled
+        ? "The empty title disabled Save."
+        : "The required-field error appeared, but Save stayed enabled.",
+      advice: disabled ? undefined : "Use the same validity rule for the error and the Save action.",
+      evidence: await capture(),
+    })
+  } else if (id === "dialog") {
+    const trigger = page.getByRole("button", { name: "Preferences" })
+    step("Open Preferences with Enter")
+    await trigger.focus()
+    await page.keyboard.press("Enter")
+    await page.locator("dialog[open]").waitFor()
+    const named = (await page.getByRole("combobox", { name: "Paper size" }).count()) === 1
+    record({
+      id: "name",
+      title: "Paper size has an accessible name",
+      status: named ? "pass" : "fail",
+      expected: "The open dialog exposes a combobox named Paper size.",
+      actual: named
+        ? "The combobox has the expected name."
+        : "The selector has visible text but no matching accessible name.",
+      evidence: await capture(),
+    })
+    step("Check dismissal and focus return")
+    for (const k of ["Tab", "Shift+Tab", "Escape"]) await page.keyboard.press(k)
+    await kit.settle()
+    const open = (await page.locator("dialog[open]").count()) > 0
+    const focus = await trigger.evaluate((e) => e === document.activeElement)
+    record({
+      id: "escape",
+      title: "Escape closes Preferences and restores focus",
+      status: !open && focus ? "pass" : "fail",
+      expected: "The dialog closes and focus returns to Preferences.",
+      actual: open
+        ? "The dialog remained open. The Done button is a separate exit."
+        : focus
+          ? "Focus returned to Preferences."
+          : "The dialog closed but focus moved elsewhere.",
+      evidence: await capture(),
+    })
+  } else if (id === "assertions") {
+    for (const [i, a] of (plan.request.assertions ?? []).entries()) {
+      step(a.title)
+      const el = page.locator(a.selector).first()
+      const visible = await el.isVisible()
+      const pass = visible && (!a.text || (await el.innerText()).includes(a.text))
+      const status: Outcome = pass ? "pass" : "fail"
+      record({
+        id: "assert-" + (i + 1),
+        title: a.title,
+        status,
+        expected: a.text ? "Visible element with the specified text." : "Visible element.",
+        actual: pass ? "Condition met." : visible ? "The requested text was missing." : "No visible match.",
+        evidence: await capture(),
+      })
+    }
+  } else await kit.audit(id, id, title)
+}

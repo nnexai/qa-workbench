@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Draft editor · local example</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f4f3ed;
+      color: #173b33;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+      margin: 0;
+      padding: 24px 16px;
+    }
+    main {
+      max-width: 510px;
+      margin: auto;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    header strong {
+      letter-spacing: 0.13em;
+      font-size: 12px;
+    }
+    h1 {
+      font:
+        500 32px Georgia,
+        serif;
+      margin: 38px 0 15px;
+    }
+    label,
+    button {
+      font-weight: 600;
+      font-size: 14px;
+    }
+    input,
+    select,
+    button {
+      font: inherit;
+      border: 1px solid #aeb8af;
+      background: white;
+      border-radius: 8px;
+      color: inherit;
+      padding: 10px 12px;
+    }
+    input,
+    select {
+      display: block;
+      width: 100%;
+      margin-top: 5px;
+    }
+    button {
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button:hover {
+      background: #e5ebe6;
+    }
+    :focus-visible {
+      outline: 3px solid #4b49af;
+      outline-offset: 3px;
+    }
+    #save {
+      background: #13473c;
+      color: white;
+      width: 100%;
+      font-weight: 600;
+    }
+    #save:disabled {
+      background: #526e66;
+    }
+    #help {
+      background: #f7d284;
+      border-color: #e4b760;
+      min-width: 80px;
+      float: right;
+      margin-top: 12px;
+    }
+    #status {
+      font-size: 14px;
+      color: #365c50;
+      margin: 8px 0 20px;
+    }
+    #status.error {
+      color: #982f18;
+    }
+    #toggle {
+      font-size: 13px;
+      border: 0;
+      text-decoration: underline;
+      background: none;
+      margin-top: 12px;
+      padding-left: 0;
+    }
+    dialog {
+      border: 0;
+      border-radius: 14px;
+      padding: 24px;
+      min-width: min(310px, 90vw);
+      color: inherit;
+    }
+    dialog h2 {
+      margin: 0 0 20px;
+    }
+    dialog button {
+      margin-top: 20px;
+    }
+    dialog::backdrop {
+      background: #18383266;
+    }
+    @media (max-width: 400px) {
+      .bug #help {
+        position: relative;
+        top: -37px;
+      }
+    }
+  </style>
+  <main>
+    <header><strong>DRAFTS</strong><button id="open">Preferences</button></header>
+    <h1>New entry</h1>
+    <label>Title<input id="title" value="Field notes" autocomplete="off" /></label>
+    <p id="status" role="status">Ready to save</p>
+    <button id="save">Save</button>
+    <button id="help">Help</button>
+    <button id="toggle">Toggle empty title</button>
+    <dialog aria-labelledby="prefs">
+      <h2 id="prefs">Preferences</h2>
+      <div>Paper size</div>
+      <select aria-label="Paper size">
+        <option>Small</option>
+        <option>Large</option>
+      </select>
+      <button id="close">Done</button>
+    </dialog>
+  </main>
+  <script>
+    const broken = location.search === "?sample"
+    const $ = (s) => document.querySelector(s)
+    document.body.classList.toggle("bug", broken)
+    const input = $("#title"),
+      save = $("#save"),
+      statusText = $("#status"),
+      dialog = $("dialog")
+    function update() {
+      const blank = !input.value.trim()
+      statusText.classList.toggle("error", blank)
+      statusText.textContent = blank ? "A title is required" : "Ready to save"
+      save.disabled = blank && !broken
+    }
+    input.addEventListener("input", update)
+    $("#toggle").onclick = () => {
+      input.value = input.value ? "" : "Field notes"
+      update()
+    }
+    $("#open").onclick = () => dialog.showModal()
+    $("#close").onclick = () => dialog.close()
+    if (broken) {
+      $("select").removeAttribute("aria-label")
+      dialog.addEventListener("cancel", (e) => e.preventDefault())
+    }
+  </script>
+</html>

@@ -1,0 +1,333 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
+import { once } from "node:events"
+import { randomUUID } from "node:crypto"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { build } from "esbuild"
+import { z } from "zod"
+import {
+  authDir,
+  cases,
+  config,
+  getRun,
+  init,
+  loadCase,
+  removeCase,
+  root,
+  runPath,
+  saveCase,
+  saveConfig,
+} from "./local.ts"
+import {
+  InputError,
+  explain,
+  httpUrl,
+  key,
+  modelsSchema,
+  profileSchema,
+  recipeSchema,
+  widths,
+  type Catalog,
+  type Plan,
+} from "./model.ts"
+import { environments, frozen, plan, sampleRequest } from "./plan.ts"
+import { hasPi } from "./pi.ts"
+import { active, cancel, changes, history, removeRun, replay, start } from "./run.ts"
+import { allowOrigin, pendingOrigin } from "./redirect.ts"
+import { report } from "./report.ts"
+
+const envDraft = z.strictObject({
+  name: key,
+  url: httpUrl,
+  description: z.string().max(200).optional(),
+  widths: widths.optional(),
+  locale: z.string().optional(),
+  timezone: z.string().optional(),
+  ready: z.string().optional(),
+  allowModels: z.boolean().optional(),
+  screenshots: z.boolean().optional(),
+})
+function newEnvironment(raw: unknown) {
+  const { name, ...input } = envDraft.parse(raw)
+  const c = config()
+  if (environments(c).some((e) => e.name === name)) throw new InputError("That name is already in use.")
+  const env = profileSchema.parse(input)
+  try {
+    new Intl.DateTimeFormat(env.locale, { timeZone: env.timezone }).format()
+  } catch {
+    throw new InputError("Check the locale and time zone.")
+  }
+  c.environments[name] = env
+  saveConfig(c)
+  return { name }
+}
+function addBinding(raw: unknown) {
+  const { target, name, fixture, state, marker, journey } = z
+    .strictObject({
+      journey: recipeSchema.optional(),
+      target: key,
+      name: key,
+      marker: z.string().min(1).max(500).optional(),
+      fixture: z.record(key, z.string().max(4096)).optional(),
+      state: z
+        .string()
+        .regex(/^[a-z0-9_-]+\.json$/)
+        .optional(),
+    })
+    .parse(raw)
+  const c = config(),
+    p = c.environments[target]
+  if (!p) throw new InputError("Choose a local environment.")
+  if ([journey, fixture, state].filter(Boolean).length !== 1) throw new InputError("Choose one data type.")
+  if (journey) {
+    if (journey.module || !journey.steps)
+      throw new InputError("Use a list of steps in the web app. Register trusted modules on disk.")
+    if (name in p.recipes) throw new InputError("That journey already exists.")
+    p.recipes[name] = journey
+    environments(c)
+  } else if (fixture && Object.keys(fixture).length > 0) {
+    if (Object.hasOwn(p.fixtures, name)) throw new InputError("That fixture already exists.")
+    p.fixtures[name] = fixture
+  } else if (state && !fixture) {
+    if (!existsSync(join(authDir, state)))
+      throw new InputError("Save the browser state in the local accounts folder first.")
+    if (name in p.accounts) throw new InputError("That account alias already exists.")
+    if (marker && p.accountReady && p.accountReady !== marker)
+      throw new InputError("This environment already uses a different signed-in marker.")
+    if (marker) p.accountReady = marker
+    p.accounts[name] = state
+  } else throw new InputError("Provide a non-empty fixture or a browser state filename.")
+  saveConfig(c)
+  return { name }
+}
+async function body(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > 65536) throw new InputError("Request too large.")
+    chunks.push(chunk)
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"))
+}
+function json(res: ServerResponse, data: unknown, status = 200) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" })
+  res.end(JSON.stringify(data))
+}
+
+type Pending = { plan: Plan; previous?: string; expires: number }
+export async function serve(port: number) {
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new InputError("Invalid port.")
+  init()
+  const apiKey = randomUUID(),
+    pi = hasPi()
+  const files = await build({
+    entryPoints: [join(root, "web/main.tsx")],
+    bundle: true,
+    format: "esm",
+    write: false,
+    jsx: "automatic",
+    jsxImportSource: "preact",
+    minify: true,
+    target: "es2022",
+    logLevel: "silent",
+  })
+  const assets: Record<string, [string, string | Uint8Array]> = {
+    "/": [
+      "text/html; charset=utf-8",
+      readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
+    ],
+    "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
+    "/app.css": ["text/css; charset=utf-8", readFileSync(join(root, "web/app.css"))],
+    "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
+  }
+  const previews = new Map<string, Pending>()
+  let url = ""
+  let current: ReturnType<typeof start> | undefined
+  const server = createServer((req, res) => {
+    res.setHeader("Cache-Control", "no-store")
+    res.setHeader("X-Content-Type-Options", "nosniff")
+    res.setHeader("X-Frame-Options", "DENY")
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin")
+    res.setHeader("Referrer-Policy", "no-referrer")
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'",
+    )
+    void handle(req, res).catch((e) => {
+      if (!res.headersSent) json(res, { error: explain(e) }, 400)
+      else res.end()
+    })
+  })
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    if (req.headers.host !== new URL(url).host || (req.headers.origin && req.headers.origin !== url))
+      return json(res, { error: "Local requests only." }, 403)
+    const path = new URL(req.url || "/", url).pathname
+    if (req.method === "GET" && Object.hasOwn(assets, path)) {
+      const [type, data] = assets[path]!
+      res.writeHead(200, { "Content-Type": type })
+      res.end(data)
+      return
+    }
+    const header = req.headers["x-qa-key"] === apiKey
+    if (!header && !(req.method === "GET" && req.headers["sec-fetch-site"] === "same-origin"))
+      return json(res, { error: "Refresh the local app." }, 403)
+    if (req.method === "GET") {
+      if (path === "/api/catalog") {
+        const c = config()
+        const data: Catalog = {
+          environments: environments(c),
+          cases: cases(),
+          runs: history(),
+          active: active(),
+          models: c.models,
+          pi,
+          exampleRequest: sampleRequest,
+        }
+        return json(res, data)
+      }
+      const match = path.match(/^\/api\/runs\/([0-9a-f-]+)(?:\/([a-z0-9.-]+))?$/)
+      if (!match) return json(res, { error: "Unknown resource." }, 404)
+      const [, id, asset] = match
+      const run = getRun(id!)
+      if (!asset) return json(res, run)
+      if (asset === "pending") return json(res, { origin: pendingOrigin(id!)?.origin })
+      if (asset === "events") {
+        const controller = new AbortController()
+        res.on("close", () => controller.abort())
+        res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive" })
+        for await (const snapshot of changes(id!, controller.signal)) {
+          res.write("data: " + JSON.stringify(snapshot) + "\n\n")
+        }
+        res.end()
+        return
+      }
+      if (asset === "report.html" || asset === "result.json") {
+        const html = asset === "report.html"
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="qa-${id!.slice(0, 8)}.${html ? "html" : "json"}"`,
+        )
+        res.setHeader("Content-Type", html ? "text/html; charset=utf-8" : "application/json")
+        res.end(html ? report(run) : JSON.stringify(run, null, 2))
+        return
+      }
+      if (/^shot-\d+\.png$/.test(asset) && run.rows.some((r) => r.evidence === asset)) {
+        res.setHeader("Content-Type", "image/png")
+        res.end(readFileSync(join(runPath(id!), asset)))
+        return
+      }
+      return json(res, { error: "Unknown file." }, 404)
+    }
+    if (
+      req.method !== "POST" ||
+      req.headers.origin !== url ||
+      !header ||
+      !req.headers["content-type"]?.startsWith("application/json")
+    )
+      return json(res, { error: "Invalid local request." }, 403)
+    const raw = await body(req)
+    if (path === "/api/plan") {
+      const input = z
+        .strictObject({
+          input: z.unknown().optional(),
+          previous: z.string().optional(),
+          saved: key.optional(),
+        })
+        .parse(raw)
+      if ([input.input !== undefined, !!input.previous, !!input.saved].filter(Boolean).length !== 1)
+        throw new InputError("Choose one test source.")
+      const saved = input.saved ? loadCase(input.saved) : undefined
+      let p: Plan
+      if (input.previous) {
+        const original = getRun(input.previous).plan
+        try {
+          p = replay(input.previous)
+        } catch (error) {
+          if (!(error instanceof InputError) || !error.message.includes("changed")) throw error
+          p = await plan(frozen(original))
+          p.warnings.unshift(
+            "The environment or recipe has changed. This is a new plan for the original checks. Review the destination, steps and permissions.",
+          )
+        }
+      } else p = await plan(saved?.request ?? input.input)
+      if (saved && p.revision !== saved.revision)
+        p.warnings.unshift("This environment has changed since the test was saved. Review the new plan.")
+      for (const [token, item] of previews) if (item.expires < Date.now()) previews.delete(token)
+      if (previews.size >= 120) previews.delete(previews.keys().next().value!)
+      const token = randomUUID()
+      previews.set(token, { plan: p, previous: input.previous, expires: Date.now() + 900000 })
+      return json(res, { token, plan: p })
+    }
+    if (path === "/api/start" || path === "/api/save") {
+      const { token, allowCommit, name, overwrite } = z
+        .strictObject({
+          token: z.string().uuid(),
+          allowCommit: z.boolean().optional(),
+          name: key.optional(),
+          overwrite: z.boolean().optional(),
+        })
+        .parse(raw)
+      const preview = previews.get(token)
+      if (!preview || preview.expires < Date.now())
+        throw new InputError("The plan expired or was already used. Preview it again.")
+      if (path === "/api/save") {
+        if (!name) throw new InputError("Name your saved test.")
+        if (!overwrite && cases().some((c) => c.name === name))
+          throw new InputError("That test name already exists. Choose another.")
+        return json(res, saveCase(name, frozen(preview.plan), preview.plan.revision))
+      }
+      current = start(preview.plan, { allowCommit, previous: preview.previous })
+      const task = current
+      previews.delete(token)
+      void task.done
+        .catch(() => console.error("Could not finalize run. Check disk access."))
+        .finally(() => {
+          if (task === current) current = undefined
+        })
+      return json(res, { id: task.id }, 202)
+    }
+    if (path === "/api/cancel" || path === "/api/remove") {
+      const { id } = z.strictObject({ id: z.string() }).parse(raw)
+      if (path === "/api/cancel") cancel(id)
+      else removeRun(id)
+      return json(res, { ok: true })
+    }
+    if (path === "/api/allow-origin") {
+      const { id, origin } = z.strictObject({ id: z.string(), origin: z.string() }).parse(raw)
+      allowOrigin(id, origin)
+      return json(res, { ok: true })
+    }
+    if (path === "/api/unsave") {
+      const { name } = z.strictObject({ name: key }).parse(raw)
+      removeCase(name)
+      return json(res, { ok: true })
+    }
+    if (path === "/api/environments") return json(res, newEnvironment(raw))
+    if (path === "/api/bind") return json(res, addBinding(raw))
+    if (path === "/api/models") {
+      const c = config()
+      c.models = modelsSchema.parse(raw)
+      saveConfig(c)
+      return json(res, c.models)
+    }
+    json(res, { error: "Unknown operation." }, 404)
+  }
+  server.listen(port, "127.0.0.1")
+  await once(server, "listening")
+  const bound = server.address()
+  if (!bound || typeof bound === "string") throw new InputError("Could not bind the local interface.")
+  url = "http://127.0.0.1:" + bound.port
+  return {
+    url,
+    async close() {
+      const task = current
+      server.close()
+      server.closeAllConnections()
+      if (task) {
+        task.stop()
+        await task.done.catch(() => {})
+      }
+    },
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "target": "sample",
+  "goal": "Check the empty title, preferences dialog and pointer targets",
+  "checks": ["validation", "dialog", "hit-test"],
+  "widths": [320, 1024],
+  "fixture": "draft"
+}
