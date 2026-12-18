@@ -55,6 +55,18 @@ For a formal test, see [the sample request](examples/test.json). Add `assertions
 
 The default planner matches check names and keywords. Review the plan before relying on its scope. An unmatched request falls back to page diagnostics and records a gap. A passing page scan says nothing about hidden application states. An automated accessibility scan cannot establish conformance.
 
+## Hand a result to another agent
+
+Choose **Export** on a completed run to preview or copy the Markdown brief. Download the findings as versioned JSON or use the ZIP with both files and a JSON Schema. Screenshots require an explicit selection. The CLI works with the server stopped.
+
+```sh
+node src/cli.ts export latest
+node src/cli.ts export RUN_ID --json
+node src/cli.ts export RUN_ID --out "$HOME/qa-review.zip"
+```
+
+[External agent guide](docs/agent-exports.md) explains how to group findings, cite evidence and prepare ticket drafts or a review presentation.
+
 ## Data boundary
 
 The web app listens on IPv4 loopback only. No hosted service or database is required. Configuration, saved tests and browser state default to `~/.config/qa-workbench/`. Results default to `~/.local/share/qa-workbench/runs/`. XDG overrides and `QA_WORKBENCH_HOME` are supported. Keep these directories outside source control.

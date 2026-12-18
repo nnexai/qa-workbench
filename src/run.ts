@@ -16,12 +16,17 @@ import { InputError, type Listing, type Message, type Plan, type Run } from "./m
 import { resolve, revision } from "./plan.ts"
 import { coverage, outcome, summary } from "./results.ts"
 import { report } from "./report.ts"
+import { saveHandoff } from "./handoff.ts"
 
 const lock = join(dataDir, "active.json")
 function persist(r: Run) {
   r.coverage = coverage(r)
   write(join(runPath(r.id), "run.json"), r)
   write(join(runPath(r.id), "summary.json"), summary(r))
+}
+function finalizeReports(r: Run) {
+  writeFileSync(join(runPath(r.id), "report.html"), report(r), { mode: 0o600 })
+  saveHandoff(r)
 }
 export function active(): string | undefined {
   if (!existsSync(lock)) return
@@ -44,6 +49,7 @@ export function active(): string | undefined {
         r.verdict = outcome(r, false)
         r.ended = new Date().toISOString()
         persist(r)
+        finalizeReports(r)
       }
     }
     if (existsSync(lock) && read(lock).id === info.id) rmSync(lock, { force: true })
@@ -194,7 +200,7 @@ export function start(plan: Plan, opts: Options = {}) {
         r.ended = new Date().toISOString()
         r.verdict = outcome(r, complete, cancelled)
         log(`Run ended · ${r.verdict}`)
-        writeFileSync(join(dir, "report.html"), report(r), { mode: 0o600 })
+        finalizeReports(r)
         resolveRun(r)
       } catch (e) {
         reject(e)

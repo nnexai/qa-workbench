@@ -1,4 +1,4 @@
-import type { Coverage, Listing, Run, Verdict } from "./model.ts"
+import type { Coverage, Listing, Outcome, Row, Run, Verdict } from "./model.ts"
 
 export function coverage(r: Pick<Run, "plan" | "rows">): Coverage {
   const expected = r.plan.checks.flatMap((c) =>
@@ -35,4 +35,18 @@ export function summary(run: Run): Listing {
 }
 export function code(v: Verdict) {
   return v === "pass" ? 0 : v === "fail" ? 1 : v === "review" ? 3 : v === "cancelled" ? 130 : 2
+}
+
+export const rank: Outcome[] = ["fail", "inconclusive", "review", "pass"]
+export type Group = { name: string; status: Outcome; rows: Row[] }
+export function groups(r: Run) {
+  const all = new Map<string, Group>()
+  for (const row of r.rows) {
+    const k = row.check + "/" + row.id
+    const g = all.get(k) ?? { name: k, status: row.status, rows: [] }
+    if (rank.indexOf(row.status) < rank.indexOf(g.status)) g.status = row.status
+    g.rows.push(row)
+    all.set(k, g)
+  }
+  return [...all.values()].sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status))
 }

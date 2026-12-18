@@ -26,3 +26,8 @@ accounts/
 cases/
 recipes/
 .npmrc
+
+# Local handoffs
+brief.md
+findings.json
+findings.schema.json

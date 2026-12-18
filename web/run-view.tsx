@@ -16,19 +16,8 @@ import {
   type Refresh,
 } from "./ui.tsx"
 
-const rank: Outcome[] = ["fail", "inconclusive", "review", "pass"]
-type Group = { name: string; status: Outcome; rows: Row[] }
-function groups(r: Run) {
-  const all = new Map<string, Group>()
-  for (const row of r.rows) {
-    const k = row.check + "/" + row.id
-    const g = all.get(k) ?? { name: k, status: row.status, rows: [] }
-    if (rank.indexOf(row.status) < rank.indexOf(g.status)) g.status = row.status
-    g.rows.push(row)
-    all.set(k, g)
-  }
-  return [...all.values()].sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status))
-}
+import { groups, rank, type Group } from "../src/results.ts"
+
 export function PlanInfo({ p }: { p: Plan }) {
   const total = p.checks.reduce((n, c) => n + c.required.length * p.widths.length, 0)
   return (
@@ -315,6 +304,90 @@ function Menu({ run, open, remove }: { run: Run; open: Open; remove: () => void 
     </details>
   )
 }
+function ExportDialog({ run, close }: { run: Run; close: () => void }) {
+  const [images, setImages] = useState(false)
+  const [markdown, setMarkdown] = useState("")
+  const [copied, setCopied] = useState(false)
+  const [error, setError] = useState("")
+  const base = "/api/runs/" + run.id + "/"
+  const shots = new Set(run.rows.map((row) => row.evidence).filter(Boolean)).size
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetch(base + "brief.md", { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error()
+        setMarkdown(await res.text())
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setError("The brief could not be loaded. Refresh this page and try again.")
+      })
+    return () => controller.abort()
+  }, [base])
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(markdown)
+      setError("")
+      setCopied(true)
+    } catch {
+      setError(
+        "Clipboard access was unavailable. Open the preview to select the text, or download the Markdown file.",
+      )
+    }
+  }
+  return (
+    <Modal title="Export for agents" onClose={close}>
+      <div class="modal-body">
+        <p>
+          Use the brief to draft tickets or slides. Each finding includes the observed behavior, expected
+          result and evidence references across widths.
+        </p>
+        <div class="row wrap">
+          <button class="btn" disabled={!markdown} onClick={copy}>
+            <Icon name={copied ? "ok" : "copy"} />
+            {copied ? "Copied" : "Copy Markdown"}
+          </button>
+          <a class="btn" download href={base + "brief.md"}>
+            <Icon name="file" />
+            Brief .md
+          </a>
+          <a class="btn" download href={base + "findings.json"}>
+            <Icon name="list" />
+            Findings .json
+          </a>
+        </div>
+        {error && <Notice kind="error">{error}</Notice>}
+        <details class="advanced export-preview">
+          <summary>Preview the Markdown brief</summary>
+          <pre tabIndex={0}>{markdown || "Loading…"}</pre>
+        </details>
+        <div>
+          <h3>Portable bundle</h3>
+          <p class="muted">
+            Includes Markdown, structured findings and a JSON Schema. Review all files for private information
+            before sharing.
+          </p>
+        </div>
+        {shots > 0 && (
+          <label class="checkbox">
+            <input type="checkbox" checked={images} onChange={(e) => setImages(e.currentTarget.checked)} />
+            Include {shots} local screenshot{shots === 1 ? "" : "s"}
+          </label>
+        )}
+        <div class="footer">
+          <button class="btn ghost" onClick={close}>
+            Close
+          </button>
+          <a class="btn primary" download href={base + (images ? "evidence.zip" : "handoff.zip")}>
+            <Icon name="export" />
+            Download ZIP
+          </a>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 function Detail({
   r,
   refresh,
@@ -330,6 +403,7 @@ function Detail({
   const [error, setError] = useState("")
   const [origin, setOrigin] = useState("")
   const [remove, setRemove] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const active = r.verdict === "running"
   const slices = groups(r)
   const problem = slices.filter((g) => g.status === "fail").length
@@ -377,6 +451,17 @@ function Detail({
               <button class="btn" onClick={() => open({ previous: r.id })}>
                 <Icon name="refresh" size={15} />
                 Run again
+              </button>
+            )}
+            {r.ended && (
+              <button
+                class="btn agent-export"
+                aria-label="Export for agents"
+                title="Export for agents"
+                onClick={() => setExporting(true)}
+              >
+                <Icon name="export" size={16} />
+                <span>Export</span>
               </button>
             )}
             <Menu run={r} open={open} remove={() => setRemove(true)} />
@@ -475,6 +560,7 @@ function Detail({
           ))}
         </ol>
       )}
+      {exporting && <ExportDialog run={r} close={() => setExporting(false)} />}
       {remove && (
         <Modal title="Delete this run?" onClose={() => setRemove(false)}>
           <div class="modal-body">

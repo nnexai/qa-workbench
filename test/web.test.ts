@@ -2,6 +2,7 @@ import "./support.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import axe from "axe-core"
+import { unzipSync } from "fflate"
 import { once } from "node:events"
 import { createServer } from "node:http"
 import { launch } from "../src/browser.ts"
@@ -43,6 +44,20 @@ test("local API accepts only same-origin actions and single-use previews", async
     const res = await fetch(ui.url + "/api/runs/" + id + "/" + name, { headers })
     assert.equal(res.status, 200)
     assert((await res.arrayBuffer()).byteLength > 100)
+  }
+  const downloads = ["brief.md", "findings.json", "handoff.zip", "evidence.zip"]
+  for (const name of downloads) {
+    const res = await fetch(ui.url + "/api/runs/" + id + "/" + name, { headers })
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get("content-disposition") || "", /attachment/)
+    if (name === "brief.md") assert.match(await res.text(), /Empty title prevents saving/)
+    if (name === "findings.json") assert.equal((await res.json()).format, "qa-workbench/v1")
+    if (name.endsWith(".zip")) {
+      const files = unzipSync(new Uint8Array(await res.arrayBuffer()))
+      assert.equal(!!files["shot-1.png"], name === "evidence.zip")
+      assert(files["findings.schema.json"])
+      assert(!files["run.json"])
+    }
   }
   assert.equal((await fetch(ui.url + "/api/runs/" + id + "/other.png", { headers })).status, 404)
   assert.equal((await post("remove", { id })).status, 200)
@@ -141,6 +156,17 @@ test("web journey from a description through save, progress, evidence, replay, a
       "Overflow at " + width,
     )
   }
+  await page.getByRole("button", { name: "Export for agents" }).click()
+  await modal.getByText("Preview the Markdown brief").click()
+  await modal.locator("pre").filter({ hasText: "Empty title prevents saving" }).waitFor()
+  const zip = modal.getByRole("link", { name: "Download ZIP" })
+  assert.match((await zip.getAttribute("href"))!, /handoff.zip$/)
+  await modal.getByRole("checkbox").check()
+  assert.match((await zip.getAttribute("href"))!, /evidence.zip$/)
+  const download = page.waitForEvent("download")
+  await zip.click()
+  assert.match((await download).suggestedFilename(), /evidence.zip$/)
+  await page.keyboard.press("Escape")
   await page.getByRole("link", { name: "Saved tests" }).click()
   await page.getByRole("button", { name: "Preview", exact: true }).click()
   await modal.getByText("4 required observations").waitFor()

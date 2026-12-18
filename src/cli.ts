@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { join } from "node:path"
+import { exportTo, handoff, markdown, schemaDocument } from "./handoff.ts"
 import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
 import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath, saveCase } from "./local.ts"
@@ -26,11 +27,15 @@ const help = `QA Workbench
   qa login ENV ALIAS --ready SELECTOR [--replace]
                                       Save a local test sign-in
   qa list [environments|cases]       List recent runs, environments or tests
-  qa show ID                         Read a result
+  qa show ID                         Read a raw result
+  qa export ID|latest [--json]       Markdown brief or structured findings
+  qa export ID --out PATH            New folder or .zip with brief, data and JSON Schema
+  qa export --schema                 Show the agent export schema
   qa demo                            Run the offline examples
   qa doctor                          Check local paths and tools
 
   --json                  Print one machine-readable result
+  --include-images        Include private screenshots with export --out
   --checks a,b            Explicit check IDs
   --widths 390,1280       One to five viewport widths
   --fixture NAME          Select fixture data by alias
@@ -47,6 +52,9 @@ async function cli() {
     allowPositionals: true,
     options: {
       json: { type: "boolean" },
+      schema: { type: "boolean" },
+      out: { type: "string" },
+      "include-images": { type: "boolean" },
       help: { type: "boolean", short: "h" },
       file: { type: "string" },
       case: { type: "string" },
@@ -111,6 +119,22 @@ async function cli() {
     return
   }
   if (cmd === "show") return print(getRun(args[0] || ""))
+  if (cmd === "export") {
+    if (v.schema) return print(schemaDocument())
+    if (args.length !== 1) throw new InputError("Choose a completed run ID or latest.")
+    if (v["include-images"] && !v.out)
+      throw new InputError("Choose a destination with --out to include screenshots.")
+    const id = args[0] === "latest" ? history().find((r) => r.ended)?.id : args[0]
+    if (!id) throw new InputError("No completed run is available.")
+    const b = handoff(getRun(id))
+    if (v.out) {
+      const path = exportTo(b, v.out, v["include-images"])
+      return v.json ? print({ path, id }) : console.log(path)
+    }
+    if (v.json) return print(b)
+    process.stdout.write(markdown(b))
+    return
+  }
   if (cmd === "allow-origin") {
     allowOrigin(args[0] || "", args[1] || "")
     return print({ approved: args[1] })

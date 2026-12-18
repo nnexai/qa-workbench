@@ -25,13 +25,14 @@ local web app, result JSON, standalone HTML
 - [browser.ts](../src/browser.ts) applies per-context permissions, readiness and authentication. [checks.ts](../src/checks.ts) contains the reusable probes, step interpreter and the kit passed to trusted modules.
 - [explore.ts](../src/explore.ts) checks a native Bombadil trace for both required states. Only the local editor is eligible. The explorer and Playwright never drive the same page. A new Playwright run supplies independent evidence. Keep the original trace for timing-sensitive observations.
 - [results.ts](../src/results.ts) calculates coverage and outcomes. [report.ts](../src/report.ts) escapes untrusted text and embeds local evidence in a script-free HTML file.
+- [handoff.ts](../src/handoff.ts) builds the versioned findings, Markdown brief and portable archive from measured observations. Its JSON Schema is generated from the same validator used when writing the record.
 - [server.ts](../src/server.ts) binds to loopback, checks host and origin, and requires a one-use server-side plan token for execution. The Preact app follows server-sent events. It has no direct browser automation credentials.
 
 ## Result contract
 
 Each required observation is identified by journey, assertion ID and viewport width. The report groups repeated failures across widths while retaining individual evidence. Only a recorded pass, failure or review satisfies reachability. Missing IDs, partial runs, blocked inspection requests and unsupported goals prevent green results. A measured failure takes precedence over missing coverage. Cancellation keeps earlier evidence but stops further work.
 
-A run directory contains `run.json`, `summary.json`, `events.jsonl`, `report.html` and optional PNGs or native traces. The JSON snapshot is the machine-readable result. Browser state, fixture maps and trusted scripts are separate in the configuration directory. Local reports can still contain the original goal, explicit inputs, selected target, page observations and sensitive screenshots.
+A run directory contains `run.json`, `summary.json`, `events.jsonl`, `report.html`, `brief.md`, `findings.json` and optional PNGs or native traces. The JSON snapshot is the machine-readable result. Browser state, fixture maps and trusted scripts are separate in the configuration directory. Local reports can still contain the original goal, explicit inputs, selected target, page observations and sensitive screenshots.
 
 ## Boundaries of this prototype
 

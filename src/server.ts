@@ -35,6 +35,7 @@ import { hasPi } from "./pi.ts"
 import { active, cancel, changes, history, removeRun, replay, start } from "./run.ts"
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
 import { report } from "./report.ts"
+import { archive, handoff, markdown } from "./handoff.ts"
 
 const envDraft = z.strictObject({
   name: key,
@@ -200,6 +201,26 @@ export async function serve(port: number) {
           res.write("data: " + JSON.stringify(snapshot) + "\n\n")
         }
         res.end()
+        return
+      }
+      if (["brief.md", "findings.json", "handoff.zip", "evidence.zip"].includes(asset)) {
+        const b = handoff(run)
+        const isZip = asset.endsWith(".zip")
+        const bytes = isZip
+          ? archive(b, asset === "evidence.zip")
+          : asset === "brief.md"
+            ? markdown(b)
+            : JSON.stringify(b, null, 2) + "\n"
+        res.setHeader("Content-Disposition", `attachment; filename="qa-${id!.slice(0, 8)}-${asset}"`)
+        res.setHeader(
+          "Content-Type",
+          isZip
+            ? "application/zip"
+            : asset === "brief.md"
+              ? "text/markdown; charset=utf-8"
+              : "application/json",
+        )
+        res.end(bytes)
         return
       }
       if (asset === "report.html" || asset === "result.json") {

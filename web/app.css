@@ -449,6 +449,22 @@ aside h2 {
 .actions {
   gap: 7px;
 }
+.export-preview + div p {
+  margin-top: 5px;
+}
+.export-preview pre {
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  max-height: 34vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  padding: 14px;
+  margin: 10px 0 0;
+  background: var(--paper);
+  border-radius: 8px;
+}
 .statusline {
   gap: 14px;
 }
@@ -921,6 +937,7 @@ legend,
   padding: 22px 0;
 }
 .role h2 {
+  margin: 0;
   font-size: 15px;
 }
 .role span {
@@ -1361,6 +1378,25 @@ legend small {
   }
   .page {
     margin-top: 8px;
+  }
+}
+@media (max-width: 520px), (min-width: 801px) and (max-width: 940px) {
+  .agent-export span {
+    display: none;
+  }
+  .actions {
+    gap: 4px;
+  }
+}
+@media (max-width: 365px) {
+  .actions > .btn:not(.agent-export) svg {
+    display: none;
+  }
+  .report-header > .row {
+    gap: 5px;
+  }
+  .actions > .btn {
+    padding: 7px;
   }
 }
 @media (max-width: 520px) {
