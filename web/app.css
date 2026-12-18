@@ -1586,10 +1586,10 @@ legend small {
     gap: 4px;
   }
   .modal-body > .footer .btn {
-    padding-inline: 7px;
+    padding-inline: clamp(4px, 5vw - 10px, 7px);
   }
   .modal-body > .footer .ghost {
-    padding-inline: 3px;
+    padding-inline: 2px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

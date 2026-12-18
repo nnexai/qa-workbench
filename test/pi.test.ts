@@ -278,7 +278,7 @@ test(
     await page.waitForFunction(() =>
       document.querySelector("textarea")?.value.includes("A second participant"),
     )
-    for (const w of [320, 390, 768, 1280]) {
+    for (const w of [280, 320, 390, 768, 1280]) {
       await page.setViewportSize({ width: w, height: 820 })
       assert(
         await page.evaluate(

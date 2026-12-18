@@ -314,7 +314,7 @@ export function Composer({
           </>
         ) : (
           <div class="composer-inputs" inert={busy}>
-            <div class="row spread">
+            <div class="row spread wrap">
               <div class="segmented">
                 <button class={!advanced ? "selected" : ""} onClick={() => mode(false)}>
                   Describe
@@ -333,7 +333,7 @@ export function Composer({
                   setFixture("")
                   setTarget(
                     configured
-                      ? "test workshop for The booking summary for two people must show Fabric, 11:00 and €24 total. Check that leaving the second name blank blocks review. Use the time picker and stop before payment."
+                      ? "test workshop\nThe booking summary for two people must show Fabric, 11:00 and €24 total. Check that leaving the second name blank blocks review. Use the time picker and stop before payment."
                       : data.exampleRequest,
                   )
                   setPi(configured)
@@ -411,9 +411,9 @@ export function Composer({
                     {pi && (
                       <>
                         <p>
-                          Plan and run inspects the entry page, then tests the requirement. Preview plans
-                          without visiting the site. Your model provider receives the goal, visible page text
-                          and evidence. Keep secrets out of the request.
+                          Choose Plan and run to inspect the entry page and test the requirement.
+                          Preview plan skips the visit. Your model provider receives the goal, visible
+                          page text and evidence. Keep secrets out of the request.
                         </p>
                         <div class="row wrap spread">
                           {data.runtimes?.length && env?.allowScripts !== false ? (
