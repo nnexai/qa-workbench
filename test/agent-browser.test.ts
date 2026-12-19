@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto"
 import { workshop } from "./fixture-spa.ts"
 import { configSchema, MAX_STEPS, type Finding } from "../src/model.ts"
 import { init, saveConfig } from "../src/local.ts"
-import { launch, openPage, permitted, settle, blockedLocation } from "../src/browser.ts"
+import type { Assertion } from "../src/actions.ts"
+import { entry, launch, openPage, permitted, settle, blockedLocation } from "../src/browser.ts"
 import { plan, resolve } from "../src/plan.ts"
 import { groups } from "../src/results.ts"
 import { start } from "../src/run.ts"
@@ -534,4 +535,42 @@ test("a visible caption identifies an unnamed field without asserting accessibil
     assert.equal(row.status, "pass")
     assert.doesNotMatch(row.actual, /nearby text|Secret|Private|value|Hidden label|Access key/)
   }
+})
+
+test("selected filters, current links and list rows stay measurable after a state change", async (t) => {
+  const b = await launch()
+  t.after(() => b.close())
+  const page = await b.newPage()
+  const res = resolve("sample")
+  await page.goto(entry(res))
+  await page.setContent(`<button aria-pressed="false" onclick="this.setAttribute('aria-pressed','true')">Drafts</button>
+    <div role="tab" aria-selected="true">Settings</div>
+    <a aria-current="page" href="/home">Home</a>
+    <ul aria-label="Orders"><li>Blue</li><li hidden>Red</li></ul>
+    <button id="empty">Unmarked</button><button id="half" aria-pressed="mixed">Half</button>
+    <button id="both" aria-pressed="true" aria-selected="false">Conflict</button>
+    <select id="color"><option>Amber</option></select>`)
+  const clean = (s: string) => s
+  const view = new Observation(page, res, clean)
+  const snapshot = await view.snapshot()
+  const chip = snapshot.controls.find((c) => c.name === "Drafts")
+  assert.equal(chip?.pressed, "false")
+  assert.equal(snapshot.controls.find((c) => c.name === "Settings")?.ariaSelected, "true")
+  assert.equal(snapshot.controls.find((c) => c.name === "Home")?.current, "page")
+  const check = (args: Partial<Assertion>) =>
+    measure({ op: "checkpoint", id: "state", state: "active", ...args }, view, {}, clean, new Prices())
+  const button = { role: "button" as const, name: "Drafts" }
+  assert.equal((await check(button)).status, "fail")
+  assert.equal((await check({ ...button, state: "inactive" })).status, "pass")
+  await page.getByRole("button", { name: "Drafts" }).click()
+  assert.match((await check({ ref: chip!.ref })).actual, /aria-pressed=true/)
+  assert.equal((await check({ ...button, state: "selected" })).status, "pass")
+  assert.equal((await check({ role: "tab", name: "Settings" })).status, "pass")
+  assert.equal((await check({ role: "link", name: "Home" })).status, "pass")
+  assert.equal((await check({ role: "listitem", state: "count", text: "1" })).status, "pass")
+  for (const selector of ["#empty", "#half", "#both"])
+    await assert.rejects(check({ selector, state: "inactive" }), /unambiguous/)
+  assert.equal((await check({ selector: "#color", state: "selected", text: "Amber" })).status, "pass")
+  await assert.rejects(check({ ...button, state: "selected", text: "true" }), /native select/)
+  await assert.rejects(check({ ...button, text: "true" }), /Omit text/)
 })

@@ -2554,3 +2554,23 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
 .scope-help { background: var(--pale); padding: 14px; border-radius: 12px; font-size: 13px; overflow-wrap: anywhere; }
 .scope-help ul { margin: 8px 0; padding-left: 18px; max-height: 9em; overflow-y: auto; }
 .scope-help p { margin: 0; }
+
+.test-values {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.test-field {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.test-field textarea { min-height: 40px; resize: vertical; }
+.test-field .icon { margin-bottom: 4px; }
+.test-values .link { justify-self: start; }
+@media (max-width: 460px) {
+  .test-field { grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px; }
+  .test-field label:nth-of-type(2) { grid-row: 2; grid-column: 1 / -1; }
+  .test-field .icon { align-self: end; }
+}

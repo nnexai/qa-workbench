@@ -154,6 +154,37 @@ export async function measure(
       h.intercepted + " of " + h.samples + " sampled pointer positions were intercepted.",
     )
   }
+  if (
+    state === "active" ||
+    state === "inactive" ||
+    (state === "selected" && s.text === undefined && !s.from)
+  ) {
+    if (s.text !== undefined || s.from)
+      throw new InputError("Active and inactive check the current control state. Omit text and from.")
+    const signals = await el.evaluate((e) => {
+      const flags = []
+      for (const attr of ["aria-pressed", "aria-selected", "aria-current"]) {
+        const value = e.getAttribute(attr)?.trim().toLowerCase()
+        if (!value) continue
+        if (
+          value === "true" ||
+          value === "false" ||
+          (attr === "aria-current" && /^(page|step|location|date|time)$/.test(value))
+        )
+          flags.push({ attr, value, active: value !== "false" })
+        else return []
+      }
+      return flags
+    })
+    if (!signals.length || signals.some((x) => x.active !== signals[0]?.active))
+      throw new InputError(
+        "No unambiguous active state. Inspect aria-pressed, aria-selected or aria-current. For a native select, use selected with text or from. No result was recorded.",
+      )
+    return result(
+      signals[0]!.active === (state !== "inactive"),
+      signals.map((s) => s.attr + "=" + s.value).join(", "),
+    )
+  }
   if (state === "expanded" || state === "collapsed") {
     const expanded = await el.getAttribute("aria-expanded")
     if (expanded === null)
@@ -182,7 +213,13 @@ export async function measure(
     return result((current.length === 0) === (state === "empty"), current.length ? "nonempty" : "empty")
   }
   if (state === "selected") {
-    const current = await el.evaluate((e) => (e as HTMLSelectElement).selectedOptions[0]?.text ?? "")
+    const current = await el.evaluate((e) =>
+      e instanceof HTMLSelectElement ? (e.selectedOptions[0]?.text ?? "") : null,
+    )
+    if (current === null)
+      throw new InputError(
+        "Use selected with text on a native select. Use active or inactive to check a tab or filter. No result was recorded.",
+      )
     return compare(current, true)
   }
   if (state === "accessible-name") {

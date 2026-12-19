@@ -3,6 +3,7 @@ import type { Catalog, Plan, Request } from "../src/model.ts"
 import { address, isAddress, smokeDescription, smokeGoal, splitRequest } from "../src/request.ts"
 import { belongs } from "./collections.tsx"
 import { PlanInfo } from "./run-view.tsx"
+import { blankField, collectFields, readFields, TestFields, type TestField } from "./test-fields.tsx"
 import { api, Icon, message, Modal, Notice, type OpenTest, type Refresh } from "./ui.tsx"
 
 export type Preview = { token: string; plan: Plan }
@@ -53,6 +54,8 @@ export function Composer({
   const [stepLimit, setStepLimit] = useState(req?.maxSteps?.toString() || "")
   const [planning, setPlanning] = useState(false)
   const [dataFile, setDataFile] = useState<File>()
+  const [fields, setFields] = useState<TestField[]>([])
+  const temporary = !!(dataFile || fields.length || fresh?.length)
   const [paths, setPaths] = useState(req?.readPaths?.join("\n") || "")
   const pending = useRef<AbortController>()
   const [ids, setIds] = useState<string[]>(req?.checks || [])
@@ -72,7 +75,7 @@ export function Composer({
   const quick = !advanced && !ids.length && (!text.trim() || smokeDescription(text))
   const pi = piAvailable && !quick && (modelChoice ?? (!env?.builtin || current === "workshop"))
   const autonomous = pi && !ids.length && !advanced
-  const shotAllowed = !!(isAddress(current) || env?.screenshots) && !account && !dataFile && !fresh?.length
+  const shotAllowed = !!(isAddress(current) || env?.screenshots) && !account && !temporary
   const textBox = useRef<HTMLTextAreaElement>(null)
   const head = useRef<HTMLDivElement>(null)
   function clean() {
@@ -93,6 +96,7 @@ export function Composer({
       setScripts(true)
       setPaths("")
       setDataFile(undefined)
+      setFields([])
       setFresh(undefined)
       setWidths("")
       setStepLimit("")
@@ -140,8 +144,8 @@ export function Composer({
   function mode(jsonMode: boolean) {
     if (advanced === jsonMode) return
     try {
-      if (jsonMode && (dataFile || fresh?.length))
-        throw new Error("Continue in Describe to use a one-run file. Remove it before switching to JSON.")
+      if (jsonMode && temporary)
+        throw new Error("Continue in Describe to use one-run data. Remove it before switching to JSON.")
       if (jsonMode)
         setJson(
           JSON.stringify(
@@ -190,12 +194,18 @@ export function Composer({
     setErr("")
     setAllow(false)
     try {
-      if (autonomous && fresh?.length && !dataFile)
-        throw new Error("Choose fresh one-run data or continue without the earlier file.")
+      if (temporary && !autonomous)
+        throw new Error("One-run data needs an agent test. Turn on AI or remove the temporary data.")
+      if (autonomous && fresh?.length && !dataFile && !fields.length)
+        throw new Error("Choose fresh one-run data or continue without the earlier values.")
       if (dataFile && dataFile.size > 45000) throw new Error("Choose a JSON data file under 45 KB.")
-      const values = autonomous && dataFile ? JSON.parse(await dataFile.text()) : undefined
+      const values = dataFile
+        ? collectFields(readFields(await dataFile.text()))
+        : fields.length
+          ? collectFields(fields)
+          : undefined
       if (autonomous && fresh?.some((key) => !values || !Object.hasOwn(values, key)))
-        throw new Error("The new data file needs these fields: " + fresh.join(", ") + ".")
+        throw new Error("Provide these fields for the new run · " + fresh.join(", ") + ".")
       if (run && autonomous && !source && !(submissionEnv && submission)) {
         const job = await api("launch", { input: input(), values, collections: chosen }, controller.signal)
         if (!controller.signal.aborted) preparing(job.id)
@@ -627,7 +637,7 @@ export function Composer({
                     </button>
                   </div>
                 )}
-                <details class="advanced" open={!!(account || fixture || widths || fresh?.length)}>
+                <details class="advanced" open={!!(account || fixture || widths || temporary)}>
                   <summary>Test data, account and viewport</summary>
                   {autonomous && (
                     <div class="row wrap spread agent-options">
@@ -707,41 +717,60 @@ export function Composer({
                   {dataFields?.length ? (
                     <p class="helper">Test data fields · {dataFields.join(", ")}</p>
                   ) : null}
-                  {autonomous && (
+                  {(autonomous || temporary) && (
                     <div class="extra-input">
+                      <strong>Values for this run only</strong>
                       {fresh?.length && (
                         <Notice>
-                          Choose a fresh JSON file with fields {fresh.join(", ")}. The previous values were
-                          temporary.{" "}
+                          Use new values for {fresh.join(", ")}. The previous values were temporary.{" "}
                           <button
                             class="link"
                             onClick={() => {
                               setFresh(undefined)
                               setDataFile(undefined)
+                              setFields([])
                             }}
                           >
-                            Continue without the earlier file
+                            Continue without the earlier values
                           </button>
                         </Notice>
                       )}
-                      <label class="file-picker">
-                        <input
-                          key={current + (dataFile?.name ?? "")}
-                          type="file"
-                          accept=".json,application/json"
-                          onChange={(e) => setDataFile(e.currentTarget.files?.[0])}
-                        />
-                        <Icon name="file" size={15} />
-                        {dataFile ? dataFile.name : "Choose data for this run"}
-                      </label>
-                      {dataFile && (
-                        <button class="link" onClick={() => setDataFile(undefined)}>
-                          Remove
-                        </button>
+                      {!!fields.length && <TestFields fields={fields} change={setFields} />}
+                      {!fields.length && (
+                        <div class="row wrap">
+                          {!dataFile && (
+                            <button
+                              class="link"
+                              type="button"
+                              onClick={() =>
+                                setFields(
+                                  fresh?.length ? fresh.map((name) => ({ name, value: "" })) : [blankField()],
+                                )
+                              }
+                            >
+                              <Icon name="plus" size={15} /> Enter values
+                            </button>
+                          )}
+                          <label class="file-picker">
+                            <input
+                              key={current + (dataFile?.name ?? "")}
+                              type="file"
+                              accept=".json,application/json"
+                              onChange={(e) => setDataFile(e.currentTarget.files?.[0])}
+                            />
+                            <Icon name="file" size={15} />
+                            {dataFile ? dataFile.name : "Choose data for this run"}
+                          </label>
+                          {dataFile && (
+                            <button class="link" onClick={() => setDataFile(undefined)}>
+                              Remove
+                            </button>
+                          )}
+                        </div>
                       )}
                       <p class="helper">
-                        Use a flat JSON object of named strings. The runner gives the agent field names.
-                        Screenshots and replay are disabled for one-run data.
+                        Type fictional values or upload a flat JSON file. The agent gets the field names.
+                        Using these values turns off screenshots, saving and replay.
                       </p>
                     </div>
                   )}

@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks"
+import { blankField, TestFields, collectFields, readFields } from "./test-fields.tsx"
 import type { Catalog, Environment, Plan } from "../src/model.ts"
 import { api, Icon, message, Modal, Notice, type Open, type Refresh } from "./ui.tsx"
 
@@ -136,6 +137,21 @@ export function EnvironmentEditor({
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState(false)
   const [binding, setBinding] = useState("fixture")
+  const [fields, setFields] = useState([blankField()])
+  const [json, setJSON] = useState<string>()
+  function switchInput() {
+    setErr("")
+    try {
+      if (json === undefined)
+        setJSON(fields.some((f) => f.name || f.value) ? JSON.stringify(collectFields(fields), null, 2) : "")
+      else {
+        setFields(json.trim() ? readFields(json) : [blankField()])
+        setJSON(undefined)
+      }
+    } catch (error) {
+      setErr(message(error))
+    }
+  }
   const permit = setup.kind === "access" ? setup.env : undefined
   const from = setup.kind === "create" ? setup.from : undefined
   const show = setup.kind === "create" ? "+" : setup.env.name
@@ -183,7 +199,10 @@ export function EnvironmentEditor({
                 target: show,
                 name: form.name,
                 ...(binding === "fixture"
-                  ? { fixture: JSON.parse(form.fixture!) }
+                  ? {
+                      fixture: collectFields(json === undefined ? fields : readFields(json)),
+                      makeDefault: !!form.makeDefault,
+                    }
                   : binding === "journey"
                     ? { journey: JSON.parse(form.journey!) }
                     : { state: form.state, marker: form.marker || undefined }),
@@ -272,19 +291,42 @@ export function EnvironmentEditor({
             </label>
             {binding === "fixture" ? (
               <>
-                <label>
-                  Test data (JSON)
-                  <textarea
-                    class="code"
-                    name="fixture"
-                    rows={6}
-                    required
-                    placeholder={'{\n  "title": "Field notes"\n}'}
-                  />
+                <div>
+                  <div class="row wrap spread">
+                    <strong>Reusable values</strong>
+                    <button class="link" type="button" onClick={switchInput}>
+                      {json === undefined ? "Paste JSON" : "Edit fields"}
+                    </button>
+                  </div>
+                  <p class="helper">
+                    Use lowercase field names and fictional values. Choose Account for sign-in.
+                  </p>
+                  {json === undefined ? (
+                    <TestFields fields={fields} change={setFields} />
+                  ) : (
+                    <label>
+                      Test data (JSON)
+                      <textarea
+                        class="code"
+                        rows={6}
+                        required
+                        value={json}
+                        onInput={(e) => setJSON(e.currentTarget.value)}
+                        placeholder={'{\n  "title": "Field notes"\n}'}
+                      />
+                    </label>
+                  )}
+                </div>
+                <label class="checkbox">
+                  <input type="checkbox" name="makeDefault" />
+                  Use by default in {show}
+                  {setup.kind === "data" && setup.env.defaultFixture
+                    ? " (currently " + setup.env.defaultFixture + ")"
+                    : ""}
                 </label>
                 <Notice>
-                  A fixture supplies reusable values such as a draft title or a fictional name. Give it an
-                  alias and use lowercase keys with string values. Use Account for sign-in.
+                  These values stay in the local workspace. Agents can use them by name to fill forms. Keep
+                  passwords and other secrets out of test data.
                 </Notice>
               </>
             ) : binding === "journey" ? (

@@ -46,7 +46,7 @@ The bundled workshop has a deliberate pricing defect. At 390 px the summary show
 ### Use your own app
 
 - **Paste a URL** into **New test** and describe the requirement. With Pi configured, adding a requirement selects **Run autonomously with AI**. Turn it off to preview local checks only.
-- **Name a target** in **Environments** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Add reusable test data and signed-in accounts only when needed.
+- **Name a target** in **Environments** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Add reusable test data and signed-in accounts only when needed. For a single test, choose **Test data, account and viewport → Enter values**.
 - **Load a requirement** from text or Markdown or submit a [formal JSON request](examples/test.json). Quoted labels such as `test sample for heading "New entry" and button "Save"` also work as local visibility checks.
 
 Describe the outcome in your own words. You can also paste a user story with a list of acceptance criteria. For example, on a configured test site that has a draft editor you could ask for this check.

@@ -93,13 +93,14 @@ function permissions(raw: unknown) {
   return { name }
 }
 function addBinding(raw: unknown) {
-  const { target, name, fixture, state, marker, journey } = z
+  const { target, name, fixture, state, marker, journey, makeDefault } = z
     .strictObject({
       journey: recipeSchema.optional(),
       target: key,
       name: key,
       marker: z.string().min(1).max(500).optional(),
       fixture: z.record(key, z.string().max(4096)).optional(),
+      makeDefault: z.boolean().optional(),
       state: z
         .string()
         .regex(/^[a-z0-9_-]+\.json$/)
@@ -109,6 +110,7 @@ function addBinding(raw: unknown) {
   const c = config(),
     p = c.environments[target]
   if (!p) throw new InputError("Choose a local environment.")
+  if (makeDefault && !fixture) throw new InputError("Choose test data to set a default.")
   if ([journey, fixture, state].filter(Boolean).length !== 1) throw new InputError("Choose one data type.")
   if (journey) {
     if (journey.module || !journey.steps)
@@ -119,6 +121,7 @@ function addBinding(raw: unknown) {
   } else if (fixture && Object.keys(fixture).length > 0) {
     if (Object.hasOwn(p.fixtures, name)) throw new InputError("That fixture already exists.")
     p.fixtures[name] = fixture
+    if (makeDefault) p.fixture = name
   } else if (state && !fixture) {
     if (!existsSync(join(authDir, state)))
       throw new InputError("Save the browser state in the local accounts folder first.")

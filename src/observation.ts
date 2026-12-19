@@ -25,7 +25,7 @@ export function assertScope(page: Page, res: Resolved, allowCommit = false, appr
 }
 
 const controls =
-  "button,a[href],input:not([type=hidden]),select,textarea,summary,dialog,[role]:not([role=presentation]),[contenteditable=true],[tabindex],[draggable=true],[onclick],h1,h2,h3,time,li:has(time,button),tr:has(td),[class*=picker i],[class*=wheel i],[class*=drum i],[class*=slider i]"
+  "button,a[href],input:not([type=hidden]),select,textarea,summary,dialog,[role]:not([role=presentation]),[contenteditable=true],[tabindex],[draggable=true],[onclick],h1,h2,h3,time,article,li:has(time,button),ul[aria-label]>li,ol[aria-label]>li,tr:has(td),[class*=picker i],[class*=wheel i],[class*=drum i],[class*=slider i]"
 type Signature = { path: string; tag: string; type?: string; name: string; role?: string }
 export class Observation {
   private last = 0
@@ -153,6 +153,12 @@ export class Observation {
             a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
           )
         const visible = [...new Set([...interactive, ...blocks])]
+        const marker = (el: Element, attribute: string) => {
+          const value = el.getAttribute(attribute)?.trim().toLowerCase()
+          return value && /^(?:true|false|mixed|page|step|location|date|time)$/.test(value)
+            ? value
+            : undefined
+        }
         const results = visible.slice(offset, offset + 70).map((e) => {
           const el = e as HTMLInputElement
           const rect = el.getBoundingClientRect()
@@ -196,6 +202,9 @@ export class Observation {
               ? el.checked
               : (el.getAttribute("aria-checked") ?? undefined),
             expanded: el.getAttribute("aria-expanded") ?? undefined,
+            pressed: marker(el, "aria-pressed"),
+            ariaSelected: marker(el, "aria-selected"),
+            current: marker(el, "aria-current"),
             invalid: el.getAttribute("aria-invalid") ?? undefined,
             empty: !sensitive && el.matches("input,textarea") ? el.value.length === 0 : undefined,
             options: selected

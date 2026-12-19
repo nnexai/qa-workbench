@@ -39,9 +39,9 @@ An environment is a local profile for a site. It has a starting URL, browser def
 
 Choose **Test data, account and viewport** when composing a test. You can inspect the selected fixture's field names there. Use synthetic data and keep credentials out of the fixture and description. If the values are fictional, say so in the environment description. For example, “The visitor fields are fictional and may be used for registration. Stop before publishing.” The planner, executor and reviewer receive that guidance and the chosen set's name and field names. They use field references for data entry. One-run overrides are identified separately.
 
-For one autonomous run, choose **Test data, account and viewport → Choose data for this run** or pass `--data FILE` with a flat JSON object. The runner merges those values over the named fixture. It keeps the file contents in memory and offers the field names to the agent. One-run data disables screenshots, saving and replay. Use synthetic values. An application can repeat or transform an input in visible content.
+For one autonomous run, choose **Test data, account and viewport → Enter values** and enter field names and values. You can also upload a flat JSON file with **Choose data for this run** or pass `--data FILE` in a terminal. The runner merges the temporary values over the saved data. It keeps the temporary inputs in memory and offers the field names to the agent. One-run data disables screenshots, saving and replay. Use synthetic values. An application can repeat or transform an input in visible content.
 
-From **Environments → Add data → Test data**, register a fixture called `draft` with a few string values.
+For reuse, choose **Environments → Add data → Test data**. Pick a name such as `draft`. Add fields in the form or choose **Paste JSON**. Check **Use by default** to offer these values whenever a test on this environment has no more specific selection.
 
 ```json
 { "title": "Field notes" }
