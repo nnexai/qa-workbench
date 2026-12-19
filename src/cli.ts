@@ -413,6 +413,7 @@ async function cli() {
       name: saved.name,
       widths: saved.request.widths,
       actions: saved.request.recording?.actions.length,
+      probes: saved.request.probes?.length,
     })
   }
   if (cmd === "mark") {

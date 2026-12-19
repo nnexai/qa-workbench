@@ -95,6 +95,8 @@ When the page says a choice was saved, you can check what an independent record 
 
 You can also [check an export without launching Chrome](docs/independent-checks.md). The same coverage, verdict, recheck, reporting and export features apply.
 
+For an interactive test, ask what should happen when [an earlier reply arrives late](docs/agent-runs.md#out-of-order-responses). The runner can hold back a real search or filter response and confirm the delivery order before judging the result.
+
 ## Evaluate a test
 
 Use **Evaluate** on a completed run to rate the test or ask for an independent second opinion. Compare models on the same recorded evidence, follow each reference back to an observation and rate the reviews separately. No action on the original site is repeated. Read [evaluating tests](docs/evaluating-tests.md) for the CLI, privacy boundaries and feedback summaries.
@@ -173,7 +175,7 @@ After a fix, open the earlier result and choose **Run again**. Expand **Recheck*
 | --- | --- |
 | **Run again** or `replay RUN_ID` | The original plan and model settings. Eligible guest tests try recorded steps first, measure the page again and send the new evidence for review. Use `--fresh` to start with the executor. |
 | **Save as test** or `run … --save NAME` | A named plan with checks, fixture aliases and viewport widths. An agent plan uses the configured models for execution. |
-| **Save as regression** or `promote RUN_ID NAME --widths 390` | A completed, replayable sequence of browser actions and assertions from one width. No model is called when it runs. |
+| **Save as regression** or `promote RUN_ID NAME` | Repeat the measured checks without a model. For a browser run, pick a recorded width with `--widths 390`. Independent checks carry over, including on runs without a browser. |
 
 Run a saved test with `node src/cli.ts run --case NAME --json`. Review a new plan if its environment or recipe has changed. Replaying a browser action can affect the application again.
 

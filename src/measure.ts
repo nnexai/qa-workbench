@@ -230,6 +230,13 @@ export async function measure(
     const checked = await el.isChecked()
     return result(checked === (state === "checked"), checked ? "checked" : "unchecked")
   }
+  if (state === "focus-within") {
+    const contained = await el.evaluate((e) => document.hasFocus() && e.matches(":focus-within"))
+    return result(
+      contained,
+      contained ? "keyboard focus within this region" : "keyboard focus outside this region",
+    )
+  }
   if (state === "focused" || state === "unfocused") {
     const focused = await el.evaluate((e) => e.matches(":focus"))
     return result(focused === (state === "focused"), focused ? "focused" : "not focused")

@@ -75,6 +75,8 @@ Sampling adds no model calls or navigation. The runner keeps the first signal pe
 
 A visibility check can include the field’s nearby caption. This helps the reviewer identify the control. Accessible names are measured separately. Stable overlap findings mark both controls in the screenshot, including the control intercepting the click.
 
+After an actual Tab or Shift+Tab, the runner also looks for focus outside a declared modal dialog and for a fixed or sticky layer covering the entire focused control. It samples twice and marks both regions when possible. These observations are prompts to review [keyboard navigation in a dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) or [obscured focus](https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum.html). They do not establish accessibility conformance. To require a particular result, check `focus-within` on the region after navigating or `focused` on one control.
+
 For language or meaning, use a targeted `accessible-name` or `text` checkpoint without `text` or `from`. The browser reports the public wording for review. A missing name or empty text fails. A literal operand requests equality, with a safeguard for examples in the cited requirement. A recognized example can match, while alternate wording goes to review. Fixture comparisons and masked controls keep their values private. For a live agent test, the reviewer can explain the wording at each width. Workbench accepts an interpretation only when it cites the measured public quote exactly. The explanation appears beside the observation and travels in the export. It cannot change a browser result. A recording never calls a model to interpret a translation.
 
 The executor can record a separate observation while a problem is visible. The reviewer can flag an unexpected issue, such as a language change, by citing a measured checkpoint. For a guest interaction with screenshots, the reviewer can identify another control at that checkpoint by its exact accessible role and name. The runner marks it only if a unique, unmasked control stayed in place across capture. It keeps a short-lived lookup of hashed names and positions in memory. It discards the lookup after the browser session. Signed-in tests and submissions skip this lookup. The runner checks for repeated reviewer observations on the same element. A quality finding raises an otherwise successful run to **Review**. It cannot satisfy a missing requirement or erase a failure. The **Checks** tab shows both results. A check counts as passed there only when it passes at every planned width.
@@ -127,6 +129,29 @@ The Node equivalent can use `import qa from "./qa.cjs"` in a `.mjs` file and `qa
 
 The host probes the sandbox before advertising script support. Linux uses system Python 3 and Bubblewrap with user namespaces. macOS attempts system Python 3 and `sandbox-exec`. Each script receives a temporary copy of the scratch files and a small set of runtime libraries. A successful script can return bounded text files. Scripts have resource and time limits. An unavailable sandbox disables scripts. Use `--no-scripts` or disable them in **Environments → Permissions** at any time.
 
+### Out-of-order responses
+
+For a guest page, describe the two values and the result that should remain visible. For example, “Type maple, then birch in the search box. Even if the maple response arrives last, the results heading must still say Results for birch.”
+
+The planner can attach `condition: "reversed-responses"` to the result checkpoint. A normal text check cannot satisfy it. The executor uses `qa_overlap` to enter both values, delay the first response in Chrome, then measure one separate result. A recorded action looks like this.
+
+```json
+{
+  "op": "overlap",
+  "id": "latest-result",
+  "label": "Search",
+  "first": "maple",
+  "second": "birch",
+  "result": { "selector": "main h2", "state": "text", "text": "Results for birch" }
+}
+```
+
+Use public strings. The default action fills a text field. For a native select, specify `"method": "select"` and use option values. The control must trigger two same-origin GET requests from the main frame via fetch or XHR, with the input in the same query parameter on the same path. This test is unavailable for saved accounts and submitting runs. Writes are blocked during the challenge.
+
+Chrome holds the first successful response until the newer response finishes. The runner samples the expected result, releases the first reply and checks again after it finishes. It neither sends a duplicate request nor changes the content. The exported `order` includes the observed outcome, response status codes when available, time held and, when measurable, whether the newer result was visible before release. It omits network addresses and bodies.
+
+Cancelled, ambiguous, failed or unmatched traffic leaves this condition inconclusive. An app that cancels superseded requests may work perfectly but has not received a late reply. This bounded test measures the final screen after settling. For a requirement about a brief flash or a different delivery mechanism, describe that separately.
+
 ## Sandbox submissions
 
 Only use a disposable system where you are authorized to submit test data. Configure a named environment, turn on models and set the smallest necessary **Network permissions** in **Environments → Permissions**. Keep reversible edits such as saving a draft in `agentWritePaths`. Put final same-origin POSTs and return callbacks in `agentCommitPaths`. List the sandbox provider under `commitOrigins` as an exact HTTPS origin. Unfamiliar HTTPS navigations require separate approval when `pauseRedirects` is enabled. See [configuration](configuration.md#permissions).
@@ -149,6 +174,8 @@ The runner prevents automatic submission retries and excludes payment flows from
 ## Make the next run cheaper
 
 **Run again** offers to use previous browser steps first for a complete guest run with a reviewer, guarded recordings for every width and no agent write permissions. This reopens the browser, measures each checkpoint and submits the new evidence to the reviewer. A changed control returns the unfinished steps to the executor in the same live session. A measured failure is retained. If the recording compared a literal clock reading absent from the requirement, the executor starts fresh. Newly typed requests never start actions from history.
+
+An untargeted Escape on a read-only guest page can follow the same named modal when a fix changes where Tab lands. The guard still checks the page address and dialog identity. A focused editor, another open dialog or a separate popup keeps the stricter control check. Explicitly targeted keys and activation keys keep their original guards.
 
 ```sh
 node src/cli.ts replay RUN_ID --jsonl

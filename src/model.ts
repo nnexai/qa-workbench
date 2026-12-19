@@ -1,7 +1,7 @@
 import { z } from "zod"
 import type { Span, usageTotals } from "./metrics.ts"
 import { regionLimit } from "./regions.ts"
-import { actionSchema } from "./actions.ts"
+import { actionSchema, type OrderProof } from "./actions.ts"
 import { acceptanceItems, unmappedItems } from "./criteria.ts"
 
 import { key } from "./keys.ts"
@@ -219,6 +219,12 @@ export const aimSchema = z.strictObject({
   id: checkpointId,
   title: label,
   expected: z.string().trim().min(1).max(600),
+  condition: z
+    .literal("reversed-responses")
+    .optional()
+    .describe(
+      "For an explicitly requested late reply on a guest filter or text input. Requires a measured overlap check.",
+    ),
   requirement: z.string().trim().min(1).max(600).optional(),
 })
 export type Aim = z.infer<typeof aimSchema>
@@ -429,6 +435,7 @@ export type Finding = {
   blockedDetails?: string[]
   source?: "browser" | "audit" | "observation" | "completion" | "source"
   proof?: SourceProof
+  order?: OrderProof
 }
 export type Row = Finding & {
   check: string

@@ -101,11 +101,21 @@ test("blind reviews use identical evidence, keep private notes out of the model,
   const run = getRun(id)
   run.notes.reviewer = "OriginalReviewCanary"
   run.notes.reporter = "OriginalReportCanary"
+  run.rows.push({
+    ...run.rows[0]!,
+    check: "reviewer",
+    id: "opinion",
+    actual: "PriorOpinionCanary",
+    quality: true,
+    source: "observation",
+  })
   run.rows[0]!.wordingReview = { conclusion: "unclear", explanation: "PriorOpinionCanary" }
   write(join(runPath(id), "run.json"), run)
   editMarker({ id, title: "MarkerCanary", note: "PrivateNoteCanary" })
   const initial = original(id)
   const prompt = reviewPacket(id)
+  assert.equal(prompt.packet.observations.length, 1)
+  assert(!JSON.stringify(prompt.packet).includes("PriorOpinionCanary"))
   const schema = groundedOpinion(prompt.packet)
   const sound = {
     conclusion: "unclear",
@@ -116,6 +126,11 @@ test("blind reviews use identical evidence, keep private notes out of the model,
   assert(schema.safeParse(sound).success)
   assert(!schema.safeParse({ ...sound, evidence: ["made-up"] }).success)
   assert(!schema.safeParse({ ...sound, conclusion: "met", evidence: [] }).success)
+  const claimsOnly = {
+    ...prompt.packet,
+    observations: prompt.packet.observations.map((o) => ({ ...o, kind: "observation" as const })),
+  }
+  assert(!groundedOpinion(claimsOnly).safeParse({ ...sound, conclusion: "met" }).success)
   assert(!schema.safeParse({ ...sound, concerns: [{ description: "More", requirement: "a car" }] }).success)
   assert(!schema.safeParse({ ...sound, concerns: [{ description: "More", ref: "made-up" }] }).success)
   assert(
@@ -206,6 +221,9 @@ test("cancellation, tampered packets and deletion during review never fabricate 
   write(evidenceFile(id), frozen)
   assert.match(labView(id).unavailable!, /changed/)
   assert.throws(() => reviewPacket(id), /changed/)
+  rmSync(evidenceFile(id))
+  assert.match(labView(id).unavailable!, /missing/)
+  assert.throws(() => reviewPacket(id), /missing/)
   const two = await example()
   const b = startReview(request(two, "reporter"))
   removeRun(two)

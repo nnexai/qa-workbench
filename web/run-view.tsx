@@ -140,6 +140,9 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
             <div key={c.id}>
               <b>{c.title}</b>
               <p>{c.expected}</p>
+              {c.condition === "reversed-responses" && (
+                <small>Controlled timing · Deliver the earlier response last</small>
+              )}
               {check === "sources" && (
                 <small>
                   Once per run ·{" "}
@@ -284,6 +287,19 @@ function Evidence({
                 </label>
                 <p>{row.actual}</p>
               </div>
+              {row.order && (
+                <div class="metric">
+                  <label>Controlled timing</label>
+                  <p>
+                    {row.order.outcome === "reordered"
+                      ? "Reversed delivery verified"
+                      : "Reversed delivery unverified"}
+                    {row.order.heldMs !== undefined
+                      ? " · First response held for " + row.order.heldMs + " ms"
+                      : ""}
+                  </p>
+                </div>
+              )}
               {row.proof && (
                 <div class="metric">
                   <label>Evidence source</label>

@@ -9,7 +9,7 @@ import { config, init, adapterDir, configDir, runPath, saveConfig } from "../src
 import { configSchema, type Run } from "../src/model.ts"
 import { frozen, plan, resolve } from "../src/plan.ts"
 import { readSource } from "../src/source-registry.ts"
-import { active, start, replay } from "../src/run.ts"
+import { active, start, replay, promote } from "../src/run.ts"
 import { changeSummary } from "../src/insights.ts"
 import { handoff, markdown } from "../src/handoff.ts"
 import { saveData } from "../src/setup.ts"
@@ -435,4 +435,52 @@ test("HTTP assertions are pinned to registered paths or the exact entry, without
   assert.match(observed.rows[1]!.actual, /302/)
   assert.match(observed.rows[2]!.actual, /limit/)
   assert(!observed.browser)
+})
+
+test("completed source-only agent cases become fast deterministic regressions, incomplete data never qualifies", async () => {
+  saveConfig(
+    configSchema.parse({
+      models: { executor: { model: "tests/unused" } },
+      environments: {
+        [target]: {
+          allowModels: true,
+          sources: { result: { kind: "file", file: json, format: "json", title: "Result" } },
+        },
+      },
+    }),
+  )
+  writeFileSync(json, JSON.stringify({ number: 0 }))
+  const p = await plan({
+    target,
+    goal: "Expect one record.",
+    usePi: true,
+    agentPlan: {
+      strategy: "Check the number from the export.",
+      steps: ["Read the export."],
+      checkpoints: [
+        {
+          id: "items",
+          title: "One record",
+          expected: "The export contains one record.",
+          read: { source: "result", op: "equals", path: "/number", value: 1 },
+        },
+      ],
+    },
+  })
+  const observed = await start(p).done
+  assert.equal(observed.verdict, "fail")
+  await assert.rejects(promote(observed.id, "wrong-width", 390), /no browser width/)
+  const saved = await promote(observed.id, "fixed-count")
+  assert.equal(saved.request.probes?.length, 1)
+  assert(!saved.request.usePi && !saved.request.agentPlan && !saved.request.recording)
+  writeFileSync(json, JSON.stringify({ number: 1 }))
+  const verified = await start(await plan(saved.request), { previous: observed.id }).done
+  assert.equal(verified.verdict, "pass")
+  assert.deepEqual(verified.plan.models, {})
+  assert.equal(verified.browser, undefined)
+  assert.equal(changeSummary(verified)?.recheck?.items[0]?.change, "nowPassing")
+  rmSync(json)
+  const missing = await start(p).done
+  assert.equal(missing.verdict, "inconclusive")
+  await assert.rejects(promote(missing.id, "not-measured"), /Verify all independent/)
 })

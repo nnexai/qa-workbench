@@ -3,6 +3,7 @@ import { measures, type usageTotals } from "../src/metrics.ts"
 import type { localUsage } from "../src/meter.ts"
 import type { Role, Run } from "../src/model.ts"
 import { api, Icon, message, Modal, Notice, type Refresh } from "./ui.tsx"
+import { completeReadings, probes } from "../src/scopes.ts"
 
 const number = (n: number) => n.toLocaleString("en-US")
 export function count(n: number, label: string, plural = label + "s") {
@@ -254,13 +255,23 @@ export function AgentWork({ run }: { run: Run }) {
 
 export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
   const widths = Object.keys(run.recordings ?? {}).map(Number)
-  const [width, setWidth] = useState(widths[0]!)
+  const [width, setWidth] = useState(widths[0])
+  const reads = probes(run.plan)
+  const sourceOnly = !run.plan.widths.length && !!reads.length
   const [opened, setOpen] = useState(false)
   const [name, setName] = useState("")
   const [error, setError] = useState("")
   const [saved, setSaved] = useState("")
   const [busy, setBusy] = useState(false)
-  if (!widths.length || !run.ended || run.verdict === "cancelled" || run.plan.coverageGaps.length) return null
+  if (
+    (!widths.length && !sourceOnly) ||
+    !run.ended ||
+    run.verdict === "cancelled" ||
+    run.plan.coverageGaps.length ||
+    !completeReadings(run) ||
+    run.plan.inputKeys?.length
+  )
+    return null
   return (
     <>
       {saved ? (
@@ -292,8 +303,11 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
             }}
           >
             <p>
-              Repeat the measured browser actions and assertions without a model. Scripts, commentary and the
-              agent's exploratory decisions are left out.
+              {sourceOnly
+                ? "Repeat the same comparisons against fresh data, without a model or browser."
+                : reads.length
+                  ? "Repeat the measured browser actions and independent checks without a model."
+                  : "Repeat the measured browser actions and assertions without a model. Scripts, commentary and the agent's exploratory decisions are left out."}
               {run.rows.some((r) => r.quality) &&
                 " To make a quality finding a required check, use Add to requirement on the finding first."}
             </p>
@@ -306,17 +320,24 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
                 placeholder="title-validation"
               />
             </label>
-            <label>
-              Recording
-              <select value={width} onChange={(e) => setWidth(Number(e.currentTarget.value))}>
-                {widths.map((w) => (
-                  <option key={w} value={w}>
-                    {w} px · {run.recordings![w]!.actions.length} actions ·{" "}
-                    {run.recordings![w]!.checkpoints.length} checks
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!sourceOnly && (
+              <label>
+                Recording
+                <select value={width} onChange={(e) => setWidth(Number(e.currentTarget.value))}>
+                  {widths.map((w) => (
+                    <option key={w} value={w}>
+                      {w} px · {run.recordings![w]!.actions.length} actions ·{" "}
+                      {run.recordings![w]!.checkpoints.length} checks
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!!reads.length && (
+              <p class="minor">
+                {count(reads.length, "independent check")} · {reads.map((r) => r.title).join(" · ")}
+              </p>
+            )}
             <Notice>
               The saved test will interact with the current environment. Check the first replay against this
               run before relying on it.

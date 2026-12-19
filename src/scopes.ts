@@ -1,4 +1,4 @@
-import type { Aim, Check, Plan, Probe, Row } from "./model.ts"
+import type { Aim, Check, Plan, Probe, Row, Run } from "./model.ts"
 import type { Reading, SourceProof } from "./evidence-spec.ts"
 
 // One absence of a width means a single measurement for the run, never
@@ -33,6 +33,17 @@ export function browserAims(plan: Plan): Aim[] {
 }
 export function probes(plan: Pick<Plan, "checks">) {
   return plan.checks.flatMap((c) => c.probes ?? [])
+}
+export function completeReadings(r: Run) {
+  return probes(r.plan).every((p) =>
+    r.rows.some(
+      (row) =>
+        row.check === "sources" &&
+        row.id === p.id &&
+        row.proof?.snapshot &&
+        (row.status === "pass" || row.status === "fail"),
+    ),
+  )
 }
 export function condition(read: Reading) {
   const name = read.path || "The document"

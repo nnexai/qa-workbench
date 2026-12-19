@@ -67,6 +67,7 @@ export function recheck(before: Run, after: Run, a: Map<string, Row>, b: Map<str
     if (
       !prev ||
       !next ||
+      prev.order?.kind !== next.order?.kind ||
       (prev.check === "sources" && reading(before.plan, prev.id) !== reading(after.plan, next.id)) ||
       !!next.quality !== !!prev.quality ||
       normalize(prev.expected) !== normalize(next.expected)

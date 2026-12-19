@@ -35,9 +35,11 @@ function options(run: Run) {
   return { profile, choices }
 }
 
-function resolveEvidence(run: Run) {
+function resolveEvidence(run: Run, reviewed = readEvaluation(run).reviews.length) {
   const { profile, choices } = options(run)
   const { snapshot, frozen } = evidenceSnapshot(run, profile)
+  if (!frozen && reviewed)
+    throw new InputError("The original review packet is missing. Restore it before comparing reviews.")
   return { snapshot, frozen, choices }
 }
 
@@ -60,7 +62,7 @@ export function labView(id: string): LabView {
     promptHash,
   }
   try {
-    const { choices, snapshot, frozen } = resolveEvidence(run)
+    const { choices, snapshot, frozen } = resolveEvidence(run, state.reviews.length)
     view.choices = choices
     view.evidence = {
       hash: snapshot.hash,
@@ -103,17 +105,13 @@ export function startReview(raw: unknown) {
   const { item, snapshot } = editEvaluation(id, revision, (state, run) => {
     if (state.reviews.some((r) => r.status === "running"))
       throw new InputError("A review is already running on this test.")
-    const { choices, snapshot, frozen } = resolveEvidence(run)
+    const { choices, snapshot, frozen } = resolveEvidence(run, state.reviews.length)
     const pick = choices.find(
       (c) => c.via === args.via && c.model === args.model && c.thinking === args.thinking,
     )
     if (!pick || snapshot.hash !== args.evidenceHash || args.promptHash !== promptHash)
       throw new InputError("The model or the evidence changed. Refresh the evaluation first.")
-    if (!frozen) {
-      if (state.reviews.length)
-        throw new InputError("The original review packet is missing. Restore it before comparing reviews.")
-      write(evidenceFile(id), snapshot)
-    }
+    if (!frozen) write(evidenceFile(id), snapshot)
     const item: LabReview = {
       ...pick,
       id: randomUUID(),

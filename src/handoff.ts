@@ -12,6 +12,7 @@ import { groups, followUps, wordingLabels } from "./results.ts"
 import { changeSummary } from "./insights.ts"
 import { recheckLabels, recheckSummary } from "./recheck.ts"
 import { behaviorVerdict, qualityStats, browserTimings, timingSummary } from "./metrics.ts"
+import { orderProofSchema } from "./actions.ts"
 
 const text = z.string()
 const count = z.number().int().nonnegative()
@@ -31,6 +32,9 @@ const groupSchema = z.strictObject({
         expected: text,
         actual: text,
         source: z.enum(["browser", "audit", "observation", "completion", "source"]).optional(),
+        order: orderProofSchema
+          .optional()
+          .describe("Controlled response ordering. Only reordered verifies delivery out of order."),
         proof: z
           .strictObject({
             name: text,
@@ -205,6 +209,7 @@ export function handoff(r: Run): Handoff {
       status: o.status,
       expected: clean(o.expected),
       actual: clean(o.actual),
+      ...(o.order ? { order: o.order } : {}),
       ...(o.proof
         ? { proof: { ...o.proof, title: clean(o.proof.title), path: o.proof.path && clean(o.proof.path) } }
         : {}),

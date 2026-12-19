@@ -18,7 +18,7 @@ import { cases, dataDir, getRun, read, root, runDir, runPath, write, withRunEdit
 import { InputError, type CollectionItem, type Listing, type Message, type Plan, type Run } from "./model.ts"
 import { attachWordingNote } from "./review.ts"
 import { baseline, reusableSteps } from "./insights.ts"
-import { probes } from "./scopes.ts"
+import { completeReadings, probes } from "./scopes.ts"
 import { measures } from "./metrics.ts"
 import { runtimeVersion } from "./meter.ts"
 import { startDraft, restoreDraft } from "./scratch.ts"
@@ -148,13 +148,18 @@ export function replay(id: string, fresh = false): Plan {
 }
 export async function promote(id: string, name: string, width?: number) {
   const run = getRun(id)
-  if (!run.ended || run.verdict === "cancelled" || !run.plan.agent || !run.recordings)
+  const readings = probes(run.plan)
+  const sourceOnly = !run.plan.widths.length && readings.length > 0
+  if (!run.ended || run.verdict === "cancelled" || !run.plan.agent || (!sourceOnly && !run.recordings))
     throw new InputError("Choose a completed agent run with recorded measurements.")
+  if (!completeReadings(run))
+    throw new InputError("Verify all independent checks before saving a regression.")
+  if (sourceOnly && width !== undefined) throw new InputError("This test has no browser width.")
   if (run.plan.coverageGaps.length)
     throw new InputError("Resolve the coverage gaps before saving this plan as a regression.")
-  const widthKey = width ?? Number(Object.keys(run.recordings)[0])
-  const recording = run.recordings[widthKey]
-  if (!recording) throw new InputError("No complete recording at this width.")
+  const widthKey = width ?? Number(Object.keys(run.recordings ?? {})[0])
+  const recording = sourceOnly ? undefined : run.recordings?.[widthKey]
+  if (!sourceOnly && !recording) throw new InputError("No complete recording at this width.")
   if (cases().some((c) => c.name === name)) throw new InputError("That test name is already in use.")
   const p = run.plan
   inputsFor(p)
@@ -164,9 +169,9 @@ export async function promote(id: string, name: string, width?: number) {
     target: p.target,
     goal: p.goal,
     recording,
-    probes: probes(p).length ? probes(p) : undefined,
+    probes: readings.length ? readings : undefined,
     readPaths: p.request.readPaths,
-    widths: [widthKey],
+    widths: sourceOnly ? undefined : [widthKey],
     screenshots: p.screenshots,
     account: p.account,
     fixture: p.fixture,

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { getRun, runPath } from "./local.ts"
 import { MAX_STEPS, recordingSchema, type Listing, type Plan, type Run } from "./model.ts"
-import { clockTime } from "./actions.ts"
+import { clockTime, stepCost } from "./actions.ts"
 import { sameScope } from "./recheck.ts"
 import { observationRef } from "./scopes.ts"
 import { behaviorVerdict, measures, compare } from "./metrics.ts"
@@ -30,7 +30,11 @@ export function reusableSteps(r: Run, p: Plan, writePaths?: string[]) {
   const recordings: NonNullable<Run["recordings"]> = {}
   for (const width of p.widths) {
     const record = recordingSchema.safeParse(r.recordings[width])
-    if (!record.success || !record.data.anchors || record.data.actions.length > (p.maxSteps ?? MAX_STEPS))
+    if (
+      !record.success ||
+      !record.data.anchors ||
+      record.data.actions.reduce((n, a) => n + stepCost(a), 0) > (p.maxSteps ?? MAX_STEPS)
+    )
       return
     // A previous live clock reading is not an expectation for the next run.
     // Preserve the recording for inspection, but let the executor find new data.

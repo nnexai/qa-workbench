@@ -86,6 +86,7 @@ export type Traffic = {
   approved?: ReadonlySet<string>
   submissionClosed?: boolean
   postNavigation?: boolean
+  readOnlyChallenge?: boolean
   timing?: BrowserTiming
 }
 export const newTraffic = (): Traffic => ({ denied: 0, blockedDetails: [], failures: 0, exceptions: 0 })
@@ -149,6 +150,10 @@ export async function openPage(
     const refused = new Set<string>()
     const page = await context.newPage()
     async function authorize(url: string, method: string, navigation: boolean, main: boolean) {
+      if (traffic.readOnlyChallenge && (navigation || !["GET", "HEAD", "OPTIONS"].includes(method))) {
+        deny(method, url)
+        return false
+      }
       if (method === "POST" && navigation) traffic.postNavigation = true
       // A review follow-up never gets another opportunity to submit.
       const current = traffic.submissionClosed ? { ...check, effect: "inspect" as const } : check

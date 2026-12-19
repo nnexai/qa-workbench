@@ -2,10 +2,12 @@ import { z } from "zod"
 import { browserAims } from "./scopes.ts"
 import { createHash } from "node:crypto"
 import { watchReload } from "./watch-reload.ts"
+import { reverseReplies, orderingResult } from "./response-order.ts"
+import { dismissTarget } from "./focus.ts"
 import { wordingExample } from "./criteria.ts"
 import { Prices } from "./prices.ts"
 import type { QualityMonitor } from "./quality.ts"
-import { actionSchema, descriptions, priceStates, type Action, type Target } from "./actions.ts"
+import { actionSchema, descriptions, priceStates, stepCost, type Action, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
 import { captureFor, screenshotMasks, type Box } from "./regions.ts"
 import { ReviewTargets } from "./review-targets.ts"
@@ -108,10 +110,11 @@ export class BrowserSession {
     const parsed = recordingSchema.safeParse({
       actions: this.actions,
       anchors: this.anchors,
-      checkpoints: this.findings.map(({ id, title, expected }) => ({
+      checkpoints: this.findings.map(({ id, title, expected, order }) => ({
         id,
         title,
         expected,
+        condition: order?.kind,
         requirement: this.required.find((c) => c.id === id)?.requirement,
       })),
     })
@@ -220,6 +223,8 @@ export class BrowserSession {
       throw new InputError("That checkpoint is already recorded. Use a new id for another measurement.")
     if (this.findings.length >= 60) throw new LimitReached("Evidence limit reached.")
     const planned = this.required.find((c) => c.id === a.id)
+    if (planned?.condition === "reversed-responses" && a.op !== "overlap")
+      throw new InputError("This checkpoint requires qa_overlap and measured out-of-order delivery.")
     const title = planned?.title ?? a.title
     const requirement = planned?.requirement
     const wording =
@@ -235,8 +240,94 @@ export class BrowserSession {
     if (!title || !expected)
       throw new InputError("Supply both title and expected for additional checks, or use a planned id.")
     let boxes: Box[] | undefined
-    let data: Pick<Finding, "status" | "actual" | "advice" | "source" | "wording">
-    if (a.op === "observe") {
+    let data: Pick<Finding, "status" | "actual" | "advice" | "source" | "wording" | "order">
+    if (a.op === "overlap") {
+      if (
+        this.options.plan.effect !== "interact" ||
+        this.options.plan.account ||
+        res.fixtureApp ||
+        traffic.postNavigation
+      )
+        throw new InputError("Test delayed responses on a guest page outside a submission.")
+      const { id, op, first, second, method, result, title: _, expected: __, ...control } = a
+      if (!hasTarget(control) || !hasTarget(result) || first === second)
+        throw new InputError(
+          "Supply a control, two different public input values and a specific result target.",
+        )
+      if (
+        [first, second, ...Object.values(result)].some(
+          (s) => typeof s === "string" && (clean(s) !== s || /\[fixture\b/i.test(s)),
+        )
+      )
+        throw new InputError("Only public, non-sensitive text can be used in a timing check.")
+      const input = await visibleOne(this.view.locate(control))
+      const observed = this.view.locate(result)
+      if (await observed.and(input).count())
+        throw new InputError("Check a separate result, not the input that was just changed.")
+      const checkResult = () =>
+        measure(
+          { op: "checkpoint", id, ...result, strictTarget: true },
+          this.view,
+          kit.fixture,
+          clean,
+          this.prices,
+        )
+      if (
+        !(await input.evaluate(
+          (e, select) =>
+            select
+              ? e.matches("select")
+              : e.matches("input:not([type]),input[type=text],input[type=search],textarea"),
+          method === "select",
+        ))
+      )
+        throw new InputError("Choose a text field, search box or native select for this check.")
+      const current = await input.inputValue()
+      if (current === first) throw new InputError("Choose a first value different from the current input.")
+      const before = traffic.denied
+      traffic.readOnlyChallenge = true
+      try {
+        const order = await reverseReplies(
+          kit.page,
+          first,
+          second,
+          async (value) => {
+            const el = await visibleOne(this.view.locate(control))
+            await guard(el, { literal: method !== "select" })
+            if (method === "select") await el.selectOption({ value }, actionTimeout)
+            else await el.fill(value, actionTimeout)
+            this.view.assertScope()
+            this.log(
+              "change",
+              (method === "select" ? "Select " : "Enter ") +
+                JSON.stringify(value) +
+                " in " +
+                this.view.describe(control),
+            )
+          },
+          signal,
+          async () => {
+            if (!(await observed.isVisible().catch(() => false))) return
+            const measurement = await checkResult().catch(() => undefined)
+            if (measurement?.status === "pass" || measurement?.status === "fail")
+              return measurement.status === "pass"
+          },
+        )
+        await kit.settle()
+        if (traffic.denied !== before) order.outcome = "interrupted"
+        const detail = orderingResult(order)
+        if (order.outcome !== "reordered") {
+          data = { source: "browser", status: "inconclusive", actual: detail, order }
+        } else {
+          if (await this.view.locate(control).and(observed).count())
+            throw new InputError("Choose a separate result after both replies.")
+          const measured = await checkResult()
+          data = { ...measured, source: "browser", order, actual: detail + " " + measured.actual }
+        }
+      } finally {
+        traffic.readOnlyChallenge = false
+      }
+    } else if (a.op === "observe") {
       this.replayable = false
       data = {
         source: "observation",
@@ -301,17 +392,26 @@ export class BrowserSession {
               : a.text !== undefined
                 ? " " + JSON.stringify(clean(a.text))
                 : "")
-        : a.op === "watch_reload"
-          ? "Reload and watch for " + JSON.stringify(a.text)
-          : a.op === "audit"
-            ? "Run " + a.probe
-            : "Observe " + title
+        : a.op === "overlap"
+          ? "Hold the earlier reply until the latest one finishes, then check " + this.view.describe(a.result)
+          : a.op === "watch_reload"
+            ? "Reload and watch for " + JSON.stringify(a.text)
+            : a.op === "audit"
+              ? "Run " + a.probe
+              : "Observe " + title
     this.log(a.op, detail)
     const { plan } = this.options
     const capture = () =>
       a.op === "watch_reload"
         ? Promise.resolve({ evidence: undefined })
-        : captureFor(kit, a.op !== "audit" && hasTarget(a) ? this.view.locate(a) : boxes)
+        : captureFor(
+            kit,
+            a.op === "overlap"
+              ? this.view.locate(a.result)
+              : a.op !== "audit" && hasTarget(a)
+                ? this.view.locate(a)
+                : boxes,
+          )
     const indexTargets =
       plan.agent &&
       plan.models.reviewer &&
@@ -359,6 +459,7 @@ export class BrowserSession {
         this.log("look", "Inspected the live page.")
         return this.inspect(a.offset)
       case "checkpoint":
+      case "overlap":
       case "watch_reload":
       case "audit":
       case "observe":
@@ -522,11 +623,36 @@ export class BrowserSession {
   // Match recorded actions to the identity of the original control. A DOM
   // reordering must not make a positional selector click the next button.
   private async anchor(a: Action) {
+    if (
+      a.op === "press" &&
+      a.key === "Escape" &&
+      !hasTarget(a) &&
+      this.options.plan.effect === "interact" &&
+      !this.options.plan.account &&
+      !this.options.res.profile.agentWritePaths?.length &&
+      !this.options.traffic.postNavigation
+    ) {
+      const dialog = await dismissTarget(this.options.kit.page)
+      if (dialog) return createHash("sha256").update(JSON.stringify(dialog)).digest("hex").slice(0, 24)
+    }
     if (a.op === "checkpoint" && priceStates.some((state) => state === a.state) && hasTarget(a)) {
       const field = await this.view.priceField(await visibleOne(this.view.locate(a)))
       return field.item ? createHash("sha256").update(field.item).digest("hex").slice(0, 24) : null
     }
-    if (!["fill", "type", "click", "click_text", "press", "select", "drag", "focus", "hover"].includes(a.op))
+    if (
+      ![
+        "fill",
+        "type",
+        "click",
+        "click_text",
+        "press",
+        "select",
+        "drag",
+        "focus",
+        "hover",
+        "overlap",
+      ].includes(a.op)
+    )
       return null
     const t = a as Target
     const el =
@@ -564,9 +690,9 @@ export class BrowserSession {
       }
       return { filled: a.fields.length }
     }
-    if (this.remaining <= 0) throw new LimitReached("Browser step budget reached.")
-    this.remaining--
-    this.count++
+    if (this.remaining < stepCost(a)) throw new LimitReached("Browser step budget reached.")
+    this.remaining -= stepCost(a)
+    this.count += stepCost(a)
     const at = Date.now()
     let ok = false
     try {
@@ -613,7 +739,7 @@ export class BrowserSession {
   async batch(rows: unknown[], anchors?: (string | null)[]) {
     const results: unknown[] = []
     const actions = z.array(actionSchema).min(1).max(MAX_STEPS).parse(rows)
-    const cost = actions.reduce((n, a) => n + (a.op === "fill_form" ? a.fields.length * 2 : 1), 0)
+    const cost = actions.reduce((n, a) => n + stepCost(a), 0)
     if (cost > this.remaining) throw new LimitReached("The batch exceeds the remaining step budget.")
     for (const action of actions) {
       try {
@@ -630,6 +756,7 @@ export class BrowserSession {
     const tools: RoleTool[] = []
     for (const schema of actionSchema.options) {
       const op = schema.shape.op.value
+      if (op === "overlap" && !this.required.some((c) => c.condition === "reversed-responses")) continue
       const { op: _, ...shape } = schema.shape
       tools.push(
         tool(op, descriptions[op], z.strictObject(shape), async (args) => {

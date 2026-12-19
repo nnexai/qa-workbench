@@ -75,6 +75,21 @@ export const keyboardKey = z.enum([
 ])
 export const clockTime = /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)/
 export const priceStates = ["price", "same-price", "lower-price", "higher-price"] as const
+export const orderProofSchema = z.strictObject({
+  kind: z.literal("reversed-responses"),
+  outcome: z.enum(["reordered", "cancelled", "ambiguous", "interrupted", "no-first", "no-second"]),
+  firstStatus: z.number().int().min(100).max(599).optional(),
+  secondStatus: z.number().int().min(100).max(599).optional(),
+  heldMs: z.number().int().nonnegative().optional(),
+  newerMatched: z.boolean().optional(),
+})
+export type OrderProof = z.infer<typeof orderProofSchema>
+const publicInput = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}]+$/u)
 export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("look"), offset: z.number().int().min(0).max(5000).optional() }),
   target.extend({ op: z.literal("click") }),
@@ -104,6 +119,18 @@ export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("reset") }),
   z.strictObject({ op: z.literal("reload") }),
   z.strictObject({ op: z.literal("fresh_guest") }),
+  target.extend({
+    op: z.literal("overlap"),
+    ...point,
+    first: publicInput,
+    second: publicInput,
+    method: z.enum(["fill", "select"]).optional(),
+    result: target.omit({ ref: true }).extend({
+      state: z.enum(["text", "contains", "value", "selected"]),
+      text: short,
+      caseSensitive: z.boolean().optional(),
+    }),
+  }),
   z.strictObject({
     op: z.literal("watch_reload"),
     ...point,
@@ -119,6 +146,7 @@ export const actionSchema = z.discriminatedUnion("op", [
       "enabled",
       "disabled",
       "focused",
+      "focus-within",
       "unfocused",
       "unobstructed",
       "checked",
@@ -171,9 +199,14 @@ export const actionSchema = z.discriminatedUnion("op", [
   }),
 ])
 export type Action = z.infer<typeof actionSchema>
+export function stepCost(a: Action) {
+  return a.op === "fill_form" ? a.fields.length * 2 : a.op === "overlap" ? 3 : 1
+}
 export type Target = z.infer<typeof target>
 export type Assertion = Extract<Action, { op: "checkpoint" }>
 export const descriptions: Record<Action["op"], string> = {
+  overlap:
+    "Test a late reply on one guest input. Give its ref or locator, first and second (different, public strings), and result with a separate stable locator, comparison state and expected text. Chrome holds the first read until the next reply finishes. Only same-origin GET fetch/XHR with matching query values. Default fill, or select by option value. The runner performs both changes and the assertion for this id in one call. Do not pre-fill the first value.",
   look: "Inspect visible text, headings, focus and numbered controls. Use offset to read more controls.",
   click: "Click one control by ref, exact role and name, label or CSS selector. nth is zero-based.",
   click_text:

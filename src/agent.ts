@@ -125,7 +125,7 @@ const executionInstructions =
     "For masked form fields type sequentially and press Tab to trigger validation before checking the next control.",
     "If the browser leaves the allowed page, only qa_reset to the original entry can recover. Never restart a submission. Do not retry a blocked request.",
     "You can also use exact role+name, label or CSS selector.",
-    "Use qa_checkpoint for EACH planned id with the corresponding state, target and appropriate comparison text.",
+    "Use qa_checkpoint for each ordinary planned id with the corresponding state, target and appropriate comparison text. Instrumented checks record their own id.",
     "Record each qa_checkpoint immediately while its target screen or state is visible, including in scripts and batches. Never defer earlier checks to the final page.",
     "Handle conditional steps only when triggered. If the application proceeds without an optional challenge, note the skip and verify the outcome. Missing a required challenge test or a shown prompt is a gap.",
     "Never match or type a literal [fixture key] redaction marker. Use from with a fixture key for private values, or the wording in the requirement for public text.",
@@ -137,6 +137,7 @@ const executionInstructions =
     "For live content without an exact requested value, use state clock-time on one row for a displayed time (H:MM or HH:MM) or has-text on a field for non-blank text. Do not hard-code today's live values. Neither state takes text.",
     "For relative or restored prices, do not assert literals copied from the page. Capture each baseline via state price on its visible amount and currency, then use lower-price, higher-price or same-price with against set to the baseline id. Prefer the control marked price:true after the matching product heading. Reinspect refs when currency changes. Do not select by the amount itself. For example qa.checkpoint(id='sale',ref=8,state='lower-price',against='regular'). Check currency via currency='EUR' when required. Never compare across currencies.",
     "For selected filters, tabs, toggles and current links use active or inactive on a control exposing pressed, ariaSelected or current. For lists count listitem or row targets to verify how many results are shown.",
+    "After real Tab or Shift+Tab navigation, use state focus-within on a dialog or region to check focus containment. Use focused to check a particular control. Never move focus to the expected result as proof.",
     "Verify the requested content inside the relevant list, row or field in every state, including after reload. A whole-page text match may be a toast or an unrelated item. Before a fresh guest session, finish all checks that depend on the earlier visitor.",
     "For lists and tables, use the ref of a visible row (li or tr) showing the requested fields together. A nested button may omit the rest of the row. Prefer observed refs over invented selectors. Use strictTarget only when the requirement specifically identifies the element. If text is truncated, narrow the target and retry the same unrecorded id.",
     "A single status element can change its text; checkpoint ids and control refs serve different purposes.",
@@ -226,7 +227,11 @@ export async function executeAgent(
     const result = await askPiWithPrompt(
       "executor",
       plan.models,
-      executionInstructions + scope,
+      executionInstructions +
+        scope +
+        (agent.checkpoints.some((c) => c.condition === "reversed-responses")
+          ? " For each reversed-responses checkpoint use qa_overlap once. It operates the input twice, holds the older matching GET response, verifies delivery and measures the final UI as one action. Supply the input ref, two different public strings in first and second and a separate result object such as {role:'status',state:'contains',text:'final value'}. A stable CSS selector or role works even when the result is initially empty. Use a single public input, with no secrets. A missing or cancelled reply does not demonstrate reversed delivery. Never substitute two ordinary fills."
+          : ""),
       {
         ...request,
         ...snapshot(),

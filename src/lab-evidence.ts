@@ -67,7 +67,11 @@ function capture(r: Run, profile: Profile) {
   const { clean, brief } = cleaners(r, profile)
   const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s)
   const reportable = r.rows.filter(
-    (row) => row.source !== "completion" && row.id !== "agent-outcome" && row.check !== "system",
+    (row) =>
+      row.source !== "completion" &&
+      row.id !== "agent-outcome" &&
+      row.check !== "system" &&
+      row.check !== "reviewer",
   )
   // Keep the entire request and every planned criterion. If the remaining
   // packet is large, favor direct measurements over incidental diagnostics.
@@ -81,6 +85,7 @@ function capture(r: Run, profile: Profile) {
     cancelled: r.verdict === "cancelled",
     planned: plannedCriteria(r.plan).map(({ checkpoint: c, check, widths }) => ({
       criterion: brief(c.title),
+      condition: c.condition,
       expected: brief(c.expected),
       requirement: c.requirement && brief(c.requirement),
       refs: widths.map((width) => observationRef({ check, id: c.id, width })),
@@ -107,6 +112,7 @@ function capture(r: Run, profile: Profile) {
       expected: clip(brief(row.expected), 600),
       observed: clip((row.source === "browser" ? brief : clean)(row.actual), 850),
       measurement: row.status,
+      delivery: row.order,
       kind: row.source,
       incidental: row.quality,
       width: row.width,
@@ -141,7 +147,7 @@ export function evidenceSnapshot(r: Run, profile: Profile) {
     r.plan.coverageGaps,
     r.coverage,
     r.verdict === "cancelled",
-    r.rows.map(({ check, id, width, title, expected, actual, status, proof, source, quality }) => ({
+    r.rows.map(({ check, id, width, title, expected, actual, status, proof, source, quality, order }) => ({
       check,
       id,
       width,
@@ -150,6 +156,7 @@ export function evidenceSnapshot(r: Run, profile: Profile) {
       actual,
       status,
       proof,
+      order,
       source,
       quality,
     })),
@@ -182,7 +189,12 @@ export function groundedOpinion(packet: EvidencePacket) {
       (!answer.evidence.length ||
         !answer.evidence.some((id) => {
           const fact = refs.get(id)
-          return fact && fact.measurement !== "inconclusive" && !fact.source?.blockedBy
+          return (
+            fact &&
+            fact.kind !== "observation" &&
+            fact.measurement !== "inconclusive" &&
+            !fact.source?.blockedBy
+          )
         }))
     )
       issue("Cite measured evidence for a definite conclusion.")

@@ -31,9 +31,22 @@ export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
   )
   for (const { width, checkpoint } of followUps(r))
     expected.push("agent/" + checkpoint.id + " @ " + width + "px")
+  const conditioned = new Set(
+    (r.plan.agent?.checkpoints ?? r.plan.request?.recording?.checkpoints ?? [])
+      .filter((c) => c.condition === "reversed-responses")
+      .map((c) => c.id),
+  )
   const observed = new Set(
     r.rows
       .filter((row) => row.status !== "inconclusive")
+      .filter((row) => {
+        if (row.check === "sources") return !!row.proof?.snapshot && !row.proof.blockedBy
+        if (!conditioned.has(row.id) || !["agent", "recording"].includes(row.check)) return true
+        return (
+          row.order?.outcome === "reordered" &&
+          [row.order.firstStatus, row.order.secondStatus].every((s) => s !== undefined && s >= 200 && s < 300)
+        )
+      })
       .map((row) => coverageRef(row.check, row.id, row.width)),
   )
   const missing = expected.filter((key) => !observed.has(key))

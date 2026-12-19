@@ -75,6 +75,7 @@ const planningInstructions = [
   "For relative or restored prices, plan a baseline checkpoint with the amount and its currency together, then a later price comparison against that checkpoint. Use one checkpoint per price. Do not prescribe an exchange rate.",
   "Keep process requests like scripting, reporting or rechecking in steps, never checkpoints.",
   "Plan how the executor can explore unknown controls, batch repeatable steps, and recover when blocked.",
+  "When a requirement explicitly asks for an older response to arrive after a newer one, use condition reversed-responses on the final UI checkpoint if capabilities.reversedResponses is true. The runner changes one input twice, holds the first matching guest GET reply, then verifies the final result. Do not prescribe sleeps as proof of order. An ordinary search or filter does not request this condition.",
   "Do not prescribe invented selectors or assume site behavior.",
   "The executor can run browser scripts, actions, keyboard, layout, health, hit-test and axe audits. Use a true browser reload when testing refresh. Do not prescribe returning to the entry page as a substitute. An ordinary after-reload state does not imply continuous monitoring. When explicitly asked about text flashing during loading, the executor can use watch_reload to sample visible text through a reload.",
   "Use gaps only for explicitly required behavior known to be impossible, never for out-of-scope steps or assumed limits.",
@@ -657,6 +658,7 @@ export async function plan(
       stepLimit: req.maxSteps ?? MAX_STEPS,
       capabilities: {
         browser: !env.localOnly,
+        reversedResponses: !res.fixtureApp && !env.localOnly && !req.account && !submitting,
         evidenceSources: env.sources?.map((s) => ({
           ...s,
           title: cleanPage(s.title),
@@ -700,6 +702,8 @@ export async function plan(
           for (const [index, c] of draft.checkpoints.entries()) {
             const issue = (message: string) =>
               ctx.addIssue({ code: "custom", path: ["checkpoints", index, "read"], message })
+            if (c.condition && (c.read || !request.capabilities.reversedResponses))
+              issue("Only guest browser tests can reverse responses.")
             if (!c.read) {
               if (env.localOnly) issue("This target has no browser. Choose a named evidence source.")
               continue
@@ -783,6 +787,23 @@ export async function plan(
       required: req.assertions.map((_, i) => "assert-" + (i + 1)),
     })
   const hasBrowser = checks.length > 0
+  const conditioned = (agent?.checkpoints ?? req.recording?.checkpoints ?? []).filter((c) => c.condition)
+  const overlaps = req.recording?.actions.filter((a) => a.op === "overlap") ?? []
+  if (conditioned.length || overlaps.length) {
+    if (
+      env.builtin ||
+      env.localOnly ||
+      req.account ||
+      submitting ||
+      agent?.checkpoints.some((c) => c.condition && c.read)
+    )
+      throw new InputError("Delayed replies require a guest browser test without submission.")
+    if (req.recording && conditioned.some((c) => !overlaps.find((a) => a.id === c.id)))
+      throw new InputError("The recording needs an overlap action for each controlled response check.")
+    warnings.push(
+      "Chrome will hold back an earlier reply to test how the page handles out-of-order results. Only matching guest GETs can establish this condition.",
+    )
+  }
   if (env.localOnly && hasBrowser)
     throw new InputError(
       "This target has only local sources. Choose a source check or describe a requirement for an agent.",

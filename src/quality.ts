@@ -1,6 +1,7 @@
 import type { Action } from "./actions.ts"
 import { httpSummary, type Traffic } from "./browser.ts"
 import { hits, probe, type Kit } from "./checks.ts"
+import { tabIssue } from "./focus.ts"
 import { regions, type Box } from "./regions.ts"
 import type { BrowserTiming } from "./metrics.ts"
 import type { Finding } from "./model.ts"
@@ -105,6 +106,7 @@ export class QualityMonitor {
       ![
         "click",
         "click_text",
+        "overlap",
         "select",
         "wait",
         "back",
@@ -123,6 +125,14 @@ export class QualityMonitor {
     const issues: Issue[] = []
     const before = page.url()
     try {
+      if (
+        action?.op === "press" &&
+        (action.key === "Tab" || action.key === "Shift+Tab") &&
+        !(this.seen.has("modal-focus") && this.seen.has("covered-focus"))
+      ) {
+        const issue = await tabIssue(page, action.key)
+        if (issue && !this.seen.has(issue.id)) issues.push(issue)
+      }
       if (!this.seen.has("layout")) {
         const layout = await probe(page, "layout", this.traffic)
         if (layout.status === "review")
@@ -203,7 +213,7 @@ export class QualityMonitor {
         ...issue,
         ...at,
         regions: image && boxes ? regions(boxes, page.viewportSize()) : undefined,
-        actual: issue.actual + where,
+        actual: issue.actual + (issue.id === "modal-focus" || issue.id === "covered-focus" ? "" : where),
         source: "audit",
         status: "review",
       })
