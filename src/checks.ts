@@ -40,7 +40,7 @@ export async function hits(locator: Locator) {
       intercepted = 0
     const issues: string[] = []
     const boxes: Box[] = []
-    const overlaps: Box[] = []
+    const overlaps: { target: Box; covering: Box; intercepted: number; samples: number; side: string }[] = []
     for (const [i, el] of visible.slice(0, 200).entries()) {
       const r = el.getBoundingClientRect()
       let left = Math.max(0, r.left),
@@ -62,7 +62,8 @@ export async function hits(locator: Locator) {
       if (right - left < 8 || bottom - top < 8) continue
       count++
       const before = intercepted
-      let conflicts = 0
+      const startSamples = samples
+      const conflicts = new Map<Element, number[]>()
       for (const dx of [0.12, 0.5, 0.88])
         for (const dy of [0.15, 0.5, 0.85]) {
           const x = left + (right - left) * dx,
@@ -84,8 +85,11 @@ export async function hits(locator: Locator) {
               !el.contains(other) &&
               !el.closest("label")?.contains(other) &&
               !other.closest("label")?.contains(el)
-            )
-              conflicts++
+            ) {
+              const points = conflicts.get(other) ?? []
+              points.push(dx)
+              conflicts.set(other, points)
+            }
             if (issues.length < 3)
               issues.push(
                 `${el.localName} ${i + 1} → ${hit?.localName || "none"} at (${Math.round(x)}, ${Math.round(y)})`,
@@ -95,7 +99,18 @@ export async function hits(locator: Locator) {
       if (before !== intercepted) {
         const box = { x: left, y: top, width: right - left, height: bottom - top }
         boxes.push(box)
-        if (conflicts >= 2) overlaps.push(box)
+        const pair = [...conflicts].sort((a, b) => b[1].length - a[1].length)[0]
+        if (pair && pair[1].length >= 2) {
+          const [other, points] = pair
+          const { x, y, width, height } = other.getBoundingClientRect()
+          overlaps.push({
+            target: box,
+            covering: { x, y, width, height },
+            intercepted: points.length,
+            samples: samples - startSamples,
+            side: points.every((p) => p > 0.5) ? "right" : points.every((p) => p < 0.5) ? "left" : "",
+          })
+        }
       }
     }
     return { count, samples, intercepted, issues, boxes, overlaps, truncated: visible.length > 200 }
@@ -204,7 +219,7 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
   if (id === "hit-test") {
     const h = await hits(page.locator("button,a[href],input,select,textarea,[role=button],[role=combobox]"))
     return {
-      boxes: h.boxes,
+      boxes: [...h.boxes, ...h.overlaps.map((o) => o.covering)],
       status: h.count === 0 ? "inconclusive" : h.intercepted || h.truncated ? "review" : "pass",
       expected: "Visible controls receive pointer input at sampled points.",
       actual: h.count

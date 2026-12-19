@@ -132,3 +132,23 @@ test("a recording checks an intermediate screen independently of the requested o
   assert.equal(journeyOverview(clean)?.headline, "No quality issues flagged")
   assert.deepEqual(handoff(clean).quality?.refs, [])
 })
+
+test("a stable intercepted click area points at both controls on the same screenshot", async () => {
+  const result = await start(
+    await plan({
+      target: "sample",
+      goal: "Inspect the title field",
+      widths: [390],
+      usePi: false,
+      recording: {
+        actions: [{ op: "checkpoint", selector: "#title", id: "draft", state: "visible" }],
+        checkpoints: [{ id: "draft", title: "Draft title", expected: "The title field is visible." }],
+      },
+    }),
+  ).done
+  const finding = result.rows.find((r) => r.check === "quality" && r.id === "overlap")
+  assert(finding?.evidence)
+  assert.equal(finding.regions?.length, 2)
+  assert.match(finding.actual, /intercepted \d+ of \d+ pointer samples/)
+  assert.equal(result.verdict, "review")
+})

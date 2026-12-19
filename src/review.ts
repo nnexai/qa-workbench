@@ -37,3 +37,35 @@ export function canChallenge(c: Challenge, added: Aim[], findings: Finding[]) {
     )
   )
 }
+
+// Keep a repeated observation on the same element out of the ticket list.
+// Matching position alone is weak evidence. Different issues on the same
+// control and similar issues on distinct controls must remain independent.
+type Reported = Pick<Finding, "title" | "actual" | "regions">
+function words(s: string) {
+  return new Set((s.toLowerCase().match(/[\p{Letter}\p{Number}]+/gu) ?? []).filter((w) => w.length >= 3))
+}
+function overlap(a: string, b: string) {
+  const x = words(a),
+    y = words(b)
+  const count = [...x].filter((w) => y.has(w)).length
+  return count >= 4 && count >= 0.65 * Math.max(x.size, y.size)
+}
+export function repeatedIssue(a: Reported, b: Reported) {
+  const first = a.regions?.[0],
+    second = b.regions?.[0]
+  if (first && second) {
+    if (
+      Math.abs(first.x - second.x) > 0.005 ||
+      Math.abs(first.y - second.y) > 0.005 ||
+      Math.abs(first.width - second.width) > 0.005 ||
+      Math.abs(first.height - second.height) > 0.005
+    )
+      return false
+    return (
+      (a.title === b.title && a.actual === b.actual) ||
+      (overlap(a.title, b.title) && overlap(a.actual, b.actual))
+    )
+  }
+  return a.title === b.title && a.actual === b.actual
+}

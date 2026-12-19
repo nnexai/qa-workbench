@@ -71,7 +71,9 @@ On agent runs and recorded replays the browser samples the entry page and interm
 
 Sampling adds no model calls or navigation. The runner keeps the first signal per category and width with the relevant steps and a screenshot when available. It discards the accessibility tree. These signals need review. A deliberately rejected request or a temporarily unnamed control can be expected. Use an explicit accessibility audit for broader coverage.
 
-The executor can record a separate observation while a problem is visible. The reviewer can flag an unexpected issue, such as a language change, by citing a measured checkpoint. A quality finding raises an otherwise successful run to **Review**. It cannot satisfy a missing requirement or erase a failure. The **Checks** tab shows both results. A check counts as passed there only when it passes at every planned width.
+A visibility check can include the field’s nearby caption. This helps the reviewer identify the control. Accessible names are measured separately. Stable overlap findings mark both controls in the screenshot, including the control intercepting the click.
+
+The executor can record a separate observation while a problem is visible. The reviewer can flag an unexpected issue, such as a language change, by citing a measured checkpoint. The runner checks for repeated reviewer observations on the same element. A quality finding raises an otherwise successful run to **Review**. It cannot satisfy a missing requirement or erase a failure. The **Checks** tab shows both results. A check counts as passed there only when it passes at every planned width.
 
 Open **What was checked?** to see how the requested behavior was tested and the local browser timings. The runner loads the installed web-vitals library into an isolated browser context. It records only peak numeric readings across the top-level documents in each journey. Largest Contentful Paint is in milliseconds. Cumulative Layout Shift is a unitless score. Slowest response is the longest observed interaction from Event Timing in milliseconds. Short journeys can miss an event or end before a metric is final.
 

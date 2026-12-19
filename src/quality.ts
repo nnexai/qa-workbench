@@ -102,7 +102,18 @@ export class QualityMonitor {
     if (
       action &&
       !point &&
-      !["click", "click_text", "select", "wait", "back", "reset", "reload", "press"].includes(action.op)
+      ![
+        "click",
+        "click_text",
+        "select",
+        "wait",
+        "back",
+        "reset",
+        "reload",
+        "press",
+        "scroll",
+        "drag",
+      ].includes(action.op)
     )
       return
     if (!this.inScope()) return
@@ -140,26 +151,26 @@ export class QualityMonitor {
           // Re-sample after a short transition so a passing animation alone
           // does not generate a finding.
           await page.waitForTimeout(80)
+          const near = (a: Box, b: Box) =>
+            Math.abs(a.x - b.x) < 2 &&
+            Math.abs(a.y - b.y) < 2 &&
+            Math.abs(a.width - b.width) < 2 &&
+            Math.abs(a.height - b.height) < 2
           const still = (await hits(controls)).overlaps.filter((b) =>
-            conflicts.some(
-              (a) =>
-                Math.abs(a.x - b.x) < 2 &&
-                Math.abs(a.y - b.y) < 2 &&
-                Math.abs(a.width - b.width) < 2 &&
-                Math.abs(a.height - b.height) < 2,
-            ),
+            conflicts.some((a) => near(a.target, b.target) && near(a.covering, b.covering)),
           )
-          if (still.length)
+          const pair = still[0]
+          if (pair)
             issues.push({
               id: "overlap",
               title: "Overlapping controls",
               expected: "Each visible control receives clicks within its own bounds.",
               actual:
                 still.length === 1
-                  ? "A second control covered multiple points inside another control’s click area."
+                  ? `A second control intercepted ${pair.intercepted} of ${pair.samples} pointer samples${pair.side ? " along the " + pair.side + " edge" : ""} of the first control.`
                   : `Other controls intercepted multiple sample points on ${still.length} controls.`,
               advice: "Try the edges of the affected controls at this width and check which action fires.",
-              boxes: still,
+              boxes: still.flatMap((o) => [o.target, o.covering]),
             })
         }
       }

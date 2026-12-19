@@ -497,5 +497,41 @@ test("rounded corners do not count as overlays, but an independent button still 
     )
   const blocked = await probe(page, "hit-test", traffic)
   assert.equal(blocked.status, "review")
-  assert.equal(blocked.boxes?.length, 1)
+  assert.equal(blocked.boxes?.length, 2)
+  assert.deepEqual(blocked.boxes?.[1], { x: 25, y: 15, width: 50, height: 40 })
+})
+
+test("a visible caption identifies an unnamed field without asserting accessibility or copying secrets", async (t) => {
+  const b = await launch()
+  t.after(() => b.close())
+  const page = await b.newPage()
+  await page.setContent(`<style>select {display:block}</style>
+    <div>Page length</div><select id="size"><option>Short</option></select>
+    <div class="sensitive">Private label</div><select id="private"><option>Secret</option></select>
+    <div>Missing from view</div><select style="margin-top:76px" id="distant"><option>Enabled</option></select>
+    <div hidden>Hidden label</div><select id="hidden"><option>Data</option></select>
+    <div>Access key</div><input id="pass" type="password">
+    <div>Draft value</div><textarea class="sensitive" id="masked"></textarea>`)
+  const clean = (s: string) => s
+  const res = resolve("sample")
+  res.profile.masks = [".sensitive"]
+  const view = new Observation(page, res, clean)
+  const visible = (id: string) =>
+    measure({ op: "checkpoint", id, selector: "#" + id, state: "visible" }, view, {}, clean, new Prices())
+  const label = await visible("size")
+  assert.equal(label.status, "pass")
+  assert.match(label.actual, /nearby text "Page length"/)
+  const accessible = await measure(
+    { op: "checkpoint", id: "name", selector: "#size", state: "accessible-name", text: "Page length" },
+    view,
+    {},
+    clean,
+    new Prices(),
+  )
+  assert.equal(accessible.status, "fail")
+  for (const id of ["private", "distant", "hidden", "pass", "masked"]) {
+    const row = await visible(id)
+    assert.equal(row.status, "pass")
+    assert.doesNotMatch(row.actual, /nearby text|Secret|Private|value|Hidden label|Access key/)
+  }
 })

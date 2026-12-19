@@ -117,9 +117,15 @@ export async function measure(
       !(await o.locate(s, false).count())
     )
       return { status: "inconclusive", actual: label + " · Selector absent. Verify it was present first." }
+    const caption = count === 1 ? await o.visibleCaption(el) : undefined
     return result(
       count > 0 === (state === "visible"),
-      count ? count + " visible match" + (count === 1 ? "" : "es") : "not visible",
+      count
+        ? count +
+            " visible match" +
+            (count === 1 ? "" : "es") +
+            (caption ? " · nearby text " + JSON.stringify(caption) : "")
+        : "not visible",
     )
   }
   if (count !== 1)

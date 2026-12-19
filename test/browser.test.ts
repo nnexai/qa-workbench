@@ -37,7 +37,7 @@ test("offline editor distinguishes broken and corrected behavior at both widths"
       collisions.map((r) => r.width),
       target === "sample" ? [320] : [],
     )
-    if (target === "sample") assert.equal(collisions[0]?.regions?.length, 1)
+    if (target === "sample") assert.equal(collisions[0]?.regions?.length, 2)
     assert(r.rows.filter((row) => row.status === "fail").every((row) => row.regions?.length === 1))
     assert.equal(getRun(task.id).verdict, r.verdict)
     assert(r.rows.some((row) => row.evidence))

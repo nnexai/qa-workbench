@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { dataContext } from "./test-data.ts"
-import { canChallenge, challengeSchema, reviewRequests, type Challenge } from "./review.ts"
+import { canChallenge, challengeSchema, reviewRequests, repeatedIssue, type Challenge } from "./review.ts"
 import {
   aimSchema,
   checkpointId,
@@ -58,7 +58,9 @@ const reviewInstructions =
     "If the executor stopped for missing information, check the environment instructions and available test data before accepting that blocker. Request a follow-up when explicitly approved fictional data can unblock the original task.",
     "An optional step (e.g. a challenge only if prompted) is not a gap when evidence shows the app skipped it and reached the requested outcome. Require it if explicitly under test or if the prompt appeared.",
     "Treat failed checks as evidence, not as gaps.",
-    "Compare each expected outcome with the measured actual, the actions in actions.json and any script evidence.",
+    "Compare expected outcomes with the supplied checks and recentActions. These are fresh browser measurements, including on replays. Most reviews can finish directly. Open only files needed to answer a specific question that the supplied evidence leaves open.",
+    "Nearby text recorded with a visible field can identify it for a sighted user. It does not prove an accessible name. Separate identification, behavior and accessibility. Do not prescribe different terminology, option sets, units or formats unless the requirement calls for them or the evidence shows a real user error.",
+    "A stronger measurement may clarify the requested outcome. It must not add assumptions about the data, layout or content. Do not substitute a preferred solution for the user's expected outcome.",
     comparisonPolicy,
     "After a submission, never ask to revisit the form or use history. Only ask for checks still available without another submission.",
     "Check every criterion against its quoted requirement.",
@@ -112,6 +114,7 @@ const executionInstructions =
     "A single status element can change its text; checkpoint ids and control refs serve different purposes.",
     "For visible wording, prefer the observed ref or a contains comparison. Never guess which HTML tag contains text.",
     "Prefer refs to role/name for status text.",
+    "Challenge any follow-up that invents extra requirements. Do not adopt a reviewer's choice of examples or a preference about wording as a new acceptance criterion. Before adding an observation check for duplicate reports and concrete impact.",
     "While testing, notice other problems such as a misleading message, a broken control or lost input. Record specific observed problems via qa_observe with a separate id, title, expected behavior and impact. Name the affected action, decision or access need. Supply the affected control’s ref when reporting a specific element. Keep low-impact polish, harmless terminology differences and preferences in your private notes. Avoid speculative claims or extra detours.",
     "Workbench automatically samples page overflow, unnamed controls, overlapping controls, layout shifts, interaction delays and browser errors. Check qualityAlreadyReported before using qa_observe or adding extra audits. Mention useful context like the affected field in the summary instead of reporting the same issue twice.",
     "Finish once planned checks are covered.",
@@ -226,7 +229,7 @@ export async function executeAgent(
     messages.push(message)
     return result.gaps.map(clean)
   }
-  const reviewedIssues = new Set<string>()
+  const reviewedIssues = new Map<string, Pick<Row, "id" | "title" | "actual" | "regions">>()
   async function review(final: boolean) {
     const summary = final
       ? "Verifying the follow-up evidence."
@@ -241,6 +244,9 @@ export async function executeAgent(
           : undefined,
       checks: session.evidence,
       qualityAlreadyReported: session.state.qualityAlreadyReported,
+      observationsAlreadyReported: session.findings
+        .filter((f) => f.source === "observation")
+        .map(({ id, title, actual }) => ({ id, title, actual })),
       execution: messages,
       missing: session.missing,
       gaps,
@@ -264,13 +270,22 @@ export async function executeAgent(
     const quality = result.quality.flatMap((item) => {
       const row = session.findings.find((f) => f.id === item.checkpoint)
       if (!row || row.source === "observation" || reviewedIssues.has(row.id)) return []
-      reviewedIssues.add(row.id)
       const issue = {
         checkpoint: row.id,
         title: clean(item.title).slice(0, 240),
         expected: clean(item.expected).slice(0, 600),
         actual: clean(item.actual).slice(0, 900),
       }
+      const candidate = { id: row.id, ...issue, regions: item.sameElement ? row.regions : undefined }
+      const existing = [
+        ...session.findings.filter((f) => f.source === "observation"),
+        ...reviewedIssues.values(),
+      ].find((f) => repeatedIssue(f, candidate))
+      if (existing) {
+        log("reviewer", "Already reported · " + existing.title, "review_skipped")
+        return []
+      }
+      reviewedIssues.set(row.id, candidate)
       kit.issue?.(
         {
           id: row.id,

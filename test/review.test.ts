@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { canChallenge, reviewRequests, type Challenge } from "../src/review.ts"
+import { canChallenge, repeatedIssue, reviewRequests, type Challenge } from "../src/review.ts"
 import type { Aim, Finding } from "../src/model.ts"
 
 test("review proposals cannot erase a measured failure or widen a requirement by themselves", () => {
@@ -41,4 +41,24 @@ test("review proposals cannot erase a measured failure or widen a requirement by
   assert(!canChallenge(c, [extra], [{ ...failed, source: "observation" }]))
   assert(!canChallenge(c, [extra], [{ ...failed, status: "inconclusive" }]))
   assert(!canChallenge(c, [extra], [failed, { ...failed, id: "again" }]))
+})
+
+test("repeated quality advice on the same control is kept once", () => {
+  const regions = [{ x: 0.1, y: 0.5, width: 0.55, height: 0.04 }]
+  const a = {
+    title: "Delivery windows lack start and end times",
+    actual: "Only morning and afternoon appear in the dropdown with no start and end times shown.",
+    regions,
+  }
+  const b = {
+    title: "Delivery windows have no start and end times",
+    actual: "The dropdown shows only morning and afternoon with no start or end times.",
+    regions,
+  }
+  assert(repeatedIssue(a, b))
+  assert(!repeatedIssue(a, { ...b, regions: [{ ...regions[0]!, x: 0.3 }] }))
+  assert(!repeatedIssue(a, { ...b, actual: "Tab does not reach either available option." }))
+  assert(!repeatedIssue(a, { ...b, title: "The selected delivery window is lost on reload" }))
+  assert(!repeatedIssue(a, { ...b, regions: undefined }))
+  assert(repeatedIssue({ ...a, regions: undefined }, { ...a, regions: undefined }))
 })

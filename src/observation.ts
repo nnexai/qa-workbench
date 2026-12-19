@@ -339,6 +339,58 @@ export class Observation {
     return { ...field, item: field.item && this.clean(field.item) }
   }
   // Only for comparisons inside the browser host. Never expose the raw text to tools or scripts.
+  // Context for a sighted user is distinct from an accessible name. A
+  // nearby caption can identify a control without making it accessible.
+  async visibleCaption(el: Locator) {
+    const caption = await el
+      .evaluate(
+        (control, masks) => {
+          if (
+            !control.matches(
+              "select,textarea,input,[role=combobox],[role=listbox],[role=textbox],[role=spinbutton]",
+            ) ||
+            control.matches(
+              'input[type="password"],input[type="email"],input[type="tel"],input[autocomplete^="cc-"]',
+            )
+          )
+            return
+          const label = control.previousElementSibling
+          if (
+            !(label instanceof HTMLElement) ||
+            !label.matches("div,span,p,strong,label,legend,dt") ||
+            label.childElementCount ||
+            label.isContentEditable ||
+            label.closest("[hidden],[inert]") ||
+            !label.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+          )
+            return
+          if (masks.length && (label.closest(masks.join(",")) || control.closest(masks.join(",")))) return
+          const a = label.getBoundingClientRect(),
+            b = control.getBoundingClientRect()
+          if (
+            a.width <= 0 ||
+            a.height <= 0 ||
+            a.bottom <= 0 ||
+            a.top >= innerHeight ||
+            a.right <= 0 ||
+            a.left >= innerWidth
+          )
+            return
+          const above =
+            b.top >= a.bottom - 1 && b.top - a.bottom <= 24 && b.left < a.right && b.right > a.left
+          const beside =
+            b.left >= a.right - 1 && b.left - a.right <= 24 && a.top < b.bottom && a.bottom > b.top
+          if (!above && !beside) return
+          const text = label.innerText.replace(/\s+/g, " ").trim()
+          if (!text || text.length > 80 || /@|\d{5}/.test(text)) return
+          return text
+        },
+        this.res.profile.masks,
+        { timeout: 300 },
+      )
+      .catch(() => undefined)
+    if (caption) return this.clean(caption)
+  }
   async comparisonText(el?: Locator): Promise<{ text: string; truncated: boolean }> {
     if (!el) {
       const { text } = await this.readPage()
