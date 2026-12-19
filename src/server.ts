@@ -1,10 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { once } from "node:events"
 import { randomUUID } from "node:crypto"
-import { existsSync, lstatSync, readFileSync } from "node:fs"
+import { lstatSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { build } from "esbuild"
 import { withSummary } from "./reporter.ts"
+import { saveData } from "./setup.ts"
+import { SignIn } from "./sign-in.ts"
 import { z } from "zod"
 import { aggregate } from "./metrics.ts"
 import {
@@ -15,7 +17,7 @@ import {
   forgetTest,
   getCollection,
 } from "./collections.ts"
-import { authDir, cases, config, getRun, init, loadCase, root, runPath, saveConfig } from "./local.ts"
+import { cases, config, getRun, init, loadCase, root, runPath, saveConfig } from "./local.ts"
 import {
   InputError,
   explain,
@@ -101,45 +103,18 @@ function permissions(raw: unknown) {
   saveConfig(c)
   return { name }
 }
-function addBinding(raw: unknown) {
-  const { target, name, fixture, state, marker, journey, makeDefault } = z
-    .strictObject({
-      journey: recipeSchema.optional(),
-      target: key,
-      name: key,
-      marker: z.string().min(1).max(500).optional(),
-      fixture: z.record(key, z.string().max(4096)).optional(),
-      makeDefault: z.boolean().optional(),
-      state: z
-        .string()
-        .regex(/^[a-z0-9_-]+\.json$/)
-        .optional(),
-    })
+function addJourney(raw: unknown) {
+  const { target, name, journey } = z
+    .strictObject({ target: key, name: key, journey: recipeSchema })
     .parse(raw)
-  const c = config(),
-    p = c.environments[target]
-  if (!p) throw new InputError("Choose a local environment.")
-  if (makeDefault && !fixture) throw new InputError("Choose test data to set a default.")
-  if ([journey, fixture, state].filter(Boolean).length !== 1) throw new InputError("Choose one data type.")
-  if (journey) {
-    if (journey.module || !journey.steps)
-      throw new InputError("Use a list of steps in the web app. Register trusted modules on disk.")
-    if (name in p.recipes) throw new InputError("That journey already exists.")
-    p.recipes[name] = journey
-    environments(c)
-  } else if (fixture && Object.keys(fixture).length > 0) {
-    if (Object.hasOwn(p.fixtures, name)) throw new InputError("That fixture already exists.")
-    p.fixtures[name] = fixture
-    if (makeDefault) p.fixture = name
-  } else if (state && !fixture) {
-    if (!existsSync(join(authDir, state)))
-      throw new InputError("Save the browser state in the local accounts folder first.")
-    if (name in p.accounts) throw new InputError("That account alias already exists.")
-    if (marker && p.accountReady && p.accountReady !== marker)
-      throw new InputError("This environment already uses a different signed-in marker.")
-    if (marker) p.accountReady = marker
-    p.accounts[name] = state
-  } else throw new InputError("Provide a non-empty fixture or a browser state filename.")
+  const c = config()
+  const profile = c.environments[target]
+  if (!profile) throw new InputError("Choose a local environment.")
+  if (journey.module || !journey.steps)
+    throw new InputError("Use a list of steps in the web app. Register trusted modules on disk.")
+  if (name in profile.recipes) throw new InputError("That journey already exists.")
+  profile.recipes[name] = journey
+  environments(c)
   saveConfig(c)
   return { name }
 }
@@ -178,7 +153,7 @@ function savedTests(runs: Catalog["runs"]): Catalog["cases"] {
 }
 
 type Pending = { plan: Plan; previous?: string; saved?: string; expires: number }
-export async function serve(port: number) {
+export async function serve(port: number, signIn = new SignIn()) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new InputError("Invalid port.")
   init()
   const apiKey = randomUUID(),
@@ -548,7 +523,15 @@ export async function serve(port: number) {
       return json(res, { name: saved.name })
     }
     if (path === "/api/environments") return json(res, newEnvironment(raw))
-    if (path === "/api/bind") return json(res, addBinding(raw))
+    if (path === "/api/journeys") return json(res, addJourney(raw))
+    if (path === "/api/test-data") return json(res, saveData(raw))
+    if (path === "/api/sign-in/open") return json(res, await signIn.open(raw))
+    if (path === "/api/sign-in/save") return json(res, await signIn.save(raw))
+    if (path === "/api/sign-in/cancel") {
+      const { id } = z.strictObject({ id: z.uuidv4() }).parse(raw)
+      await signIn.cancel(id)
+      return json(res, { ok: true })
+    }
     if (path === "/api/models") {
       const c = config()
       c.models = modelsSchema.parse(raw)
@@ -569,6 +552,7 @@ export async function serve(port: number) {
       const group = batch
       server.close()
       server.closeAllConnections()
+      await signIn.close()
       await preparations.close()
       if (group) {
         group.stop()

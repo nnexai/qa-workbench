@@ -13,6 +13,8 @@ import { exportTo, handoff, markdown, schemaDocument } from "./handoff.ts"
 import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
 import { collections, getCollection, editCollection, memberships, storeTest } from "./collections.ts"
+import { listData, saveData } from "./setup.ts"
+import { selection } from "./data-selection.ts"
 import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath } from "./local.ts"
 import { explain, InputError, type Plan } from "./model.ts"
 import { address, smokeGoal } from "./request.ts"
@@ -50,6 +52,10 @@ const help = `QA Workbench
   qa login ENV ALIAS --ready SELECTOR [--replace]
                                       Save a local test sign-in
   qa list [environments|cases]       List recent runs, environments or tests
+  qa data list ENV                   Show reusable test data and field names, without values
+  qa data add ENV NAME --kind person|vehicle|item|payment|custom --file FILE
+                                      Use - for stdin. Add --label, --default or --replace as needed.
+  qa data add ENV NAME --test-visa   Add a simulation card for a compatible sandbox
   qa mark ID [--title TEXT] [--note TEXT] [--pin|--unpin]   Read or edit local run details
   qa show ID                         Read a raw result
   qa summarize ID|latest             Ask the reporter for a fresh summary without rerunning the test
@@ -73,7 +79,7 @@ const help = `QA Workbench
   --screenshots           Save local captures for a pasted URL
   --no-screenshots        Disable screenshots for this test
   --widths 390,1280       One to five viewport widths
-  --fixture NAME          Select fixture data by alias
+  --fixture NAME[,NAME]   Combine reusable test data by name
   --data FILE             One-run JSON fixture values for an agent test
   --read-paths /a,/b      Allow known read-only POSTs for this pasted URL
   --account NAME          Use the saved account state for this environment
@@ -118,6 +124,10 @@ async function cli() {
       widths: { type: "string" },
       account: { type: "string" },
       fixture: { type: "string" },
+      label: { type: "string" },
+      kind: { type: "string" },
+      default: { type: "boolean" },
+      "test-visa": { type: "boolean" },
       data: { type: "string" },
       "read-paths": { type: "string" },
       pi: { type: "boolean" },
@@ -150,6 +160,38 @@ async function cli() {
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2))
   if (v.help || !cmd || cmd === "help") return console.log(help)
   init()
+  if (cmd === "data") {
+    const [action, target, name] = args
+    if (action === "list" && target && args.length === 2 && Object.keys(v).every((k) => k === "json"))
+      return print(listData(target))
+    if (
+      action !== "add" ||
+      !target ||
+      !name ||
+      args.length !== 3 ||
+      !!v.file === !!v["test-visa"] ||
+      Object.keys(v).some(
+        (k) => !["kind", "file", "label", "default", "replace", "test-visa", "json"].includes(k),
+      )
+    )
+      throw new InputError("Use data list ENV or data add ENV NAME with --file FILE or --test-visa.")
+    if (v["test-visa"] && v.kind && v.kind !== "payment")
+      throw new InputError("The test card is a sandbox payment.")
+    const kind = v["test-visa"] ? "payment" : v.kind || "custom"
+    const values = v.file ? JSON.parse(readFileSync(v.file === "-" ? 0 : v.file, "utf8")) : {}
+    return print(
+      saveData({
+        target,
+        name,
+        values,
+        info: { kind, title: v.label || name, preset: v["test-visa"] ? "test-visa" : undefined },
+        makeDefault: v.default,
+        replace: v.replace,
+      }),
+    )
+  }
+  if (v.label || v.kind || v.default || v["test-visa"])
+    throw new InputError("Use data add to save test data.")
   if (
     v.collection !== undefined &&
     !["run", "replay", "smoke", "test", "list", "metrics", "plan"].includes(cmd)
@@ -515,7 +557,7 @@ async function cli() {
   if (v.checks) req.checks = v.checks.split(",")
   if (v.widths) req.widths = v.widths.split(",").map(Number)
   if (v.account) req.account = v.account
-  if (v.fixture) req.fixture = v.fixture
+  if (v.fixture) req.fixture = selection(v.fixture.split(",").map((s) => s.trim()))
   if ((v.agent || v.pi) && v["no-agent"]) throw new InputError("Choose one execution mode.")
   if (v.pi || v.agent) req.usePi = true
   if (v["no-agent"]) req.usePi = false

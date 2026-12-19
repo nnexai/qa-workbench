@@ -223,14 +223,14 @@ test("non-HTTP targets, credentials, unsafe filenames, invalid widths and secret
 })
 test("an account is local, scoped to a profile and disables screenshots", async () => {
   const req = { target: "preview", goal: "Check", account: "reader", checks: ["render"] }
-  await assert.rejects(plan(req), /browser state/)
+  await assert.rejects(plan(req), /saved sign-in/)
   write(join(authDir, "reader.json"), { cookies: [], origins: [] })
   const p = await plan(req)
   assert.equal(p.account, "reader")
   assert.equal(p.screenshots, false)
   assert(!JSON.stringify(p).includes("reader.json"))
-  await assert.rejects(plan({ ...req, checks: ["edit"] }), /accountReady/)
-  await assert.rejects(plan({ ...req, checks: ["submit"] }), /accountReady/)
+  await assert.rejects(plan({ ...req, checks: ["edit"] }), /verify the sign-in/)
+  await assert.rejects(plan({ ...req, checks: ["submit"] }), /verify the sign-in/)
   await assert.rejects(plan({ ...req, target: address }), /account/)
 })
 test("a submitting recipe cannot fan out, silently run or inherit approval", async () => {

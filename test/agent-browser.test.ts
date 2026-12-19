@@ -79,9 +79,11 @@ test("wording evidence quotes public names and protects private controls, labels
   const b = await launch()
   t.after(() => b.close())
   const page = await b.newPage()
+  const res = resolve("sample")
+  await page.goto(entry(res))
   await page.setContent(
     '<button id="submit" aria-label="Send">→</button>' +
-      '<button id="private" class="mask">SilentCanary</button>' +
+      '<button id="private" class="mask" aria-label="MaskedCanary">SilentCanary</button>' +
       '<span class="mask" id="label" hidden>SecretCanary</span><button aria-labelledby="label" id="linked">→</button>' +
       '<input id="pass" type="password" aria-label="PasswordCanary">' +
       '<button id="fixture">FixtureCanary</button><button id="email">alex@example.invalid</button>' +
@@ -89,9 +91,9 @@ test("wording evidence quotes public names and protects private controls, labels
   )
   const fixture = { data: "FixtureCanary" }
   const clean = scrubber(fixture)
-  const res = resolve("sample")
   res.profile.masks = [".mask"]
   const view = new Observation(page, res, clean)
+  assert.doesNotMatch(JSON.stringify(await view.snapshot()), /MaskedCanary|SecretCanary|SilentCanary/)
   const check = (id: string, args: Partial<Assertion> = {}, example?: string) =>
     measure(
       { op: "checkpoint", id, selector: "#" + id, state: "accessible-name", ...args },

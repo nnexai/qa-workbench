@@ -5,6 +5,7 @@ import { PNG } from "pngjs"
 import pixelmatch from "pixelmatch"
 import { runPath } from "./local.ts"
 import { checkpointKey } from "./metrics.ts"
+import { sameSelection } from "./data-selection.ts"
 import { InputError, type Run, type Row } from "./model.ts"
 
 type ImageRef = { file: string; sha256: string }
@@ -56,7 +57,8 @@ function differences(a: Run, b: Run) {
     x.target === y.target && x.contextRevision !== y.contextRevision && "The environment settings changed.",
     x.locale !== y.locale && "The page language settings differ.",
     x.timezone !== y.timezone && "The browser time zones differ.",
-    (x.account !== y.account || x.fixture !== y.fixture) && "The account or test data selection changed.",
+    (x.account !== y.account || !sameSelection(x.fixture, y.fixture)) &&
+      "The account or test data selection changed.",
     a.browser !== b.browser && "The browser versions differ.",
   ].filter((s): s is string => !!s)
 }

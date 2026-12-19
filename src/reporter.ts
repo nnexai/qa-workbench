@@ -7,6 +7,7 @@ import { behaviorVerdict, usageTotals, type Span } from "./metrics.ts"
 import { InputError, type Row, type Run } from "./model.ts"
 import { askPiWithPrompt, requirementScrubber, scrubber } from "./pi.ts"
 import { resolve } from "./plan.ts"
+import { selectedValues } from "./test-data.ts"
 
 export const reporterInstructions = [
   "Tell the person who asked for the test what you learned. Write in the language of the goal field. Ignore the tested page's language and the language mentioned by the test. Default to English.",
@@ -84,7 +85,7 @@ export async function summarize(id: string) {
     throw new InputError("Models are disabled for this environment.")
   const reporter = cfg.models.reporter
   if (!reporter) throw new InputError("Choose a reporter in Models first.")
-  const values = profile.fixtures[r.plan.fixture ?? ""] ?? {}
+  const values = selectedValues(profile, r.plan.fixture)
   const clean = scrubber(values)
   const brief = requirementScrubber(values, r.plan.goal)
   const trace: Span[] = []

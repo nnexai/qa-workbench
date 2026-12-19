@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { findingDraft } from "../src/draft.ts"
+import { selectedNames, selectedTitle } from "../src/data-selection.ts"
 import type { changeSummary } from "../src/insights.ts"
 import type { Catalog, Listing, Outcome, Plan, Row, Run, RunMode } from "../src/model.ts"
 import {
@@ -37,8 +38,10 @@ const modes: Record<RunMode, string> = {
   retest: "Recheck",
 }
 
-export function PlanInfo({ p }: { p: Plan }) {
+export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][number] }) {
   const total = p.checks.reduce((n, c) => n + c.required.length * p.widths.length, 0)
+  const data = selectedNames(p.fixture).map((id) => (env ? selectedTitle(env, id) : id))
+  if (p.inputKeys?.length) data.push("One-run data")
   return (
     <section class="planinfo">
       <div class="summary-pairs">
@@ -53,11 +56,11 @@ export function PlanInfo({ p }: { p: Plan }) {
         </div>
         <div>
           <small>Account</small>
-          <strong>{p.account || "Guest"}</strong>
+          <strong>{p.account ? env?.accountNames?.[p.account] || p.account : "Guest"}</strong>
         </div>
         <div>
           <small>Test data</small>
-          <strong>{p.inputKeys?.length ? "One-run data" : p.fixture || "None"}</strong>
+          <strong>{data.join(", ") || "None"}</strong>
         </div>
         <div>
           <small>Language / time</small>
@@ -1123,7 +1126,7 @@ function Detail({
         <AgentWork run={r} />
       ) : tab === "Plan" ? (
         <div class="tab-body">
-          <PlanInfo p={r.plan} />
+          <PlanInfo p={r.plan} env={data.environments.find((e) => e.name === r.plan.target)} />
         </div>
       ) : (
         <ol class="timeline">

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { chromium, type Browser, type Page } from "playwright-core"
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
 import { authDir, root } from "./local.ts"
 import { InputError, type Check, type Plan } from "./model.ts"
 import type { BrowserTiming } from "./metrics.ts"
@@ -110,7 +110,9 @@ export function blockedLocation(url: string, start: string) {
 }
 export async function openPage(
   browser: Browser,
-  plan: Pick<Plan, "account" | "locale" | "timezone">,
+  plan: Pick<Plan, "account" | "locale" | "timezone"> & {
+    verifying?: Awaited<ReturnType<BrowserContext["storageState"]>>
+  },
   r: Resolved,
   check: Check,
   width: number,
@@ -127,7 +129,7 @@ export async function openPage(
     reducedMotion: "reduce",
     serviceWorkers: "block",
     acceptDownloads: false,
-    storageState: plan.account ? join(authDir, profile.accounts[plan.account]!) : undefined,
+    storageState: plan.account ? join(authDir, profile.accounts[plan.account]!) : plan.verifying,
   })
   function deny(method: string, url: string) {
     traffic.denied++
@@ -238,9 +240,13 @@ export async function openPage(
         null,
         { timeout: 6000 },
       )
-    if (plan.account && profile.accountReady) {
+    const signedInText = plan.account && profile.accountInfo?.[plan.account]?.text
+    if (plan.account && (signedInText || profile.accountReady)) {
       try {
-        await page.locator(profile.accountReady).first().waitFor({ state: "visible" })
+        const marker = signedInText
+          ? page.getByText(signedInText, { exact: true })
+          : page.locator(profile.accountReady!)
+        await marker.filter({ visible: true }).first().waitFor({ state: "visible" })
       } catch {
         throw new InputError("The signed-in state was not verified. Refresh the selected account.")
       }

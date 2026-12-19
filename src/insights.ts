@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { getRun, runPath } from "./local.ts"
 import { MAX_STEPS, recordingSchema, type Listing, type Plan, type Run } from "./model.ts"
 import { clockTime } from "./actions.ts"
+import { sameSelection } from "./data-selection.ts"
 import { behaviorVerdict, measures, compare } from "./metrics.ts"
 
 function sameScope(next: Plan, prior: Plan) {
@@ -14,7 +15,7 @@ function sameScope(next: Plan, prior: Plan) {
     next.target === prior.target &&
     next.goal === prior.goal &&
     next.account === prior.account &&
-    next.fixture === prior.fixture &&
+    sameSelection(next.fixture, prior.fixture) &&
     next.widths.join() === prior.widths.join() &&
     next.effect === prior.effect &&
     JSON.stringify(next.request.readPaths) === JSON.stringify(prior.request.readPaths)

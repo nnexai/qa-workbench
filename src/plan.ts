@@ -1,5 +1,6 @@
 import { z } from "zod"
-import { dataContext } from "./test-data.ts"
+import { dataContext, dataFields, selectedValues } from "./test-data.ts"
+import { selectedNames } from "./data-selection.ts"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -262,10 +263,12 @@ export function resolve(target: string, cfg = config()): Resolved {
     locale: profile.locale,
     timezone: profile.timezone,
     fixtures: Object.keys(profile.fixtures),
-    fixtureFields: Object.fromEntries(
-      Object.entries(profile.fixtures).map(([name, data]) => [name, Object.keys(data)]),
-    ),
+    fixtureFields: dataFields(profile),
+    dataInfo: profile.dataInfo,
     accounts: Object.keys(profile.accounts),
+    accountNames:
+      profile.accountInfo &&
+      Object.fromEntries(Object.entries(profile.accountInfo).map(([name, info]) => [name, info.title])),
     defaultFixture: profile.fixture,
     journeys: recipes.map((c) => c.id),
     checks: [...recipes, ...(builtin && target !== "workshop" ? sampleChecks : []), ...standard],
@@ -293,9 +296,29 @@ export function parse(input: unknown): Request {
   if (!target) throw new InputError("Describe a test or paste a URL.")
   return requestSchema.parse({ target, goal: goal || smokeGoal })
 }
-export function revision(resolved: Resolved, checks: Check[]) {
+export function revision(resolved: Resolved, checks: Check[], using: Pick<Plan, "account" | "fixture">) {
   const { profile, fixtureApp } = resolved
-  const hash = createHash("sha256").update(JSON.stringify([1, fixtureApp, profile, checks]))
+  // A new person or saved sign-in must not invalidate unrelated tests.
+  // Keep the entire permission scope and all selected data in the revision.
+  const names = selectedNames(using.fixture)
+  const users = using.account ? [using.account] : []
+  function subset<T>(entries: Record<string, T> | undefined, names: string[]) {
+    if (!entries) return
+    const pairs = Object.entries(entries).filter(([id]) => names.includes(id))
+    return pairs.length ? Object.fromEntries(pairs) : undefined
+  }
+  const scope = {
+    ...profile,
+    fixture: typeof using.fixture === "string" ? using.fixture : undefined,
+    fixtures: subset(profile.fixtures, names) ?? {},
+    dataInfo: subset(profile.dataInfo, names),
+    accounts: subset(profile.accounts, users) ?? {},
+    accountInfo: subset(profile.accountInfo, users),
+    accountReady: using.account ? profile.accountReady : undefined,
+  }
+  const hash = createHash("sha256").update(
+    JSON.stringify([1, fixtureApp, profileSchema.parse(scope), checks]),
+  )
   for (const c of checks) {
     const file = profile.recipes[c.id]?.module
     if (file) {
@@ -510,16 +533,16 @@ export async function plan(
       (req.checks && (req.checks[0] !== "agent" || req.checks.length !== 1)))
   )
     throw new InputError("Autonomous tests need a planner or executor model and a standalone goal.")
-  if (req.fixture && !Object.hasOwn(profile.fixtures, req.fixture))
-    throw new InputError("Unknown fixture for this environment.")
+  if (req.fixture) selectedValues(profile, req.fixture)
   if (
     req.account &&
     (!Object.hasOwn(profile.accounts, req.account) ||
       !existsSync(join(authDir, profile.accounts[req.account]!)))
   )
-    throw new InputError("The requested account has no saved browser state here.")
-  if (wantsAgent && req.account && !profile.accountReady)
-    throw new InputError("Set accountReady before interacting with this account.")
+    throw new InputError("That account has no saved sign-in here. Add or refresh it in Test setup.")
+  const verifiedAccount = profile.accountReady || (req.account && profile.accountInfo?.[req.account]?.text)
+  if (wantsAgent && req.account && !verifiedAccount)
+    throw new InputError("Refresh this account in Test setup so Workbench can verify the sign-in.")
   if (!wantsAgent && !req.checks && !req.assertions?.length) {
     const inferred = visibleAssertions(req.goal)
     if (inferred) req.assertions = inferred
@@ -544,7 +567,7 @@ export async function plan(
     ids = ["agent"]
     models.planner ??= preferred!
     models.executor ??= preferred!
-    const fixture = { ...profile.fixtures[req.fixture ?? profile.fixture ?? ""], ...extraValues }
+    const fixture = { ...selectedValues(profile, req.fixture ?? profile.fixture), ...extraValues }
     const clean = requirementScrubber(fixture, req.goal)
     const cleanPage = scrubber(fixture)
     const request = {
@@ -665,22 +688,19 @@ export async function plan(
   const defaults = recipes.flatMap((r) => (r.fixture ? [r.fixture] : []))
   if (!req.fixture && new Set(defaults).size > 1)
     throw new InputError("Select one fixture or split the request into two tests.")
-  const fixture = req.fixture || defaults[0] || profile.fixture
-  if (fixture && !Object.hasOwn(profile.fixtures, fixture))
-    throw new InputError("Unknown fixture for this environment.")
+  const fixture = req.fixture ?? defaults[0] ?? profile.fixture
+  const values = selectedValues(profile, fixture)
   for (const recipe of recipes)
     for (const step of recipe.steps ?? []) {
-      if ("from" in step && step.from && (!fixture || !Object.hasOwn(profile.fixtures[fixture]!, step.from)))
+      if ("from" in step && step.from && !Object.hasOwn(values, step.from))
         throw new InputError(`The chosen fixture needs a value for “${step.from}”.`)
     }
   const widths =
     req.widths ??
     (recipes.length === 1 ? recipes[0]?.widths : undefined) ??
     (submitting ? [env.widths[0]!] : env.widths)
-  if (req.account && !profile.accountReady && effect !== "inspect")
-    throw new InputError(
-      "Set accountReady on this environment to verify the selected login before interacting.",
-    )
+  if (req.account && !verifiedAccount && effect !== "inspect")
+    throw new InputError("Refresh this account in Test setup so Workbench can verify the sign-in.")
   if (effect === "commit") {
     if (submitting && profile.agentCommitPaths?.length)
       warnings.push("Additional submission POST paths: " + profile.agentCommitPaths.join(", ") + ".")
@@ -706,16 +726,13 @@ export async function plan(
     warnings.push(
       "Configured roles may send the goal, visible page content and evidence to your model provider. Keep private details out of the request.",
     )
-  if (req.account && !profile.accountReady)
-    coverageGaps.push(
-      "No signed-in state marker configured. Add accountReady to confirm that the selected identity is active.",
-    )
+  if (req.account && !verifiedAccount)
+    coverageGaps.push("Workbench cannot verify this sign-in yet. Refresh the account in Test setup.")
   if (extraValues)
     warnings.push("Uses one-run fixture data. Screenshots, saving and automatic replay are disabled.")
   if (req.readPaths?.length)
     warnings.push("Read-only POST paths on this URL: " + req.readPaths.join(", ") + ".")
-  if (req.account)
-    warnings.push("Uses your selected local browser state. Screenshots are disabled for signed-in runs.")
+  if (req.account) warnings.push("Uses your saved sign-in. Screenshots are off for signed-in tests.")
   const result: Plan = {
     version: 1,
     agent,
@@ -741,8 +758,8 @@ export async function plan(
     fixture,
     account: req.account,
     models,
-    revision: revision(res, checks),
-    contextRevision: revision(res, []),
+    revision: revision(res, checks, { fixture, account: req.account }),
+    contextRevision: revision(res, [], { fixture, account: req.account }),
   }
   if (extraValues) privateValues.set(result, extraValues)
   if (scratch) {

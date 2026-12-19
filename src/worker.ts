@@ -1,4 +1,5 @@
 import { pathToFileURL } from "node:url"
+import { selectedValues } from "./test-data.ts"
 import { join } from "node:path"
 import { writeFileSync } from "node:fs"
 import { z } from "zod"
@@ -79,13 +80,13 @@ process.once("disconnect", () => {
 
 async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   const resolved = resolve(p.target)
-  if (p.revision !== revision(resolved, p.checks))
+  if (p.revision !== revision(resolved, p.checks, p))
     throw new InputError("The environment changed. Review a new plan before running.")
   const { profile } = resolved
   if (p.request.readPaths?.length && !resolved.fixtureApp && /^https?:/i.test(p.target))
     profile.readPaths = p.request.readPaths
   const rows: Row[] = []
-  const values = { ...profile.fixtures[p.fixture ?? ""], ...inputs }
+  const values = { ...selectedValues(profile, p.fixture), ...inputs }
   const clean = scrubber(values)
   const scratch = new Scratch(clean, requirementScrubber(values, p.goal))
   const notes: Partial<Record<Role, string>> = {}

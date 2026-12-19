@@ -3,6 +3,10 @@ import { useEffect, useRef } from "preact/hooks"
 import type { Verdict, Plan, CollectionItem } from "../src/model.ts"
 
 const paths = {
+  user: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
+  car: "M4 10l2-5h12l2 5M3 16v-4l1-2h16l1 2v4l-1 1H4z M5 17v2h2v-2m10 0v2h2v-2M6 13h2m8 0h2",
+  card: "M3 5h18v14H3zM3 9h18M6 15h4",
+  package: "M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5",
   pin: "M6 4h12l-2 2v5l3 3v1H5v-1l3-3V6z M12 15v6",
   folder: "M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zm0 2h18",
   runs: "M5 5h14v14H5z M9 9h6M9 13h4",

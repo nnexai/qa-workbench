@@ -9,6 +9,30 @@ export const key = z
   .regex(/^[a-z][a-z0-9-]{0,47}$/, "Use a short lowercase name with letters, digits and hyphens.")
   .refine((k) => !Object.hasOwn(Object.prototype, k), "Reserved name")
 const label = z.string().trim().min(1).max(240)
+const setupName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}]+$/u)
+export const dataDetails = z.strictObject({
+  title: setupName,
+  kind: z.enum(["person", "vehicle", "item", "payment", "custom"]),
+  preset: z.literal("test-visa").optional(),
+})
+export type DataDetails = z.infer<typeof dataDetails>
+export const accountDetails = z.strictObject({
+  title: setupName,
+  text: z.string().trim().min(1).max(160),
+})
+const dataSelection = z.union([
+  key,
+  z
+    .array(key)
+    .max(12)
+    .refine((a) => new Set(a).size === a.length, "Choose each set of test data once."),
+])
+export type DataSelection = z.infer<typeof dataSelection>
 export const widths = z
   .array(z.number().int().min(280).max(2560))
   .min(1)
@@ -124,7 +148,9 @@ export const profileSchema = z.strictObject({
   widths: widths.default([390, 1280]),
   fixture: key.optional(),
   fixtures: z.record(key, z.record(key, z.string().max(4096))).default({}),
+  dataInfo: z.record(key, dataDetails).optional(),
   accounts: z.record(key, z.string().regex(/^[a-z0-9_-]+\.json$/)).default({}),
+  accountInfo: z.record(key, accountDetails).optional(),
   recipes: z.record(key, recipeSchema).default({}),
   screenshots: z.boolean().default(false),
   masks: z.array(selector).max(40).default([]),
@@ -238,7 +264,7 @@ export const requestSchema = z.strictObject({
   checks: z.array(key).min(1).max(16).optional(),
   widths: widths.optional(),
   account: key.optional(),
-  fixture: key.optional(),
+  fixture: dataSelection.optional(),
   usePi: z.boolean().optional(),
   maxSteps: z.number().int().min(1).max(MAX_STEPS).optional(),
   scripts: z.boolean().optional(),
@@ -277,7 +303,9 @@ export type Environment = {
   widths: number[]
   fixtures: string[]
   fixtureFields: Record<string, string[]>
+  dataInfo?: Record<string, DataDetails>
   accounts: string[]
+  accountNames?: Record<string, string>
   journeys: string[]
   checks: Check[]
   screenshots: boolean
@@ -314,7 +342,7 @@ export type Plan = {
   previewUsage?: ReturnType<typeof usageTotals>
   retestFrom?: string
   source: "rules" | "explicit" | "pi"
-  fixture?: string
+  fixture?: DataSelection
   account?: string
 }
 const fraction = z.number().min(0).max(1)

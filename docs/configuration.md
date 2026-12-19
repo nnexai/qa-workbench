@@ -35,19 +35,42 @@ Paste this into **New test → JSON**, or put a file outside the checkout and pa
 
 ## Test data, accounts and journeys
 
-An environment is a local profile for a site. It has a starting URL, browser defaults, permissions and optional data. A **fixture** is a named set of reusable values. A test can use a fixture to fill a draft title or a fictional name. A fixture does not create records on the server, sign you in or grant permission to write. An **account** selects a saved browser session. A **journey** describes a sequence of actions and checks. All three are optional for a free-form test.
+Open **Environments → Test setup** or select a saved environment in **New test** and choose **Test setup** there. Your draft stays open while you add details. An account defines who uses the site. Test data supplies values for the test. A journey is an optional sequence of browser actions and checks.
 
-Choose **Test data, account and viewport** when composing a test. You can inspect the selected fixture's field names there. Use synthetic data and keep credentials out of the fixture and description. If the values are fictional, say so in the environment description. For example, “The visitor fields are fictional and may be used for registration. Stop before publishing.” The planner, executor and reviewer receive that guidance and the chosen set's name and field names. They use field references for data entry. One-run overrides are identified separately.
+| Choose | What you provide |
+| --- | --- |
+| **Account** | A name like “Returning driver” and a sign-in on the site. See [Sign in](#sign-in-with-an-isolated-account). |
+| **Test person** | Fictional contact details, date of birth or a customer reference to fill in a form. |
+| **Vehicle** | A vehicle available on the site, its ID or plate and any location or time constraints. |
+| **Bookable item** | A room, product or slot, with an optional quantity, location and time range. |
+| **Test payment** | A payment method offered by the sandbox or a [test Visa](https://docs.stripe.com/testing) for compatible checkouts. |
+| **Other data** | Custom fields such as a discount code. Paste JSON here if you already have it. |
 
-For one autonomous run, choose **Test data, account and viewport → Enter values** and enter field names and values. You can also upload a flat JSON file with **Choose data for this run** or pass `--data FILE` in a terminal. The runner merges the temporary values over the saved data. It keeps the temporary inputs in memory and offers the field names to the agent. One-run data disables screenshots, saving and replay. Use synthetic values. An application can repeat or transform an input in visible content.
+**Use sample details** fills empty fields with an example. Adapt it to what the site offers. Saving a person or vehicle supplies data for forms and selections. It creates no record on the site. Choosing a payment method leaves the site’s network permissions and submission approval unchanged.
 
-For reuse, choose **Environments → Add data → Test data**. Pick a name such as `draft`. Add fields in the form or choose **Paste JSON**. Check **Use by default** to offer these values whenever a test on this environment has no more specific selection.
+Give entries short, descriptive names. Names and field names may appear in plans, model requests and exports. Keep passwords, real payment details and personal data out of them. Workbench stores reusable values locally in `workspace.json`. The test Visa stores a preset name. The browser runner looks up the test number, expiry and test code when needed. Providers may receive visible page content, including text the site generates from your inputs. Use only disposable test data.
 
-```json
-{ "title": "Field notes" }
+Under **Use in this test**, select an account or stay a guest. Check the entries you need, for example a driver, a vehicle and a payment method. Choose **Use in test** or **New test with setup**. If two selections supply the same field, choose one or edit it. When editing saved data, a blank field keeps its prior value. Choose the remove button to clear that field. You can set one default entry per site. Always choose a payment explicitly.
+
+For a single agent test, open **One-run details and screen size** and select **Enter values** or **Choose data for this run**. From the CLI use `--data FILE`. One-run values override saved fields for that test. The runner keeps the inputs in memory and disables screenshots, saving and replay.
+
+### Manage data from the CLI
+
+The API and CLI call a reusable entry a `fixture`. This example sets up three entries for a saved environment named `staging`. Use test IDs that exist in your sandbox.
+
+```sh
+printf '%s\n' '{"first-name":"Sam","last-name":"River"}' | node src/cli.ts data add staging driver --kind person --label "Adult driver" --file -
+printf '%s\n' '{"vehicle-id":"CAR-07"}' | node src/cli.ts data add staging car --kind vehicle --label "Station car" --file -
+node src/cli.ts data add staging card --test-visa
+node src/cli.ts data list staging
+node src/cli.ts plan "test staging for availability of the selected car. Stop before booking." --agent --fixture driver,car --account reader
 ```
 
-Create a journey named `edit-title`. The optional `instructions` array supplies plain-language reproduction steps for reports and external agents. Adapt selectors and expectations to your test application. This example checks the initial disabled control, fills a title, moves focus and checks the resulting value and action. The configured title is compared in memory.
+Omit `--account reader` for a guest. Use `--fixture driver,car,card` for a compatible sandbox checkout. A JSON request can use `"fixture": ["driver", "car", "card"]` or `"fixture": []` to use no saved data. Field and entry IDs use lowercase letters, digits and hyphens and start with a letter. Use `--kind item` for a bookable item, `--kind payment` with `payment-method` or `payment-reference` for an existing sandbox method, or `--kind custom` for other fields. Use `--default` to set a non-payment entry as the default. Use `--replace` to replace all the fields in an entry. The CLI lists names and field IDs without values.
+
+### Import a journey
+
+For this example add **Other data** named `draft` with a field named `title` containing “Field notes”. Under **Test setup → Advanced tools → Import a journey from JSON**, create `edit-title`. The optional `instructions` array supplies plain-language reproduction steps for reports and external agents. Adapt selectors and expectations to your test application. This example checks the initial disabled control, fills a title, moves focus and checks the resulting value and action. The configured title is compared in memory.
 
 ```json
 {
@@ -66,7 +89,7 @@ Create a journey named `edit-title`. The optional `instructions` array supplies 
 }
 ```
 
-Try `test staging for title validation`. Use `--fixture` or the test data selector to substitute another data set. Alias names and fixture keys use lowercase letters, digits and hyphens, beginning with a letter. Keep secrets out of fixtures and descriptions.
+Try `test staging for title validation`. Use `--fixture` or **Test setup** to substitute another data set. Alias names and fixture keys use lowercase letters, digits and hyphens, beginning with a letter. Keep secrets out of fixtures and descriptions.
 
 - `wait` waits for a visible selector. `click` activates one control. `fill` reads its value from a named fixture field. `press` supports Tab, Shift+Tab, Enter, Escape, Space, ArrowUp and ArrowDown.
 - `expect` checks `visible`, `disabled`, `enabled`, `checked`, `focused`, `contains` or `value`. For text and value checks provide `text` or `from`. Every expectation has a stable, unique ID.
@@ -74,7 +97,11 @@ Try `test staging for title validation`. Use `--fixture` or the test data select
 
 ### Sign in with an isolated account
 
-Use a test identity in the browser window opened by the following command. Replace the selector with one visible only after a successful sign-in on your environment.
+Choose **Test setup → Account**, give the account a name and choose **Open sign-in window**. Chrome opens on the computer running Workbench, even when you start from a phone. Sign in directly on the site with a test identity. Return to Workbench with the window open and choose **Verify and save** within five minutes.
+
+Workbench reopens the starting page in a fresh browser. It looks for a sign-out link or text such as “My bookings” that you supply. The same text must be absent in a new guest session. Use text visible at the test widths. If the site requires a menu to reveal its sign-out link, choose another visible label. When the session expires, select the account and choose **Refresh sign-in**.
+
+For the CLI, replace the selector with one visible only after a successful sign-in.
 
 ```sh
 node src/cli.ts login staging reader --ready '[data-testid="signed-in"]'
@@ -83,7 +110,7 @@ node src/cli.ts run "test staging for title validation" --account reader
 
 The login helper saves target-origin web storage and cookies applicable to the target host. It discards the temporary browser and omits unrelated identity-provider origins. Refresh an existing alias with `--replace`. Do not put credentials in the command line. The helper does not persist session storage or support every sign-in mechanism.
 
-Alternatively, place a Playwright storage state file in `accounts/` next to `workspace.json` and register its filename in the UI. Protect the file as a credential. Use `accountReady` on the environment to check that the authenticated page really appeared. For an account inspection a missing marker leaves a coverage gap. Interacting and submitting require a signed-in marker before execution. Automatic screenshots are off for authenticated runs.
+Treat each file in `accounts/` next to `workspace.json` as a credential. The browser checks the saved confirmation text or the CLI selector before interacting. Screenshots are off for authenticated runs.
 
 ## Permissions
 
@@ -97,7 +124,8 @@ Saving changes leaves the prior evidence intact. Choose **Test with these settin
 | --- | --- |
 | `ready`, `accountReady` | Selectors for the ready page and the signed-in state. |
 | `locale`, `timezone`, `widths` | Browser environment. Defaults are English (UK), UTC and 390 / 1280 CSS pixels. |
-| `fixture`, `fixtures`, `accounts` | Default fixture, fixture map, and account aliases pointing to local state filenames. |
+| `fixture`, `fixtures`, `dataInfo` | Default data ID, reusable field values and display metadata. |
+| `accounts`, `accountInfo` | Local session filenames, display names and signed-in verification text. |
 | `recipes` | Named browser journeys. Use a step list or a trusted module. |
 | `resources` | Extra permitted origins for non-navigation GET and HEAD resources. Enter each trusted origin without a path. |
 | `readPaths` | Verified read-only, same-origin POST endpoints such as SPA bootstrap and search. Applies to non-navigation requests in all modes. |

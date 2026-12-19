@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Catalog, Plan, Request } from "../src/model.ts"
 import { address, isAddress, smokeDescription, smokeGoal, splitRequest } from "../src/request.ts"
+import { TestSetup, selectionSummary } from "./test-setup.tsx"
 import { belongs } from "./collections.tsx"
 import { PlanInfo } from "./run-view.tsx"
 import { blankField, collectFields, readFields, TestFields, type TestField } from "./test-fields.tsx"
@@ -49,6 +50,7 @@ export function Composer({
   const [advanced, setAdvanced] = useState(!!req && !opts.describe && !opts.inputKeys?.length)
   const [fresh, setFresh] = useState(opts.inputKeys)
   const [widths, setWidths] = useState(req?.widths?.join(", ") || "")
+  const [setupOpen, setSetupOpen] = useState(false)
   const [fixture, setFixture] = useState(req?.fixture || "")
   const [account, setAccount] = useState(req?.account || "")
   const configured = !!(
@@ -352,7 +354,7 @@ export function Composer({
     }
   }
   const submissionEnv = submissionEnvironment()
-  const dataFields = env?.fixtureFields[fixture || env.defaultFixture || ""]
+  const dataFields = env?.fixtureFields[(typeof fixture === "string" && fixture) || env.defaultFixture || ""]
   async function readRequirement(file?: File) {
     if (!file) return
     if (file.size > 48000) {
@@ -369,7 +371,7 @@ export function Composer({
     setText(requirement)
     setSubmission(false)
   }
-  return (
+  const form = (
     <Modal
       title={
         p
@@ -386,7 +388,7 @@ export function Composer({
         {p ? (
           <>
             <h3 class="plan-goal">{p.goal}</h3>
-            <PlanInfo p={p} />
+            <PlanInfo p={p} env={data.environments.find((e) => e.name === p.target)} />
             {p.retestFrom && (
               <div class="agent-choice">
                 <label class="checkbox">
@@ -700,8 +702,24 @@ export function Composer({
                     </button>
                   </div>
                 )}
-                <details class="advanced" open={!!(account || fixture || widths || temporary)}>
-                  <summary>Test data, account and viewport</summary>
+                {env && !env.builtin && (
+                  <button type="button" class="setup-band" onClick={() => setSetupOpen(true)}>
+                    <Icon name="controls" size={19} />
+                    <span>
+                      <b>Test setup</b>
+                      <small>{selectionSummary(env, { account, fixture: fixture || undefined })}</small>
+                    </span>
+                    <strong>{env.fixtures.length || env.accounts.length ? "Change" : "Add"}</strong>
+                    <Icon name="right" size={15} />
+                  </button>
+                )}
+                {account && <p class="setup-hint">Screenshots are off for signed-in tests.</p>}
+                <details class="advanced" open={!!(widths || temporary || (env?.builtin && fixture))}>
+                  <summary>
+                    {env && !env.builtin
+                      ? "One-run details and screen size"
+                      : "Test data, account and viewport"}
+                  </summary>
                   {autonomous && (
                     <div class="row wrap spread agent-options">
                       {data.runtimes?.length && env?.allowScripts !== false ? (
@@ -729,45 +747,26 @@ export function Composer({
                       </label>
                     </div>
                   )}
-                  <p class="helper">
-                    Test data is optional. A saved set of values (a fixture) can supply a draft title or a
-                    fictional name. An account supplies a signed-in session.
-                  </p>
                   <div class="grid3">
-                    <label>
-                      Test data
-                      <select
-                        disabled={!env?.fixtures.length}
-                        value={fixture}
-                        onChange={(e) => setFixture(e.currentTarget.value)}
-                      >
-                        <option value="">
-                          {env?.defaultFixture
-                            ? env.defaultFixture + " (default)"
-                            : env?.fixtures.length
-                              ? "From test"
-                              : "None"}
-                        </option>
-                        {env?.fixtures.map((a) => (
-                          <option key={a} value={a}>
-                            {a}
+                    {env?.builtin && (
+                      <label>
+                        Test data
+                        <select
+                          disabled={!env.fixtures.length}
+                          value={typeof fixture === "string" ? fixture : ""}
+                          onChange={(e) => setFixture(e.currentTarget.value)}
+                        >
+                          <option value="">
+                            {env.defaultFixture ? env.defaultFixture + " (default)" : "None"}
                           </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Account
-                      <select
-                        disabled={!env?.accounts.length}
-                        value={account}
-                        onChange={(e) => setAccount(e.currentTarget.value)}
-                      >
-                        <option value="">Guest</option>
-                        {env?.accounts.map((a) => (
-                          <option key={a}>{a}</option>
-                        ))}
-                      </select>
-                    </label>
+                          {env.fixtures.map((a) => (
+                            <option key={a} value={a}>
+                              {a}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <label>
                       Widths in px
                       <input
@@ -777,7 +776,7 @@ export function Composer({
                       />
                     </label>
                   </div>
-                  {dataFields?.length ? (
+                  {env?.builtin && dataFields?.length ? (
                     <p class="helper">Test data fields · {dataFields.join(", ")}</p>
                   ) : null}
                   {(autonomous || temporary) && (
@@ -1003,5 +1002,26 @@ export function Composer({
         </div>
       </div>
     </Modal>
+  )
+  return (
+    <>
+      {form}
+      {setupOpen && env && (
+        <TestSetup
+          env={env}
+          initial={{ fixture: fixture || undefined, account }}
+          refresh={refresh}
+          close={() => setSetupOpen(false)}
+          use={(selected) => {
+            setFixture(selected.fixture ?? "")
+            setAccount(selected.account ?? "")
+            setSubmission(false)
+            setAllow(false)
+            setSetupOpen(false)
+            setErr("")
+          }}
+        />
+      )}
+    </>
   )
 }

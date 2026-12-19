@@ -5,22 +5,38 @@ import { chrome } from "./browser.ts"
 import { authDir, config, saveConfig, write } from "./local.ts"
 import { InputError, key } from "./model.ts"
 
-export function accountTarget(target: string, alias: string, ready?: string, replace = false) {
+export function accountStorage(target: string, alias: string, replace = false) {
   const profile = config().environments[key.parse(target)]
   if (!profile) throw new InputError("Choose a configured environment, not a pasted URL or offline example.")
+  const file = target + "_" + key.parse(alias) + ".json"
+  if (!replace && (profile.accounts[alias] || existsSync(join(authDir, file))))
+    throw new InputError("That account already exists. Choose another name or refresh the existing sign-in.")
+  if (Object.entries(profile.accounts).some(([k, v]) => k !== alias && v === file))
+    throw new InputError("This state file already belongs to a different alias.")
+  return { file, profile }
+}
+export function accountTarget(target: string, alias: string, ready?: string, replace = false) {
+  const { file, profile } = accountStorage(target, alias, replace)
   const marker = profile.accountReady || ready?.trim()
   if (!marker) throw new InputError("Pass --ready with a selector that is only visible after sign-in.")
   if (ready && ready.trim() !== marker)
     throw new InputError("Use the configured signed-in selector for this environment.")
-  const file = target + "_" + key.parse(alias) + ".json"
-  if (!replace && (profile.accounts[alias] || existsSync(join(authDir, file))))
-    throw new InputError("That account already exists. Use --replace to refresh its state.")
-  if (Object.entries(profile.accounts).some(([k, v]) => k !== alias && v === file))
-    throw new InputError("This state file already belongs to a different alias.")
   return { file, marker, url: profile.url }
 }
 // Keep target-origin web storage and cookies applicable to that host.
 // Credentials for an intermediate identity provider stay in the temporary context.
+export async function accountState(context: BrowserContext, site: URL) {
+  const state = await context.storageState({ indexedDB: true })
+  state.origins = state.origins.filter((o) => o.origin === site.origin)
+  state.cookies = state.cookies.filter(
+    (c) =>
+      c.domain === site.hostname ||
+      (c.domain.startsWith(".") && (site.hostname === c.domain.slice(1) || site.hostname.endsWith(c.domain))),
+  )
+  if (!state.origins.length && !state.cookies.length)
+    throw new InputError("No reusable cookies or local storage were found.")
+  return state
+}
 export async function saveAccount(
   context: BrowserContext,
   target: string,
@@ -33,19 +49,12 @@ export async function saveAccount(
   const page = context.pages().find((p) => new URL(p.url()).origin === site.origin)
   if (!page || !(await page.locator(marker).first().isVisible()))
     throw new InputError("No signed-in state was verified on the configured origin.")
-  const state = await context.storageState({ indexedDB: true })
-  state.origins = state.origins.filter((o) => o.origin === site.origin)
-  state.cookies = state.cookies.filter(
-    (c) =>
-      c.domain === site.hostname ||
-      (c.domain.startsWith(".") && (site.hostname === c.domain.slice(1) || site.hostname.endsWith(c.domain))),
-  )
-  if (!state.origins.length && !state.cookies.length)
-    throw new InputError("No reusable cookies or local storage were found.")
+  const state = await accountState(context, site)
   const cfg = config()
   const env = cfg.environments[target]
   if (!env || env.url !== url) throw new InputError("The environment changed while signing in.")
   env.accountReady = marker
+  if (env.accountInfo) delete env.accountInfo[alias]
   env.accounts[alias] = file
   write(join(authDir, file), state)
   saveConfig(cfg)

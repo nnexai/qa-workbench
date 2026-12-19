@@ -203,18 +203,16 @@ export class Observation {
               .filter((l) => !masked(l))
               .map((l) => content(l, 140))
               .join(" ")
-          const name = tidy(
-            linked ||
-              el.getAttribute("aria-label") ||
-              labelled ||
-              el.getAttribute("placeholder") ||
-              el.getAttribute("title") ||
-              (masked(el)
-                ? ""
-                : el.matches("input[type=button],input[type=submit]")
-                  ? el.value
-                  : content(el, 140)),
-          )
+          const name = masked(el)
+            ? ""
+            : tidy(
+                linked ||
+                  el.getAttribute("aria-label") ||
+                  labelled ||
+                  el.getAttribute("placeholder") ||
+                  el.getAttribute("title") ||
+                  (el.matches("input[type=button],input[type=submit]") ? el.value : content(el, 140)),
+              )
           const sensitive = masked(el) || el.matches("input[type=password],input[type=email],input[type=tel]")
           const selected = el instanceof HTMLSelectElement && !sensitive
           return {

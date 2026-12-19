@@ -336,8 +336,10 @@ export class BrowserSession {
     return { id: a.id, status: finding.status, actual: finding.actual }
   }
   private clickText(a: Extract<Action, { op: "click_text" }>) {
+    const text = input(a, this.options.kit.fixture)
+    if (!text.trim()) throw new InputError("Choose nonempty text to click.")
     const matches = this.options.kit.page
-      .getByText(a.text, { exact: a.exact ?? true })
+      .getByText(text, { exact: a.exact ?? true })
       .filter({ visible: true })
     return visibleOne(a.nth === undefined ? matches : matches.nth(a.nth))
   }
@@ -366,7 +368,7 @@ export class BrowserSession {
         let el
         if (a.op === "click_text") {
           el = await this.clickText(a)
-          detail = "Click “" + a.text + "”"
+          detail = a.from ? "Click the item from “" + a.from + "”" : "Click “" + a.text + "”"
         } else {
           el = await target(a)
           detail = "Click " + describe(a)
@@ -422,10 +424,12 @@ export class BrowserSession {
         break
       }
       case "select": {
+        const option = input({ from: a.from, text: a.option }, fixture)
+        if (!option.trim()) throw new InputError("Choose a nonempty option.")
         const el = await target(a)
         await guard(el, { submissions: this.submissions })
-        await el.selectOption(a.by === "value" ? { value: a.option } : { label: a.option }, actionTimeout)
-        detail = "Select “" + a.option + "” in " + describe(a)
+        await el.selectOption(a.by === "value" ? { value: option } : { label: option }, actionTimeout)
+        detail = (a.from ? "Select the option from “" + a.from : "Select “" + option) + "” in " + describe(a)
         break
       }
       case "wheel":

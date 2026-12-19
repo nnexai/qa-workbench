@@ -432,7 +432,15 @@ function App() {
           ) : section === "saved" ? (
             <Saved {...shared} />
           ) : section === "environments" ? (
-            <Environments {...shared} />
+            <Environments
+              {...shared}
+              site={selected}
+              select={(site) => {
+                const next = site ? "#environments/" + site : "#environments"
+                window.history.replaceState(null, "", next)
+                setHash(next)
+              }}
+            />
           ) : section === "models" ? (
             <Settings {...shared} />
           ) : (

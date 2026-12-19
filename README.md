@@ -46,7 +46,7 @@ The bundled workshop has a deliberate pricing defect. At 390 px the summary show
 ### Use your own app
 
 - **Paste a URL** into **New test** and describe the requirement. With Pi configured, adding a requirement selects **Run autonomously with AI**. Turn it off to preview local checks only.
-- **Name a target** in **Environments** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Add reusable test data and signed-in accounts only when needed. For a single test, choose **Test data, account and viewport → Enter values**.
+- **Name a target** in **Environments** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Choose **Test setup** to use a saved account or fill in test details.
 - **Load a requirement** from text or Markdown or submit a [formal JSON request](examples/test.json). Quoted labels such as `test sample for heading "New entry" and button "Save"` also work as local visibility checks.
 
 Describe the outcome in your own words. You can also paste a user story with a list of acceptance criteria. For example, on a configured test site that has a draft editor you could ask for this check.
@@ -146,6 +146,12 @@ node src/cli.ts usage --days 30
 ```
 
 `--json` writes one result to stdout. `--jsonl` streams events and a terminal record for a running test. Exit codes distinguish pass (0), failure (1), invalid or incomplete (2), review (3) and cancellation (130). Run `node src/cli.ts help` for all commands.
+
+## Set up a test
+
+Open **Test setup** in a named environment or directly from **New test**. For a booking test, choose **Account** to sign in on the test site, **Test person** for the driver’s details and **Vehicle** for a car the site offers. Combine them in one request. **Bookable item** works for rooms, products and appointments. **Test payment** can use a method already in the sandbox or a compatible test Visa. Each submission needs separate approval.
+
+Sign-in opens Chrome on the computer running Workbench. You enter credentials on the test site. Workbench checks the saved session in a fresh browser. Keep sign-ins and test data private and use fictional details. The [setup guide](docs/configuration.md#test-data-accounts-and-journeys) also covers one-run values and the CLI.
 
 ## Repeat a useful test
 

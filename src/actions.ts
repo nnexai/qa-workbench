@@ -82,7 +82,8 @@ export const actionSchema = z.discriminatedUnion("op", [
   target.extend({ op: z.literal("hover") }),
   z.strictObject({
     op: z.literal("click_text"),
-    text: short,
+    text: short.optional(),
+    from: key.optional(),
     exact: z.boolean().optional(),
     nth: target.shape.nth,
   }),
@@ -90,7 +91,12 @@ export const actionSchema = z.discriminatedUnion("op", [
   field.extend({ op: z.literal("type"), replace: z.boolean().optional() }),
   z.strictObject({ op: z.literal("fill_form"), fields: z.array(field).min(1).max(24) }),
   target.extend({ op: z.literal("press"), key: keyboardKey }),
-  target.extend({ op: z.literal("select"), option: short, by: z.enum(["label", "value"]).optional() }),
+  target.extend({
+    op: z.literal("select"),
+    option: short.optional(),
+    from: key.optional(),
+    by: z.enum(["label", "value"]).optional(),
+  }),
   target.extend({ op: z.literal("wheel"), ...motion }),
   target.extend({ op: z.literal("drag"), ...motion }),
   target.extend({ op: z.literal("wait"), ms: z.number().int().min(0).max(6000).optional() }),
@@ -170,7 +176,8 @@ export type Assertion = Extract<Action, { op: "checkpoint" }>
 export const descriptions: Record<Action["op"], string> = {
   look: "Inspect visible text, headings, focus and numbered controls. Use offset to read more controls.",
   click: "Click one control by ref, exact role and name, label or CSS selector. nth is zero-based.",
-  click_text: "Click visible text. Ignores hidden and zero-size matches. Exact by default.",
+  click_text:
+    "Click visible text. Use text or from with a saved field name. Ignores hidden and zero-size matches. Exact by default.",
   focus: "Focus a control without activating it.",
   hover: "Hover the pointer over a control.",
   type: "Type text with keyboard events. Replaces the field with select-all by default. Set replace=false to append.",
@@ -179,7 +186,8 @@ export const descriptions: Record<Action["op"], string> = {
     "Fill several fields by ref, label or selector, pressing Tab after each field. Each field consumes two steps including Tab.",
   press:
     "Press one key on the focused element, or on the specified target. Supports Tab, Escape, Enter, Space and arrows.",
-  select: "Choose an option in a native select by visible option label or value.",
+  select:
+    "Choose a native select option by label or value. Supply option for public text or from with a saved field name for a private option.",
   drag: "Drag from the center of the target by relative dx, dy pixels.",
   wheel: "Scroll by dx, dy pixels over the target or over the viewport.",
   wait: "Wait for a visible control, or for ms (up to 6000).",

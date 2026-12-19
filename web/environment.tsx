@@ -1,11 +1,11 @@
 import { useState } from "preact/hooks"
-import { blankField, TestFields, collectFields, readFields } from "./test-fields.tsx"
+import { TestSetup } from "./test-setup.tsx"
+import { selectedTitle } from "../src/data-selection.ts"
 import type { Catalog, Environment, Plan } from "../src/model.ts"
 import { api, Icon, message, Modal, Notice, type Open, type Refresh } from "./ui.tsx"
 
 type Shared = { data: Catalog; open: Open; refresh: Refresh }
-export type Setup =
-  { kind: "create"; from?: Plan } | { kind: "access"; env: Environment } | { kind: "data"; env: Environment }
+export type Setup = { kind: "create"; from?: Plan } | { kind: "access"; env: Environment }
 
 function accessFields(env?: Environment, showNetwork = false) {
   return (
@@ -136,32 +136,10 @@ export function EnvironmentEditor({
 }) {
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState(false)
-  const [binding, setBinding] = useState("fixture")
-  const [fields, setFields] = useState([blankField()])
-  const [json, setJSON] = useState<string>()
-  function switchInput() {
-    setErr("")
-    try {
-      if (json === undefined)
-        setJSON(fields.some((f) => f.name || f.value) ? JSON.stringify(collectFields(fields), null, 2) : "")
-      else {
-        setFields(json.trim() ? readFields(json) : [blankField()])
-        setJSON(undefined)
-      }
-    } catch (error) {
-      setErr(message(error))
-    }
-  }
   const permit = setup.kind === "access" ? setup.env : undefined
   const from = setup.kind === "create" ? setup.from : undefined
-  const show = setup.kind === "create" ? "+" : setup.env.name
   return (
-    <Modal
-      title={
-        permit ? "Permissions · " + permit.name : show === "+" ? "Add environment" : "Add data to " + show
-      }
-      onClose={close}
-    >
+    <Modal title={permit ? "Permissions · " + permit.name : "Add environment"} onClose={close}>
       <form
         class="modal-body"
         onSubmit={async (e) => {
@@ -183,7 +161,7 @@ export function EnvironmentEditor({
             }
             if (permit) {
               await api("permissions", { name: permit.name, ...access })
-            } else if (show === "+") {
+            } else {
               await api("environments", {
                 name: form.name,
                 url: form.url,
@@ -194,22 +172,9 @@ export function EnvironmentEditor({
                 ...access,
                 widths: form.widths?.split(/[,\s]+/).map(Number),
               })
-            } else {
-              await api("bind", {
-                target: show,
-                name: form.name,
-                ...(binding === "fixture"
-                  ? {
-                      fixture: collectFields(json === undefined ? fields : readFields(json)),
-                      makeDefault: !!form.makeDefault,
-                    }
-                  : binding === "journey"
-                    ? { journey: JSON.parse(form.journey!) }
-                    : { state: form.state, marker: form.marker || undefined }),
-              })
             }
             await refresh()
-            if (setup.kind !== "data") saved?.(permit?.name ?? form.name!)
+            saved?.(permit?.name ?? form.name!)
             close()
           } catch (e) {
             setErr(message(e))
@@ -236,7 +201,7 @@ export function EnvironmentEditor({
         )}
         {permit ? (
           accessFields(permit, !!blocked.length)
-        ) : show === "+" ? (
+        ) : (
           <>
             <label>
               Environment name
@@ -256,139 +221,28 @@ export function EnvironmentEditor({
               Description
               <input name="description" placeholder="Optional" />
             </label>
-            <div class="grid3">
+            <details class="advanced">
+              <summary>Screen size, language and page readiness</summary>
+              <div class="grid3">
+                <label>
+                  Widths in px
+                  <input name="widths" defaultValue={from?.widths.join(", ") ?? "390, 1280"} required />
+                </label>
+                <label>
+                  Locale
+                  <input name="locale" defaultValue={from?.locale ?? "en-GB"} />
+                </label>
+                <label>
+                  Time zone
+                  <input name="timezone" defaultValue={from?.timezone ?? "UTC"} />
+                </label>
+              </div>
               <label>
-                Widths in px
-                <input name="widths" defaultValue={from?.widths.join(", ") ?? "390, 1280"} required />
+                Ready selector
+                <input name="ready" placeholder="Optional, e.g. main" />
               </label>
-              <label>
-                Locale
-                <input name="locale" defaultValue={from?.locale ?? "en-GB"} />
-              </label>
-              <label>
-                Time zone
-                <input name="timezone" defaultValue={from?.timezone ?? "UTC"} />
-              </label>
-            </div>
-            <label>
-              Ready selector
-              <input name="ready" placeholder="Optional, e.g. main" />
-            </label>
+            </details>
             {accessFields(undefined, !!blocked.length)}
-          </>
-        ) : (
-          <>
-            <div class="segmented">
-              {["fixture", "account", "journey"].map((t) => (
-                <button type="button" class={t === binding ? "selected" : ""} onClick={() => setBinding(t)}>
-                  {t === "fixture" ? "Test data" : t === "account" ? "Account" : "Journey"}
-                </button>
-              ))}
-            </div>
-            <label>
-              Alias
-              <input required name="name" placeholder="sample-data" />
-            </label>
-            {binding === "fixture" ? (
-              <>
-                <div>
-                  <div class="row wrap spread">
-                    <strong>Reusable values</strong>
-                    <button class="link" type="button" onClick={switchInput}>
-                      {json === undefined ? "Paste JSON" : "Edit fields"}
-                    </button>
-                  </div>
-                  <p class="helper">
-                    Use lowercase field names and fictional values. Choose Account for sign-in.
-                  </p>
-                  {json === undefined ? (
-                    <TestFields fields={fields} change={setFields} />
-                  ) : (
-                    <label>
-                      Test data (JSON)
-                      <textarea
-                        class="code"
-                        rows={6}
-                        required
-                        value={json}
-                        onInput={(e) => setJSON(e.currentTarget.value)}
-                        placeholder={'{\n  "title": "Field notes"\n}'}
-                      />
-                    </label>
-                  )}
-                </div>
-                <label class="checkbox">
-                  <input type="checkbox" name="makeDefault" />
-                  Use by default in {show}
-                  {setup.kind === "data" && setup.env.defaultFixture
-                    ? " (currently " + setup.env.defaultFixture + ")"
-                    : ""}
-                </label>
-                <Notice>
-                  These values stay in the local workspace. Agents can use them by name to fill forms. Keep
-                  passwords and other secrets out of test data.
-                </Notice>
-              </>
-            ) : binding === "journey" ? (
-              <>
-                <label>
-                  Journey definition
-                  <textarea
-                    class="code"
-                    name="journey"
-                    rows={12}
-                    required
-                    spellcheck={false}
-                    defaultValue={JSON.stringify(
-                      {
-                        title: "Check menu dismissal",
-                        keywords: ["menu"],
-                        effect: "interact",
-                        steps: [
-                          { op: "click", selector: "[aria-haspopup=menu]" },
-                          {
-                            op: "expect",
-                            id: "opened",
-                            selector: "[role=menu]",
-                            state: "visible",
-                            title: "Menu opens",
-                          },
-                          { op: "press", selector: "[role=menuitem]:first-child", key: "Escape" },
-                          {
-                            op: "expect",
-                            id: "return",
-                            selector: "[aria-haspopup=menu]",
-                            state: "focused",
-                            title: "Focus returns",
-                          },
-                        ],
-                      },
-                      null,
-                      2,
-                    )}
-                  />
-                </label>
-                <Notice>
-                  Adjust the selectors for your application. Use commit for a submitting journey. Configure
-                  allowed write paths separately on disk.
-                </Notice>
-              </>
-            ) : (
-              <>
-                <label>
-                  Browser state filename
-                  <input required name="state" placeholder="reader.json" />
-                </label>
-                <label>
-                  Signed-in selector
-                  <input name="marker" placeholder="A control visible only when signed in" />
-                </label>
-                <Notice>
-                  Register an existing Playwright storage state from the local accounts folder, or sign in
-                  with <code>npm run qa -- login {show} reader --ready SELECTOR</code> instead.
-                </Notice>
-              </>
-            )}
           </>
         )}
         {err && <Notice kind="error">{err}</Notice>}
@@ -397,13 +251,7 @@ export function EnvironmentEditor({
             Cancel
           </button>
           <button class="btn primary" disabled={busy}>
-            {permit
-              ? "Save permissions"
-              : show === "+"
-                ? "Add environment"
-                : binding === "fixture"
-                  ? "Add test data"
-                  : "Add " + binding}
+            {permit ? "Save permissions" : "Add environment"}
           </button>
         </div>
       </form>
@@ -411,8 +259,18 @@ export function EnvironmentEditor({
   )
 }
 
-export function Environments({ data, open, refresh }: Shared) {
+export function Environments({
+  data,
+  open,
+  refresh,
+  site,
+  select,
+}: Shared & {
+  site?: string
+  select: (name: string) => void
+}) {
   const [setup, edit] = useState<Setup>()
+  const selected = data.environments.find((e) => e.name === site && !e.builtin)
   return (
     <section class="page">
       <div class="row spread wrap">
@@ -439,8 +297,11 @@ export function Environments({ data, open, refresh }: Shared) {
                 ["Host", env.host],
                 ["Checks", env.checks.length],
                 ["Agent tests", env.allowModels ? "Available" : "Off"],
-                ["Test data", env.fixtures.join(", ") || "None"],
-                ["Accounts", env.accounts.join(", ") || "Guest"],
+                ["Test data", env.fixtures.map((name) => selectedTitle(env, name)).join(", ") || "None"],
+                [
+                  "Accounts",
+                  env.accounts.map((name) => env.accountNames?.[name] || name).join(", ") || "Guest",
+                ],
                 ["Widths", env.widths.join(", ") + " px"],
               ].map((pair) => (
                 <div class="row spread" key={pair[0]}>
@@ -451,8 +312,8 @@ export function Environments({ data, open, refresh }: Shared) {
             </div>
             <div class="card-bottom">
               {!env.builtin && (
-                <button class="btn" onClick={() => edit({ kind: "data", env })}>
-                  Add data
+                <button class="btn" onClick={() => select(env.name)}>
+                  Test setup
                 </button>
               )}
               {!env.builtin && (
@@ -471,10 +332,22 @@ export function Environments({ data, open, refresh }: Shared) {
       <div class="helperbox">
         <Icon name="lock" />
         <span>
-          Private journeys, request permissions and account files live outside the project. Run{" "}
-          <code>npm run qa -- doctor</code> to locate your workspace.
+          Each environment keeps its own sign-ins and test data on this computer. Choose Test setup to add a
+          person, a bookable item or a sandbox payment.
         </span>
       </div>
+      {selected && (
+        <TestSetup
+          key={selected.name}
+          env={selected}
+          refresh={refresh}
+          close={() => select("")}
+          use={(values) => {
+            open({ describe: true, input: { target: selected.name, goal: "", ...values } })
+            select("")
+          }}
+        />
+      )}
       {setup && <EnvironmentEditor setup={setup} refresh={refresh} close={() => edit(undefined)} />}
     </section>
   )

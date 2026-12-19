@@ -116,6 +116,7 @@ const executionInstructions =
     "Record each qa_checkpoint immediately while its target screen or state is visible, including in scripts and batches. Never defer earlier checks to the final page.",
     "Handle conditional steps only when triggered. If the application proceeds without an optional challenge, note the skip and verify the outcome. Missing a required challenge test or a shown prompt is a gap.",
     "Never match or type a literal [fixture key] redaction marker. Use from with a fixture key for private values, or the wording in the requirement for public text.",
+    "Use saved fields directly for choices as well as forms. For example, qa.select(ref=4,from_='item-id') selects the label in that field, and qa.click_text(from_='item-name') clicks the saved text. Use by='value' only for a native option value. Check the selection with state selected and from.",
     "A reported failure is valuable evidence.",
     "Do not re-use ids.",
     "Use observed text, not guessed wording.",
