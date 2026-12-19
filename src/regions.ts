@@ -1,9 +1,23 @@
 import type { Locator } from "playwright-core"
 import type { Kit } from "./checks.ts"
-import type { Finding } from "./model.ts"
+import type { Finding, Plan, Profile } from "./model.ts"
 
 export type Box = { x: number; y: number; width: number; height: number }
 export const regionLimit = 8
+
+export function screenshotMasks(profile: Pick<Profile, "masks">, p: Pick<Plan, "agent" | "effect">) {
+  return [
+    "input[type=password]",
+    "input[type=email]",
+    "input[autocomplete*='cc-' i],input[autocomplete='one-time-code' i]",
+    ...(p.effect === "commit" && p.agent
+      ? [
+          "input:not([type=button],[type=submit],[type=checkbox],[type=radio]),textarea,[contenteditable=true]",
+        ]
+      : []),
+    ...profile.masks,
+  ]
+}
 
 // All built-in captures are viewport screenshots. Keep the rectangles on
 // observations, since two checks can point at different parts of the same PNG.

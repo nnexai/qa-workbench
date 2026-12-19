@@ -39,6 +39,12 @@ const reviewSchema = z.strictObject({
       z.strictObject({
         checkpoint: checkpointId,
         sameElement: z.boolean().optional(),
+        element: z
+          .strictObject({
+            role: z.string().trim().min(1).max(30),
+            name: z.string().trim().min(1).max(160),
+          })
+          .optional(),
         impact: z.string().trim().min(1).max(300),
         title: z.string().trim().min(1).max(160),
         expected: z.string().trim().min(1).max(400),
@@ -74,7 +80,7 @@ const reviewInstructions =
     "Ask whether the user could get the wrong result or be prevented from completing their task. For quality items give the concrete impact on use. Omit personal preferences, stylistic nits, ambiguous copy, and issues already covered by a measured failure or another finding.",
     "Report conflicting messages only when they refer to the same subject and state. Explain which decision or action they affect.",
     "Read the full user story and acceptance criteria. Identify any mandatory outcome omitted by the plan and use the follow-up to measure it. Keep incidental quality observations separate from unmet requirements.",
-    "List any separate observed usability issues in quality. For each, cite a measured checkpoint id from the affected screen and explain what the user saw. Set sameElement=true only if the issue concerns that measured control itself. Include unexpected language changes or conflicting content when evident. Leave quality empty if none. Avoid speculative issues and duplicates of qa_observe or qualityAlreadyReported.",
+    "List any separate observed usability issues in quality. For each, cite a measured checkpoint id from the affected screen and explain what the user saw. Set sameElement=true only if the issue concerns that measured control itself. For a different control on that screen or a page audit, provide element with its exact accessible role and name when known. Omit the hint if uncertain. Never guess a name or coordinates. Include unexpected language changes or conflicting content when evident. Leave quality empty if none. Avoid speculative issues and duplicates of qa_observe or qualityAlreadyReported.",
     "Check only the current viewport.",
     "Do not invent extra requirements about other screens, hidden state or how a component is implemented.",
   ].join(" ") + " "
@@ -277,7 +283,12 @@ export async function executeAgent(
         expected: clean(item.expected).slice(0, 600),
         actual: clean(item.actual).slice(0, 900),
       }
-      const candidate = { id: row.id, ...issue, regions: item.sameElement ? row.regions : undefined }
+      const regions = item.element
+        ? session.targets.find(row.evidence, item.element)
+        : item.sameElement
+          ? row.regions
+          : undefined
+      const candidate = { id: row.id, ...issue, regions }
       const existing = [
         ...session.findings.filter((f) => f.source === "observation"),
         ...reviewedIssues.values(),
@@ -294,7 +305,7 @@ export async function executeAgent(
           expected: issue.expected,
           actual: issue.actual,
           evidence: row.evidence,
-          regions: item.sameElement ? row.regions : undefined,
+          regions,
           steps: row.steps,
           source: "observation",
           status: "review",

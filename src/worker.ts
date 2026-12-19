@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs"
 import { z } from "zod"
 import type { Browser } from "playwright-core"
 import { entry, launch, openPage, settle, newTraffic, httpSummary } from "./browser.ts"
-import { captureFor } from "./regions.ts"
+import { captureFor, screenshotMasks } from "./regions.ts"
 import { smoke } from "./smoke.ts"
 import { QualityMonitor } from "./quality.ts"
 import { probe, runBuiltin, runSteps, type Kit } from "./checks.ts"
@@ -183,18 +183,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             capture: async (options = {}) => {
               if (!p.screenshots || shot >= 48) return undefined
               const file = `shot-${++shot}.png`
-              const masks = [
-                "input[type=password]",
-                "input[type=email]",
-                "input[autocomplete*='cc-' i],input[autocomplete='one-time-code' i]",
-                ...(p.effect === "commit" && p.agent
-                  ? [
-                      "input:not([type=button],[type=submit],[type=checkbox],[type=radio]),textarea,[contenteditable=true]",
-                    ]
-                  : []),
-                ...profile.masks,
-                ...(options.mask ?? []),
-              ]
+              const masks = [...screenshotMasks(profile, p), ...(options.mask ?? [])]
               try {
                 const png = await page.screenshot({
                   animations: "disabled",

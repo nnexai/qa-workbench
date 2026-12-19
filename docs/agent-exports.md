@@ -29,6 +29,8 @@ Completed runs also store `brief.md` and `findings.json` beside `run.json` in th
 
 A single screenshot can support several findings about different elements. Use each observation’s optional `evidence.regions` for that specific finding. Multiply `x` and `width` by the displayed image width, and `y` and `height` by its height. The origin is the top left of the bitmap. For a letterboxed image, add the offsets of the bitmap inside the frame. Rectangles are clipped to the visible area and limited to eight. Use a removable outline when preparing slides.
 
+A reviewer may point to a different control on the same screen. The runner can resolve that reference using a unique, stable role and name measured when the image was taken. Use the regions on the review finding itself. A checkpoint’s own regions may describe a different element.
+
 PNG files and their SHA-256 hashes always describe the unmarked capture, including any privacy masks. A missing rectangle means there is no precise location to show. Avoid inferring one from nearby text, another checkpoint or the filename.
 
 The optional `browserTimings` list carries the peak lab readings at each width. `lcpMs` and `interactionMs` are milliseconds, and `cls` is a unitless layout shift score. A missing field has no reading. Keep timing observations separate from proof that a requirement passed.

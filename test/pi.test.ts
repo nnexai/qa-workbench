@@ -544,6 +544,41 @@ test(
     assert.equal(measures(adapted).usage.calls, 4)
     assert(calls[18]?.includes("recorded control changed"))
 
+    // The guest reviewer can cite another control even after the browser
+    // has moved on. The untrusted hint cannot supply image coordinates.
+    routes.reviewer!.push([
+      "qa_finish",
+      {
+        text: "Help is in the way.",
+        gaps: [],
+        followUp: [],
+        quality: [
+          {
+            checkpoint: "blank",
+            title: "Help is over the primary action",
+            expected: "The primary action is reachable.",
+            actual: "Help covers part of Save.",
+            impact: "A click may open Help.",
+            element: { role: "button", name: "Help" },
+          },
+        ],
+      },
+    ])
+    routes.reporter!.push(["qa_finish", { text: "Check the Help position." }])
+    const marked = await start(replay(retest.id), { previous: retest.id }).done
+    const observedHelp = marked.rows.find((row) => row.check === "reviewer")
+    const checkpoint = marked.rows.find((row) => row.id === "blank" && row.check === "agent")
+    assert(
+      observedHelp?.regions?.length && checkpoint?.regions?.length,
+      JSON.stringify([marked.rows, marked.events]),
+    )
+    assert.equal(observedHelp.evidence, checkpoint.evidence)
+    assert.notDeepEqual(observedHelp.regions, checkpoint.regions)
+    const given = handoff(marked)
+      .findings.flatMap((g) => g.observations)
+      .find((o) => o.ref === "reviewer/blank@320")
+    assert.deepEqual(given?.evidence?.regions, observedHelp.regions)
+
     const before = localUsage(0).usage.calls
     const saved = getRun(r.id)
     const explanation = "Save stayed enabled when the title was empty."

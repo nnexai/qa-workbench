@@ -4,7 +4,8 @@ import { Prices } from "./prices.ts"
 import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, type Action, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
-import { captureFor, type Box } from "./regions.ts"
+import { captureFor, screenshotMasks, type Box } from "./regions.ts"
+import { ReviewTargets } from "./review-targets.ts"
 import { probe, type Kit } from "./checks.ts"
 import { explore } from "./explore.ts"
 import { guard, hasTarget, input, measure, visibleOne } from "./measure.ts"
@@ -43,6 +44,7 @@ const safeError = (e: unknown) =>
 
 export class BrowserSession {
   options: Options
+  readonly targets = new ReviewTargets()
   view: Observation
   remaining: number
   required: Aim[]
@@ -215,13 +217,24 @@ export class BrowserSession {
           ? "Run " + a.probe
           : "Observe " + title
     this.log(a.op, detail)
+    const { plan } = this.options
+    const capture = () => captureFor(kit, a.op !== "audit" && hasTarget(a) ? this.view.locate(a) : boxes)
+    const indexTargets =
+      plan.agent &&
+      plan.models.reviewer &&
+      plan.effect === "interact" &&
+      kit.screenshots &&
+      !plan.account &&
+      a.op !== "observe"
     const finding: Finding = {
       ...data,
       id: a.id,
       title: (planned ? scratch.cleanBrief : clean)(title).slice(0, 240),
       expected: (planned ? scratch.cleanBrief : clean)(expected).slice(0, 600),
       steps: this.steps,
-      ...(await captureFor(kit, a.op !== "audit" && hasTarget(a) ? this.view.locate(a) : boxes)),
+      ...(await (indexTargets
+        ? this.targets.collect(kit.page, screenshotMasks(res.profile, plan), clean, capture)
+        : capture())),
     }
     if (!planned && (a.op === "observe" || (a.op === "audit" && data.status === "review")) && kit.issue)
       kit.issue(finding)
