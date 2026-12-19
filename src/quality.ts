@@ -1,7 +1,8 @@
 import type { Action } from "./actions.ts"
 import { httpSummary, type Traffic } from "./browser.ts"
-import { probe, type Kit } from "./checks.ts"
+import { hits, probe, type Kit } from "./checks.ts"
 import { regions, type Box } from "./regions.ts"
+import type { BrowserTiming } from "./metrics.ts"
 import type { Finding } from "./model.ts"
 
 type Sample = Pick<Finding, "steps" | "evidence">
@@ -52,6 +53,23 @@ function unnamed(tree: unknown) {
   return { actual: `Controls without accessible names · ${names.join(", ")}. ${position}`, boxes }
 }
 
+// These are local observations from a short run. Only substantial delays
+// and unexpected movement warrant review. Missing data implies no judgment.
+export function timingConcerns(t?: BrowserTiming) {
+  if (!t) return []
+  return [
+    t.cls !== undefined &&
+      t.cls > 0.1 &&
+      `Content shifted unexpectedly (layout shift score ${t.cls.toFixed(3)}).`,
+    t.lcpMs !== undefined &&
+      t.lcpMs > 4000 &&
+      `The largest content took ${(t.lcpMs / 1000).toFixed(1)} seconds to appear.`,
+    t.interactionMs !== undefined &&
+      t.interactionMs > 500 &&
+      `An interaction took ${t.interactionMs} ms to show a response.`,
+  ].filter((line): line is string => !!line)
+}
+
 export class QualityMonitor {
   private kit: Kit
   private traffic: Traffic
@@ -59,7 +77,9 @@ export class QualityMonitor {
   private record: (f: Finding) => void
   private seen = new Map<string, string>()
   get reported() {
-    return this.seen.size ? [...this.seen.values()] : undefined
+    const signals = [...this.seen.values(), ...timingConcerns(this.traffic.timing)]
+    if (this.traffic.failures) signals.push(httpSummary(this.traffic))
+    return signals.length ? signals : undefined
   }
   private firstError?: Sample
   private lastWasCheck = false
@@ -82,10 +102,10 @@ export class QualityMonitor {
     if (
       action &&
       !point &&
-      !["click", "click_text", "select", "wait", "back", "reset", "press"].includes(action.op)
+      !["click", "click_text", "select", "wait", "back", "reset", "reload", "press"].includes(action.op)
     )
       return
-    if (!this.inScope() || this.seen.size === 2) return
+    if (!this.inScope()) return
     const { page } = this.kit
     const issues: Issue[] = []
     const before = page.url()
@@ -112,6 +132,36 @@ export class QualityMonitor {
             ...controls,
             advice: "Check the visible control and its associated label with a screen reader.",
           })
+      }
+      if (!this.seen.has("overlap")) {
+        const controls = page.locator("button,a[href],input,select,textarea,[role=button],[role=combobox]")
+        const conflicts = (await hits(controls)).overlaps
+        if (conflicts.length) {
+          // Re-sample after a short transition so a passing animation alone
+          // does not generate a finding.
+          await page.waitForTimeout(80)
+          const still = (await hits(controls)).overlaps.filter((b) =>
+            conflicts.some(
+              (a) =>
+                Math.abs(a.x - b.x) < 2 &&
+                Math.abs(a.y - b.y) < 2 &&
+                Math.abs(a.width - b.width) < 2 &&
+                Math.abs(a.height - b.height) < 2,
+            ),
+          )
+          if (still.length)
+            issues.push({
+              id: "overlap",
+              title: "Overlapping controls",
+              expected: "Each visible control receives clicks within its own bounds.",
+              actual:
+                still.length === 1
+                  ? "A second control covered multiple points inside another control’s click area."
+                  : `Other controls intercepted multiple sample points on ${still.length} controls.`,
+              advice: "Try the edges of the affected controls at this width and check which action fires.",
+              boxes: still,
+            })
+        }
       }
       if (!this.inScope() || page.url() !== before) {
         this.missed++
@@ -149,6 +199,18 @@ export class QualityMonitor {
 
   finish() {
     const t = this.traffic
+    const timing = timingConcerns(t.timing)
+    if (timing.length)
+      this.record({
+        id: "timing",
+        title: "Page movement or delay",
+        expected: "Content stays in place and the interface responds promptly.",
+        actual: timing.join(" "),
+        advice:
+          "Repeat this test to check whether the delay or movement recurs. These readings come from this browser session.",
+        source: "audit",
+        status: "review",
+      })
     if (!t.failures && !t.exceptions) return
     this.record({
       id: "health",

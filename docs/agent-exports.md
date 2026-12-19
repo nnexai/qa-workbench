@@ -31,6 +31,8 @@ A single screenshot can support several findings about different elements. Use e
 
 PNG files and their SHA-256 hashes always describe the unmarked capture, including any privacy masks. A missing rectangle means there is no precise location to show. Avoid inferring one from nearby text, another checkpoint or the filename.
 
+The optional `browserTimings` list carries the peak lab readings at each width. `lcpMs` and `interactionMs` are milliseconds, and `cls` is a unitless layout shift score. A missing field has no reading. Keep timing observations separate from proof that a requirement passed.
+
 ## Reading the record
 
 - Require `format` to equal `qa-workbench/v1`. Check `run.verdict`, `coverage.gaps` and `coverage.missing` before summarizing. A cancelled or incomplete run can contain passing observations.

@@ -13,6 +13,7 @@ export const reporterInstructions = [
   "Write a single short paragraph in active voice. Use two or three short sentences. Aim for 35 words.",
   "Start with a direct answer to the requirement. If blocked, start with the equivalent of “We couldn't check whether …” followed by the user's specific question.",
   "Briefly name the actor and action that caused the result. Use concrete values only if they explain the outcome.",
+  "Only include a separate issue if the evidence supports an impact on the user. Omit wording preferences, duplicate reports of the same control and withdrawn review suggestions.",
   "Say each fact once. Skip the closing recap. Prefer everyday verbs over abstract terms like validation or preservation.",
   "Avoid generic statements about completing the test, technical jargon, semicolons and unnecessary disclaimers.",
   "The runner's verdict and recorded statuses take precedence over agent opinions. Do not change the verdict.",

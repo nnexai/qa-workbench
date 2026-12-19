@@ -4,6 +4,8 @@ import { pathToFileURL } from "node:url"
 import { chromium, type Browser, type Page } from "playwright-core"
 import { authDir, root } from "./local.ts"
 import { InputError, type Check, type Plan } from "./model.ts"
+import type { BrowserTiming } from "./metrics.ts"
+import { watchTiming } from "./timing.ts"
 import type { Resolved } from "./plan.ts"
 
 export function chrome() {
@@ -84,6 +86,7 @@ export type Traffic = {
   approved?: ReadonlySet<string>
   submissionClosed?: boolean
   postNavigation?: boolean
+  timing?: BrowserTiming
 }
 export const newTraffic = (): Traffic => ({ denied: 0, blockedDetails: [], failures: 0, exceptions: 0 })
 export function httpSummary(traffic: Traffic) {
@@ -175,6 +178,8 @@ export async function openPage(
       return ok ? route.continue() : route.abort("blockedbyclient")
     })
     const client = await context.newCDPSession(page)
+    if (["agent", "recording", "smoke"].includes(check.id))
+      traffic.timing = await watchTiming(client).catch(() => undefined)
     if (!r.fixtureApp) {
       // Playwright routes see only the first URL in an HTTP redirect chain.
       // Check each subsequent hop before Chrome can forward a form body.

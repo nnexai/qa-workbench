@@ -111,6 +111,9 @@ test("a recording checks an intermediate screen independently of the requested o
     issues[1]?.regions,
   )
   assert.equal(b.quality?.behavior, "pass")
+  assert.equal(b.browserTimings?.[0]?.width, 390)
+  assert.deepEqual(b.browserTimings, stats.browserTimings)
+  assert.match(markdown(b), /Browser timings in this test/)
   assert.deepEqual(
     b.quality?.refs,
     b.findings.flatMap((f) => f.observations.map((o) => o.ref)),

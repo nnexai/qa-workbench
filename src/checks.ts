@@ -40,6 +40,7 @@ export async function hits(locator: Locator) {
       intercepted = 0
     const issues: string[] = []
     const boxes: Box[] = []
+    const overlaps: Box[] = []
     for (const [i, el] of visible.slice(0, 200).entries()) {
       const r = el.getBoundingClientRect()
       let left = Math.max(0, r.left),
@@ -61,23 +62,43 @@ export async function hits(locator: Locator) {
       if (right - left < 8 || bottom - top < 8) continue
       count++
       const before = intercepted
+      let conflicts = 0
       for (const dx of [0.12, 0.5, 0.88])
         for (const dy of [0.15, 0.5, 0.85]) {
           const x = left + (right - left) * dx,
             y = top + (bottom - top) * dy
           const hit = document.elementFromPoint(x, y)
+          // Rounded corners and clip paths can put a sample outside the
+          // target's actual shape even when the point is in its rectangle.
+          if (!el.contains(hit) && !document.elementsFromPoint(x, y).some((node) => el.contains(node)))
+            continue
           samples++
           if (!el.contains(hit)) {
             intercepted++
+            // A label, child icon or custom wrapper can legitimately route
+            // input. Only flag a separate control in passive journey checks.
+            const other = hit?.closest("button,a[href],input,select,textarea,[role=button],[role=combobox]")
+            if (
+              other &&
+              !other.contains(el) &&
+              !el.contains(other) &&
+              !el.closest("label")?.contains(other) &&
+              !other.closest("label")?.contains(el)
+            )
+              conflicts++
             if (issues.length < 3)
               issues.push(
                 `${el.localName} ${i + 1} → ${hit?.localName || "none"} at (${Math.round(x)}, ${Math.round(y)})`,
               )
           }
         }
-      if (before !== intercepted) boxes.push({ x: left, y: top, width: right - left, height: bottom - top })
+      if (before !== intercepted) {
+        const box = { x: left, y: top, width: right - left, height: bottom - top }
+        boxes.push(box)
+        if (conflicts >= 2) overlaps.push(box)
+      }
     }
-    return { count, samples, intercepted, issues, boxes, truncated: visible.length > 200 }
+    return { count, samples, intercepted, issues, boxes, overlaps, truncated: visible.length > 200 }
   })
 }
 export async function probe(page: Page, id: string, traffic: Traffic): Promise<Result> {

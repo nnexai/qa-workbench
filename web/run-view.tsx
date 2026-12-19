@@ -17,7 +17,7 @@ import {
   type Refresh,
 } from "./ui.tsx"
 
-import { measures } from "../src/metrics.ts"
+import { browserTimings, measures } from "../src/metrics.ts"
 import { diagnostic, journeyOverview, overview, requirementTitle } from "../src/overview.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
 import { Screenshot, Storyboard, Viewer } from "./storyboard.tsx"
@@ -247,10 +247,44 @@ function Evidence({
     </article>
   )
 }
+function TimingTable({ run }: { run: Run }) {
+  const values = browserTimings(run)
+  if (!values.length) return null
+  return (
+    <section class="timing-table" aria-label="Browser timings">
+      <strong>Browser timings</strong>
+      <table>
+        <thead>
+          <tr>
+            <th>Width</th>
+            <th>Largest paint</th>
+            <th>Layout shift</th>
+            <th>Slowest response</th>
+          </tr>
+        </thead>
+        <tbody>
+          {values.map((t, i) => (
+            <tr key={i}>
+              <td>{t.width} px</td>
+              <td>{t.lcpMs === undefined ? "—" : t.lcpMs + " ms"}</td>
+              <td>{t.cls === undefined ? "—" : t.cls.toFixed(3)}</td>
+              <td>{t.interactionMs === undefined ? "—" : t.interactionMs + " ms"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        Highest readings during this test. A dash means there was no reading. Real users may see different
+        timings.
+      </p>
+    </section>
+  )
+}
+
 function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
   const journey = journeyOverview(run)
   const { lead, rest, fallback, gaps, count: missing, byWidth } = overview(run)
-  if (!journey && !lead && !fallback && !gaps.length && !missing) return null
+  if (!journey && !lead && !fallback && !gaps.length && !missing && !browserTimings(run).length) return null
   return (
     <section class="run-summary" aria-label="Run summary">
       {(lead || fallback) && (
@@ -267,21 +301,46 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
       )}
       {journey && (
         <div class="quality-line">
-          {journey.first ? (
-            <button class="link" onClick={() => jump(journey.first!)}>
-              <Mark value="review" decorative />
-              {journey.headline}
-              <Icon name="down" size={14} />
-            </button>
+          {journey.findings.length ? (
+            <details class="also-found">
+              <summary>{journey.headline}</summary>
+              {journey.findings.map((g) => {
+                const first = g.rows.find((row) => row.status === g.status)!
+                return (
+                  <button key={g.name} class="result-jump" onClick={() => jump(first)}>
+                    <Mark value={first.status} decorative />
+                    <span>{first.title}</span>
+                    <span class="minor">
+                      {g.rows.length === 1 ? first.width + " px" : g.rows.length + " widths"}
+                    </span>
+                    <Icon name="right" size={15} />
+                  </button>
+                )
+              })}
+            </details>
           ) : (
-            <span>{journey.headline}</span>
+            <span class="no-signals">{journey.headline}</span>
           )}
-          <details>
+          <details class="test-scope">
             <summary>What was checked?</summary>
+            {journey.requested.map((item, i) => (
+              <button
+                key={i}
+                class="result-jump"
+                disabled={!item.row}
+                onClick={() => item.row && jump(item.row)}
+              >
+                <Mark value={item.status} />
+                <span>{item.title}</span>
+                {item.row && <Icon name="right" size={15} />}
+              </button>
+            ))}
             <p>{journey.detail}</p>
+            <TimingTable run={run} />
           </details>
         </div>
       )}
+      {!journey && <TimingTable run={run} />}
       {gaps.map((gap) => (
         <p key={gap} class="plan-limit">
           {gap}
@@ -311,7 +370,9 @@ function Results({ r }: { r: Run }) {
   const [image, setImage] = useState<Row>()
   const [chosen, selectWidth] = useState<number>()
   const [jump, setJump] = useState<Row>()
-  const all = groups(r)
+  const all = groups(r).filter(
+    (g) => !g.rows.every((row) => row.source === "completion" && row.status === "pass"),
+  )
   const widths = r.plan.widths.filter((w) => r.rows.some((row) => row.width === w))
   const ready = r.rows.filter((row) => row.evidence && (!r.imageHashes || r.imageHashes[row.evidence]))
   const firstIssue = all[0]?.rows.find((row) => row.status === all[0]?.status && ready.includes(row))

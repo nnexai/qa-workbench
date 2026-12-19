@@ -86,6 +86,7 @@ export const actionSchema = z.discriminatedUnion("op", [
   target.extend({ op: z.literal("wait"), ms: z.number().int().min(0).max(6000).optional() }),
   z.strictObject({ op: z.literal("back") }),
   z.strictObject({ op: z.literal("reset") }),
+  z.strictObject({ op: z.literal("reload") }),
   target.extend({
     op: z.literal("checkpoint"),
     ...point,
@@ -137,7 +138,12 @@ export const actionSchema = z.discriminatedUnion("op", [
       "explore",
     ]),
   }),
-  target.extend({ op: z.literal("observe"), ...point, actual: z.string().trim().min(1).max(900) }),
+  target.extend({
+    op: z.literal("observe"),
+    ...point,
+    impact: z.string().trim().min(1).max(300),
+    actual: z.string().trim().min(1).max(900),
+  }),
 ])
 export type Action = z.infer<typeof actionSchema>
 export type Target = z.infer<typeof target>
@@ -159,11 +165,14 @@ export const descriptions: Record<Action["op"], string> = {
   wheel: "Scroll by dx, dy pixels over the target or over the viewport.",
   wait: "Wait for a visible control, or for ms (up to 6000).",
   back: "Navigate back within the test session.",
-  reset: "Return to the configured entry page. Preserves this browser session.",
+  reset:
+    "Return to the configured entry page. May leave the current document intact. Use reload to test refresh.",
+  reload:
+    "Refresh the current URL in the same browser session. Preserves the route, cookies and storage. Unavailable for submitting tests or after a form POST.",
   checkpoint:
     "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. For dynamic content, clock-time finds a valid H:MM or HH:MM and has-text requires non-blank visible text. Both need a specific element and no comparison text. For prices use state price on a single price including currency. Compare to an earlier price with lower-price, higher-price or same-price and against set to that checkpoint id. Optional currency accepts an ISO code or symbol. Price checks never take text. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",
   audit:
     "Run an instrumented probe on the current state under a checkpoint id. Use same-document after the flow to check for page reloads since entry. The optional offline explore probe uses Bombadil.",
   observe:
-    "Record a qualitative observation for manual review. Include the affected control’s ref or locator, if any, to highlight it in the screenshot. This cannot produce a pass.",
+    "Record a user-facing problem with observed impact on a specific task, decision or access need. Omit cosmetic preferences. Include the affected control’s ref or locator, if any, to highlight it in the screenshot. This cannot produce a pass.",
 }

@@ -69,18 +69,55 @@ test(
             ],
           },
         ],
-        ["qa_finish", { summary: "Correction is accepted.", gaps: [] }],
+        [
+          "qa_finish",
+          {
+            summary: "Correction is accepted.",
+            gaps: [],
+            challenges: [
+              {
+                id: "again",
+                reason: "duplicate",
+                evidence: "blank",
+                explanation: "The initial checkpoint already measured Save with an empty title.",
+              },
+            ],
+          },
+        ],
       ],
       reviewer: [
         [
           "qa_finish",
           {
             text: "Check correction too.",
-            followUp: [{ id: "recovery", title: "Correction", expected: "Save is enabled." }],
+            followUp: [
+              {
+                id: "recovery",
+                title: "Correction",
+                expected: "Save is enabled.",
+                requirement: "correction",
+              },
+              {
+                id: "again",
+                title: "Blank entry",
+                expected: "Save is disabled.",
+                requirement: "title validation",
+              },
+              { id: "theme", title: "Dark mode", expected: "Dark theme.", requirement: "dark mode" },
+              { id: "blank", title: "Repeat", expected: "Measure twice." },
+            ],
             gaps: [],
           },
         ],
-        ["qa_finish", { text: "Verified the correction.", followUp: [], gaps: [] }],
+        [
+          "qa_finish",
+          {
+            text: "Verified the correction.",
+            withdraw: ["again", "blank", "recovery"],
+            followUp: [],
+            gaps: [],
+          },
+        ],
       ],
       reporter: [["qa_finish", { text: "The model suggests a pass." }]],
     }
@@ -173,6 +210,7 @@ test(
     assert.deepEqual(
       r.rows.map((o) => [o.id, o.status]),
       [
+        ["overlap", "review"],
         ["blank", "fail"],
         ["recovery", "pass"],
         ["agent-outcome", "pass"],
@@ -189,6 +227,10 @@ test(
     assert.equal(readScratch(r.id, "cases.json"), '["empty","corrected"]')
     const m = measures(r)
     assert.equal(m.followUps, 1)
+    assert.equal(r.activity?.filter((a) => a.tool === "review_skipped").length, 2)
+    assert.equal(r.activity?.filter((a) => a.tool === "challenge").length, 1)
+    assert.equal(r.activity?.filter((a) => a.tool === "withdraw").length, 1)
+    assert(!r.recordings?.[320]?.checkpoints.some((c) => c.id === "again"))
     assert.equal(m.retries, 1)
     assert(m.issues.includes("invalid_reply"))
     assert.equal(m.usage.calls, 11)
@@ -342,12 +384,15 @@ test(
           {
             checkpoint: "incomplete",
             title: "No prompt for a missing name",
+            sameElement: true,
+            impact: "The visitor cannot tell which name to enter.",
             expected: "Explain why review is disabled.",
             actual: "The next step is disabled with no explanation.",
           },
           {
             checkpoint: "unknown",
             title: "Unsupported observation",
+            impact: "No proof.",
             expected: "Missing",
             actual: "No evidence",
           },
@@ -373,11 +418,16 @@ test(
     assert.equal(b.findings[0]?.observations[0]?.related, "agent/incomplete@390")
     assert.equal(b.criteria?.[0]?.results[0]?.status, "pass")
     assert(!withData.scratch?.some((f) => ["page.json", "entry.json"].includes(f.name)))
-    const reviewLink = page.getByRole("button", { name: "1 quality finding to review" })
+    const reviewLink = page.getByText("1 quality finding to review", { exact: true })
     await reviewLink.waitFor()
-    await page.getByRole("button", { name: "Passed 2", exact: true }).click()
+    await page.getByRole("button", { name: "Passed 1", exact: true }).click()
+    const scope = page.getByText("What was checked?", { exact: true })
+    const startBox = await scope.boundingBox()
     await reviewLink.click()
-    const issue = page.getByRole("button", { name: /No prompt for a missing name/ })
+    const openBox = await scope.boundingBox()
+    assert(startBox && openBox && openBox.y > startBox.y && openBox.x === startBox.x)
+    await page.locator(".also-found .result-jump").click()
+    const issue = page.locator(".finding-title").filter({ hasText: /No prompt for a missing name/ })
     await issue.waitFor()
     assert.equal(await issue.getAttribute("aria-expanded"), "true")
     await page.getByText("What was checked?", { exact: true }).click()

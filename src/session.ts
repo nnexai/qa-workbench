@@ -169,7 +169,7 @@ export class BrowserSession {
         source: "observation",
         status: "review",
         actual: clean(a.actual),
-        advice: "This is an agent observation. Confirm it against the captured state.",
+        advice: clean(a.impact).slice(0, 300) + " Confirm this observation against the captured state.",
       }
     } else if (a.op === "audit") {
       if (a.probe === "explore" && (!res.fixtureApp || res.fixtureApp === "workshop" || ++this.visits > 1))
@@ -223,7 +223,8 @@ export class BrowserSession {
       steps: this.steps,
       ...(await captureFor(kit, a.op !== "audit" && hasTarget(a) ? this.view.locate(a) : boxes)),
     }
-    if (!planned && a.op === "observe" && kit.issue) kit.issue(finding)
+    if (!planned && (a.op === "observe" || (a.op === "audit" && data.status === "review")) && kit.issue)
+      kit.issue(finding)
     else kit.record(finding)
     this.findings.push(finding)
     scratch.put("checks.json", this.evidence)
@@ -370,6 +371,19 @@ export class BrowserSession {
         await page.goBack({ waitUntil: "domcontentloaded", timeout: 12000 })
         detail = "Navigate back"
         break
+      case "reload": {
+        if (this.options.plan.effect === "commit" || this.options.traffic.postNavigation)
+          throw new InputError("Reload is unavailable during a submitting test or after a form POST.")
+        const before = this.options.traffic.documentChanges
+        const response = await page.reload({ waitUntil: "domcontentloaded", timeout: 15000 })
+        this.view.assertScope()
+        if (response && !response.ok()) throw new InputError(`Reload returned HTTP ${response.status()}.`)
+        if (before !== undefined && before === this.options.traffic.documentChanges)
+          throw new InputError("The browser did not replace the current document.")
+        await page.locator("body").waitFor({ state: "visible" })
+        detail = "Reload the current page"
+        break
+      }
       case "reset":
         if (this.options.plan.effect === "commit")
           throw new InputError("A submitting journey cannot be restarted.")

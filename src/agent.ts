@@ -1,9 +1,11 @@
 import { z } from "zod"
+import { canChallenge, challengeSchema, reviewRequests, type Challenge } from "./review.ts"
 import {
   aimSchema,
   checkpointId,
   InputError,
   type Recording,
+  type Aim,
   type Plan,
   type Role,
   type Row,
@@ -29,12 +31,14 @@ const completion = z.strictObject({ summary: text, gaps })
 const reviewSchema = z.strictObject({
   text,
   followUp: z.array(aimSchema).max(5).default([]),
+  withdraw: z.array(checkpointId).max(5).default([]),
   gaps,
   quality: z
     .array(
       z.strictObject({
         checkpoint: checkpointId,
         sameElement: z.boolean().optional(),
+        impact: z.string().trim().min(1).max(300),
         title: z.string().trim().min(1).max(160),
         expected: z.string().trim().min(1).max(400),
         actual: z.string().trim().min(1).max(600),
@@ -62,7 +66,9 @@ const reviewInstructions =
     "A status region may change its text after editing.",
     "Use files and scripts for analysis as useful.",
     "Do not infer errors from a lack of screenshots or step details in this summary.",
-    "Do not require broader coverage than requested.",
+    "Do not require broader coverage than requested. Any NEW followUp needs a verbatim requirement quote from goal. A correction to an existing missing id can reuse that id.",
+    "Ask whether the user could get the wrong result or be prevented from completing their task. For quality items give the concrete impact on use. Omit personal preferences, stylistic nits, ambiguous copy, and issues already covered by a measured failure or another finding.",
+    "Report conflicting messages only when they refer to the same subject and state. Explain which decision or action they affect.",
     "Read the full user story and acceptance criteria. Identify any mandatory outcome omitted by the plan and use the follow-up to measure it. Keep incidental quality observations separate from unmet requirements.",
     "List any separate observed usability issues in quality. For each, cite a measured checkpoint id from the affected screen and explain what the user saw. Set sameElement=true only if the issue concerns that measured control itself. Include unexpected language changes or conflicting content when evident. Leave quality empty if none. Avoid speculative issues and duplicates of qa_observe or qualityAlreadyReported.",
     "Check only the current viewport.",
@@ -84,6 +90,7 @@ const executionInstructions =
     "Open shared files prepared by the planner.",
     "When history.json is present use previous runner problems as troubleshooting hints only.",
     "Verify everything afresh.",
+    "Use qa_reload for refresh or persistence after reload. qa_reset only goes to the entry address and may keep the same document. Never count that as a refresh.",
     "Use qa_look after transitions. Prefer waiting for the next visible control over a fixed delay.",
     "For masked form fields type sequentially and press Tab to trigger validation before checking the next control.",
     "If the browser leaves the allowed page, only qa_reset to the original entry can recover. Never restart a submission. Do not retry a blocked request.",
@@ -101,8 +108,8 @@ const executionInstructions =
     "A single status element can change its text; checkpoint ids and control refs serve different purposes.",
     "For visible wording, prefer the observed ref or a contains comparison. Never guess which HTML tag contains text.",
     "Prefer refs to role/name for status text.",
-    "While testing, notice other problems such as a misleading message, a broken control or lost input. Record specific observed problems via qa_observe with a separate id, title and expected behavior. Supply the affected control’s ref when reporting a specific element. Avoid speculative claims or extra detours.",
-    "Workbench automatically samples page overflow, unnamed controls and browser errors. Check qualityAlreadyReported before using qa_observe. Mention useful context like the affected field in the summary instead of reporting the same issue twice.",
+    "While testing, notice other problems such as a misleading message, a broken control or lost input. Record specific observed problems via qa_observe with a separate id, title, expected behavior and impact. Name the affected action, decision or access need. Supply the affected control’s ref when reporting a specific element. Keep low-impact polish, harmless terminology differences and preferences in your private notes. Avoid speculative claims or extra detours.",
+    "Workbench automatically samples page overflow, unnamed controls, overlapping controls, layout shifts, interaction delays and browser errors. Check qualityAlreadyReported before using qa_observe or adding extra audits. Mention useful context like the affected field in the summary instead of reporting the same issue twice.",
     "Finish once planned checks are covered.",
     "Report gaps only for untested requirements, not for incidental limits or recovered attempts.",
     "Additional checks require a fresh lowercase hyphenated id, title and expected.",
@@ -159,7 +166,8 @@ export async function executeAgent(
     remainingChecks: messages.length ? session.missing : undefined,
     files: scratch.list(),
   })
-  async function drive(followUp?: unknown) {
+  let challenges: Challenge[] = []
+  async function drive(followUp?: Aim[], added: Aim[] = []) {
     const summary = followUp
       ? "Rechecking the reviewer's request in the live browser."
       : "Exploring the page and running the acceptance checks."
@@ -180,13 +188,20 @@ export async function executeAgent(
         previousAttempts: messages,
         followUp,
         phase: followUp
-          ? "Review follow-up. Resolve the requested checks, including any matching missing planned ids. Record each once."
+          ? "Review follow-up. Resolve each material gap with a measurement. Push back on duplicate or out-of-scope additions in challenges with the new id, reason, evidence (an existing measured id) and explanation. Original planned checks always require evidence. Only these new ids may be challenged: " +
+            added.map((c) => c.id).join(", ")
           : "Initial execution. An independent reviewer follows.",
       },
-      completion.refine(
-        (x) => !session.missing.length || x.gaps.length > 0,
-        "Unmeasured checks remain. Test them or state the specific gaps.",
-      ),
+      completion
+        .extend({ challenges: z.array(challengeSchema).max(5).default([]) })
+        .refine(
+          (x) => x.challenges.every((c) => canChallenge(c, added, session.findings)),
+          "Challenge only unmeasured additions with an existing browser or audit result. Never waive a planned check.",
+        )
+        .refine(
+          (x) => session.missing.every((a) => x.challenges.some((c) => c.id === a.id)) || x.gaps.length > 0,
+          "Unmeasured checks remain. Test them or state the specific gaps.",
+        ),
       {
         ...opts,
         sandboxCommit,
@@ -196,6 +211,9 @@ export async function executeAgent(
         resume: snapshot,
       },
     )
+    challenges = result.challenges.map((c) => ({ ...c, explanation: clean(c.explanation) }))
+    for (const c of challenges)
+      log("executor", `Challenged ${c.id} using ${c.evidence} · ${c.explanation}`, "challenge")
     const message = scratch.cleanBrief(result.summary)
     note("executor", width + " px · " + message)
     log("executor", message, "finish")
@@ -221,6 +239,8 @@ export async function executeAgent(
       missing: session.missing,
       gaps,
       steps: session.steps.length,
+      recentActions: session.steps.slice(-24),
+      challenges,
       files: scratch.list(),
       final,
     }
@@ -229,7 +249,7 @@ export async function executeAgent(
       plan.models,
       reviewInstructions +
         (final
-          ? "This is the final review. Return text, gaps and an empty followUp list. Only include unresolved evidence gaps that prevent a decision."
+          ? "This is the final review. Return text, gaps and an empty followUp list. Consider executor challenges against the user request and cited evidence. Put the id of each valid challenge in withdraw. Leave other checks outstanding. Only include unresolved evidence gaps that prevent a decision."
           : "If a material requirement remains unproven, or the user requests independent verification, return up to five specific followUp browser checks with id, title and measurable expected, for one more live pass. Reuse only ids in missing for that exact criterion. For a stronger measurement of an already recorded check, choose a fresh id. Never request the same measurement under two ids. Each followUp must be one atomic assertion. Otherwise return followUp: []. Use gaps only for material issues that cannot be rechecked. Include a short text review."),
       input,
       reviewSchema,
@@ -256,7 +276,7 @@ export async function executeAgent(
           steps: row.steps,
           source: "observation",
           status: "review",
-          advice: "Review this observation against the measured check “" + row.title + "”.",
+          advice: clean(item.impact).slice(0, 300) + " See “" + row.title + "”.",
         },
         "reviewer",
       )
@@ -264,6 +284,7 @@ export async function executeAgent(
     })
     const reviewed = {
       text: scratch.cleanBrief(result.text),
+      withdraw: result.withdraw.filter((id) => challenges.some((c) => c.id === id)),
       quality,
       gaps: result.gaps.map(clean),
       followUp: result.followUp.map((f) => ({
@@ -311,34 +332,40 @@ export async function executeAgent(
     if (plan.models.reviewer) {
       const reviewed = await review(false)
       gaps.push(...reviewed.gaps)
-      const more = reviewed.followUp
-      if (more.length) {
-        if (!session.remaining)
-          throw new InputError("The reviewer requested more checks after the step limit.")
-        const requested = new Set<string>()
-        for (const c of more) {
-          if (requested.has(c.id) || session.findings.some((f) => f.id === c.id))
-            throw new InputError(
-              "The reviewer requested a duplicate checkpoint. Earlier measurements were preserved.",
-            )
-          requested.add(c.id)
-          const planned = session.required.find((old) => old.id === c.id)
-          if (!planned) session.required.push(c)
-          scratch.log({
-            role: "reviewer",
-            tool: "follow_up",
-            description: "Requested · " + c.title,
-            width,
-            checkpoint: planned ?? c,
-          })
+      const { requests, skipped } = reviewRequests(
+        reviewed.followUp,
+        request.goal,
+        session.required,
+        session.findings,
+      )
+      for (const why of skipped) log("reviewer", "Skipped · " + why, "review_skipped")
+      if (requests.length) {
+        const added = requests.filter((c) => !session.required.some((old) => old.id === c.id))
+        session.required.push(...added)
+        try {
+          if (!session.remaining)
+            throw new InputError("The reviewer requested more checks after the step limit.")
+          gaps.push(...(await drive(requests, added)))
+          const final = await review(true)
+          // Both roles must agree before a newly proposed check can be
+          // withdrawn. The original plan and measured results are immutable.
+          for (const c of added) {
+            if (!final.withdraw.includes(c.id)) continue
+            session.required = session.required.filter((a) => a.id !== c.id)
+            log("reviewer", "Withdrew · " + c.title, "withdraw")
+          }
+          gaps.length = 0
+          gaps.push(...final.gaps, ...final.followUp.map((c) => "Unresolved review · " + c.title))
+        } finally {
+          for (const c of requests.filter((c) => session.required.includes(c)))
+            scratch.log({
+              role: "reviewer",
+              tool: "follow_up",
+              description: "Requested · " + c.title,
+              width,
+              checkpoint: c,
+            })
         }
-        gaps.push(...(await drive(more)))
-        const final = await review(true)
-        // Keep earlier uncertainty in the review record. After a successful
-        // recheck, the final review owns remaining gaps. Missing measurements
-        // are still enforced independently by the browser host.
-        gaps.length = 0
-        gaps.push(...final.gaps, ...final.followUp.map((c) => "Unresolved review · " + c.title))
       }
     }
   } catch (e) {

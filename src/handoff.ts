@@ -7,7 +7,7 @@ import { runPath, write } from "./local.ts"
 import { InputError, regionsSchema, type Finding, type Run } from "./model.ts"
 import { redact } from "./pi.ts"
 import { groups, followUps } from "./results.ts"
-import { behaviorVerdict, qualityStats } from "./metrics.ts"
+import { behaviorVerdict, qualityStats, browserTimings, timingSummary } from "./metrics.ts"
 
 const text = z.string()
 const count = z.number().int().nonnegative()
@@ -43,6 +43,19 @@ const groupSchema = z.strictObject({
 })
 export const handoffSchema = z.strictObject({
   format: z.literal("qa-workbench/v1"),
+  browserTimings: z
+    .array(
+      z.strictObject({
+        width: count,
+        lcpMs: count.optional(),
+        cls: z.number().nonnegative().optional(),
+        interactionMs: count.optional(),
+      }),
+    )
+    .optional()
+    .describe(
+      "Peak lab readings by width across sampled top-level documents. LCP and slowest observed interaction in ms, CLS unitless. Missing readings are unknown.",
+    ),
   quality: z
     .strictObject({
       behavior: z.enum(["pass", "fail", "review", "inconclusive", "cancelled"]),
@@ -177,6 +190,7 @@ export function handoff(r: Run): Handoff {
   }
   return handoffSchema.parse({
     format: "qa-workbench/v1",
+    ...(browserTimings(r).length ? { browserTimings: browserTimings(r) } : {}),
     ...(quality ? { quality: { behavior: behaviorVerdict(r.rows, r.verdict), ...quality } } : {}),
     run: {
       id: r.id,
@@ -248,6 +262,13 @@ export function markdown(b: Handoff) {
     ...b.cautions.map((s) => "> " + s),
     "",
   ]
+  if (b.browserTimings?.length)
+    lines.push(
+      "## Browser timings in this test",
+      "",
+      ...b.browserTimings.map((t) => `- ${t.width} px · ${timingSummary(t)}`),
+      "",
+    )
   if (b.quality) {
     const { behavior, samples, missed, refs } = b.quality
     lines.push(

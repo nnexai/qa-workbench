@@ -10,6 +10,7 @@ export type Usage = {
   usd?: number
   pricing?: "provider" | "estimate"
 }
+export type BrowserTiming = { lcpMs?: number; cls?: number; interactionMs?: number }
 export type Span = {
   kind: "role" | "model" | "tool" | "action" | "check"
   at: number
@@ -36,6 +37,7 @@ export type Span = {
   receipt?: string
   httpErrors?: Record<string, number>
   quality?: { samples: number; missed: number }
+  timing?: BrowserTiming
 }
 export type RecordSpan = (span: Span) => void
 const tokens = (n: unknown) => (typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0)
@@ -150,6 +152,24 @@ export function qualityStats(r: Pick<Run, "rows" | "trace">) {
   }
 }
 
+export function browserTimings(run: Pick<Run, "trace">) {
+  return (run.trace ?? []).flatMap((s) =>
+    s.kind === "check" && s.width && s.timing && Object.keys(s.timing).length
+      ? [{ width: s.width, ...s.timing }]
+      : [],
+  )
+}
+
+export function timingSummary(t: BrowserTiming) {
+  return [
+    t.lcpMs !== undefined && `Largest Contentful Paint ${t.lcpMs} ms`,
+    t.cls !== undefined && `Layout shift ${t.cls.toFixed(3)}`,
+    t.interactionMs !== undefined && `Slowest interaction ${t.interactionMs} ms`,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
 export function measures(r: Run, now = Date.now()) {
   const trace = r.trace ?? []
   const roles = breakdown(trace)
@@ -170,6 +190,7 @@ export function measures(r: Run, now = Date.now()) {
     verdict: r.verdict,
     behavior: behaviorVerdict(r.rows, r.verdict),
     quality: qualityStats(r),
+    browserTimings: browserTimings(r),
     version: r.version,
     revision: r.plan.revision,
     mode: runMode(r.plan),

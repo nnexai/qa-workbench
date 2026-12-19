@@ -297,6 +297,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
           name: check.id,
           ok: completed && !traffic.denied,
           httpErrors: traffic.httpErrors,
+          timing: traffic.timing,
           quality: quality && { samples: quality.samples, missed: quality.missed },
           problem: signal.aborted
             ? "cancelled"

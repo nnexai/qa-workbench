@@ -134,7 +134,8 @@ test("a typed browser session explores a custom picker, handles a form and recor
     () => {},
   )
   const context = new BrowserSession({ ...opts, quality: audit })
-  assert.equal(context.state.qualityAlreadyReported, undefined)
+  // Page timing can already be available after the async bootstrap.
+  assert(!context.state.qualityAlreadyReported?.some((s) => s.includes("1 button")))
   await page.evaluate(() => {
     const icon = document.createElement("button")
     icon.id = "unnamed"
@@ -153,6 +154,7 @@ test("a typed browser session explores a custom picker, handles a form and recor
   })
   const note = {
     op: "observe",
+    impact: "A screen reader cannot identify the action.",
     title: "Control label",
     expected: "A named action",
     actual: "The action has no name.",
@@ -265,6 +267,20 @@ test("a typed browser session explores a custom picker, handles a form and recor
   assert.equal(await page.locator("#first").inputValue(), "Changed")
   await session.dispatch({ op: "reset" })
   assert.equal(await page.locator("#first").inputValue(), "")
+  await page.evaluate(() => {
+    history.replaceState(null, "", "#article")
+    sessionStorage.setItem("reader", "active")
+    document.body.dataset.beforeRefresh = "yes"
+  })
+  const changes = traffic.documentChanges
+  await session.dispatch({ op: "reload" })
+  assert.equal(traffic.documentChanges, changes! + 1)
+  assert.deepEqual(
+    await page.evaluate(() => [location.hash, sessionStorage.reader, document.body.dataset.beforeRefresh]),
+    ["#article", "active", undefined],
+  )
+  assert.equal(session.steps.at(-1), "Reload the current page")
+  assert.equal(session.recording?.actions.at(-1)?.op, "reload")
   // A saved positional field must stop if the same DOM slot now has a different identity.
   const recorded = session.recording?.anchors?.[1]
   await page.locator("#first").evaluate((el) => el.setAttribute("placeholder", "Changed field"))
@@ -460,4 +476,26 @@ test("SPA reads and agent writes are separate from recipe privileges and diagnos
     .done
   assert(setup.rows.some((r) => r.blockedDetails?.includes("POST /bootstrap")))
   assert(!JSON.stringify(setup).includes("local-canary"))
+})
+
+test("rounded corners do not count as overlays, but an independent button still does", async (t) => {
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.setContent(`<button style="width:48px;height:48px;border-radius:50%">Up</button>`)
+  const traffic = { denied: 0, blockedDetails: [], failures: 0, exceptions: 0 }
+  const clean = await probe(page, "hit-test", traffic)
+  assert.equal(clean.status, "pass")
+  assert.equal(clean.boxes?.length, 0)
+  await page
+    .locator("body")
+    .evaluate((el) =>
+      el.insertAdjacentHTML(
+        "beforeend",
+        '<button style="position:absolute;left:25px;top:15px;width:50px;height:40px">Next</button>',
+      ),
+    )
+  const blocked = await probe(page, "hit-test", traffic)
+  assert.equal(blocked.status, "review")
+  assert.equal(blocked.boxes?.length, 1)
 })

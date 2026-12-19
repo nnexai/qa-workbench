@@ -268,6 +268,7 @@ test("scripts and single actions share payment scope, measurements, and repeat g
     /already attempted/,
   )
   await assert.rejects(session.dispatch({ op: "reset" }), /restarted/)
+  await assert.rejects(session.dispatch({ op: "reload" }), /submitting/)
   await session.dispatch({ op: "click_text", text: "Return to shop" })
   assert((await session.inspect()).headings.includes("Order confirmed"))
   assert.equal(scratch.files["page.json"], undefined)

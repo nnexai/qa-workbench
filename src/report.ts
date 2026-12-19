@@ -5,7 +5,7 @@ import type { Run } from "./model.ts"
 import { regionStyle } from "./regions.ts"
 import { groups } from "./results.ts"
 import { diagnostic, journeyOverview, overview, requirementTitle } from "./overview.ts"
-import { measures } from "./metrics.ts"
+import { measures, timingSummary } from "./metrics.ts"
 
 function esc(s: string | number) {
   return String(s)
@@ -32,7 +32,7 @@ export function report(r: Run) {
     .filter(([role]) => role !== "reporter" || r.updatedSummary)
     .map(([role, text]) => `<p>${esc(role)} · ${esc(text)}</p>`)
     .join("")
-  const { usage, durationMs, actions } = measures(r)
+  const { usage, durationMs, actions, browserTimings } = measures(r)
   const price =
     usage.usd === undefined
       ? "Price unavailable"
@@ -93,6 +93,7 @@ export function report(r: Run) {
   ${count ? details(`${count} unverified observation${count === 1 ? "" : "s"}`, unverified) : ""}
   <p>${esc(p.target)} · ${esc(p.locale)} · ${esc(p.timezone)} · Chrome ${esc(r.browser || "—")}<br>${esc(r.started)} · ${esc(r.id)}</p>
   ${stats}
+  ${browserTimings.length ? details("Browser timings in this test", browserTimings.map((t) => `<p>${t.width} px · ${esc(timingSummary(t))}</p>`).join("")) : ""}
   ${rows}
   ${notes ? details("Agent notes", notes) : ""}
   <details><summary>Timeline</summary>${r.events.map((e) => `<p>${esc(new Date(e.at).toISOString())} · ${esc(e.text)}</p>`).join("")}</details>
