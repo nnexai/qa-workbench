@@ -1,7 +1,7 @@
 import type { Locator } from "playwright-core"
 import type { Prices } from "./prices.ts"
 import { clockTime, priceStates, type Assertion, type Target } from "./actions.ts"
-import type { Observation } from "./observation.ts"
+import type { Observation, TextPart } from "./observation.ts"
 import { InputError, type Outcome } from "./model.ts"
 import { hits } from "./checks.ts"
 
@@ -62,7 +62,18 @@ export async function measure(
       (start ? "…" : "") + full.slice(start, start + 320) + (start + 320 < full.length ? "…" : ""),
     )
   }
-  const compare = (text: string, mask = false) => {
+  function matchLocation(text: string, contexts?: TextPart[]) {
+    if (!contexts?.length) return ""
+    const needle = value()
+    const exact = contexts.filter((p) => text.slice(p.start, p.end) === needle)
+    const matches = exact.length
+      ? exact
+      : contexts.filter((p) => includes(text.slice(p.start, p.end), needle))
+    if (!matches.length) return ""
+    const names = [...new Set(matches.map((p) => p.context))]
+    return " · " + (exact.length ? "Exact text" : "Matching text") + " inside " + names.join(", ")
+  }
+  const compare = (text: string, mask = false, contexts?: TextPart[]) => {
     const expected = value()
     const matches =
       state === "contains"
@@ -84,7 +95,11 @@ export async function measure(
     if (["contains", "excludes"].includes(state))
       return result(
         matches,
-        (includes(text, expected) ? "Contains " : "Does not contain ") + sought + " · observed " + observed,
+        (includes(text, expected) ? "Contains " : "Does not contain ") +
+          sought +
+          " · observed " +
+          observed +
+          matchLocation(text, contexts),
       )
     return result(matches, state + " · " + observed + (s.from ? " · fixture " + s.from : ""))
   }
@@ -102,7 +117,8 @@ export async function measure(
         (present ? "Found " : "Did not find ") +
           (s.from ? "fixture " + s.from : JSON.stringify(clean(value()))) +
           " in visible text." +
-          (present && !s.from ? " Observed " + excerpt(page.text, value()) : ""),
+          (present && !s.from ? " Observed " + excerpt(page.text, value()) : "") +
+          (present ? matchLocation(page.text, page.contexts) : ""),
       )
     }
     throw new InputError("Supply a target for this checkpoint.")
@@ -251,7 +267,7 @@ export async function measure(
     const { ok, detail } = prices.check(s, display)
     return { status: ok ? "pass" : "fail", actual: clean((item || label) + " · " + detail) }
   }
-  const { text: observed, truncated } = await o.comparisonText(el)
+  const { text: observed, truncated, contexts } = await o.comparisonText(el)
   if (state === "clock-time" || state === "has-text") {
     if (s.text !== undefined || s.from)
       throw new InputError("Use contains or text for a fixed comparison. Dynamic checks take only a target.")
@@ -289,7 +305,7 @@ export async function measure(
     throw new InputError(
       "The phrase occurs elsewhere on this page. Choose the correct ref, omit the target to check all visible text, or set strictTarget=true to require this exact element. No result was recorded.",
     )
-  return compare(observed)
+  return compare(observed, false, contexts)
 }
 
 // Track activations across single actions, batches and scripts in this one

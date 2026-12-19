@@ -621,3 +621,38 @@ test("selected filters, current links and list rows stay measurable after a stat
   await assert.rejects(check({ ...button, state: "selected", text: "true" }), /native select/)
   await assert.rejects(check({ ...button, text: "true" }), /Omit text/)
 })
+
+test("whole-page matches say where a fixture was found without revealing it or treating a toast as a list item", async (t) => {
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const fixture = { title: "Willow Street 413" }
+  const clean = scrubber(fixture)
+  const res = resolve("sample")
+  await page.goto(entry(res))
+  const view = new Observation(page, res, clean)
+  const read = (selector?: string) =>
+    measure(
+      { op: "checkpoint", id: "draft", state: "contains", from: "title", selector },
+      view,
+      fixture,
+      clean,
+      new Prices(),
+    )
+  await page.setContent(`<p>Some  other    text</p>
+  <ul><li><b>${fixture.title}</b><small>Draft</small></li></ul>
+  <span role="status">Saved</span>`)
+  for (const selector of ["body", undefined]) {
+    const row = await read(selector)
+    assert.equal(row.status, "pass")
+    assert.match(row.actual, /Exact text inside list item/)
+    assert(!row.actual.includes(fixture.title))
+  }
+  await page.locator("ul").evaluate((el) => el.remove())
+  await page.locator("[role=status]").evaluate((el, n) => (el.textContent = "Added " + n), fixture.title)
+  const message = await read()
+  assert.match(message.actual, /Matching text inside status or alert/)
+  assert(!message.actual.includes("list item"))
+  assert(!message.actual.includes(fixture.title))
+  assert(!("contexts" in (await view.snapshot())))
+})

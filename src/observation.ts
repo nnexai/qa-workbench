@@ -27,6 +27,7 @@ export function assertScope(page: Page, res: Resolved, allowCommit = false, appr
 const controls =
   "button,a[href],input:not([type=hidden]),select,textarea,summary,dialog,[role]:not([role=presentation]),[contenteditable=true],[tabindex],[draggable=true],[onclick],h1,h2,h3,time,article,li:has(time,button),ul[aria-label]>li,ol[aria-label]>li,tr:has(td),[class*=picker i],[class*=wheel i],[class*=drum i],[class*=slider i]"
 type Signature = { path: string; tag: string; type?: string; name: string; role?: string }
+export type TextPart = { start: number; end: number; context: string }
 export class Observation {
   private last = 0
   private refs = new Map<number, Signature>()
@@ -54,11 +55,11 @@ export class Observation {
     this.indices.clear()
     this.assertScope()
   }
-  private async readPage(offset = 0) {
+  private async readPage(offset = 0, withContext = false) {
     this.assertScope()
     const masks = this.res.profile.masks
     const raw = await this.page.locator(controls).evaluateAll(
-      (nodes, { masks, offset, pricePattern }) => {
+      (nodes, { masks, offset, pricePattern, withContext }) => {
         const tidy = (s: string | null | undefined) => s?.replace(/\s+/g, " ").trim().slice(0, 140) ?? ""
         const mask = masks.length ? masks.join(",") : null
         const hidden = (e: Element) => {
@@ -75,16 +76,36 @@ export class Observation {
           )
         }
         const masked = (e: Element) => !!mask && !!e.closest(mask)
-        const content = (e: Element, limit = 4000) => {
+        // Keep semantic positions from this same read. Comparing fixture
+        // text later must not send its unmasked value back into the page.
+        const contexts: TextPart[] = []
+        const roots = [
+          ["li,[role=listitem]", "list item"],
+          ["td,th,[role=cell],[role=gridcell]", "table cell"],
+          ["tr,[role=row]", "table row"],
+          ["article,[role=article]", "article"],
+          ["[role=status],[role=alert]", "status or alert"],
+          ["button,[role=button]", "button"],
+          ["h1,h2,h3,h4,h5,h6,[role=heading]", "heading"],
+          ["dialog,[role=dialog]", "dialog"],
+        ] as const
+        const content = (e: Element, limit = 4000, track = false) => {
           const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
           const parts: string[] = []
-          let n = 0
+          let n = 0,
+            position = 0
           while (n < limit && walk.nextNode()) {
             const p = walk.currentNode.parentElement
             if (!p || p.closest("script,style,noscript,textarea,option,[contenteditable=true]") || masked(p))
               continue
             const t = walk.currentNode.textContent?.trim()
             if (!t || hidden(p)) continue
+            if (track && contexts.length < 200) {
+              const end = position + t.replace(/\s+/g, " ").length
+              const kind = roots.find(([selector]) => p.closest(selector))?.[1]
+              if (kind && end <= limit) contexts.push({ start: position, end, context: kind })
+              position = end + 1
+            }
             parts.push(t)
             n += t.length
           }
@@ -229,7 +250,8 @@ export class Observation {
           }
         })
         return {
-          text: content(document.body, 5000),
+          text: content(document.body, 5000, withContext),
+          contexts,
           headings: Array.from(document.querySelectorAll("h1,h2,h3,[role=heading]"))
             .filter((n) => !masked(n) && !hidden(n))
             .slice(0, 15)
@@ -238,7 +260,7 @@ export class Observation {
           results,
         }
       },
-      { masks, offset, pricePattern: displayedPrice.source },
+      { masks, offset, pricePattern: displayedPrice.source, withContext },
     )
     this.assertScope()
     return raw
@@ -407,10 +429,10 @@ export class Observation {
       .catch(() => undefined)
     if (caption) return this.clean(caption)
   }
-  async comparisonText(el?: Locator): Promise<{ text: string; truncated: boolean }> {
+  async comparisonText(el?: Locator): Promise<{ text: string; truncated: boolean; contexts?: TextPart[] }> {
     if (!el) {
-      const { text } = await this.readPage()
-      return { text, truncated: text.length >= 5000 }
+      const { text, contexts } = await this.readPage(0, true)
+      return { text, contexts, truncated: text.length >= 5000 }
     }
     const text = await el.evaluate((e, masks) => {
       if (masks.length && e.closest(masks.join(","))) return null
