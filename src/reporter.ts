@@ -52,6 +52,7 @@ export function reportChecks(rows: Row[], clean: (s: string) => string, brief: (
     delivery: r.order,
     live: r.live,
     listProof: r.listProof,
+    sumProof: r.sumProof,
     download: r.downloadProof,
     quality: r.quality,
   }))

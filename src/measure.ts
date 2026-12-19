@@ -1,5 +1,7 @@
 import type { Locator } from "playwright-core"
-import type { Prices } from "./prices.ts"
+import { priceBreakdown, type Prices } from "./prices.ts"
+import type { Box } from "./regions.ts"
+import type { SumProof } from "./actions.ts"
 import { clockTime, priceStates, type Assertion, type Target } from "./actions.ts"
 import type { Observation, TextPart } from "./observation.ts"
 import { InputError, type Outcome } from "./model.ts"
@@ -34,7 +36,14 @@ export async function measure(
   clean: (s: string) => string,
   prices: Prices,
   example?: string,
-): Promise<{ status: Outcome; actual: string; advice?: string; wording?: string; highlight?: Locator }> {
+): Promise<{
+  status: Outcome
+  actual: string
+  advice?: string
+  wording?: string
+  highlight?: Locator | Box[]
+  sumProof?: SumProof
+}> {
   const state = s.state
   const normalizeMessage = (text: string) => text.trim().replace(/\s+/gu, " ")
   const publicMessage = (text?: string): text is string =>
@@ -50,7 +59,8 @@ export async function measure(
     (state !== "visible" || !hasTarget(s) || s.text !== undefined || s.from || !publicMessage(s.failureText))
   )
     throw new InputError("Use failureText only with a visible success target and a short public error.")
-  const price = priceStates.some((v) => state === v)
+  if (s.linePrices && state !== "price-sum") throw new InputError("Use linePrices with price-sum only.")
+  const price = state === "price-sum" || priceStates.some((v) => state === v)
   if (!price && (s.against !== undefined || s.currency !== undefined))
     throw new InputError("Only price measurements accept against or currency.")
   if (price && (s.text !== undefined || s.from))
@@ -396,6 +406,17 @@ export async function measure(
   }
   if (["contains", "excludes"].includes(state) && !value().trim())
     throw new InputError("Use a nonempty comparison.")
+  if (state === "price-sum") {
+    const { boxes, ...reading } = await priceBreakdown(s, o)
+    if (
+      clean(reading.actual) !== reading.actual ||
+      [...reading.sumProof.lines, reading.sumProof.sum, reading.sumProof.displayed].some(
+        (v) => clean(v) !== v,
+      )
+    )
+      throw new InputError("Price calculation contains protected data.")
+    return { ...reading, highlight: boxes }
+  }
   if (price) {
     const { display, item } = await o.priceField(el)
     if ([s.selector, s.name, s.label].some((target) => target && display && target.includes(display)))

@@ -12,6 +12,7 @@ import { start } from "../src/run.ts"
 import { measures } from "../src/metrics.ts"
 import { handoff, markdown, handoffSchema } from "../src/handoff.ts"
 import { report } from "../src/report.ts"
+import { coverage } from "../src/results.ts"
 import { journeyOverview } from "../src/overview.ts"
 init()
 
@@ -160,4 +161,78 @@ test("a stable intercepted click area points at both controls on the same screen
   assert.equal(finding.regions?.length, 2)
   assert.match(finding.actual, /intercepted \d+ of \d+ pointer samples/)
   assert.equal(result.verdict, "review")
+})
+
+test("a planned total needs complete arithmetic evidence and exposes the operands in the handoff", async (t) => {
+  let wrong = true
+  const site = createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
+    res.end(`<!doctype html><html lang="en"><title>Materials</title><ul>
+    <li>Red <span>€0.10</span></li><li>Green <span>€0.20</span></li>
+    </ul><p>Total <strong>${wrong ? "€0.31" : "€0.30"}</strong></p></html>`)
+  })
+  site.listen(0, "127.0.0.1")
+  await once(site, "listening")
+  t.after(() => {
+    site.closeAllConnections()
+    site.close()
+  })
+  const server = site.address()
+  assert(server && typeof server !== "string")
+  saveConfig(
+    configSchema.parse({
+      environments: { materials: { url: "http://127.0.0.1:" + server.port, screenshots: true } },
+    }),
+  )
+  const check = {
+    id: "total",
+    title: "Total",
+    expected: "The total equals the sum.",
+    condition: "price-sum" as const,
+  }
+  const action = {
+    op: "checkpoint" as const,
+    id: "total",
+    selector: "strong",
+    state: "price-sum" as const,
+    linePrices: "li span",
+  }
+  const request = (a: object) => ({
+    target: "materials",
+    screenshots: true,
+    widths: [390],
+    goal: "Compare the material costs with the total.",
+    recording: { actions: [a], checkpoints: [check] },
+  })
+  await assert.rejects(
+    plan(request({ ...action, state: "price", linePrices: undefined })),
+    /total and its line prices/,
+  )
+  await assert.rejects(plan(request({ ...action, linePrices: [3, 5] })), /recording/)
+  const p = await plan(request(action))
+  const original = await start(p).done
+  assert.equal(original.verdict, "fail")
+  assert.equal(original.coverage.reached, 1)
+  const doc = handoff(original)
+  assert(handoffSchema.safeParse(doc).success)
+  assert.deepEqual(doc.findings.find((f) => f.key === "recording/total")?.observations[0]?.sumProof, {
+    lines: ["0.10", "0.20"],
+    sum: "0.30",
+    displayed: "0.31",
+    currency: "EUR",
+  })
+  assert.match(markdown(doc), /0\.10 \+ 0\.20 = 0\.30 EUR/)
+  const missing = structuredClone(original)
+  const row = missing.rows.find((r) => r.id === "total")!
+  row.status = "pass"
+  assert.equal(coverage(missing).reached, 0, "a wrong total cannot be asserted as a pass")
+  row.sumProof!.sum = "0.31"
+  assert.equal(coverage(missing).reached, 0, "the displayed total cannot serve as its own calculation")
+  delete row.sumProof
+  assert.equal(coverage(missing).reached, 0)
+  wrong = false
+  const fixed = await start(p).done
+  assert.equal(fixed.coverage.reached, 1)
+  assert.equal(fixed.rows.find((r) => r.id === "total")?.status, "pass")
+  assert.equal(fixed.rows.find((r) => r.id === "total")?.regions?.length, 3)
 })

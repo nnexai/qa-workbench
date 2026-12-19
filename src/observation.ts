@@ -477,46 +477,52 @@ export class Observation {
   }
   // Read every field together so a render between two locator calls cannot
   // mix versions of the list. Never silently omit a masked or truncated label.
-  async comparisonLabels(fields: Locator) {
-    const snapshot = await fields.evaluateAll(
-      (elements, { masks, limits }) => {
-        if (!elements.length || elements.length > limits.entries) return null
-        const selected = new Set(elements)
-        const protectedFields = [
-          "input",
-          "textarea",
-          "select",
-          "[contenteditable]",
-          "[hidden]",
-          "[inert]",
-          ...masks,
-        ].join(",")
-        const texts: string[] = []
-        const boxes = []
-        let size = 0
-        for (const field of elements) {
-          if (
-            !(field instanceof HTMLElement) ||
-            field.matches("html,body") ||
-            field.getRootNode() !== document ||
-            field.closest(protectedFields) ||
-            field.querySelector(protectedFields) ||
-            !field.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-          )
-            return null
-          for (let parent = field.parentElement; parent; parent = parent.parentElement)
-            if (selected.has(parent)) return null
-          const value = field.innerText
-          size += value.length
-          if (value.length > limits.length || size > limits.total) return null
-          texts.push(value)
-          const { x, y, width, height } = field.getBoundingClientRect()
-          boxes.push({ x, y, width, height })
-        }
-        return { labels: texts, boxes }
-      },
-      { masks: this.res.profile.masks, limits: labelLimits },
-    )
+  async comparisonLabels(fields: Locator, first?: Locator) {
+    const leading = await first?.elementHandle({ timeout: 1500 })
+    const snapshot = await fields
+      .evaluateAll(
+        (elements, { masks, limits, leading }) => {
+          if (leading) elements.unshift(leading)
+          if (!elements.length || elements.length > limits.entries) return null
+          const selected = new Set(elements)
+          if (selected.size !== elements.length) return null
+          const protectedFields = [
+            "input",
+            "textarea",
+            "select",
+            "[contenteditable]",
+            "[hidden]",
+            "[inert]",
+            ...masks,
+          ].join(",")
+          const texts: string[] = []
+          const boxes = []
+          let size = 0
+          for (const field of elements) {
+            if (
+              !(field instanceof HTMLElement) ||
+              !field.isConnected ||
+              field.matches("html,body") ||
+              field.getRootNode() !== document ||
+              field.closest(protectedFields) ||
+              field.querySelector(protectedFields) ||
+              !field.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+            )
+              return null
+            for (let parent = field.parentElement; parent; parent = parent.parentElement)
+              if (selected.has(parent)) return null
+            const value = field.innerText
+            size += value.length
+            if (value.length > limits.length || size > limits.total) return null
+            texts.push(value)
+            const { x, y, width, height } = field.getBoundingClientRect()
+            boxes.push({ x, y, width, height })
+          }
+          return { labels: texts, boxes }
+        },
+        { masks: this.res.profile.masks, limits: labelLimits, leading },
+      )
+      .finally(() => leading?.dispose().catch(() => {}))
     if (!snapshot)
       throw new InputError(
         "Choose 1 to 500 separate, visible, unmasked text labels. No partial list was recorded.",

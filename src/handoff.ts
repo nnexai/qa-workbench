@@ -14,7 +14,7 @@ import { groups, followUps, wordingLabels } from "./results.ts"
 import { changeSummary } from "./insights.ts"
 import { recheckLabels, recheckSummary, sampleExplanation } from "./recheck.ts"
 import { behaviorVerdict, qualityStats, browserTimings, timingSummary } from "./metrics.ts"
-import { liveRuleSchema, listProofSchema, orderProofSchema } from "./actions.ts"
+import { liveRuleSchema, listProofSchema, orderProofSchema, sumProofSchema } from "./actions.ts"
 
 const text = z.string()
 const count = z.number().int().nonnegative()
@@ -31,6 +31,11 @@ const groupSchema = z.strictObject({
         width: count.optional(),
         status,
         related: text.optional().describe("Measured observation cited by the reviewer."),
+        sumProof: sumProofSchema
+          .optional()
+          .describe(
+            "Line amounts, their exact sum and the displayed total from one view. Prices are decimal strings in one currency.",
+          ),
         listProof: listProofSchema
           .optional()
           .describe(
@@ -234,6 +239,7 @@ export function handoff(r: Run): Handoff {
       ...(o.order ? { order: o.order } : {}),
       ...(o.live ? { live: o.live } : {}),
       ...(o.listProof ? { listProof: o.listProof } : {}),
+      ...(o.sumProof ? { sumProof: o.sumProof } : {}),
       ...(o.downloadProof ? { download: o.downloadProof } : {}),
       ...(o.proof
         ? { proof: { ...o.proof, title: clean(o.proof.title), path: o.proof.path && clean(o.proof.path) } }

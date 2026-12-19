@@ -92,6 +92,23 @@ export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
             row.downloadProof.format === download.format &&
             row.downloadProof.group === (download.group ?? "export")
           )
+        if (criterion?.condition === "price-sum") {
+          const proof = row.sumProof
+          if (
+            row.source !== "browser" ||
+            !proof ||
+            !proof.lines.length ||
+            !["pass", "fail"].includes(row.status)
+          )
+            return false
+          const amounts = [...proof.lines, proof.sum, proof.displayed]
+          if (amounts.some((value) => !/^\d{1,68}\.\d{2}$/.test(value))) return false
+          const cents = (value: string) => BigInt(value.replace(".", ""))
+          return (
+            proof.lines.reduce((sum, v) => sum + cents(v), 0n) === cents(proof.sum) &&
+            (row.status === "pass") === (cents(proof.sum) === cents(proof.displayed))
+          )
+        }
         if (criterion?.condition !== "reversed-responses") return true
         return (
           row.order?.outcome === "reordered" &&

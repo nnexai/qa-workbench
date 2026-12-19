@@ -135,11 +135,11 @@ export class BrowserSession {
       anchors: this.anchors.filter((_, i) => keep(this.actions[i]!)),
       checkpoints: this.findings
         .filter((f) => !extras.has(f.id))
-        .map(({ id, title, expected, order }) => ({
+        .map(({ id, title, expected, order, sumProof }) => ({
           id,
           title,
           expected,
-          condition: order?.kind,
+          condition: sumProof ? "price-sum" : order?.kind,
           live: this.required.find((c) => c.id === id)?.live,
           download: this.required.find((c) => c.id === id)?.download,
           requirement: this.required.find((c) => c.id === id)?.requirement,
@@ -199,6 +199,13 @@ export class BrowserSession {
     }
   }
   private async canonical(a: Action): Promise<Action | undefined> {
+    if (a.op === "checkpoint" && Array.isArray(a.linePrices)) {
+      const linePrices = a.linePrices.map((t) =>
+        typeof t === "number" ? this.view.expand({ ref: t }).selector! : t,
+      )
+      if (linePrices.some((t) => this.options.clean(t) !== t)) return
+      a = { ...a, linePrices }
+    }
     if (!("ref" in a && a.ref)) return a
     const expanded = this.view.expand(a)
     if (a.op === "download") {
@@ -366,6 +373,8 @@ export class BrowserSession {
       throw new InputError("This check requires the actual file. Use qa_download once for this group.")
     if (planned?.condition === "reversed-responses" && a.op !== "overlap")
       throw new InputError("This checkpoint requires qa_overlap and measured out-of-order delivery.")
+    if (planned?.condition === "price-sum" && (a.op !== "checkpoint" || a.state !== "price-sum"))
+      throw new InputError("Verify the arithmetic with price-sum on the displayed total plus linePrices.")
     const title = planned?.title ?? a.title
     const requirement = planned?.requirement
     const wording =
@@ -381,10 +390,19 @@ export class BrowserSession {
     if (!title || !expected)
       throw new InputError("Supply both title and expected for additional checks, or use a planned id.")
     let boxes: Box[] | undefined
-    let highlight: ReturnType<Observation["locate"]> | undefined
+    let highlight: ReturnType<Observation["locate"]> | Box[] | undefined
     let data: Pick<
       Finding,
-      "network" | "status" | "actual" | "advice" | "source" | "wording" | "order" | "live" | "listProof"
+      | "network"
+      | "status"
+      | "actual"
+      | "advice"
+      | "source"
+      | "wording"
+      | "order"
+      | "live"
+      | "listProof"
+      | "sumProof"
     >
     if (a.op === "live") {
       const rule = planned!.live!
@@ -847,7 +865,11 @@ export class BrowserSession {
       const dialog = await dismissTarget(this.options.kit.page)
       if (dialog) return createHash("sha256").update(JSON.stringify(dialog)).digest("hex").slice(0, 24)
     }
-    if (a.op === "checkpoint" && priceStates.some((state) => state === a.state) && hasTarget(a)) {
+    if (
+      a.op === "checkpoint" &&
+      (a.state === "price-sum" || priceStates.some((state) => state === a.state)) &&
+      hasTarget(a)
+    ) {
       const field = await this.view.priceField(await visibleOne(this.view.locate(a)))
       return field.item ? createHash("sha256").update(field.item).digest("hex").slice(0, 24) : null
     }

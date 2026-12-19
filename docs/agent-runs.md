@@ -111,6 +111,14 @@ To verify filters, tabs or current links, use `active` or `inactive`. The contro
 
 For a dynamic list, target one visible row. Use `state="clock-time"` for a displayed H:MM or HH:MM and `state="has-text"` for nonblank text. Use an exact comparison when the requirement names a particular value. The `same-document` audit counts top-level document replacements since entry and ignores changes to the hash or in-page history. An ambiguous time target or truncated comparison can be retried on a narrower element before the runner records an outcome.
 
+If a total must equal the sum of the visible line amounts, use `condition: "price-sum"` in the plan. Then measure the total and all extended line amounts on the same screen. A single observed price cannot satisfy this check.
+
+```python
+qa.checkpoint(id="total", state="price-sum", selector="#total", linePrices=".row .line-amount")
+```
+
+`linePrices` can also be a list of distinct current price references from `qa.look()`. Select each contributing amount exactly once, including separate fees if applicable. Skip duplicate summaries and unit prices when the line already includes quantity. The runner compares one currency with exact decimal arithmetic and marks the operands on the screenshot where visible. The exported `sumProof` includes the amounts, computed sum, currency and displayed total. Mixed currencies, protected fields, missing lines and unreadable values cannot establish a match. If totals include discounts or other adjustments that are unavailable as separate nonnegative lines, use a different check.
+
 To check a sale price, record a baseline and compare it with a later observation at the same width. Target one amount with its visible currency. Use a price reference from the current snapshot or a selector that identifies the product independently of its price.
 
 ```python

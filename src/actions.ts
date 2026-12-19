@@ -75,6 +75,14 @@ export const keyboardKey = z.enum([
 ])
 export const clockTime = /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)/
 export const priceStates = ["price", "same-price", "lower-price", "higher-price"] as const
+const decimal = z.string().regex(/^\d{1,68}\.\d{2}$/)
+export const sumProofSchema = z.strictObject({
+  currency: z.string().regex(/^(?:[A-Z]{3}|[$£¥])$/u),
+  lines: z.array(decimal).min(1).max(100),
+  sum: decimal,
+  displayed: decimal,
+})
+export type SumProof = z.infer<typeof sumProofSchema>
 export const listOrder = z
   .enum(["same", "any"])
   .describe("Use same when positions matter, any when only membership and duplicate counts matter.")
@@ -215,6 +223,7 @@ export const actionSchema = z.discriminatedUnion("op", [
       "excludes",
       "clock-time",
       ...priceStates,
+      "price-sum",
       "has-text",
       "text",
       "blocking-message",
@@ -231,6 +240,18 @@ export const actionSchema = z.discriminatedUnion("op", [
     caseSensitive: z.boolean().optional(),
     strictTarget: z.boolean().optional(),
     failureText: z.string().trim().min(1).max(300).optional(),
+    linePrices: z
+      .union([
+        css,
+        z
+          .array(z.union([css, z.number().int().positive()]))
+          .min(1)
+          .max(100),
+      ])
+      .optional()
+      .describe(
+        "Only for price-sum. Select one extended price per line with one CSS selector or a list of price refs. Exclude the summary and total.",
+      ),
     against: key.optional(),
     currency: z.string().trim().min(1).max(3).optional(),
   }),
@@ -294,6 +315,7 @@ export const descriptions: Record<Action["op"], string> = {
   watch_reload:
     "Reload once and measure that a single short phrase stays off screen throughout the load. This is a checkpoint. Pass an id and exact public text from one visible text node. Samples main-document animation frames from startup through ms after settling (100–3000, default 600). Verify the destination separately. No submissions or form POSTs.",
   checkpoint:
+    "To check arithmetic use price-sum on the displayed total, with linePrices as a list of refs for the visible line amounts or one CSS selector matching them all. " +
     "Use accessible-name for the computed accessible name. For language or meaning, use accessible-name or text on a target without a comparison operand to record the actual wording for review. " +
     "Use digits on a text field with text or from when a mask may insert spaces, slashes, dots or hyphens but must preserve every digit, including leading zeroes. Use value for exact formatting. " +
     "For a known success control use visible with that target and optional failureText for an exact public error. If you have only an explicit blocking error use blocking-message with the planned id, the error target and its exact short public text. An absent error never proves success. " +

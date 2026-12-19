@@ -2,7 +2,14 @@ import { z } from "zod"
 import type { Span, usageTotals } from "./metrics.ts"
 import type { NetworkEvidence } from "./http-observations.ts"
 import { regionLimit } from "./regions.ts"
-import { actionSchema, liveRuleSchema, type LiveRule, type ListProof, type OrderProof } from "./actions.ts"
+import {
+  actionSchema,
+  liveRuleSchema,
+  type LiveRule,
+  type ListProof,
+  type OrderProof,
+  type SumProof,
+} from "./actions.ts"
 import { acceptanceItems, unmappedItems } from "./criteria.ts"
 
 import { key } from "./keys.ts"
@@ -239,10 +246,10 @@ export const aimSchema = z.strictObject({
   title: label,
   expected: z.string().trim().min(1).max(600),
   condition: z
-    .literal("reversed-responses")
+    .enum(["reversed-responses", "price-sum"])
     .optional()
     .describe(
-      "For an explicitly requested late reply on a guest filter or text input. Requires a measured overlap check.",
+      "Use reversed-responses for a requested late reply on a guest filter. Use price-sum to compare a displayed total with the sum of visible line amounts.",
     ),
   requirement: z.string().trim().min(1).max(600).optional(),
 })
@@ -553,6 +560,7 @@ export type Finding = {
   proof?: SourceProof
   downloadProof?: DownloadProof
   listProof?: ListProof
+  sumProof?: SumProof
   live?: LiveRule
   order?: OrderProof
 }

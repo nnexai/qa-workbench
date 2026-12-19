@@ -76,7 +76,7 @@ const planningInstructions = [
   "Treat conditional instructions like 'if challenged' or 'in case prompted' as steps, not mandatory checkpoints. Verify the requested outcome. Require a branch only if the user asks to test that branch specifically.",
   "Plan each checkpoint at its target screen before leaving that state.",
   "When a selection must survive a change, compare the selected value, quantity and amount as requested. Whole panels include unrelated actions and descriptive copy. Use same-text on a narrowly scoped field and only require identical wording when the request calls for that.",
-  "For relative or restored prices, plan a baseline checkpoint with the amount and its currency together, then a later price comparison against that checkpoint. Use one checkpoint per price. Do not prescribe an exchange rate.",
+  "For relative or restored prices, use ordinary price checkpoints with the amount and its currency together. Omit live for prices. If asked whether a total adds up, set condition price-sum on that one checkpoint. It measures the line amounts and total together. Never assume an exchange rate or that other charges are absent.",
   "Keep process requests like scripting, reporting or rechecking in steps, never checkpoints.",
   "Plan how the executor can explore unknown controls, batch repeatable steps, and recover when blocked.",
   'To verify that two lists show exactly the same labels, use live: {"op":"read-list"} on the initial visible label of every item and live: {"op":"same-list","against":"initial-id","order":"any"} on the second list. For a requested CSV or JSON export instead use download: {"format":"csv","op":"same-list","against":"initial-id","itemPath":"/Title","order":"any"} with the exported column in itemPath and the list in path (root by default). Compares every occurrence including duplicates. Choose order "same" only when the order must match, otherwise "any". Do not use a count, sample or values from a preview as a substitute for matching contents.',
@@ -85,7 +85,7 @@ const planningInstructions = [
   "Do not prescribe invented selectors or assume site behavior.",
   "The executor can run browser scripts, actions, keyboard, layout, health, hit-test and axe audits. Use a true browser reload when testing refresh. Do not prescribe returning to the entry page as a substitute. An ordinary after-reload state does not imply continuous monitoring. When explicitly asked about text flashing during loading, the executor can use watch_reload to sample visible text through a reload.",
   "Use gaps only for explicitly required behavior known to be impossible, never for out-of-scope steps or assumed limits.",
-  "For multiple variations prepare a compact input matrix in a shared JSON file.",
+  "Include small examples directly in the steps. Use shared files for data only when they materially simplify repeated work.",
   "Keep the plan concise.",
   "Include only behaviors requested.",
   "Finish with strategy, steps, checkpoints and gaps.",
@@ -675,6 +675,9 @@ export async function plan(
           a.op === "observe" ||
           a.op === "fill_form" ||
           a.op === "look" ||
+          (a.op === "checkpoint" &&
+            Array.isArray(a.linePrices) &&
+            a.linePrices.some((t) => typeof t === "number")) ||
           ("ref" in a && a.ref !== undefined),
       )
     )
@@ -813,7 +816,9 @@ export async function plan(
           for (const [index, c] of draft.checkpoints.entries()) {
             const issue = (message: string) =>
               ctx.addIssue({ code: "custom", path: ["checkpoints", index, "read"], message })
-            if (c.condition && (c.read || !request.capabilities.reversedResponses))
+            if (c.condition === "price-sum" && c.read)
+              issue("A total requires visible prices in the browser.")
+            if (c.condition === "reversed-responses" && (c.read || !request.capabilities.reversedResponses))
               issue("Only guest browser tests can reverse responses.")
             if (c.download) {
               if (c.read || c.condition || !request.capabilities.downloads)
@@ -934,7 +939,7 @@ export async function plan(
     for (const c of downloads) {
       const read = c.download!
       const group = downloadGroup(read)
-      if (c.condition) throw new InputError("Use separate checkpoints for timing and downloads.")
+      if (c.condition) throw new InputError("Use separate checkpoints for browser conditions and downloads.")
       if (groups.has(group) && groups.get(group) !== read.format)
         throw new InputError("Compare the same file in one format.")
       if (read.from && !fields.has(read.from))
@@ -954,7 +959,19 @@ export async function plan(
       "Chrome will check the requested download at each width, then discard the file. Only same-origin guest exports up to 1 MiB can be inspected.",
     )
   }
-  const conditioned = (agent?.checkpoints ?? req.recording?.checkpoints ?? []).filter((c) => c.condition)
+  const aims = agent?.checkpoints ?? req.recording?.checkpoints ?? []
+  for (const c of aims) {
+    if (c.condition !== "price-sum") continue
+    if ("read" in c && c.read) throw new InputError("A total requires visible prices in the browser.")
+    if (
+      req.recording &&
+      !req.recording.actions.some(
+        (a) => a.op === "checkpoint" && a.id === c.id && a.state === "price-sum" && a.linePrices,
+      )
+    )
+      throw new InputError("The recording needs the total and its line prices for each price-sum check.")
+  }
+  const conditioned = aims.filter((c) => c.condition === "reversed-responses")
   const overlaps = req.recording?.actions.filter((a) => a.op === "overlap") ?? []
   if (conditioned.length || overlaps.length) {
     if (
@@ -962,7 +979,7 @@ export async function plan(
       env.localOnly ||
       req.account ||
       submitting ||
-      agent?.checkpoints.some((c) => c.condition && c.read)
+      agent?.checkpoints.some((c) => c.condition === "reversed-responses" && c.read)
     )
       throw new InputError("Delayed replies require a guest browser test without submission.")
     if (req.recording && conditioned.some((c) => !overlaps.find((a) => a.id === c.id)))

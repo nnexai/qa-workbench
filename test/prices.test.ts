@@ -1,6 +1,16 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { Prices, readPrice } from "../src/prices.ts"
+import { Prices, readPrice, sumPrices } from "../src/prices.ts"
+
+test("adding visible prices uses exact decimal arithmetic and refuses unmeasurable lines", () => {
+  assert.equal(sumPrices(["0.30 EUR", "€0.10", "€0.20"]).status, "pass")
+  assert.equal(sumPrices(["$82.00", "$40", "$41.99"]).status, "fail")
+  assert.equal(sumPrices(["€15,120.30", "€15.000,25", "€120.05"]).sumProof.sum, "15120.30")
+  assert.equal(sumPrices(["£5.10", "£5.10"]).status, "pass")
+  assert.throws(() => sumPrices(["$5", "USD 5.00"]), /currencies/)
+  for (const values of [["$4"], ["$4", "4"], ["$4", "from $4"], ["$4", "$4", "free"], Array(102).fill("$1")])
+    assert.throws(() => sumPrices(values), /line/)
+})
 
 test("prices use exact decimal comparisons and require one unambiguous amount", () => {
   for (const text of ["EUR 1,200.40", "1.200,40 €", "1\u202f200,4 EUR", "€1’200.40", "€1200.40"])

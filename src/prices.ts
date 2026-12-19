@@ -1,4 +1,5 @@
-import { priceStates, type Assertion } from "./actions.ts"
+import { priceStates, type Assertion, type SumProof } from "./actions.ts"
+import type { Observation } from "./observation.ts"
 import { InputError } from "./model.ts"
 
 const codes = new Set(Intl.supportedValuesOf("currency"))
@@ -30,6 +31,71 @@ export function readPrice(text: string) {
 }
 
 type Price = NonNullable<ReturnType<typeof readPrice>>
+const decimal = (n: bigint) => (n / 100n).toString() + "." + (n % 100n).toString().padStart(2, "0")
+
+// All operands come from the same render. Quantities must already be
+// included in each line. Never infer discounts, taxes or exchange rates.
+export function sumPrices(values: string[]) {
+  const [total, ...prices] = values.map(readPrice)
+  if (!total || !prices.length || prices.length > 100 || !prices.every((p): p is Price => !!p))
+    throw new InputError("Select the total and one amount with its currency per line, up to 100 lines.")
+  if (prices.some((p) => p.currency !== total.currency))
+    throw new InputError("The amounts use different currencies. No sum was calculated.")
+  const sum = prices.reduce((n, p) => n + p.value, 0n)
+  const sumProof: SumProof = {
+    currency: total.currency,
+    lines: prices.map((p) => decimal(p.value)),
+    sum: decimal(sum),
+    displayed: decimal(total.value),
+  }
+  const matched = total.value === sum
+  const calculation =
+    prices.length >= 2 && prices.length <= 6
+      ? sumProof.lines.join(" + ") + " = "
+      : prices.length === 1
+        ? "One line was "
+        : prices.length + " lines added up to "
+  return {
+    status: matched ? ("pass" as const) : ("fail" as const),
+    actual:
+      calculation +
+      sumProof.sum +
+      " " +
+      total.currency +
+      ". " +
+      (matched ? "The displayed total matched." : "The page showed " + total.display + "."),
+    sumProof,
+  }
+}
+
+export async function priceBreakdown(s: Assertion, view: Observation) {
+  const lines = s.linePrices
+  if (!lines || s.against || s.currency)
+    throw new InputError("For price-sum provide the total and linePrices. Omit against and currency.")
+  const selectors =
+    typeof lines === "string"
+      ? [lines]
+      : lines.map((t) => (typeof t === "number" ? view.expand({ ref: t }).selector! : t))
+  if (selectors.some((text) => /:(?:has-)?text\b/i.test(text)))
+    throw new InputError("Select prices independently of their values. Omit text filters.")
+  if (Array.isArray(lines)) {
+    const counts = await Promise.all(selectors.map((selector) => view.locate({ selector }).count()))
+    if (counts.some((count) => count !== 1))
+      throw new InputError("Each selected price must match exactly one line.")
+  }
+  const fields = view.locate({ selector: selectors.join(",") })
+  const { labels, boxes } = await view.comparisonLabels(fields, view.locate(s))
+  if (Array.isArray(lines) && labels.length !== lines.length + 1)
+    throw new InputError("Select each line amount exactly once.")
+  if (
+    labels.some((text) =>
+      [...selectors, s.selector, s.name, s.label].some((t) => t && text && t.includes(text)),
+    )
+  )
+    throw new InputError("Select prices independently of their values.")
+  return { ...sumPrices(labels), boxes }
+}
+
 type PriceCheck = Pick<Assertion, "id" | "state" | "against" | "currency" | "strictTarget">
 
 // Lives in one browser session, including scripts and the reviewer's follow-up.

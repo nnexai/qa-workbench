@@ -38,7 +38,7 @@ async function screen(t: TestContext, html: string, commit = false) {
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } })
   const res = resolve("preview", cfg)
-  await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: html }))
+  await page.route("**/*", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }))
   await page.goto(res.profile.url)
   const fixture = { code: "00897561" }
   const clean = scrubber(fixture)
@@ -367,6 +367,71 @@ test("the pointer sample flags only an independent action at the center, without
     state: "unobstructed",
   })
   assert.equal(rows.at(-1)?.status, "pass")
+})
+
+test("price-sum reads and marks separate unmasked lines and total, then remeasures the recording", async (t) => {
+  const { session, rows, page } = await screen(
+    t,
+    `<main>
+ <div><span class="amount" id="a">€1,20</span></div>
+ <strong class="amount" id="b">€1.20</strong>
+ <strong class="amount" hidden>€9.00</strong>
+ <p id="all">2.40 EUR</p>
+ </main>`,
+  )
+  session.required[0]!.condition = "price-sum"
+  session.options.kit.capture = async () => "shot-1.png"
+  const attempt = {
+    op: "checkpoint",
+    id: "selection",
+    state: "price-sum",
+    selector: "#all",
+    linePrices: ".amount",
+  }
+  await assert.rejects(session.dispatch({ ...attempt, linePrices: undefined, state: "price" }), /arithmetic/)
+  await assert.rejects(session.dispatch({ ...attempt, linePrices: "#all" }), /separate/)
+  await assert.rejects(session.dispatch({ ...attempt, linePrices: ["#a", "#a"] }), /once/)
+  await assert.rejects(session.dispatch({ ...attempt, linePrices: ["#a", "#gone"] }), /exactly one/)
+  await assert.rejects(
+    session.dispatch({ ...attempt, linePrices: ".amount:has-text('€1')" }),
+    /independently/,
+  )
+  session.options.res.profile.masks = ["#a"]
+  await assert.rejects(session.dispatch(attempt), /unmasked/)
+  session.options.res.profile.masks = []
+  await session.dispatch(attempt)
+  const first = rows[0]!
+  assert.equal(first.status, "pass")
+  assert.equal(first.regions?.length, 3)
+  assert.deepEqual(first.sumProof, {
+    lines: ["1.20", "1.20"],
+    currency: "EUR",
+    sum: "2.40",
+    displayed: "2.40",
+  })
+  assert.match(first.actual, /1\.20 \+ 1\.20 = 2\.40 EUR/)
+  const numbered = new BrowserSession(session.options)
+  const prices = (await numbered.inspect()).controls.filter((a) => a.price)
+  assert.equal(prices.length, 3)
+  await numbered.dispatch({
+    ...attempt,
+    selector: undefined,
+    ref: prices.at(-1)!.ref,
+    linePrices: prices.slice(0, 2).map((p) => p.ref),
+  })
+  const replay = numbered.recording!
+  assert.equal(replay.checkpoints[0]?.condition, "price-sum")
+  const step = replay.actions[0]!
+  assert(step.op === "checkpoint" && Array.isArray(step.linePrices))
+  assert.deepEqual(step.linePrices, ["#a", "#b"])
+  assert.doesNotMatch(JSON.stringify(replay), /1\.20|2\.40/)
+  await page.locator("#b").evaluate((el) => (el.textContent = "€1.21"))
+  await new BrowserSession(session.options).dispatch(step)
+  const last = rows.at(-1)!
+  assert.equal(last.status, "fail")
+  assert.equal(last.sumProof?.sum, "2.41")
+  assert.equal(last.sumProof?.displayed, "2.40")
+  assert.match(last.actual, /The page showed 2\.40 EUR/)
 })
 
 test("a real Tab flags a silent digit rewrite, but skips formatting, rejected, private and replaced fields", async (t) => {

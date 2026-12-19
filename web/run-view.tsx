@@ -162,6 +162,7 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
               {c.condition === "reversed-responses" && (
                 <small>Controlled timing · Deliver the earlier response last</small>
               )}
+              {c.condition === "price-sum" && <small>Compare the total with the visible line amounts</small>}
               {check === "sources" && (
                 <small>
                   Once per run ·{" "}

@@ -125,6 +125,7 @@ const executionInstructions =
     "For an explicit requirement about a brief flash or text during page load, use qa_watch_reload instead of qa_reload with that checkpoint id and a distinctive short phrase from one visible text node. It measures absence during the reload itself. Verify a working destination separately. Never use a loop of later checks to infer what happened while loading. An ordinary post-reload state only needs an ordinary reload and checkpoint.",
     "If the original first-visit state is no longer reachable and a material first-visit observation is still missing, use qa_fresh_guest once after all same-session checks. It discards the old guest session, opens the entry page in a separate read-only context and invalidates all prior refs. Never use it to test persistence, sign in or repeat a write. Inspect the new page. This tool is unavailable for submissions, saved accounts or after a form POST.",
     "Use qa_look after transitions. Prefer waiting for the next visible control over a fixed delay.",
+    "When changing one of several records, identify each separately before and after. Check whether a prefilled choice is shared and look for an individual option. If safe, compare both routes and check for a warning. Distinguish shared changes from lost records.",
     "For masked form fields type sequentially and press Tab to trigger validation before checking the next control. Use digits with the original digits when only separator formatting may change. Use invalid to check rejection. Do not record guesses at alternative field values or pre-blur formatting as additional checkpoints.",
     "If the browser leaves the allowed page, only qa_reset to the original entry can recover. Never restart a submission. Do not retry a blocked request.",
     "You can also use exact role+name, label or CSS selector.",
@@ -238,6 +239,9 @@ export async function executeAgent(
           : "") +
         (agent.checkpoints.some((c) => c.download)
           ? " For a planned download, use qa_download ONCE with the first file checkpoint id and the triggering control. The runner clicks, downloads and verifies every comparison in its group from one file. Do not separately click the export or repeat it. Never substitute a page indication for the file."
+          : "") +
+        (agent.checkpoints.some((c) => c.condition === "price-sum")
+          ? " For each price-sum checkpoint use qa_checkpoint with state price-sum, the total as target and linePrices as a list of the current price refs or one CSS selector for all extended line amounts. Include every contributing amount exactly once. Exclude subtotals and the total. If adjustments cannot be identified, report the gap."
           : "") +
         (agent.checkpoints.some((c) => c.condition === "reversed-responses")
           ? " For each reversed-responses checkpoint use qa_overlap once. It operates the input twice, holds the older matching GET response, verifies delivery and measures the final UI as one action. Supply the input ref, two different public strings in first and second and a separate result object such as {role:'status',state:'contains',text:'final value'}. A stable CSS selector or role works even when the result is initially empty. Use a single public input, with no secrets. A missing or cancelled reply does not demonstrate reversed delivery. Never substitute two ordinary fills."
