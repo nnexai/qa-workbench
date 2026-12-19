@@ -1,4 +1,4 @@
-import { priceStates, type Assertion, type SumProof } from "./actions.ts"
+import { priceStates, type Assertion, type PriceProof, type SumProof } from "./actions.ts"
 import type { Observation } from "./observation.ts"
 import { InputError } from "./model.ts"
 
@@ -103,7 +103,7 @@ type PriceCheck = Pick<Assertion, "id" | "state" | "against" | "currency" | "str
 export class Prices {
   private readings = new Map<string, Price>()
 
-  check(s: PriceCheck, text: string) {
+  check(s: PriceCheck, text: string): { ok: boolean; detail: string; priceProof?: PriceProof } {
     if (!priceStates.some((state) => state === s.state))
       throw new InputError("Use a price checkpoint for comparisons.")
     if ((s.state === "price") === !!s.against)
@@ -127,20 +127,43 @@ export class Prices {
       )
     }
     this.readings.set(s.id, now)
+    const priceProof: PriceProof = { amount: decimal(now.value), currency: now.currency }
+    if (base && s.against) {
+      priceProof.comparison = {
+        against: s.against,
+        amount: decimal(base.value),
+        currency: base.currency,
+        relation:
+          now.currency !== base.currency
+            ? "different-currency"
+            : now.value === base.value
+              ? "equal"
+              : now.value < base.value
+                ? "lower"
+                : "higher",
+      }
+    }
     if (expected && now.currency !== expected)
-      return { ok: false, detail: `Observed ${now.display}. Expected currency ${s.currency}.` }
-    if (!base) return { ok: true, detail: `Measured ${now.display} (${s.id}).` }
-    const versus = `${base.display} (${s.against})`
+      return { ok: false, priceProof, detail: `Observed ${now.display}. Expected currency ${s.currency}.` }
+    if (!base) return { ok: true, priceProof, detail: `The displayed price was ${now.display}.` }
     if (now.currency !== base.currency)
-      return { ok: false, detail: `Currency mismatch between ${now.display} and ${versus}.` }
-    const order = now.value < base.value ? "lower than" : now.value > base.value ? "higher than" : "equal to"
-    const wanted =
-      s.state === "same-price" ? "equal to" : s.state === "lower-price" ? "lower than" : "higher than"
+      return { ok: false, priceProof, detail: `The currency changed from ${base.display} to ${now.display}.` }
+    const order = priceProof.comparison!.relation
+    const wanted = s.state === "same-price" ? "equal" : s.state === "lower-price" ? "lower" : "higher"
+    const change =
+      order === "equal"
+        ? `The price stayed at ${now.display}.`
+        : `The price ${order === "lower" ? "fell" : "rose"} from ${base.display} to ${now.display}.`
     return {
       ok: order === wanted,
+      priceProof,
       detail:
-        `${now.display} is ${order} ${versus}.` +
-        (order === wanted ? "" : ` Expected a price ${wanted} the baseline.`),
+        change +
+        (order === wanted
+          ? ""
+          : wanted === "equal"
+            ? " Expected the same price."
+            : ` Expected a ${wanted} price.`),
     }
   }
 }

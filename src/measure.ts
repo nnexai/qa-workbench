@@ -1,7 +1,7 @@
 import type { Locator } from "playwright-core"
 import { priceBreakdown, type Prices } from "./prices.ts"
 import type { Box } from "./regions.ts"
-import type { SumProof } from "./actions.ts"
+import type { PriceProof, SumProof } from "./actions.ts"
 import { clockTime, priceStates, type Assertion, type Target } from "./actions.ts"
 import type { Observation, TextPart } from "./observation.ts"
 import { InputError, type Outcome } from "./model.ts"
@@ -49,6 +49,7 @@ export async function measure(
   wording?: string
   highlight?: Locator | Box[]
   sumProof?: SumProof
+  priceProof?: PriceProof
 }> {
   const state = s.state
   const normalizeMessage = (text: string) => text.trim().replace(/\s+/gu, " ")
@@ -434,8 +435,23 @@ export async function measure(
     const { display, item } = await o.priceField(el)
     if ([s.selector, s.name, s.label].some((target) => target && display && target.includes(display)))
       throw new InputError("Use the price ref or a stable locator independent of the amount.")
-    const { ok, detail } = prices.check(s, display)
-    return { status: ok ? "pass" : "fail", actual: clean((item || label) + " · " + detail) }
+    const { ok, detail, priceProof } = prices.check(s, display)
+    const caption = item || (s.name || s.label ? label : "")
+    const visible = [
+      display,
+      detail,
+      priceProof?.amount,
+      priceProof?.currency,
+      priceProof?.comparison?.amount,
+      priceProof?.comparison?.currency,
+    ].every((v) => !v || clean(v) === v)
+    return {
+      status: ok ? "pass" : "fail",
+      actual: visible
+        ? clean((caption ? caption + " · " : "") + detail)
+        : "The price comparison used protected data.",
+      priceProof: visible ? priceProof : undefined,
+    }
   }
   const { text: observed, truncated, contexts } = await o.comparisonText(el)
   if (state === "blocking-message") {

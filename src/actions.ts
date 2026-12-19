@@ -76,8 +76,22 @@ export const keyboardKey = z.enum([
 export const clockTime = /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)/
 export const priceStates = ["price", "same-price", "lower-price", "higher-price"] as const
 const decimal = z.string().regex(/^\d{1,68}\.\d{2}$/)
+const currency = z.string().regex(/^(?:[A-Z]{3}|[$£¥])$/u)
+export const priceProofSchema = z.strictObject({
+  amount: decimal,
+  currency,
+  comparison: z
+    .strictObject({
+      against: key,
+      amount: decimal,
+      currency,
+      relation: z.enum(["equal", "lower", "higher", "different-currency"]),
+    })
+    .optional(),
+})
+export type PriceProof = z.infer<typeof priceProofSchema>
 export const sumProofSchema = z.strictObject({
-  currency: z.string().regex(/^(?:[A-Z]{3}|[$£¥])$/u),
+  currency,
   lines: z.array(decimal).min(1).max(100),
   sum: decimal,
   displayed: decimal,

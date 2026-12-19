@@ -133,6 +133,8 @@ qa.click(role="button", name="Remove discount")
 qa.checkpoint(id="restored", selector="#item-price", state="same-price", against="regular")
 ```
 
+The report describes the amounts in words and links to the observed starting price. In `findings.json`, `priceProof` gives decimal strings and currencies. `comparison.against` identifies the baseline at the same width, with both operands and the measured relation.
+
 `lower-price` and `higher-price` require a strict difference. `same-price` requires equality. A currency mismatch fails the check. The runner compares nonnegative amounts with up to two decimals exactly, including decimal commas and periods. A bare dollar sign does not establish a particular dollar currency. Ranges, ambiguous separators and multiple prices in one field prompt a narrower selection. Set `strictTarget=true` to require a readable amount in that field. A recording takes a new baseline on every execution and checks the local product heading when one is available.
 
 All roles can list, read and write a shared directory of small text files. The planner might save `matrix.json`. The executor can read that matrix and write a script. The reviewer can inspect `actions.json` and `checks.json` and run an independent analysis. These files reflect the current width. The full history across widths is kept in the run log. Managed evidence files are read-only to the roles.

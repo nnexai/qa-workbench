@@ -1,5 +1,11 @@
 import { executeSources } from "./source-checks.ts"
-import { liveRuleSchema, listProofSchema, orderProofSchema, sumProofSchema } from "./actions.ts"
+import {
+  liveRuleSchema,
+  listProofSchema,
+  orderProofSchema,
+  priceProofSchema,
+  sumProofSchema,
+} from "./actions.ts"
 import { downloadProofSchema } from "./evidence-spec.ts"
 import { scheduled } from "./scopes.ts"
 import { pathToFileURL } from "node:url"
@@ -44,6 +50,7 @@ const findingSchema = z.strictObject({
   live: liveRuleSchema.optional(),
   listProof: listProofSchema.optional(),
   sumProof: sumProofSchema.optional(),
+  priceProof: priceProofSchema.optional(),
   order: orderProofSchema.optional(),
   downloadProof: downloadProofSchema.optional(),
   id: key,

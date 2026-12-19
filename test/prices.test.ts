@@ -58,7 +58,12 @@ test("cross-checkpoint amounts are scoped to one browser and never compared acro
   assert.equal(prices.check({ ...restored, id: "changed" }, "€6,09").ok, false)
   const other = prices.check({ ...sale, id: "other" }, "5.00 USD")
   assert.equal(other.ok, false)
-  assert.match(other.detail, /Currency mismatch.+5.00 USD.+6.10 € .regular./)
+  assert.equal(other.detail, "The currency changed from 6.10 € to 5.00 USD.")
+  assert.deepEqual(other.priceProof, {
+    currency: "USD",
+    amount: "5.00",
+    comparison: { against: "regular", currency: "EUR", amount: "6.10", relation: "different-currency" },
+  })
   assert.equal(prices.check({ id: "wrong", state: "price", currency: "USD" }, "€8").ok, false)
   assert.equal(prices.check({ id: "symbol", state: "price", currency: "USD" }, "$8").ok, false)
   assert.throws(() => new Prices().check(sale, "€5"), /earlier price/)

@@ -455,6 +455,7 @@ export class BrowserSession {
       | "live"
       | "listProof"
       | "sumProof"
+      | "priceProof"
     >
     if (a.op === "live") {
       const rule = planned!.live!

@@ -241,7 +241,7 @@ function Evidence({
     return () => cancelAnimationFrame(frame)
   }, [jump])
   const row = g.rows.find((r) => r.width === width) ?? primary
-  const against = row.live?.against ?? row.downloadProof?.against
+  const against = row.live?.against ?? row.downloadProof?.against ?? row.priceProof?.comparison?.against
   const baseline =
     against &&
     run.rows.find((base) => base.check === row.check && base.width === row.width && base.id === against)
@@ -314,7 +314,13 @@ function Evidence({
               </div>
               {baseline && (
                 <div class="metric">
-                  <label>{baseline.live?.op === "read-list" ? "Original list" : "Starting value"}</label>
+                  <label>
+                    {baseline.live?.op === "read-list"
+                      ? "Original list"
+                      : row.priceProof
+                        ? "Original price"
+                        : "Starting value"}
+                  </label>
                   <a class="link baseline-link" href={findingLink(run.id, observationRef(baseline))}>
                     {baseline.title} · {scopeLabel(baseline)} <Icon name="right" size={14} />
                   </a>

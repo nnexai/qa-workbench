@@ -467,7 +467,13 @@ qa.checkpoint(id="script",title="Scripted field",expected="Filled",label="First 
     rows.slice(-3).map((r) => r.status),
     ["pass", "pass", "fail"],
   )
-  assert.match(rows.at(-1)!.actual, /18,49 EUR is lower than €18.50 .first-price./)
+  assert.match(rows.at(-1)!.actual, /The price fell from €18.50 to 18,49 EUR. Expected the same price./)
+  assert.doesNotMatch(rows.at(-1)!.actual, /first-price|#price/)
+  assert.deepEqual(rows.at(-1)!.priceProof, {
+    amount: "18.49",
+    currency: "EUR",
+    comparison: { against: "first-price", amount: "18.50", currency: "EUR", relation: "lower" },
+  })
   assert((session.recording?.actions ?? []).some((a) => a.op === "checkpoint" && a.against === "first-price"))
   assert.equal(session.recording?.anchors?.at(-1), before)
   await page.getByText("Day session", { exact: true }).evaluate((e) => {

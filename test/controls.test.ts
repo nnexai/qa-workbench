@@ -248,7 +248,7 @@ test("a replay highlights an error, verifies the positive outcome and flags a co
 })
 
 test("a required comparison can depend on an extra measured baseline", async (t) => {
-  const { session } = await screen(t, '<span id="price">$19.00</span>')
+  const { session, rows } = await screen(t, '<span id="price">$19.00</span>')
   await session.dispatch({
     op: "checkpoint",
     id: "initial",
@@ -268,6 +268,8 @@ test("a required comparison can depend on an extra measured baseline", async (t)
     session.recording?.checkpoints.map((c) => c.id),
     ["initial", "selection"],
   )
+  assert.equal(rows.at(-1)?.actual, "The price stayed at $19.00.")
+  assert.equal(rows.at(-1)?.priceProof?.comparison?.against, "initial")
 })
 
 test("digit checks preserve leading zeroes, ignore separators and protect values", async (t) => {

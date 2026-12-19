@@ -8,6 +8,7 @@ import {
   type LiveRule,
   type ListProof,
   type OrderProof,
+  type PriceProof,
   type SumProof,
 } from "./actions.ts"
 import { acceptanceItems, unmappedItems } from "./criteria.ts"
@@ -561,6 +562,7 @@ export type Finding = {
   downloadProof?: DownloadProof
   listProof?: ListProof
   sumProof?: SumProof
+  priceProof?: PriceProof
   live?: LiveRule
   order?: OrderProof
 }
