@@ -27,7 +27,7 @@ node src/cli.ts smoke control --json
 node src/cli.ts smoke "$TARGET_URL" --widths 390,1280 --no-screenshots
 ```
 
-A fresh guest browser opens the page once per width. The test samples rendering, scrolling, pointer targets, accessibility, keyboard focus, browser errors and loading performance. It never calls a model or activates a control. The web app and `smoke` command save screenshots locally for a new URL unless you turn them off. An environment can restrict screenshots. The result menu includes **Test a requirement here** to start a deeper check on the same target.
+A fresh guest browser opens the page once per width. The test samples rendering, scrolling, pointer targets, accessibility, keyboard focus, browser errors and loading performance. It never calls a model or activates a control. The web app and `smoke` command save screenshots locally for a new URL unless you turn them off. An environment can restrict screenshots. Use **Test a requirement here** in the result menu to go deeper. **Save as environment** keeps the address, widths and locale under a short name. You can review blocked requests there before choosing which permissions to keep.
 
 ## Test a requirement
 

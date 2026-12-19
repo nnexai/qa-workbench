@@ -2550,3 +2550,7 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
 .prep-events { padding: 0; list-style: none; }
 .prep-events li { display: grid; grid-template-columns: 78px minmax(0,1fr); gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 .prep-events time { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.scope-help { background: var(--pale); padding: 14px; border-radius: 12px; font-size: 13px; overflow-wrap: anywhere; }
+.scope-help ul { margin: 8px 0; padding-left: 18px; max-height: 9em; overflow-y: auto; }
+.scope-help p { margin: 0; }

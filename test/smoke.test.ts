@@ -5,7 +5,7 @@ import { execFile } from "node:child_process"
 import { createServer } from "node:http"
 import { once } from "node:events"
 import { launch } from "../src/browser.ts"
-import { getRun, init, root } from "../src/local.ts"
+import { config, getRun, init, root } from "../src/local.ts"
 import { configSchema, type Run } from "../src/model.ts"
 import { overview } from "../src/overview.ts"
 import { frozen, plan } from "../src/plan.ts"
@@ -22,7 +22,9 @@ async function target(t: TestContext) {
     res.writeHead(req.url === "/missing" ? 404 : 200, { "content-type": "text/html" })
     res.end(`<!doctype html><html lang="en"><title>Tests</title>
       <main style="min-width:${req.url === "/wide" ? 780 : 100}px"><h1>Test page</h1>
-      <button onclick="fetch('/activated')">Continue</button></main></html>`)
+      <button onclick="fetch('/activated')">Continue</button></main>
+      ${req.url === "/scoped" ? '<script>fetch("/bootstrap?value=temporary", {method:"POST"}).catch(() => {})</script>' : ""}
+      </html>`)
   }).listen(0, "127.0.0.1")
   t.after(() => {
     host.close()
@@ -124,4 +126,54 @@ test("New test accepts a fresh address, explains the issue and reopens it for a 
   await modal.waitFor()
   assert.equal(await site.inputValue(), "http://" + url + "/wide")
   assert.equal(await modal.getByLabel("What should we test?").inputValue(), "")
+})
+
+test("move a pasted page into a named environment after reviewing blocked paths", async (t) => {
+  const { url, visits } = await target(t)
+  const targetUrl = "http://" + url + "/scoped"
+  const first = await start(await plan({ target: targetUrl, goal: smokeGoal, widths: [390] })).done
+  assert.deepEqual(visits, ["GET /scoped"])
+  assert.equal(first.verdict, "inconclusive")
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 820 } })
+  page.setDefaultTimeout(7500)
+  const modal = page.getByRole("dialog")
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  await page.goto(ui.url + "/#runs/" + first.id)
+  await button("Set up environment").click()
+  assert.equal(await modal.getByLabel("Starting URL").inputValue(), targetUrl)
+  assert.equal(await modal.getByLabel("Widths in px").inputValue(), "390")
+  await modal.getByText("POST /bootstrap", { exact: true }).waitFor()
+  assert(!(await modal.innerText()).includes("temporary"))
+  assert.equal(await modal.getByLabel("Read-only POST paths").inputValue(), "")
+  assert.equal(await modal.getByLabel("Agent write paths").inputValue(), "")
+  assert(!(await modal.getByLabel("Enable agent tests by default").isChecked()))
+  assert.equal(await modal.evaluate((el) => el.scrollWidth - el.clientWidth), 0)
+  await modal.getByLabel("Environment name").fill("docs")
+  await modal.getByLabel("Read-only POST paths").fill("/bootstrap")
+  await modal.getByLabel("External resource origins").fill("https://static.invalid/files")
+  await button("Add environment").click()
+  await modal.getByRole("alert").waitFor()
+  assert(!config().environments.docs)
+  await modal.getByLabel("External resource origins").fill("https://static.invalid")
+  await button("Add environment").click()
+  await modal.waitFor({ state: "hidden" })
+  const profile = config().environments.docs
+  assert.equal(profile?.url, targetUrl)
+  assert.deepEqual(profile.readPaths, ["/bootstrap"])
+  assert.deepEqual(profile.resources, ["https://static.invalid"])
+  assert.deepEqual(visits, ["GET /scoped"])
+  await button("Test with these settings").click()
+  assert.equal(await modal.getByLabel("URL or environment").inputValue(), "docs")
+  await button("Run smoke test").click()
+  await page.waitForURL((u) => u.hash.startsWith("#runs/") && !u.hash.endsWith(first.id))
+  await button("Run again").waitFor()
+  assert.equal(getRun(history()[0]!.id).verdict, "pass")
+  assert.deepEqual(visits, ["GET /scoped", "GET /scoped", "POST /bootstrap?value=temporary"])
+  await page.getByLabel("Run options").click()
+  await button("Environment permissions").click()
+  assert.equal(await modal.getByLabel("External resource origins").inputValue(), "https://static.invalid")
 })

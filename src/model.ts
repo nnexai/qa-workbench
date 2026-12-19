@@ -283,6 +283,7 @@ export type Environment = {
   screenshots: boolean
   allowModels: boolean
   allowScripts?: boolean
+  resources?: string[]
   readPaths?: string[]
   agentWritePaths?: string[]
   agentCommitPaths?: string[]

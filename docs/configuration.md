@@ -89,7 +89,9 @@ Alternatively, place a Playwright storage state file in `accounts/` next to `wor
 
 In **Network permissions**, configure only the endpoints the test needs. The default blocks writes. A search form may need a read-only POST. An editor may need a draft save endpoint. Expand **Submissions that need approval** only for a final action such as submitting a sandbox form. **External submission origins** is for a handoff to another service. An ordinary test on one site can leave it blank.
 
-Open **Environments → Permissions** or edit the named entry inside `environments` in the local workspace.
+Open **Environments → Permissions** or edit the named entry inside `environments` in the local workspace. From a report, use **Run options → Environment permissions** for a named site or **Save as environment** for a pasted URL. A blocked request appears with its method and path, without query parameters. Check that the task needs the request. The app lists those paths for reference and leaves new grants empty until you fill them in.
+
+Saving changes leaves the prior evidence intact. Choose **Test with these settings** to start a new draft. To check a pasted address without saving anything, stay in **New test**.
 
 | Setting | Meaning |
 | --- | --- |
@@ -97,7 +99,7 @@ Open **Environments → Permissions** or edit the named entry inside `environmen
 | `locale`, `timezone`, `widths` | Browser environment. Defaults are English (UK), UTC and 390 / 1280 CSS pixels. |
 | `fixture`, `fixtures`, `accounts` | Default fixture, fixture map, and account aliases pointing to local state filenames. |
 | `recipes` | Named browser journeys. Use a step list or a trusted module. |
-| `resources` | Extra permitted origins for non-navigation GET and HEAD resources. |
+| `resources` | Extra permitted origins for non-navigation GET and HEAD resources. Enter each trusted origin without a path. |
 | `readPaths` | Verified read-only, same-origin POST endpoints such as SPA bootstrap and search. Applies to non-navigation requests in all modes. |
 | `agentWritePaths` | Same-origin writes permitted for autonomous actions and their recorded regressions. Use reversible operations only. |
 | `agentCommitPaths` | Additional same-origin POST paths for an authorized agent submission, including the return from a payment provider. These take precedence over broader read or agent write permissions. |
@@ -108,7 +110,7 @@ Open **Environments → Permissions** or edit the named entry inside `environmen
 | `allowModels` | Allow the configured agent models and prefer them for unstructured tests on this named environment. `--no-agent` uses local checking. |
 | `allowScripts` | Set to `false` to restrict agents to browser actions and shared files without Python or JavaScript execution. |
 
-For path lists, `/search` matches only the exact path and `/catalog/` matches the whole subtree. In `readPaths`, `agentWritePaths` and `agentCommitPaths` the root path `/` is always literal. Use `--read-paths /bootstrap,/search` for one pasted URL. A blocked request appears with its method and path, without query parameters. Check that a POST really is read-only before allowing it. Agents do not inherit `writePaths` from trusted journeys. An authorized agent submission can use the configured `commitOrigins` and separately approved redirects.
+For path lists, `/search` matches only the exact path and `/catalog/` matches the whole subtree. In `readPaths`, `agentWritePaths` and `agentCommitPaths` the root path `/` is always literal. Use `--read-paths /bootstrap,/search` for one pasted URL. Check that a POST really is read-only before allowing it. Agents do not inherit `writePaths` from trusted journeys. An authorized agent submission can use the configured `commitOrigins` and separately approved redirects.
 
 Use `inspect` for observation, `interact` for approved reversible actions and `commit` for a submission. A commit must be the only check at one viewport. It needs the web checkbox or the explicit CLI flag `--allow-commit`. Approval is never saved as part of a test. There are no automatic submission retries. A timeout or cancellation cannot undo an action that has already reached the server. See [Sandbox submissions](agent-runs.md#sandbox-submissions) for agent tests.
 

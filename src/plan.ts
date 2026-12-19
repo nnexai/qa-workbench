@@ -271,6 +271,7 @@ export function resolve(target: string, cfg = config()): Resolved {
     screenshots: profile.screenshots,
     allowModels: profile.allowModels,
     allowScripts: profile.allowScripts,
+    resources: [...new Set(profile.resources.map((url) => new URL(url).origin))],
     readPaths: profile.readPaths,
     agentWritePaths: profile.agentWritePaths,
     agentCommitPaths: profile.agentCommitPaths,

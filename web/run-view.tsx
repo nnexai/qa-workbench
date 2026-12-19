@@ -17,6 +17,8 @@ import {
   type Refresh,
 } from "./ui.tsx"
 
+import { EnvironmentEditor, type Setup } from "./environment.tsx"
+import { isAddress } from "../src/request.ts"
 import { Organize, CollectionFilter, applies } from "./collections.tsx"
 import { browserTimings, measures } from "../src/metrics.ts"
 import { diagnostic, journeyOverview, overview, requirementTitle, smokeRun } from "../src/overview.ts"
@@ -507,8 +509,10 @@ function Menu({
   open,
   remove,
   visual,
+  setup,
 }: {
   run: Run
+  setup?: () => void
   open: Open
   remove: () => void
   visual?: () => void
@@ -543,11 +547,17 @@ function Menu({
         <button onClick={() => open({ input: run.plan.target })}>
           <Icon name="play" /> Test a requirement here
         </button>
-        <button onClick={() => open({ input: run.plan.request })}>
+        {setup && (
+          <button onClick={setup}>
+            <Icon name="globe" />
+            {isAddress(run.plan.target) ? "Save as environment" : "Environment permissions"}
+          </button>
+        )}
+        <button onClick={() => open({ input: run.plan.request, inputKeys: run.plan.inputKeys })}>
           <Icon name="edit" />
           Edit request
         </button>
-        {run.ended && (
+        {run.ended && !run.plan.inputKeys?.length && (
           <button onClick={() => open({ previous: run.id, name: "" })}>
             <Icon name="save" />
             Save as test
@@ -767,6 +777,17 @@ function Detail({
   const [error, setError] = useState("")
   const [origin, setOrigin] = useState("")
   const [remove, setRemove] = useState(false)
+  const [setup, editSetup] = useState<Setup>()
+  const [ready, setReady] = useState("")
+  const env = data.environments.find((e) => e.name === r.plan.target && !e.builtin)
+  const configure = r.ended
+    ? isAddress(r.plan.target)
+      ? () => editSetup({ kind: "create", from: r.plan })
+      : env
+        ? () => editSetup({ kind: "access", env })
+        : undefined
+    : undefined
+  const collections = data.collections.filter((g) => g.runs.includes(r.id)).map((g) => g.id)
   const [exporting, setExporting] = useState(false)
   const [comparing, setComparing] = useState(false)
   const visual = r.ended && r.rows.some((row) => row.evidence) ? () => setComparing(true) : undefined
@@ -843,7 +864,7 @@ function Detail({
                 <span>Export</span>
               </button>
             )}
-            <Menu run={r} open={open} visual={visual} remove={() => setRemove(true)} />
+            <Menu run={r} setup={configure} open={open} visual={visual} remove={() => setRemove(true)} />
           </div>
         </div>
         <Requirement goal={r.plan.goal} />
@@ -949,6 +970,48 @@ function Detail({
               Allow this origin once
             </button>
           </Notice>
+        )}
+        {ready ? (
+          <Notice>
+            Saved settings for <strong>{ready}</strong>. This report is unchanged.
+            <button
+              class="btn small"
+              onClick={() =>
+                open({
+                  input: smokeRun(r) ? ready : { ...r.plan.request, target: ready, readPaths: undefined },
+                  collections,
+                  inputKeys: r.plan.inputKeys,
+                  describe:
+                    !r.plan.request.agentPlan &&
+                    !r.plan.request.assertions?.length &&
+                    !r.plan.request.recording,
+                })
+              }
+            >
+              Test with these settings
+            </button>
+          </Notice>
+        ) : (
+          r.ended &&
+          stats.blocked.length > 0 &&
+          configure && (
+            <Notice kind="warn">
+              The browser blocked {count(stats.blocked.length, "request path")}. Check whether this affected
+              the test.
+              <button class="btn small" onClick={configure}>
+                {env ? "Review permissions" : "Set up environment"}
+              </button>
+            </Notice>
+          )
+        )}
+        {setup && (
+          <EnvironmentEditor
+            setup={setup}
+            blocked={stats.blocked}
+            saved={setReady}
+            refresh={refresh}
+            close={() => editSetup(undefined)}
+          />
         )}
         {error && <Notice kind="error">{error}</Notice>}
       </div>

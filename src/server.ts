@@ -43,6 +43,15 @@ const envDraft = z.strictObject({
   ready: z.string().optional(),
   allowModels: z.boolean().optional(),
   allowScripts: z.boolean().optional(),
+  resources: z
+    .array(
+      httpUrl.refine(
+        (s) => URL.canParse(s) && new URL(s).origin === s,
+        "Enter an exact resource origin without a path or trailing slash.",
+      ),
+    )
+    .max(12)
+    .optional(),
   readPaths: profileSchema.shape.readPaths,
   agentWritePaths: profileSchema.shape.agentWritePaths,
   agentCommitPaths: profileSchema.shape.agentCommitPaths,
@@ -69,6 +78,7 @@ function permissions(raw: unknown) {
       name: true,
       allowModels: true,
       allowScripts: true,
+      resources: true,
       readPaths: true,
       agentWritePaths: true,
       agentCommitPaths: true,
