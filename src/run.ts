@@ -147,6 +147,8 @@ export async function promote(id: string, name: string, width?: number) {
   const run = getRun(id)
   if (!run.ended || run.verdict === "cancelled" || !run.plan.agent || !run.recordings)
     throw new InputError("Choose a completed agent run with recorded measurements.")
+  if (run.plan.coverageGaps.length)
+    throw new InputError("Resolve the coverage gaps before saving this plan as a regression.")
   const widthKey = width ?? Number(Object.keys(run.recordings)[0])
   const recording = run.recordings[widthKey]
   if (!recording) throw new InputError("No complete recording at this width.")
@@ -161,6 +163,7 @@ export async function promote(id: string, name: string, width?: number) {
     recording,
     readPaths: p.request.readPaths,
     widths: [widthKey],
+    screenshots: p.screenshots,
     account: p.account,
     fixture: p.fixture,
     usePi: false,

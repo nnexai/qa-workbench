@@ -260,7 +260,7 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
   const [error, setError] = useState("")
   const [saved, setSaved] = useState("")
   const [busy, setBusy] = useState(false)
-  if (!widths.length || !run.ended || run.verdict === "cancelled") return null
+  if (!widths.length || !run.ended || run.verdict === "cancelled" || run.plan.coverageGaps.length) return null
   return (
     <>
       {saved ? (
@@ -294,6 +294,8 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
             <p>
               Repeat the measured browser actions and assertions without a model. Scripts, commentary and the
               agent's exploratory decisions are left out.
+              {run.rows.some((r) => r.quality) &&
+                " To make a quality finding a required check, use Add to requirement on the finding first."}
             </p>
             <label>
               Test name

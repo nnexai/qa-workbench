@@ -254,6 +254,36 @@ export function Composer({
   useEffect(() => {
     head.current?.closest("dialog")?.scrollTo(0, 0)
   }, [preview])
+  useEffect(() => {
+    const box = textBox.current
+    if (!opts.addedCriterion || !box) return
+    const clause = box.value.lastIndexOf("\n- ") + 3
+    // A long brief wraps again as the dialog opens or a phone rotates. Keep
+    // the suggested line in view only while it is still selected.
+    const reveal = () => {
+      if (
+        document.activeElement !== box ||
+        box.selectionStart !== clause ||
+        box.selectionEnd !== box.value.length
+      )
+        return
+      const footer = head.current?.querySelector(".footer")
+      if (footer && box.getBoundingClientRect().bottom + 10 > footer.getBoundingClientRect().top)
+        box.scrollIntoView({ block: "center" })
+      box.scrollTop = box.scrollHeight
+    }
+    const observer = new ResizeObserver(reveal)
+    const handle = requestAnimationFrame(() => {
+      box.focus({ preventScroll: true })
+      box.setSelectionRange(clause, box.value.length)
+      observer.observe(box)
+      reveal()
+    })
+    return () => {
+      cancelAnimationFrame(handle)
+      observer.disconnect()
+    }
+  }, [])
   function edit() {
     if (!preview) return
     const { plan: p } = preview
@@ -340,7 +370,18 @@ export function Composer({
     setSubmission(false)
   }
   return (
-    <Modal title={p ? "Review test plan" : opts.reuse ? "Reuse requirement" : "New test"} onClose={close}>
+    <Modal
+      title={
+        p
+          ? "Review test plan"
+          : opts.addedCriterion
+            ? "Add to requirement"
+            : opts.reuse
+              ? "Reuse requirement"
+              : "New test"
+      }
+      onClose={close}
+    >
       <div class="modal-body" ref={head}>
         {p ? (
           <>
@@ -395,6 +436,12 @@ export function Composer({
           </>
         ) : (
           <div class="composer-inputs" inert={busy}>
+            {opts.addedCriterion && (
+              <p class="reuse-note">
+                Review the new criterion at the end of the request. The fresh plan starts at{" "}
+                {req?.widths?.[0]} px. Choose any account and test data again.
+              </p>
+            )}
             {opts.reuse && (
               <p class="reuse-note">
                 Copied the description from <strong>{targetLabel(opts.reuse.target)}</strong>. Choose a
@@ -410,7 +457,7 @@ export function Composer({
                   JSON
                 </button>
               </div>
-              {!opts.reuse && (
+              {!opts.reuse && !opts.addedCriterion && (
                 <button
                   class="link"
                   onClick={() => {
@@ -537,7 +584,7 @@ export function Composer({
                   </div>
                   <textarea
                     id="requirement"
-                    rows={4}
+                    rows={opts.addedCriterion ? 7 : 4}
                     ref={textBox}
                     value={text}
                     placeholder="Paste a story or acceptance criteria. Leave blank for a quick smoke test."

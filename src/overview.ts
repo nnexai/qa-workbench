@@ -43,7 +43,9 @@ export function journeyOverview(r: Run) {
   const headline = n
     ? `${n} quality finding${n === 1 ? "" : "s"} to review`
     : samples
-      ? "No quality issues flagged"
+      ? behavior === "pass"
+        ? "No quality issues flagged"
+        : "No additional quality findings"
       : "Quality checks unavailable"
   const detail = samples
     ? `Checked for unexpected scrolling, overlapping controls and unnamed controls in ${samples} page sample${samples === 1 ? "" : "s"}. Also monitored browser errors, unsuccessful HTTP responses and page timing.`

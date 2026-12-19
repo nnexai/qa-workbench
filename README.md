@@ -67,6 +67,17 @@ Use a sample draft. Stop before publishing.
 
 [Agent runs](docs/agent-runs.md) covers planning, tools, scripts, models, the review loop and costs. [Configuration](docs/configuration.md) explains data, permissions, accounts and local journeys.
 
+### Make a discovery a required check
+
+An exploratory review can miss an issue on the next run. Open a quality finding or a failed smoke check and choose **Add to requirement**. Edit the highlighted expectation to name the control and the precise outcome. The workbench starts a new plan at that width when you run it. The original result and saved tests stay unchanged. Choose any account and test data again.
+
+For automation, pick an observation `ref` from `export ID --json`. The draft command only writes a JSON request to standard output. Review it before planning. It contains the earlier goal and the expected outcome, with no observation text, scripts, account or one-run permissions.
+
+```sh
+node src/cli.ts draft RUN_ID --finding 'quality/overlap@390' > "$HOME/requirement.json"
+node src/cli.ts plan --file "$HOME/requirement.json" --agent
+```
+
 ### Use the same requirement elsewhere
 
 Choose **Reuse requirement** from a result menu or a saved test. The editable description opens with a blank destination. Choose another environment or paste a URL. The new target supplies its own defaults. The old plan, actions, scripts, accounts, test data and submission permissions stay behind. Review the description itself for any site-specific instructions.

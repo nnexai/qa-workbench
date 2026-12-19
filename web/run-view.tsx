@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
+import { findingDraft } from "../src/draft.ts"
 import type { changeSummary } from "../src/insights.ts"
 import type { Catalog, Listing, Outcome, Plan, Row, Run, RunMode } from "../src/model.ts"
 import {
@@ -135,7 +136,9 @@ function Evidence({
   selectWidth,
   jump,
   openImage,
+  amend,
 }: {
+  amend: Open
   g: Group
   run: Run
   first: boolean
@@ -157,6 +160,7 @@ function Evidence({
     return () => cancelAnimationFrame(frame)
   }, [jump])
   const row = g.rows.find((r) => r.width === width) ?? primary
+  const draft = findingDraft(run, row)
   const source =
     !row.quality &&
     (run.plan.agent ?? run.plan.request.recording)?.checkpoints.find((c) => c.id === row.id)?.requirement
@@ -221,6 +225,21 @@ function Evidence({
                   <label>Next step</label>
                   <p>{row.advice}</p>
                 </div>
+              )}
+              {draft && (
+                <button
+                  class="link add-criterion"
+                  onClick={() =>
+                    amend({
+                      input: { ...draft, usePi: true },
+                      addedCriterion: true,
+                      describe: true,
+                      inputKeys: run.plan.inputKeys,
+                    })
+                  }
+                >
+                  <Icon name="plus" size={14} /> Add to requirement
+                </button>
               )}
               {!!how.length && (
                 <details class="how">
@@ -397,7 +416,7 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
   )
 }
 
-function Results({ r, initial }: { r: Run; initial?: Row }) {
+function Results({ r, initial, amend }: { r: Run; initial?: Row; amend: Open }) {
   const [filter, setFilter] = useState<"all" | Outcome>("all")
   const [image, setImage] = useState<Row>()
   const [chosen, selectWidth] = useState<number | undefined>(initial?.width)
@@ -467,6 +486,7 @@ function Results({ r, initial }: { r: Run; initial?: Row }) {
               g={g}
               run={r}
               openImage={openImage}
+              amend={amend}
               width={width}
               selectWidth={selectWidth}
               jump={
@@ -1089,7 +1109,16 @@ function Detail({
         )}
       </div>
       {tab === "Checks" ? (
-        <Results r={r} initial={initial} />
+        <Results
+          r={r}
+          initial={initial}
+          amend={(options) =>
+            open({
+              ...options,
+              collections: data.collections.filter((g) => g.runs.includes(r.id)).map((g) => g.id),
+            })
+          }
+        />
       ) : tab === "Agent work" ? (
         <AgentWork run={r} />
       ) : tab === "Plan" ? (

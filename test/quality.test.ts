@@ -131,6 +131,8 @@ test("a recording checks an intermediate screen independently of the requested o
   assert.equal(clean.verdict, "pass")
   assert.equal(journeyOverview(clean)?.headline, "No quality issues flagged")
   assert.deepEqual(handoff(clean).quality?.refs, [])
+  const missed = await check("Unexpected", false)
+  assert.equal(journeyOverview(missed)?.headline, "No additional quality findings")
 })
 
 test("a stable intercepted click area points at both controls on the same screenshot", async () => {

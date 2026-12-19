@@ -1,6 +1,7 @@
 import { temp } from "./support.ts"
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import { createServer } from "node:http"
 import { once } from "node:events"
 import { join } from "node:path"
@@ -280,6 +281,19 @@ test(
     await promote(r.id, "validation")
     const regression = await plan(loadCase("validation").request)
     assert.deepEqual(regression.models, {})
+    assert.equal(regression.screenshots, p.screenshots)
+    const withoutImages = randomUUID()
+    const file = join(runPath(withoutImages), "run.json")
+    const privatePlan = { ...p, screenshots: false }
+    write(file, {
+      ...r,
+      id: withoutImages,
+      plan: { ...privatePlan, coverageGaps: ["Unverified requirement"] },
+    })
+    await assert.rejects(promote(withoutImages, "partial-test"), /coverage gaps/)
+    write(file, { ...r, id: withoutImages, plan: privatePlan })
+    await promote(withoutImages, "no-images")
+    assert.equal((await plan(loadCase("no-images").request)).screenshots, false)
     const fast = await start(regression).done
     assert.equal(fast.verdict, "fail")
     assert.deepEqual(compare(r, fast).changes, [])

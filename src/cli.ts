@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { setTimeout as delay } from "node:timers/promises"
 import { editMarker, getMarker } from "./marker.ts"
+import { findingDraft } from "./draft.ts"
 import { byRequirement } from "./requirements.ts"
 import { diagnose } from "./insights.ts"
 import { aggregate, compare, measures } from "./metrics.ts"
@@ -33,6 +34,7 @@ const help = `QA Workbench
   qa run --case title                Execute a saved test
   qa run ENV --from-test NAME        Replan a saved requirement for another site
   qa run ENV --from-run ID           Reuse only the requirement from a run or latest
+  qa draft ID --finding REF          Turn a quality finding into an editable request as JSON
   qa collection create "Search"      Start a collection and get its ID
   qa collection list                 Show collections
   qa collection show ID              Read a collection and its run summaries
@@ -131,12 +133,14 @@ async function cli() {
       target: { type: "string" },
       days: { type: "string" },
       requirement: { type: "string" },
+      finding: { type: "string" },
       "from-test": { type: "string" },
       "from-run": { type: "string" },
       "allow-commit": { type: "boolean" },
     },
   })
   const [cmd, ...args] = pos
+  if (v.finding !== undefined && cmd !== "draft") throw new InputError("Use --finding with draft.")
   if (cmd !== "mark" && [v.title, v.note, v.pin, v.unpin].some((a) => a !== undefined))
     throw new InputError("Use title, note and pin options only with mark.")
   if (v.visual && cmd !== "compare") throw new InputError("Use --visual with compare.")
@@ -175,6 +179,18 @@ async function cli() {
   const source = fromTest ? { test: fromTest } : fromRun ? { run: getId(fromRun) } : undefined
   const selectedGroups = group ? [group.id] : source ? memberships(source) : undefined
   const filterHistory = () => history().filter((r) => !group || group.runs.includes(r.id))
+  if (cmd === "draft") {
+    if (args.length !== 1 || !v.finding || Object.keys(v).some((k) => !["json", "finding"].includes(k)))
+      throw new InputError("Use draft ID --finding REF. Get an observation ref from export ID --json.")
+    const run = getRun(getId(args[0]!))
+    const row = run.rows.find((row) => row.check + "/" + row.id + "@" + row.width === v.finding)
+    const request = row && findingDraft(run, row)
+    if (!request)
+      throw new InputError(
+        "Choose a new quality finding or failed smoke check from a completed, non-submitting test.",
+      )
+    return print(request)
+  }
   if (cmd === "collection") {
     const [action, id] = args
     if (!action || action === "list") return print(collections())

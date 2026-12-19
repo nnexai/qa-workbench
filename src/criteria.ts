@@ -11,7 +11,9 @@ export function acceptanceItems(goal: string) {
       .replace(/[*_:]/g, "")
       .trim()
     if (
-      /^(acceptance criteria|acceptance checks|akzeptanzkriterien|critères d.acceptation)$/i.test(heading)
+      /^(acceptance criteria|additional acceptance criterion|acceptance checks|akzeptanzkriterien|critères d.acceptation)$/i.test(
+        heading,
+      )
     ) {
       list = true
       continue

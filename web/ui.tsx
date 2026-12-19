@@ -185,6 +185,7 @@ export function reuseRequirement({ target, goal }: { target: string; goal: strin
 }
 export type OpenTest = {
   reuse?: { target: string; goal: string; source: CollectionItem }
+  addedCriterion?: boolean
   describe?: boolean
   preview?: { plan: Plan; token: string }
   collections?: string[]
