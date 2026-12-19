@@ -4,6 +4,33 @@ import type { Box } from "./regions.ts"
 export type DigitChange = { box: Box; label?: string }
 export type DigitEntry = { field: Locator; label?: string }
 
+// Inspect the state only after the normal action has stopped. A field that
+// unlocks during loading must still benefit from Playwright's built-in wait.
+// Never pass a browser exception, field value or attempted input to the agent.
+export async function blockedEdit(field: Locator) {
+  const reason = await field
+    .evaluate(
+      (el) => {
+        if (
+          el.matches(":disabled") ||
+          el.closest("[aria-disabled]")?.getAttribute("aria-disabled") === "true"
+        )
+          return "disabled"
+        if (el.matches("input[readonly],textarea[readonly],[aria-readonly=true]")) return "read-only"
+        return undefined
+      },
+      undefined,
+      { timeout: 350 },
+    )
+    .catch(() => undefined)
+  if (reason)
+    return (
+      "The field was " +
+      reason +
+      " when the edit stopped. Check for an edit action or an earlier choice that enables changes."
+    )
+}
+
 // Keep both values in the page. Only inspect the exact text input that
 // was edited and only on a real focus transfer. This is supplementary
 // evidence, never a reason to interrupt the user's test.

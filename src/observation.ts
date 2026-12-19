@@ -225,6 +225,7 @@ export class Observation {
             type: el.localName === "input" ? el.type : undefined,
             focus: el === document.activeElement || undefined,
             disabled: el.matches(":disabled,[aria-disabled=true]") || undefined,
+            readOnly: el.matches("input[readonly],textarea[readonly],[aria-readonly=true]") || undefined,
             checked: el.matches("input[type=checkbox],input[type=radio]")
               ? el.checked
               : (el.getAttribute("aria-checked") ?? undefined),

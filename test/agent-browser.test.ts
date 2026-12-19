@@ -935,6 +935,57 @@ test("an interrupted replay identifies the step and the intended measurement in 
   assert.doesNotMatch(overview(run).fallback, /Inspect the live controls/)
 })
 
+test("locked fields explain why an edit stopped without exposing input or skipping normal waits", async (t) => {
+  const b = await launch()
+  t.after(() => b.close())
+  const p = await plan({ target: "sample", goal: "Edit a label", checks: ["render"], widths: [390] })
+  const res = resolve(p.target)
+  const { page, traffic } = await openPage(b, p, res, p.checks[0]!, 390)
+  const clean = (s: string) => s
+  const kit: Kit = {
+    page,
+    width: 390,
+    fixture: {},
+    record: () => {},
+    capture: async () => undefined,
+    settle: async () => {},
+    step: () => {},
+    audit: async () => {},
+  }
+  const session = new BrowserSession({
+    kit,
+    res,
+    plan: p,
+    traffic,
+    clean,
+    signal: new AbortController().signal,
+    scratch: new Scratch(clean),
+    id: randomUUID(),
+  })
+  await page.setContent(
+    '<input id="locked" aria-label="Existing" readonly value="original-canary"><fieldset disabled><input id="blocked" aria-label="Inactive"></fieldset><input id="later" disabled aria-label="Loading">',
+  )
+  const snapshot = await session.inspect()
+  assert(snapshot.controls.find((c) => c.name === "Existing")?.readOnly)
+  assert(snapshot.controls.find((c) => c.name === "Inactive")?.disabled)
+  assert(!JSON.stringify(snapshot).includes("original-canary"))
+  await assert.rejects(
+    session.dispatch({ op: "type", selector: "#locked", text: "attempt-canary" }),
+    (e: Error) => e.message.includes("field was read-only") && !e.message.includes("canary"),
+  )
+  await assert.rejects(
+    session.dispatch({ op: "fill", selector: "#blocked", text: "attempt-canary" }),
+    (e: Error) => e.message.includes("field was disabled") && !e.message.includes("canary"),
+  )
+  assert.equal(await page.locator("#locked").inputValue(), "original-canary")
+  assert.equal(await page.locator("#blocked").inputValue(), "")
+  await page.evaluate(() => {
+    setTimeout(() => document.getElementById("later")!.removeAttribute("disabled"), 250)
+  })
+  await session.dispatch({ op: "fill", selector: "#later", text: "ready" })
+  assert.equal(await page.locator("#later").inputValue(), "ready")
+})
+
 test("an unavailable action identifies the expected control and captures the last safe screen", async () => {
   for (const screenshots of [true, false]) {
     const p = await plan({

@@ -30,7 +30,7 @@ import {
 } from "./model.ts"
 import { Observation } from "./observation.ts"
 import { clickPoint, textControl } from "./pointer.ts"
-import { beforeTab, type DigitEntry } from "./field-edit.ts"
+import { beforeTab, blockedEdit, type DigitEntry } from "./field-edit.ts"
 import { LimitReached, tool, type RoleTool } from "./pi.ts"
 import type { Resolved } from "./plan.ts"
 import type { Scratch } from "./scratch.ts"
@@ -770,14 +770,22 @@ export class BrowserSession {
         const el = await target(a)
         await guard(el, { submissions: this.submissions, literal: !!a.text })
         const value = input(a, fixture)
-        if (a.op === "type") {
-          if (!(await el.isEditable()) || value.length > 300 || /[\n\r]/.test(value))
-            throw new InputError("Typing needs a writable field and up to 300 single-line characters.")
-          await el.focus(actionTimeout)
-          if (a.replace !== false) await el.selectText(actionTimeout)
-          if (value) await el.pressSequentially(value, actionTimeout)
-          else if (a.replace !== false) await el.press("Backspace", actionTimeout)
-        } else await el.fill(value, actionTimeout)
+        if (a.op === "type" && (value.length > 300 || /[\n\r]/.test(value)))
+          throw new InputError("Typing needs a writable field and up to 300 single-line characters.")
+        try {
+          if (a.op === "type") {
+            if (!(await el.isEditable(actionTimeout))) throw new InputError("Typing needs a writable field.")
+            await el.focus(actionTimeout)
+            if (a.replace !== false) await el.selectText(actionTimeout)
+            if (value) await el.pressSequentially(value, actionTimeout)
+            else if (a.replace !== false) await el.press("Backspace", actionTimeout)
+          } else await el.fill(value, actionTimeout)
+        } catch (error) {
+          this.view.assertScope()
+          const reason = await blockedEdit(el)
+          if (reason) throw new InputError(reason)
+          throw error
+        }
         if (this.options.quality && !a.from && clean(value) === value && /^\d{1,12}$/.test(value))
           this.digitEntry = { field: el, label: a.selector ? undefined : describe(a) }
         const explicit =
