@@ -1113,7 +1113,8 @@ export function Runs({
   const id = selected || data.active || data.runs[0]?.id
   const [run, setRun] = useState<Run>()
   const [error, setError] = useState("")
-  const [list, setList] = useState(false)
+  const [list, setList] = useState(location.hash === "#runs")
+  useEffect(() => setList(location.hash === "#runs"), [selected])
   useEffect(() => {
     if (!id) return
     let stale = false

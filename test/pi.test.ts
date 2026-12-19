@@ -414,7 +414,11 @@ test(
       buffer: Buffer.from(JSON.stringify({ guest: oneRunValue })),
     })
     await button("Plan and run").click()
-    await page.getByRole("dialog").waitFor({ state: "hidden", timeout: 20000 })
+    await page.waitForURL(/#planning\//)
+    const planning = page.url()
+    await page.reload()
+    await page.waitForURL(/#runs\//, { timeout: 30000 })
+    assert.notEqual(page.url(), planning)
     await button("New run").waitFor({ timeout: 30000 })
     const withData = getRun(history()[0]!.id)
     assert.equal(withData.verdict, "review", JSON.stringify(withData.events))
@@ -548,9 +552,55 @@ test(
     assert.deepEqual(getRun(r.id), saved)
     assert.deepEqual(handoff(getRun(r.id)), handoff(saved))
     assert.equal(withSummary({ ...saved, ended: "changed" }).updatedSummary, undefined)
+    // An incomplete plan needs a human decision. Reading it twice does
+    // not replan, and discarding it must invalidate the start token.
+    const count = history().length
+    routes.planner!.push([
+      "qa_finish",
+      {
+        strategy: "Check for the entry fields.",
+        steps: ["Check Title."],
+        checkpoints: [{ id: "field", title: "Title", expected: "Visible.", requirement: "Title" }],
+        gaps: ["The expected length has not been specified."],
+      },
+    ])
+    await page.locator("header").getByRole("button", { name: "New test" }).click()
+    await button("Try a requirement").click()
+    await page.getByLabel("What should we test?").fill("Check Title and its expected length.")
+    await button("Plan and run").click()
+    await button("Review plan").waitFor({ timeout: 15000 })
+    const job = page.url().split("/").at(-1)!
+    const token = await page.evaluate(async (id) => {
+      const job = await (await fetch("/api/preparations/" + id)).json()
+      return job.preview.token
+    }, job)
+    assert(token)
+    await button("Review plan").click()
+    await page.getByText("The expected length has not been specified.", { exact: false }).first().waitFor()
+    await page.keyboard.press("Escape")
+    await button("Discard plan").click()
+    await page.getByText("Planning cancelled").waitFor()
+    assert.equal(
+      await page.evaluate(
+        async (token) =>
+          (
+            await fetch("/api/start", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-QA-Key": document.querySelector<HTMLMetaElement>('meta[name="qa-key"]')!.content,
+              },
+              body: JSON.stringify({ token }),
+            })
+          ).status,
+        token,
+      ),
+      400,
+    )
+    assert.equal(history().length, count)
     saveConfig(configSchema.parse({}))
     await assert.rejects(summarize(r.id), /Choose a reporter/)
     assert.equal(withSummary(getRun(r.id)).updatedSummary, explanation)
-    assert.equal(localUsage(0).usage.calls, before + 1)
+    assert.equal(localUsage(0).usage.calls, before + 2)
   },
 )

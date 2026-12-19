@@ -1,6 +1,6 @@
 import { type ComponentChildren } from "preact"
 import { useEffect, useRef } from "preact/hooks"
-import type { Verdict } from "../src/model.ts"
+import type { Verdict, Plan } from "../src/model.ts"
 
 const paths = {
   folder: "M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zm0 2h18",
@@ -179,6 +179,8 @@ export const targetLabel = (s: string) => {
   }
 }
 export type OpenTest = {
+  describe?: boolean
+  preview?: { plan: Plan; token: string }
   collections?: string[]
   input?: string | object
   inputKeys?: string[]

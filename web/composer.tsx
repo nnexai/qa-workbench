@@ -18,12 +18,14 @@ export function Composer({
   data,
   close,
   started,
+  preparing,
   refresh,
 }: {
   opts: OpenTest
   data: Catalog
   close: () => void
   started: (id: string) => void
+  preparing: (id: string) => void
   refresh: Refresh
 }) {
   const source = opts.previous ? { run: opts.previous } : opts.saved ? { test: opts.saved } : undefined
@@ -37,7 +39,7 @@ export function Composer({
   const [text, setText] = useState(initial.goal)
   const [screenshots, setScreenshots] = useState(req?.screenshots ?? true)
   const [json, setJson] = useState(req ? JSON.stringify(req, null, 2) : "")
-  const [advanced, setAdvanced] = useState(!!req && !opts.inputKeys?.length)
+  const [advanced, setAdvanced] = useState(!!req && !opts.describe && !opts.inputKeys?.length)
   const [fresh, setFresh] = useState(opts.inputKeys)
   const [widths, setWidths] = useState(req?.widths?.join(", ") || "")
   const [fixture, setFixture] = useState(req?.fixture || "")
@@ -54,13 +56,13 @@ export function Composer({
   const [paths, setPaths] = useState(req?.readPaths?.join("\n") || "")
   const pending = useRef<AbortController>()
   const [ids, setIds] = useState<string[]>(req?.checks || [])
-  const [preview, setPreview] = useState<Preview>()
+  const [preview, setPreview] = useState<Preview | undefined>(opts.preview)
   const [busy, setBusy] = useState(false)
   const [submission, setSubmission] = useState(false)
   const [allow, setAllow] = useState(false)
   const [reuse, setReuse] = useState(true)
   const [err, setErr] = useState("")
-  const [saveName, setSaveName] = useState("")
+  const [saveName, setSaveName] = useState(opts.preview ? toName(opts.preview.plan.goal) : "")
   const [saved, setSaved] = useState("")
   const [saving, setSaving] = useState(opts.name === "")
   const current = address(site)
@@ -194,6 +196,11 @@ export function Composer({
       const values = autonomous && dataFile ? JSON.parse(await dataFile.text()) : undefined
       if (autonomous && fresh?.some((key) => !values || !Object.hasOwn(values, key)))
         throw new Error("The new data file needs these fields: " + fresh.join(", ") + ".")
+      if (run && autonomous && !source && !(submissionEnv && submission)) {
+        const job = await api("launch", { input: input(), values, collections: chosen }, controller.signal)
+        if (!controller.signal.aborted) preparing(job.id)
+        return
+      }
       const result = await api<Preview>(
         "plan",
         source ?? { input: input(), values, survey: run, allowCommit: !!(submissionEnv && submission) },
@@ -881,7 +888,12 @@ export function Composer({
               {(autonomous || quick) && (
                 <button
                   class="btn primary"
-                  disabled={busy || !!data.active || !chosenSite}
+                  disabled={
+                    busy ||
+                    !!data.active ||
+                    !chosenSite ||
+                    (autonomous && !!data.planning && data.planning.stage !== "review")
+                  }
                   onClick={() => load(undefined, true)}
                 >
                   <Icon name="play" size={15} />

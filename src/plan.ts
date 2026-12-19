@@ -8,7 +8,7 @@ import { askPiWithPrompt, scrubber, requirementScrubber, runnerDefault } from ".
 import { survey } from "./survey.ts"
 import { acceptanceItems, unmappedItems } from "./criteria.ts"
 import { usageTotals } from "./metrics.ts"
-import { keepDraft, Scratch, runtimes } from "./scratch.ts"
+import { keepDraft, Scratch, runtimes, type DraftEvents } from "./scratch.ts"
 import {
   InputError,
   key,
@@ -382,7 +382,7 @@ function infer(req: Request, res: Resolved) {
   return [...matched]
 }
 const privateValues = new WeakMap<Plan, Record<string, string>>()
-const fixtureValues = z
+export const fixtureValues = z
   .record(key, z.string().max(4096))
   .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 40, "Provide 1 to 40 named values.")
 export function inputsFor(p: Plan) {
@@ -399,6 +399,7 @@ export async function plan(
     allowCommit?: boolean
     values?: unknown
     survey?: boolean
+    progress?: DraftEvents
     prepared?: Record<string, string>
   } = {},
 ): Promise<Plan> {
@@ -568,7 +569,7 @@ export async function plan(
         sandboxSubmission: submitting,
       },
     }
-    scratch = new Scratch(cleanPage, clean)
+    scratch = new Scratch(cleanPage, clean, options.progress)
     if (agent?.checkpoints.some((c) => c.requirement && !request.goal.includes(c.requirement)))
       throw new InputError("The plan refers to a different requirement. Refresh the plan first.")
     if (agent && options.prepared) scratch.seed(options.prepared)

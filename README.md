@@ -39,6 +39,8 @@ Choose **New test → Try a requirement → Plan and run**. Or run the same offl
 node src/cli.ts run "test workshop for a booking for two people. The summary must show Fabric, 11:00 and €24 total. Check that leaving the second name blank blocks review. Use the time picker and stop before payment." --agent
 ```
 
+During planning you can leave the page, refresh or stop the test. Use **Planning** in the header to return. If the plan leaves part of the requirement open, **Review plan** lets you inspect the gap and edit or discard the request before execution.
+
 The bundled workshop has a deliberate pricing defect. At 390 px the summary shows €12 for two people. At 1024 px it shows €24. The browser runs locally. Using a model can contact a remote provider and incur charges.
 
 ### Use your own app

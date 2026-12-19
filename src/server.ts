@@ -25,6 +25,7 @@ import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts
 import { hasPi, runnerDefault } from "./pi.ts"
 import { localUsage } from "./meter.ts"
 import { changeSummary } from "./insights.ts"
+import { Preparations } from "./preparation.ts"
 import { visualJob } from "./visual-job.ts"
 import { beginBatch } from "./batch.ts"
 import { active, cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
@@ -184,6 +185,33 @@ export async function serve(port: number) {
   let url = ""
   let current: ReturnType<typeof start> | undefined
   let batch: Awaited<ReturnType<typeof beginBatch>> | undefined
+  function remember(p: Plan, previous?: string, saved?: string) {
+    for (const [token, item] of previews)
+      if (item.expires < Date.now()) {
+        previews.delete(token)
+        preparations.consumed(token)
+      }
+    if (previews.size >= 120) {
+      const oldest = previews.keys().next().value!
+      previews.delete(oldest)
+      preparations.consumed(oldest)
+    }
+    const token = randomUUID()
+    previews.set(token, { plan: p, previous, saved, expires: Date.now() + 900000 })
+    return token
+  }
+  function launch(task: ReturnType<typeof start>) {
+    current = task
+    void task.done
+      .catch(() => console.error("Could not finalize run. Check disk access."))
+      .finally(() => {
+        if (task === current) current = undefined
+      })
+    return task.id
+  }
+  const preparations: Preparations = new Preparations(remember, (p, ids) =>
+    launch(start(p, { collections: ids })),
+  )
   const server = createServer((req, res) => {
     res.setHeader("Cache-Control", "no-store")
     res.setHeader("X-Content-Type-Options", "nosniff")
@@ -214,6 +242,8 @@ export async function serve(port: number) {
       return json(res, { error: "Refresh the local app." }, 403)
     if (req.method === "GET") {
       if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))
+      const preparing = path.match(/^\/api\/preparations\/([0-9a-f-]+)$/)
+      if (preparing) return json(res, preparations.get(preparing[1]!))
       if (path === "/api/catalog") {
         const c = config()
         const runs = history()
@@ -221,6 +251,7 @@ export async function serve(port: number) {
           environments: environments(c),
           cases: savedTests(runs),
           collections: collections(),
+          planning: preparations.planning,
           runs,
           active: active(),
           models: c.models,
@@ -316,6 +347,13 @@ export async function serve(port: number) {
     )
       return json(res, { error: "Invalid local request." }, 403)
     const raw = await body(req)
+    if (path === "/api/launch") return json(res, preparations.launch(raw), 202)
+    if (path === "/api/stop-planning") {
+      const { id } = z.strictObject({ id: z.uuidv4() }).parse(raw)
+      const token = await preparations.cancel(id)
+      if (token) previews.delete(token)
+      return json(res, { ok: true })
+    }
     if (path === "/api/collections") return json(res, editCollection(raw))
     if (path === "/api/batch") {
       const input = z
@@ -389,16 +427,7 @@ export async function serve(port: number) {
       if (controller.signal.aborted) return
       if (saved && p.revision !== saved.revision)
         p.warnings.unshift("This environment has changed since the test was saved. Review the new plan.")
-      for (const [token, item] of previews) if (item.expires < Date.now()) previews.delete(token)
-      if (previews.size >= 120) previews.delete(previews.keys().next().value!)
-      const token = randomUUID()
-      previews.set(token, {
-        plan: p,
-        previous: input.previous,
-        saved: input.saved,
-        expires: Date.now() + 900000,
-      })
-      return json(res, { token, plan: p })
+      return json(res, { token: remember(p, input.previous, input.saved), plan: p })
     }
     if (path === "/api/start" || path === "/api/save") {
       const {
@@ -457,14 +486,10 @@ export async function serve(port: number) {
         if (plannedRetest) preview.plan.retestFrom = plannedRetest
         throw error
       }
-      const task = current
+      const id = launch(current)
       previews.delete(token)
-      void task.done
-        .catch(() => console.error("Could not finalize run. Check disk access."))
-        .finally(() => {
-          if (task === current) current = undefined
-        })
-      return json(res, { id: task.id }, 202)
+      preparations.consumed(token, id)
+      return json(res, { id }, 202)
     }
     if (path === "/api/cancel" || path === "/api/remove") {
       const { id } = z.strictObject({ id: z.string() }).parse(raw)
@@ -512,6 +537,7 @@ export async function serve(port: number) {
       const group = batch
       server.close()
       server.closeAllConnections()
+      await preparations.close()
       if (group) {
         group.stop()
         await group.done.catch(() => {})

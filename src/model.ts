@@ -428,6 +428,7 @@ export type Collection = {
   revision: string
 }
 export type Catalog = {
+  planning?: { id: string; stage: string }
   collections: Collection[]
   environments: Environment[]
   cases: (SavedCase & { latest?: Pick<Listing, "id" | "started" | "verdict"> })[]

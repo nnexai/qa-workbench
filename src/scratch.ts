@@ -227,7 +227,7 @@ export function readScratch(id: string, name: string) {
   return readFileSync(join(scratchDir(id), name), "utf8")
 }
 
-type Events = {
+export type DraftEvents = {
   span?: RecordSpan
   activity?: (a: Activity) => void
   files?: (files: ReturnType<typeof mapToList>) => void
@@ -275,11 +275,12 @@ export class Scratch {
     this.events.span?.(span)
   }
   private dir?: string
-  private events: Events = {}
+  private events: DraftEvents
   private runs = 0
   private clean: (s: string) => string
   readonly cleanBrief: (s: string) => string
-  constructor(clean: (s: string) => string, cleanBrief = clean) {
+  constructor(clean: (s: string) => string, cleanBrief = clean, events: DraftEvents = {}) {
+    this.events = events
     this.cleanBrief = cleanBrief
     this.clean = clean
   }
@@ -289,7 +290,7 @@ export class Scratch {
       this.write(name, value)
     }
   }
-  attach(id: string, events: Events = {}) {
+  attach(id: string, events: DraftEvents = {}) {
     this.events = events
     const path = scratchDir(id)
     mkdirSync(path, { recursive: true, mode: 0o700 })

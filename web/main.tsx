@@ -2,6 +2,7 @@ import { render } from "preact"
 import { useCallback, useEffect, useState } from "preact/hooks"
 import type { Catalog, Models, Role, Environment } from "../src/model.ts"
 import { RecentUsage } from "./agent-work.tsx"
+import { Planning } from "./planning.tsx"
 import { Composer } from "./composer.tsx"
 import { Collections, Organize, CollectionFilter, applies } from "./collections.tsx"
 import { Requirement, Runs } from "./run-view.tsx"
@@ -732,7 +733,9 @@ function App() {
                 key={key}
                 href={"#" + key}
                 aria-label={title}
-                aria-current={section === key ? "page" : undefined}
+                aria-current={
+                  section === key || (section === "planning" && key === "runs") ? "page" : undefined
+                }
               >
                 {short ? (
                   <>
@@ -747,10 +750,19 @@ function App() {
           </nav>
           <div class="grow" />
           {catalog?.active ? (
-            <button class="link small" onClick={() => select(catalog.active)}>
+            <button class="link small" title="View current run" onClick={() => select(catalog.active)}>
               <Mark value="running" />
               Running
             </button>
+          ) : catalog?.planning ? (
+            <a
+              class="link small planning-link"
+              title={catalog.planning.stage === "review" ? "Review proposed plan" : "View planning progress"}
+              href={"#planning/" + catalog.planning.id}
+            >
+              <Mark value={catalog.planning.stage === "review" ? "review" : "running"} />
+              {catalog.planning.stage === "review" ? "Plan ready" : "Planning"}
+            </a>
           ) : (
             <span class="local">
               <span class="dot pass" />
@@ -783,7 +795,9 @@ function App() {
           </Notice>
         )}
         {shared ? (
-          section === "collections" ? (
+          section === "planning" && selected ? (
+            <Planning key={selected} id={selected} select={select} open={setCompose} refresh={refresh} />
+          ) : section === "collections" ? (
             <Collections {...shared} selected={selected} />
           ) : section === "saved" ? (
             <Saved {...shared} />
@@ -801,6 +815,11 @@ function App() {
       {compose && catalog && (
         <Composer
           opts={compose}
+          preparing={(id) => {
+            setCompose(undefined)
+            location.hash = "planning/" + id
+            void refresh()
+          }}
           data={catalog}
           refresh={refresh}
           close={() => setCompose(undefined)}

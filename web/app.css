@@ -2539,3 +2539,14 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
   .visual-view .segmented button { padding: 6px 7px; }
   .visual-modal { gap: 10px; }
 }
+
+.preparation { max-width: 760px; }
+.preparation .card { margin-top: 20px; gap: 16px; }
+.preparation .muted, .prep-events { font-size: 13px; }
+.preparation h1 { font-size: clamp(21px, 2vw, 26px); text-wrap: balance; }
+.prep-now { background: var(--pale); padding: 18px; border-radius: 12px; }
+.prep-now b { color: #4735a5; }
+.prep-now p { color: var(--text); margin-top: 6px; max-width: 68ch; }
+.prep-events { padding: 0; list-style: none; }
+.prep-events li { display: grid; grid-template-columns: 78px minmax(0,1fr); gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.prep-events time { color: var(--muted); font-variant-numeric: tabular-nums; }

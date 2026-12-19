@@ -7,6 +7,8 @@
 3. In **Models**, choose **Use for all roles** and **Save models**, or fill in individual `provider/model` identifiers. A faster model often works well for execution and reporting. Use a stronger model for planning and review when the requirements are ambiguous.
 4. Choose **New test → Try a requirement** to test the bundled workshop. **Plan and run** inspects the initial page and starts the test. **Preview plan** lets you review the strategy and planned checkpoints first. A model preview can cost tokens even when discarded.
 
+For a new requirement, **Plan and run** opens a live progress page. The local server owns the initial inspection and planning call. You can refresh or navigate away, then use the status link in the header to return. **Stop planning** cancels the outstanding work. When coverage needs review or a different test started in the meantime, the plan waits for you to start, edit or discard it. Review links expire after 15 minutes. Keep the local server running. A restart loses unfinished plans. Explicit submission and preview flows still require a human decision before execution.
+
 The planner and executor can share one configured model. If you set only one of them, it also handles the other role. Leave review or reporting blank to skip it. With all roles blank, explicitly requesting `--agent` uses the local runner default, when available, at medium thinking for all four roles. The app never changes the runner's own settings.
 
 A model-enabled named environment with configured roles uses agent planning by default for a free-form goal. Use `--no-agent` for local matching. Explicit check IDs and structured assertions keep their own scope. The built-in `sample` and `control` editors default to deterministic checks.
@@ -166,7 +168,7 @@ node src/cli.ts metrics --target workshop --last 20
 node src/cli.ts usage --days 30
 ```
 
-- **Events** emits JSON Lines. Follow a run in progress or read the saved ledger after completion. `run --jsonl` includes a terminal `result` or `error` record. Planning takes place before the run ID is allocated.
+- **Events** emits JSON Lines. Follow a run in progress or read the saved ledger after completion. `run --jsonl` includes a terminal `result` or `error` record. Live planning emits `planning` messages before a run ID is allocated. Treat those as progress only. The run ledger includes the same observations as `activity` records once the test starts.
 - **Diagnose** separates browser failures from tool and provider problems. It shows what later succeeded, failed steps, unanswered questions, network restrictions, review requests, the slowest calls and the previous comparable result.
 - **Metrics** reports planning and execution time, steps, scripts, retries, model and tool time, token use, price coverage and provider latency. A run with HTTP errors also includes counts by response code under `httpErrors`. The timeline shows the same counts without request URLs. Without an ID it aggregates completed runs, including median and p95 durations, repeated problems and breakdowns by execution mode and runner version. Nested timings overlap. Avoid adding tool, role and action times together.
 - **Usage** reads the local ledger, including calls for abandoned previews and failed attempts. It groups by role and model. The **Models** screen shows the last 30 days. Open the usage summary under **Agent work** for a single run.

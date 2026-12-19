@@ -328,9 +328,10 @@ async function cli() {
     cancel(args[0] || "")
     return print({ cancelling: args[0] })
   }
+  let reported = 0
   async function execute(p: Plan, previous?: string) {
     let count = 0,
-      activityCount = 0
+      activityCount = reported
     const task = start(p, {
       previous,
       collections: group ? [group.id] : undefined,
@@ -458,6 +459,16 @@ async function cli() {
   const p = await plan(req, config(), controller.signal, {
     values: data,
     survey: cmd !== "plan" && !v["no-survey"],
+    progress: {
+      activity: (item) => {
+        if (cmd === "plan" || saved || req.agentPlan) return
+        if (v.jsonl) console.log(JSON.stringify({ type: "planning", item }))
+        else if (!v.json) {
+          reported++
+          console.error(item.role + " · " + item.description)
+        }
+      },
+    },
     prepared: saved?.prepared,
     allowCommit: v["allow-commit"] || saved?.requiresCommit,
   }).finally(() => {
