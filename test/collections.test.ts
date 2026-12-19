@@ -6,6 +6,7 @@ import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { randomUUID } from "node:crypto"
 import { launch } from "../src/browser.ts"
+import { unzipSync } from "fflate"
 import {
   collections,
   getCollection,
@@ -74,6 +75,13 @@ test("independent CLI processes file, query and ungroup cases and runs", () => {
   assert.equal(id, "listing-pages")
   const run = cli("smoke", "control", "--widths", "390", "--collection", id, "--save", "opening")
   assert.equal(cli("collection", "show", id).results[0].id, run.id)
+  const report = cli("collection", "export", id)
+  assert.equal(report.format, "qa-workbench/collection-v1")
+  assert.deepEqual(
+    report.results.map((r: { result: { run: { id: string } } }) => r.result.run.id),
+    [run.id],
+  )
+  assert.equal(report.skipped.earlier, 0)
   assert.equal(cli("list", "cases", "--collection", id)[0].name, "opening")
   assert.equal(cli("list", "--collection", id).length, 1)
   assert.equal(cli("collection", "remove", id, "--run", "latest").runs.length, 0)
@@ -103,6 +111,18 @@ test("collect a run and a saved test, start in that group, then filter and delet
   await modal.getByRole("checkbox", { name: /control/ }).check()
   await modal.getByRole("button", { name: "Save changes" }).click()
   await page.locator(".run-entry").waitFor()
+  await page.getByRole("button", { name: "Export results" }).click()
+  await modal.getByText("Preview the Markdown brief").click()
+  await modal.locator("pre").filter({ hasText: "Latest completed test" }).waitFor()
+  const preview = modal.getByRole("link", { name: "Findings .json" })
+  const url = await preview.getAttribute("href")
+  assert.match(url!, /\/api\/collections\/reading-list\/findings\.json\?snapshot=[0-9a-f]{64}$/)
+  const downloading = page.waitForEvent("download")
+  await modal.getByRole("link", { name: "Download ZIP" }).click()
+  const zip = unzipSync(readFileSync(await (await downloading).path()))
+  assert(!Object.keys(zip).some((name) => name.endsWith(".png")))
+  assert.equal(JSON.parse(Buffer.from(zip["findings.json"]!).toString()).format, "qa-workbench/collection-v1")
+  await modal.getByRole("button", { name: "Close", exact: true }).last().click()
   const check = async () => {
     for (const width of [320, 390, 801, 980, 1280]) {
       await page.setViewportSize({ width, height: 820 })
@@ -118,6 +138,7 @@ test("collect a run and a saved test, start in that group, then filter and delet
   await modal.getByRole("button", { name: "Run smoke test" }).click()
   await page.getByRole("button", { name: "Run again" }).waitFor()
   assert.equal(getCollection("reading-list").runs.length, 2)
+  assert.equal(await page.evaluate(async (path) => (await fetch(path)).status, url!), 409)
   const filter = page.getByLabel("Filter by collection")
   await filter.selectOption("listing-pages")
   assert.equal(await page.locator(".run-items .item").count(), 1)

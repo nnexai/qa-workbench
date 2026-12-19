@@ -10,7 +10,8 @@ import { diagnose } from "./insights.ts"
 import { aggregate, compare, measures } from "./metrics.ts"
 import { localUsage } from "./meter.ts"
 import { join } from "node:path"
-import { exportTo, handoff, markdown, schemaDocument } from "./handoff.ts"
+import { handoff, schemaDocument } from "./handoff.ts"
+import { collectionHandoff, exportMarkdown, saveExport } from "./collection-handoff.ts"
 import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
 import { collections, getCollection, editCollection, memberships, storeTest } from "./collections.ts"
@@ -46,6 +47,7 @@ const help = `QA Workbench
   qa collection list                 Show collections
   qa collection show ID              Read a collection and its run summaries
   qa collection status ID            Show the last two matching results per saved test
+  qa collection export ID            Latest by requirement and target. Supports --json or --out PATH
   qa collection run ID [--agent]     Run saved tests in order. Add --agent for model calls
   qa collection run ID --recheck     Repeat only tests with an unresolved result
   qa collection add ID --case NAME   Group a saved test
@@ -293,6 +295,32 @@ async function cli() {
       )
     return print(request)
   }
+  if (cmd === "export" || (cmd === "collection" && args[0] === "export")) {
+    const grouped = cmd === "collection"
+    const chosen = grouped ? args[1] : args[0]
+    if (
+      !chosen ||
+      args.length !== (grouped ? 2 : 1) ||
+      Object.keys(v).some((k) => !["json", "out", "include-images"].includes(k))
+    )
+      throw new InputError(
+        grouped
+          ? "Use collection export ID with --json or --out PATH and optionally --include-images."
+          : "Choose a completed run ID or latest.",
+      )
+    if (v["include-images"] && !v.out)
+      throw new InputError("Choose a destination with --out to include screenshots.")
+    const id = !grouped && chosen === "latest" ? history().find((r) => r.ended)?.id : chosen
+    if (!id) throw new InputError("No completed run is available.")
+    const b = grouped ? collectionHandoff(getCollection(id), history()) : handoff(getRun(id))
+    if (v.out) {
+      const path = saveExport(b, v.out, v["include-images"])
+      return v.json ? print({ path, id }) : console.log(path)
+    }
+    if (v.json) return print(b)
+    process.stdout.write(exportMarkdown(b))
+    return
+  }
   if (cmd === "collection") {
     const [action, id] = args
     if (!action || action === "list") return print(collections())
@@ -359,7 +387,7 @@ async function cli() {
       return print(editCollection({ op: action, id, item }))
     }
     throw new InputError(
-      "Use collection create NAME, list, show ID, status ID, run ID, or add/remove ID with --case NAME or --run ID.",
+      "Use collection create NAME, list, show ID, status ID, export ID, run ID, or add/remove ID with --case NAME or --run ID.",
     )
   }
   if (cmd === "ui") {
@@ -520,21 +548,6 @@ async function cli() {
     )
   }
   if (cmd === "show") return print(getRun(getId(args[0])))
-  if (cmd === "export") {
-    if (args.length !== 1) throw new InputError("Choose a completed run ID or latest.")
-    if (v["include-images"] && !v.out)
-      throw new InputError("Choose a destination with --out to include screenshots.")
-    const id = args[0] === "latest" ? history().find((r) => r.ended)?.id : args[0]
-    if (!id) throw new InputError("No completed run is available.")
-    const b = handoff(getRun(id))
-    if (v.out) {
-      const path = exportTo(b, v.out, v["include-images"])
-      return v.json ? print({ path, id }) : console.log(path)
-    }
-    if (v.json) return print(b)
-    process.stdout.write(markdown(b))
-    return
-  }
   if (cmd === "allow-origin") {
     allowOrigin(args[0] || "", args[1] || "")
     return print({ approved: args[1] })

@@ -106,6 +106,10 @@ test("a local name and pinned note keep evidence, chronological history, prompts
     async (id) => (await fetch("/api/runs/" + id + "/findings.json")).json(),
     id,
   )
+  const html = await page.evaluate(async (id) => (await fetch("/api/runs/" + id + "/report.html")).text(), id)
+  assert.match(html, /Test expectation withdrawn/)
+  assert(html.includes(next.id))
+  assert(!html.includes("private-canary"))
   assert.deepEqual(data.correction, flagged.correction)
   assert(!JSON.stringify(data).includes("private-canary"))
   await link.click()

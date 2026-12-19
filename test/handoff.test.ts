@@ -17,6 +17,14 @@ import {
   schemaDocument,
 } from "../src/handoff.ts"
 import { plan } from "../src/plan.ts"
+import {
+  collectionHandoff,
+  collectionSchema,
+  exportArchive,
+  exportMarkdown,
+  saveExport,
+} from "../src/collection-handoff.ts"
+import { editMarker } from "../src/marker.ts"
 import { coverage, summary } from "../src/results.ts"
 import type { Run, Row } from "../src/model.ts"
 
@@ -142,6 +150,74 @@ test("portable exports only include referenced screenshots on request and do not
   assert.equal(statSync(zip).mode & 0o777, 0o600)
   writeFileSync(join(runPath(r.id), "shot-1.png"), "changed")
   assert.throws(() => archive(b, true), /changed/)
+})
+
+test("a collection selects one actual result per goal and target and isolates its evidence", async () => {
+  const [first, latest, other, outside, pending, cancelled] = await Promise.all([
+    example(),
+    example(),
+    example(),
+    example(),
+    example(),
+    example(),
+  ] as const)
+  first.started = new Date(Date.parse(latest.started) - 5000).toISOString()
+  first.plan.widths = [320, 1024, 1440]
+  other.plan.target = "https://elsewhere.invalid/team"
+  outside.plan.goal = "outside-canary"
+  outside.started = new Date(Date.parse(latest.started) + 5000).toISOString()
+  write(join(runPath(other.id), "run.json"), other)
+  write(join(runPath(outside.id), "run.json"), outside)
+  writeFileSync(join(runPath(other.id), "shot-1.png"), "different bytes")
+  editMarker({ id: latest.id, title: "title-canary", note: "note-canary", pinned: true })
+  const history = [
+    summary(first),
+    summary(latest),
+    summary(other),
+    summary(outside),
+    summary({ ...pending, ended: undefined, verdict: "running" }),
+    summary({ ...cancelled, verdict: "cancelled" }),
+  ]
+  const group = {
+    runs: [first.id, latest.id, other.id, pending.id, cancelled.id, randomUUID()],
+    title: "group-canary",
+    description: "description-canary",
+  }
+  const b = collectionHandoff(group, history)
+  assert.equal(b.format, "qa-workbench/collection-v1")
+  assert.deepEqual(b.skipped, { earlier: 1, cancelled: 1, running: 1, unavailable: 1 })
+  assert.deepEqual(new Set(b.results.map((r) => r.result.run.id)), new Set([latest.id, other.id]))
+  assert.deepEqual(b.results.find((r) => r.result.run.id === latest.id)?.earlierWidths, [1440])
+  assert(!JSON.stringify(b).includes("canary"))
+  assert(!JSON.stringify(b).includes(".invalid"))
+  assert(!exportMarkdown(b).includes("canary"))
+  assert.match(exportMarkdown(b), /Clipped on the right/)
+  const text = unzipSync(exportArchive(b))
+  assert(!Object.keys(text).some((f) => f.endsWith(".png")))
+  assert(text["findings.schema.json"])
+  const data = JSON.parse(Buffer.from(text["findings.json"]!).toString())
+  assert.deepEqual(collectionSchema.parse(data), b)
+  const files = unzipSync(exportArchive(b, true))
+  for (const r of [latest, other]) {
+    const dir = "runs/" + r.id + "/"
+    assert(files[dir + "brief.md"] && files[dir + "findings.json"] && files[dir + "findings.schema.json"])
+    assert(Buffer.from(files[dir + "shot-1.png"]!).equals(readFileSync(join(runPath(r.id), "shot-1.png"))))
+    assert(!files[dir + "shot-2.png"])
+  }
+  const path = saveExport(b, join(temp, "group-output"), true)
+  assert.equal(statSync(join(path, "runs", other.id, "shot-1.png")).mode & 0o777, 0o600)
+  assert.throws(() => saveExport(b, path, true), /never replaced/)
+  editMarker({ id: latest.id, correction: { reason: "wrong-expectation", correctedBy: outside.id } })
+  const current = collectionHandoff(group, history)
+  assert.deepEqual(current.withdrawn, [{ id: latest.id, correctedBy: outside.id }])
+  assert.deepEqual(
+    current.results.map((r) => r.result.run.id),
+    [other.id],
+  )
+  assert(!exportMarkdown(current).includes("outside-canary"))
+  assert(!exportMarkdown(current).includes(first.id))
+  writeFileSync(join(runPath(other.id), "shot-1.png"), "unexpected change")
+  assert.throws(() => exportArchive(current, true), /changed/)
 })
 test("CLI exports a versioned record or Markdown without starting another browser run", async () => {
   const r = await example()

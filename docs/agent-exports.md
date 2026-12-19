@@ -43,6 +43,22 @@ An output path must be new. A `.zip` suffix requests an archive. Any other path 
 
 Completed runs also store `brief.md` and `findings.json` beside `run.json` in the local results directory. The raw run and HTML report contain more detail and may contain more sensitive data. Use the export when an external tool only needs the measured results.
 
+## Export a collection
+
+Open a collection and choose **Export results**. Preview or copy the Markdown, download the JSON, or take the portable bundle. The CLI works on the same local results without a browser or model call.
+
+```sh
+node src/cli.ts collection export COLLECTION_ID
+node src/cli.ts collection export COLLECTION_ID --json
+node src/cli.ts collection export COLLECTION_ID --out "$HOME/feature-review.zip" --include-images
+```
+
+The `qa-workbench/collection-v1` document uses the same grouping as **By requirement**. Each `results[].result` is a complete `qa-workbench/v1` handoff for one actual run. The latest completed run per full requirement and target is selected from the collection's member runs. A collection can include exploratory results outside the latest saved-test batch. Check the widths, data and setup of each result. Earlier widths are context only. The `skipped` counts cover earlier, running, cancelled and unavailable runs.
+
+If the latest expectation was withdrawn, its ID appears in `withdrawn` instead of the active results. No older pass takes its place. A referenced correction can be outside the collection and does not add its contents to the export. Collection names, descriptions and local notes stay private.
+
+The top-level brief summarizes the findings. In a bundle, open each `results[].folder` for its full brief, structured result and schema. Resolve screenshot filenames relative to that folder. Screenshots require an explicit choice and share a 96 MB limit across the bundle. If the results change after preview, reopen the export to review the new selection.
+
 ## Annotating evidence
 
 A single screenshot can support several findings about different elements. Use each observation’s optional `evidence.regions` for that specific finding. Multiply `x` and `width` by the displayed image width, and `y` and `height` by its height. The origin is the top left of the bitmap. For a letterboxed image, add the offsets of the bitmap inside the frame. Rectangles are clipped to the visible area and limited to eight. Use a removable outline when preparing slides.

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { networkSchema } from "./http-observations.ts"
 import { interruption } from "./interruption.ts"
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { zipSync } from "fflate"
 import { z } from "zod"
 import { runPath, write } from "./local.ts"
@@ -362,7 +362,7 @@ export function handoff(r: Run): Handoff {
 }
 
 // Keep test-provided text on one line. Escape Markdown syntax and raw HTML in both headings and lists.
-const md = (s: string) =>
+export const md = (s: string) =>
   s
     .replace(/\s+/g, " ")
     .replace(/&/g, "&amp;")
@@ -376,12 +376,17 @@ const labels = {
   inconclusive: "Inconclusive",
   cancelled: "Cancelled",
 }
+export function handoffVerdict(b: Handoff) {
+  return b.run.verdict === "review" && b.quality?.behavior === "pass"
+    ? "Passed with quality findings"
+    : labels[b.run.verdict]
+}
 export function markdown(b: Handoff) {
   const { run: r, coverage: c } = b
   const lines = [
     "# " + md(r.goal),
     "",
-    `**${labels[r.verdict]}** · ${c.reached}/${c.required} required observations reached · ${b.findings.length} finding${b.findings.length === 1 ? "" : "s"} to inspect`,
+    `**${handoffVerdict(b)}** · ${c.reached}/${c.required} required observations reached · ${b.findings.length} finding${b.findings.length === 1 ? "" : "s"} to inspect`,
     "",
     "- Run `" + r.id + "` · " + r.started,
     `- ${md(r.environment)} · ${widthsLabel(r.widths)} · ${md(r.locale)} · ${md(r.timezone)}${r.browser ? " · " + md(r.browser) : ""}`,
@@ -532,26 +537,28 @@ export function saveHandoff(r: Run) {
   writeFileSync(join(dir, "brief.md"), markdown(b), { mode: 0o600 })
 }
 
-function bundleFiles(b: Handoff, images: boolean) {
+export function bundleFiles(b: Handoff, images: boolean, budget = { bytes: 0 }) {
   const files: Record<string, Uint8Array> = {
     "brief.md": Buffer.from(markdown(b)),
     "findings.json": Buffer.from(pretty(b)),
     "findings.schema.json": Buffer.from(pretty(schemaDocument())),
   }
-  let total = 0
   if (images)
     for (const g of [...b.findings, ...b.passed])
       for (const o of g.observations) {
         const ref = o.evidence
         if (!ref || !imageName.test(ref.file) || files[ref.file]) continue
-        const bytes = readFileSync(join(runPath(b.run.id), ref.file))
-        if (createHash("sha256").update(bytes).digest("hex") !== ref.sha256)
-          throw new InputError("An evidence file changed. Refresh the export.")
-        total += bytes.length
-        if (total > 96 * 1024 * 1024)
+        const path = join(runPath(b.run.id), ref.file)
+        const info = lstatSync(path, { throwIfNoEntry: false })
+        if (!info?.isFile()) throw new InputError("An evidence file changed. Refresh the export.")
+        if (budget.bytes + info.size > 96 * 1024 * 1024)
           throw new InputError(
             "Evidence exceeds 96 MB. Export the text bundle or use the local run directory.",
           )
+        const bytes = readFileSync(path)
+        if (createHash("sha256").update(bytes).digest("hex") !== ref.sha256)
+          throw new InputError("An evidence file changed. Refresh the export.")
+        budget.bytes += bytes.length
         files[ref.file] = bytes
       }
   return files
@@ -560,17 +567,25 @@ export function archive(b: Handoff, images = false) {
   return zipSync(bundleFiles(b, images), { level: 0 })
 }
 export function exportTo(b: Handoff, output: string, images = false) {
+  return writeBundle(output, () => bundleFiles(b, images))
+}
+export function writeBundle(output: string, build: () => Record<string, Uint8Array>) {
   const path = resolve(output)
   if (existsSync(path))
     throw new InputError("Choose a new directory or ZIP filename. Existing files are never replaced.")
+  const files = build()
+  for (const name of Object.keys(files))
+    if (!/^(?:runs\/[a-f0-9-]+\/)?(?:brief\.md|findings(?:\.schema)?\.json|shot-\d+\.png)$/.test(name))
+      throw new InputError("Unexpected filename in the export.")
   if (path.toLowerCase().endsWith(".zip")) {
-    writeFileSync(path, archive(b, images), { flag: "wx", mode: 0o600 })
+    writeFileSync(path, zipSync(files, { level: 0 }), { flag: "wx", mode: 0o600 })
   } else {
-    const files = bundleFiles(b, images)
     mkdirSync(path, { mode: 0o700 })
     try {
-      for (const [name, bytes] of Object.entries(files))
+      for (const [name, bytes] of Object.entries(files)) {
+        if (name.includes("/")) mkdirSync(dirname(join(path, name)), { recursive: true, mode: 0o700 })
         writeFileSync(join(path, name), bytes, { flag: "wx", mode: 0o600 })
+      }
     } catch (error) {
       rmSync(path, { recursive: true, force: true })
       throw error

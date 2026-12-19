@@ -4,6 +4,7 @@ import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
 import { acceptanceItems } from "../src/criteria.ts"
 import { byRequirement } from "../src/requirements.ts"
 import { requirementTitle, requirementExcerpt, testOutcomes } from "../src/overview.ts"
+import { ExportDialog } from "./export.tsx"
 import { RunMark } from "./run-mark.tsx"
 import { Trends } from "./trends.tsx"
 import { BatchProgress, StartBatch } from "./batch.tsx"
@@ -611,6 +612,7 @@ function savedSummary(status: Group["status"]) {
 }
 function Detail({ data, group, open, refresh }: Context & { group: Group }) {
   const [editing, edit] = useState<"info" | "members" | "batch" | "recheck">()
+  const [exporting, setExporting] = useState(false)
   const close = () => edit(undefined)
   const stats = group.status.summary
   const tests = group.status.tests
@@ -636,7 +638,15 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
               <Icon name="edit" size={14} />
               Edit
             </button>
+            {runs.some((r) => r.ended && r.verdict !== "cancelled") && (
+              <button class="link" onClick={() => setExporting(true)}>
+                <Icon name="export" size={14} /> Export results
+              </button>
+            )}
           </div>
+          {exporting && (
+            <ExportDialog key={group.id} collection={group.id} close={() => setExporting(false)} />
+          )}
         </div>
         <div class="row wrap">
           <button class="btn" onClick={() => edit("members")}>

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { runPath } from "./local.ts"
 import type { Run } from "./model.ts"
+import type { Marker } from "./marker.ts"
 import { regionStyle } from "./regions.ts"
 import { findingHeading, groups, wordingLabels } from "./results.ts"
 import { diagnostic, journeyOverview, overview, requirementTitle } from "./overview.ts"
@@ -17,7 +18,7 @@ function esc(s: string | number) {
     .replaceAll("'", "&#39;")
 }
 // Intentionally self-contained. No executable page content, scripts or external requests.
-export function report(r: Run) {
+export function report(r: Run, correction?: Marker["correction"]) {
   const { plan: p, coverage: c } = r
   const { lead, rest, fallback, gaps, count, byWidth } = overview(r)
   const title = requirementTitle(p.goal)
@@ -95,6 +96,7 @@ export function report(r: Run) {
   .bitmap i{position:absolute;box-shadow:0 0 0 1px white,0 0 0 4px currentColor,0 0 0 5px white;outline:1px solid currentColor;border-radius:4px;pointer-events:none}
   label:has(input:not(:checked))+.bitmap i{display:none}header{color:#47566e}
   </style><header>QA WORKBENCH &nbsp; / &nbsp; LOCAL REPORT</header><h1>${esc(title)}</h1>
+  ${correction ? `<p class="review"><strong>Test expectation withdrawn.</strong> Check the corrected expectation before filing an issue.${correction.correctedBy ? " Corrected run <code>" + esc(correction.correctedBy) + "</code>." : ""}</p>` : ""}
   ${title !== p.goal ? details("Full requirement", `<p>${esc(p.goal)}</p>`) : ""}
   <b class="${esc(r.verdict)}">${esc(r.verdict)}</b> · ${c.reached} of ${c.required} required observations reached
   ${lead || fallback ? `<h2>${lead ? "Reporter summary" : "What happened"}</h2><p>${esc(lead || fallback)}</p>` : ""}

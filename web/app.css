@@ -460,7 +460,7 @@ aside h2 {
     12px/1.6 ui-monospace,
     monospace;
   white-space: pre-wrap;
-  max-height: 34vh;
+  max-height: clamp(8rem, 92dvh - 570px, 34dvh);
   overflow: auto;
   border: 1px solid var(--line);
   padding: 14px;

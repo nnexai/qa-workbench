@@ -122,6 +122,8 @@ Open **Collections** to group related work by requirement, feature or release. A
 
 - Choose **Name, note & pin** on a result for a short display name or a follow-up note. Pin useful examples to the top of the history. Search includes names and notes. These stay in the local library and are excluded from model prompts, replay plans and exported reports.
 - Use **Add to collection** on a result or saved test. You can group past runs in bulk with **Manage collection**.
+- Choose **Export results** in a collection for the latest evidence per requirement and target. The [external agent guide](docs/agent-exports.md#export-a-collection) covers Markdown, JSON and bundles with optional screenshots.
+- If an assumption was wrong, [flag the expectation and link a corrected run](docs/evaluating-tests.md#correct-a-mistaken-expectation) in the original run details. Fresh exports carry the warning. The original measurements remain available.
 - Start a test from the collection to file its result there. Use **Save as test** to make its plan reusable.
 - A batch files its results only in the collection where you started it. Selecting **Preview** there also preselects that collection. Starting from the saved test library or repeating a run inherits its collections by default. You can change the selection before starting. Adding a saved test leaves its earlier runs where they were.
 - Filter **Runs** or **Saved tests** by a collection or by **Unassigned**. Removing a collection keeps the tests and evidence.

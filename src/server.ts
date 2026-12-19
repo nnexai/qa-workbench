@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { once } from "node:events"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { lstatSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { build } from "esbuild"
@@ -43,11 +43,12 @@ import { Preparations } from "./preparation.ts"
 import { visualJob } from "./visual-job.ts"
 import { beginBatch } from "./batch.ts"
 import { caseHistory } from "./case-history.ts"
-import { editMarker } from "./marker.ts"
+import { editMarker, getMarker } from "./marker.ts"
 import { active, cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
 import { report } from "./report.ts"
-import { archive, handoff, markdown, withScreenshots } from "./handoff.ts"
+import { handoff, withScreenshots } from "./handoff.ts"
+import { collectionHandoff, exportArchive, exportMarkdown, type ExportReport } from "./collection-handoff.ts"
 
 const envDraft = z.strictObject({
   name: key,
@@ -133,6 +134,31 @@ async function body(req: IncomingMessage): Promise<unknown> {
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"))
 }
+function attachment(
+  res: ServerResponse,
+  b: ExportReport,
+  asset: string,
+  filename: string,
+  snapshot: string | null,
+) {
+  const hash = createHash("sha256").update(JSON.stringify(b)).digest("hex")
+  if (snapshot !== null && snapshot !== hash)
+    return json(res, { error: "The results changed. Reopen the export to review them." }, 409)
+  const isZip = asset.endsWith(".zip")
+  const bytes = isZip
+    ? exportArchive(b, asset === "evidence.zip")
+    : asset === "brief.md"
+      ? exportMarkdown(b)
+      : JSON.stringify(b, null, 2) + "\n"
+  res.setHeader("X-QA-Snapshot", hash)
+  res.setHeader("Content-Disposition", `attachment; filename="qa-${filename}-${asset}"`)
+  res.setHeader(
+    "Content-Type",
+    isZip ? "application/zip" : asset === "brief.md" ? "text/markdown; charset=utf-8" : "application/json",
+  )
+  res.end(bytes)
+}
+
 function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" })
   res.end(JSON.stringify(data))
@@ -233,6 +259,14 @@ export async function serve(port: number, signIn = new SignIn()) {
       }
       const preparing = path.match(/^\/api\/preparations\/([0-9a-f-]+)$/)
       if (preparing) return json(res, preparations.get(preparing[1]!))
+      const download = path.match(
+        /^\/api\/collections\/([a-z0-9-]+)\/(brief\.md|findings\.json|handoff\.zip|evidence\.zip)$/,
+      )
+      const snapshot = new URL(req.url!, url).searchParams.get("snapshot")
+      if (download) {
+        const b = collectionHandoff(getCollection(download[1]!), history())
+        return attachment(res, b, download[2]!, "collection", snapshot)
+      }
       const stats = path.match(/^\/api\/collections\/([a-z0-9-]+)\/metrics\.json$/)
       if (stats) {
         const group = getCollection(stats[1]!)
@@ -302,26 +336,8 @@ export async function serve(port: number, signIn = new SignIn()) {
         res.end()
         return
       }
-      if (["brief.md", "findings.json", "handoff.zip", "evidence.zip"].includes(asset)) {
-        const b = handoff(run)
-        const isZip = asset.endsWith(".zip")
-        const bytes = isZip
-          ? archive(b, asset === "evidence.zip")
-          : asset === "brief.md"
-            ? markdown(b)
-            : JSON.stringify(b, null, 2) + "\n"
-        res.setHeader("Content-Disposition", `attachment; filename="qa-${id!.slice(0, 8)}-${asset}"`)
-        res.setHeader(
-          "Content-Type",
-          isZip
-            ? "application/zip"
-            : asset === "brief.md"
-              ? "text/markdown; charset=utf-8"
-              : "application/json",
-        )
-        res.end(bytes)
-        return
-      }
+      if (["brief.md", "findings.json", "handoff.zip", "evidence.zip"].includes(asset))
+        return attachment(res, handoff(run), asset, id!.slice(0, 8), snapshot)
       if (asset === "report.html" || asset === "result.json") {
         const html = asset === "report.html"
         res.setHeader(
@@ -329,7 +345,7 @@ export async function serve(port: number, signIn = new SignIn()) {
           `attachment; filename="qa-${id!.slice(0, 8)}.${html ? "html" : "json"}"`,
         )
         res.setHeader("Content-Type", html ? "text/html; charset=utf-8" : "application/json")
-        res.end(html ? report(withSummary(run)) : JSON.stringify(run, null, 2))
+        res.end(html ? report(withSummary(run), getMarker(run.id)?.correction) : JSON.stringify(run, null, 2))
         return
       }
       if (/^shot-\d+\.png$/.test(asset) && run.rows.some((r) => r.evidence === asset)) {

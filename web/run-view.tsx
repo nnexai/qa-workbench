@@ -10,6 +10,7 @@ import {
 import { useEffect, useRef, useState } from "preact/hooks"
 import { findingDraft } from "../src/draft.ts"
 import { selectedNames, selectedTitle } from "../src/data-selection.ts"
+import { ExportDialog } from "./export.tsx"
 import { Comparison } from "./comparison.tsx"
 import { Evaluate, EvaluationNotice } from "./evaluation.tsx"
 import type { Catalog, Listing, Outcome, Plan, Row, Run, RunMode } from "../src/model.ts"
@@ -804,90 +805,6 @@ function Menu({
     </>
   )
 }
-function ExportDialog({ run, close }: { run: Run; close: () => void }) {
-  const [images, setImages] = useState(false)
-  const [markdown, setMarkdown] = useState("")
-  const [copied, setCopied] = useState(false)
-  const [error, setError] = useState("")
-  const base = "/api/runs/" + run.id + "/"
-  const shots = new Set(run.rows.map((row) => row.evidence).filter(Boolean)).size
-  useEffect(() => {
-    const controller = new AbortController()
-    void fetch(base + "brief.md", { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error()
-        setMarkdown(await res.text())
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setError("The brief could not be loaded. Refresh this page and try again.")
-      })
-    return () => controller.abort()
-  }, [base])
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(markdown)
-      setError("")
-      setCopied(true)
-    } catch {
-      setError(
-        "Clipboard access was unavailable. Open the preview to select the text, or download the Markdown file.",
-      )
-    }
-  }
-  return (
-    <Modal title="Export for agents" onClose={close}>
-      <div class="modal-body">
-        <p>
-          Use the brief to draft tickets or slides. Each finding includes the observed behavior, expected
-          result and evidence references across widths.
-        </p>
-        <div class="row wrap">
-          <button class="btn" disabled={!markdown} onClick={copy}>
-            <Icon name={copied ? "ok" : "copy"} />
-            {copied ? "Copied" : "Copy Markdown"}
-          </button>
-          <a class="btn" download href={base + "brief.md"}>
-            <Icon name="file" />
-            Brief .md
-          </a>
-          <a class="btn" download href={base + "findings.json"}>
-            <Icon name="list" />
-            Findings .json
-          </a>
-        </div>
-        {error && <Notice kind="error">{error}</Notice>}
-        <details class="advanced export-preview">
-          <summary>Preview the Markdown brief</summary>
-          <pre tabIndex={0}>{markdown || "Loading…"}</pre>
-        </details>
-        <div>
-          <h3>Portable bundle</h3>
-          <p class="muted">
-            Includes Markdown, structured findings and a JSON Schema. Review all files for private information
-            before sharing.
-          </p>
-        </div>
-        {shots > 0 && (
-          <label class="checkbox">
-            <input type="checkbox" checked={images} onChange={(e) => setImages(e.currentTarget.checked)} />
-            Include {shots} local screenshot{shots === 1 ? "" : "s"}
-          </label>
-        )}
-        <div class="footer">
-          <button class="btn ghost" onClick={close}>
-            Close
-          </button>
-          <a class="btn primary" download href={base + (images ? "evidence.zip" : "handoff.zip")}>
-            <Icon name="export" />
-            Download ZIP
-          </a>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
 export function Requirement({
   goal,
   label,
