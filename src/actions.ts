@@ -137,7 +137,7 @@ export const actionSchema = z.discriminatedUnion("op", [
       "explore",
     ]),
   }),
-  z.strictObject({ op: z.literal("observe"), ...point, actual: z.string().trim().min(1).max(900) }),
+  target.extend({ op: z.literal("observe"), ...point, actual: z.string().trim().min(1).max(900) }),
 ])
 export type Action = z.infer<typeof actionSchema>
 export type Target = z.infer<typeof target>
@@ -165,5 +165,5 @@ export const descriptions: Record<Action["op"], string> = {
   audit:
     "Run an instrumented probe on the current state under a checkpoint id. Use same-document after the flow to check for page reloads since entry. The optional offline explore probe uses Bombadil.",
   observe:
-    "Record a qualitative observation with a screenshot for manual review. This cannot produce a pass.",
+    "Record a qualitative observation for manual review. Include the affected control’s ref or locator, if any, to highlight it in the screenshot. This cannot produce a pass.",
 }

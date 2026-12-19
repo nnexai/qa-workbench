@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { runPath } from "./local.ts"
 import type { Run } from "./model.ts"
+import { regionStyle } from "./regions.ts"
 import { groups } from "./results.ts"
 import { diagnostic, journeyOverview, overview, requirementTitle } from "./overview.ts"
 import { measures } from "./metrics.ts"
@@ -50,7 +51,12 @@ export function report(r: Run) {
       if (row.evidence && /^shot-\d+\.png$/.test(row.evidence)) {
         try {
           const png = readFileSync(join(runPath(r.id), row.evidence)).toString("base64")
-          image = `<details><summary>View evidence</summary><img alt="Captured test state" src="data:image/png;base64,${png}"></details>`
+          const marks =
+            row.regions?.map((box) => `<i aria-hidden="true" style="${regionStyle(box)}"></i>`).join("") ?? ""
+          const toggle = marks
+            ? `<label><input type="checkbox" checked> Highlight ${row.regions?.length === 1 ? "element" : "elements"}</label>`
+            : ""
+          image = `<details><summary>View evidence</summary>${toggle}<span class="bitmap ${esc(row.status)}"><img alt="${esc(row.title)}" src="data:image/png;base64,${png}">${marks}</span></details>`
         } catch {
           image = "<p>Image unavailable</p>"
         }
@@ -73,7 +79,10 @@ export function report(r: Run) {
   small,b,dt{font-weight:650}b{text-transform:uppercase;letter-spacing:.07em;font-size:13px}.pass{color:#057057}.review{color:#8e5300}.fail{color:#b12a33}
   article{border-top:1px solid #d5dce2;margin:25px 0;padding-top:20px;break-inside:avoid}
   h1{line-height:1.13}h2{font-size:20px;margin:10px 0}dl{display:grid;grid-template-columns:100px 1fr;gap:8px}dd{margin:0}
-  summary{cursor:pointer;color:#3444aa;margin:8px 0}img{max-width:100%;max-height:700px;border:1px solid #ddd}header{color:#47566e}
+  summary{cursor:pointer;color:#3444aa;margin:8px 0}img{display:block;max-width:100%;max-height:700px}
+  label{display:block;margin:10px 0;cursor:pointer}.bitmap{position:relative;display:inline-block;max-width:100%;line-height:0;box-shadow:0 0 0 1px #ddd}
+  .bitmap i{position:absolute;box-shadow:0 0 0 1px white,0 0 0 4px currentColor,0 0 0 5px white;outline:1px solid currentColor;border-radius:4px;pointer-events:none}
+  label:has(input:not(:checked))+.bitmap i{display:none}header{color:#47566e}
   </style><header>QA WORKBENCH &nbsp; / &nbsp; LOCAL REPORT</header><h1>${esc(title)}</h1>
   ${title !== p.goal ? details("Full requirement", `<p>${esc(p.goal)}</p>`) : ""}
   <b class="${esc(r.verdict)}">${esc(r.verdict)}</b> · ${c.reached} of ${c.required} required observations reached

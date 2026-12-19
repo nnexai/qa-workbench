@@ -20,7 +20,7 @@ import {
 import { measures } from "../src/metrics.ts"
 import { diagnostic, journeyOverview, overview, requirementTitle } from "../src/overview.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
-import { Storyboard, Viewer } from "./storyboard.tsx"
+import { Screenshot, Storyboard, Viewer } from "./storyboard.tsx"
 import { followUps, groups, rank, storyboard, type Group } from "../src/results.ts"
 
 const modes: Record<RunMode, string> = {
@@ -234,10 +234,7 @@ function Evidence({
                 aria-label={"View screenshot for " + row.title + " at " + row.width + " px"}
               >
                 <div class="preview-canvas">
-                  <img
-                    src={`/api/runs/${run.id}/${row.evidence}`}
-                    alt={row.title + " at " + row.width + " px"}
-                  />
+                  <Screenshot runId={run.id} row={row} alt={row.title + " at " + row.width + " px"} />
                 </div>
                 <span>
                   <Icon name="expand" size={14} /> View screenshot

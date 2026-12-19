@@ -34,6 +34,7 @@ const reviewSchema = z.strictObject({
     .array(
       z.strictObject({
         checkpoint: checkpointId,
+        sameElement: z.boolean().optional(),
         title: z.string().trim().min(1).max(160),
         expected: z.string().trim().min(1).max(400),
         actual: z.string().trim().min(1).max(600),
@@ -63,7 +64,7 @@ const reviewInstructions =
     "Do not infer errors from a lack of screenshots or step details in this summary.",
     "Do not require broader coverage than requested.",
     "Read the full user story and acceptance criteria. Identify any mandatory outcome omitted by the plan and use the follow-up to measure it. Keep incidental quality observations separate from unmet requirements.",
-    "List any separate observed usability issues in quality. For each, cite a measured checkpoint id from the affected screen and explain what the user saw. Include unexpected language changes or conflicting content when evident. Leave quality empty if none. Avoid speculative issues and duplicates of qa_observe or qualityAlreadyReported.",
+    "List any separate observed usability issues in quality. For each, cite a measured checkpoint id from the affected screen and explain what the user saw. Set sameElement=true only if the issue concerns that measured control itself. Include unexpected language changes or conflicting content when evident. Leave quality empty if none. Avoid speculative issues and duplicates of qa_observe or qualityAlreadyReported.",
     "Check only the current viewport.",
     "Do not invent extra requirements about other screens, hidden state or how a component is implemented.",
   ].join(" ") + " "
@@ -100,7 +101,7 @@ const executionInstructions =
     "A single status element can change its text; checkpoint ids and control refs serve different purposes.",
     "For visible wording, prefer the observed ref or a contains comparison. Never guess which HTML tag contains text.",
     "Prefer refs to role/name for status text.",
-    "While testing, notice other problems such as a misleading message, a broken control or lost input. Record specific observed problems via qa_observe with a separate id, title and expected behavior. Avoid speculative claims or extra detours.",
+    "While testing, notice other problems such as a misleading message, a broken control or lost input. Record specific observed problems via qa_observe with a separate id, title and expected behavior. Supply the affected control’s ref when reporting a specific element. Avoid speculative claims or extra detours.",
     "Workbench automatically samples page overflow, unnamed controls and browser errors. Check qualityAlreadyReported before using qa_observe. Mention useful context like the affected field in the summary instead of reporting the same issue twice.",
     "Finish once planned checks are covered.",
     "Report gaps only for untested requirements, not for incidental limits or recovered attempts.",
@@ -251,6 +252,7 @@ export async function executeAgent(
           expected: issue.expected,
           actual: issue.actual,
           evidence: row.evidence,
+          regions: item.sameElement ? row.regions : undefined,
           steps: row.steps,
           source: "observation",
           status: "review",

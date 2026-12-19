@@ -25,6 +25,12 @@ An output path must be new. A `.zip` suffix requests an archive. Any other path 
 
 Completed runs also store `brief.md` and `findings.json` beside `run.json` in the local results directory. The raw run and HTML report contain more detail and may contain more sensitive data. Use the export when an external tool only needs the measured results.
 
+## Annotating evidence
+
+A single screenshot can support several findings about different elements. Use each observation’s optional `evidence.regions` for that specific finding. Multiply `x` and `width` by the displayed image width, and `y` and `height` by its height. The origin is the top left of the bitmap. For a letterboxed image, add the offsets of the bitmap inside the frame. Rectangles are clipped to the visible area and limited to eight. Use a removable outline when preparing slides.
+
+PNG files and their SHA-256 hashes always describe the unmarked capture, including any privacy masks. A missing rectangle means there is no precise location to show. Avoid inferring one from nearby text, another checkpoint or the filename.
+
 ## Reading the record
 
 - Require `format` to equal `qa-workbench/v1`. Check `run.verdict`, `coverage.gaps` and `coverage.missing` before summarizing. A cancelled or incomplete run can contain passing observations.

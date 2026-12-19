@@ -96,7 +96,11 @@ export function storyboard(run: Pick<Run, "rows" | "imageHashes">, width: number
     const screen = linked || (previous?.hash === hash ? previous : undefined)
     if (screen) {
       screen.rows.push(row)
-      if (rank.indexOf(row.status) < rank.indexOf(screen.primary.status)) screen.primary = row
+      if (
+        rank.indexOf(row.status) < rank.indexOf(screen.primary.status) ||
+        (row.status === screen.primary.status && row.regions?.length && !screen.primary.regions?.length)
+      )
+        screen.primary = row
       captures.set(row.evidence, screen)
     } else {
       previous = { rows: [row], primary: row, hash }

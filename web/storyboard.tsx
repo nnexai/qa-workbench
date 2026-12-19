@@ -1,7 +1,39 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
+import { regionStyle } from "../src/regions.ts"
 import type { Row } from "../src/model.ts"
 import type { Screen } from "../src/results.ts"
 import { Icon, Modal, statuses } from "./ui.tsx"
+
+export function Screenshot({
+  runId,
+  row,
+  alt,
+  show = true,
+  thumbnail = false,
+  onLoad,
+}: {
+  runId: string
+  row: Row
+  alt: string
+  show?: boolean
+  thumbnail?: boolean
+  onLoad?: () => void
+}) {
+  return (
+    <span class={`bitmap ${row.status}`}>
+      <img
+        loading={thumbnail ? "lazy" : undefined}
+        onLoad={onLoad}
+        alt={alt}
+        src={`/api/runs/${runId}/${row.evidence}`}
+      />
+      {show &&
+        row.regions?.map((box, i) => (
+          <i key={i} aria-hidden="true" class="region" style={regionStyle(box)} />
+        ))}
+    </span>
+  )
+}
 
 type Gallery = {
   runId: string
@@ -92,7 +124,7 @@ export function Storyboard({
               <button class="frame" onClick={() => openImage(primary)} aria-haspopup="dialog" title={label}>
                 <span class="sr-only">Open screen </span>
                 <span class="still">
-                  <img loading="lazy" alt="" src={`/api/runs/${runId}/${primary.evidence}`} />
+                  <Screenshot runId={runId} row={primary} alt="" thumbnail />
                   <span class="step-index">{index + 1}</span>
                   <span class="sr-only">
                     {" "}
@@ -130,6 +162,37 @@ export function Viewer({
   )
   const screen = screens[index]
   const [zoom, setZoom] = useState(false)
+  const [show, setShow] = useState(true)
+  const scroller = useRef<HTMLDivElement>(null)
+  const links = useRef<HTMLDivElement>(null)
+  const center = () => {
+    const box = scroller.current
+    const target = box?.querySelector(".region")
+    if (!box || !zoom || !target) return
+    const parent = box.getBoundingClientRect()
+    const area = target.getBoundingClientRect()
+    box.scrollBy(
+      area.left + area.width / 2 - parent.left - box.clientWidth / 2,
+      area.top + area.height / 2 - parent.top - box.clientHeight / 2,
+    )
+  }
+  useLayoutEffect(center, [zoom, image, show])
+  useEffect(() => {
+    const list = links.current
+    const selected = list?.querySelector(".current")
+    if (!list || !selected) return
+    const reveal = () => {
+      const row = selected.getBoundingClientRect()
+      const bounds = list.getBoundingClientRect()
+      if (row.top < bounds.top || row.bottom > bounds.bottom)
+        list.scrollTop += row.top - bounds.top - (bounds.height - row.height) / 2
+    }
+    const observer = new ResizeObserver(reveal)
+    observer.observe(list)
+    reveal()
+    return () => observer.disconnect()
+  }, [image, index])
+  const multiple = (screen?.rows.filter((row) => row.regions?.length).length ?? 0) > 1
   const shift = (by: number) => {
     const next = screens[index + by]
     if (next) {
@@ -162,13 +225,13 @@ export function Viewer({
               <Icon name="back" />
             </button>
           )}
-          <div class={"lightbox" + (zoom ? " zoomed" : "")} key={image.evidence}>
+          <div ref={scroller} class={"lightbox" + (zoom ? " zoomed" : "")} key={image.evidence}>
             <button
               aria-pressed={zoom}
               aria-label={zoom ? "Fit screenshot" : "Show original size"}
               onClick={() => setZoom(!zoom)}
             >
-              <img src={`/api/runs/${runId}/${image.evidence}`} alt={image.title} />
+              <Screenshot runId={runId} row={image} alt={image.title} show={show} onLoad={center} />
             </button>
           </div>
           {screens.length > 1 && (
@@ -183,18 +246,44 @@ export function Viewer({
             </button>
           )}
         </div>
-        <div class="viewer-links" key={index} aria-live="polite">
-          {screen.rows.map((row) => (
-            <button key={row.check + "/" + row.id} onClick={() => jump(row)}>
-              <span class={`dot ${row.status}`} />
-              <span class={`ink ${row.status}`}>{statuses[row.status]}</span>
-              <span>{row.title}</span>
-              <span class="row to-check">
-                <span>View check</span>
-                <Icon name="right" size={14} />
-              </span>
-            </button>
-          ))}
+        {!!image.regions?.length && (
+          <label class="show-regions">
+            <input type="checkbox" checked={show} onChange={(e) => setShow(e.currentTarget.checked)} />
+            {image.regions.length === 1 ? "Highlight element" : `Highlight ${image.regions.length} elements`}
+          </label>
+        )}
+        <div class="viewer-links" ref={links} key={index} aria-live="polite">
+          {screen.rows.map((row, i) => {
+            const selected = row.check === image.check && row.id === image.id
+            return (
+              <div key={row.check + "/" + row.id} class={`viewer-row${selected ? " current" : ""}`}>
+                {!!row.regions?.length && (multiple || !image.regions?.length) && (
+                  <button
+                    class="icon mark-target"
+                    aria-label={`Highlight target ${i + 1}`}
+                    aria-describedby={`target-${i}`}
+                    title={"Highlight " + row.title}
+                    aria-pressed={selected && show}
+                    onClick={() => {
+                      openImage(row)
+                      setShow(true)
+                    }}
+                  >
+                    <Icon name="target" size={16} />
+                  </button>
+                )}
+                <button class="jump-check" onClick={() => jump(row)}>
+                  <span class={`dot ${row.status}`} />
+                  <span class={`ink ${row.status}`}>{statuses[row.status]}</span>
+                  <span id={`target-${i}`}>{row.title}</span>
+                  <span class="row to-check">
+                    <span>View check</span>
+                    <Icon name="right" size={14} />
+                  </span>
+                </button>
+              </div>
+            )
+          })}
         </div>
       </div>
     </Modal>

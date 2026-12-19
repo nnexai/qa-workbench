@@ -4,7 +4,7 @@ import { join, resolve } from "node:path"
 import { zipSync } from "fflate"
 import { z } from "zod"
 import { runPath, write } from "./local.ts"
-import { InputError, type Run } from "./model.ts"
+import { InputError, regionsSchema, type Finding, type Run } from "./model.ts"
 import { redact } from "./pi.ts"
 import { groups, followUps } from "./results.ts"
 import { behaviorVerdict, qualityStats } from "./metrics.ts"
@@ -32,6 +32,7 @@ const groupSchema = z.strictObject({
         evidence: z
           .strictObject({
             file: text.regex(imageName),
+            regions: regionsSchema.optional(),
             sha256: text.regex(/^[0-9a-f]{64}$/),
           })
           .optional()
@@ -103,11 +104,15 @@ const clean = (s: string) =>
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ")
     .trim()
 const pretty = (value: unknown) => JSON.stringify(value, null, 2) + "\n"
-function evidence(id: string, name?: string) {
+function evidence(id: string, name?: string, regions?: Finding["regions"]) {
   if (!name || !imageName.test(name)) return
   const path = join(runPath(id), name)
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return
-  return { file: name, sha256: createHash("sha256").update(readFileSync(path)).digest("hex") }
+  return {
+    file: name,
+    ...(regions ? { regions } : {}),
+    sha256: createHash("sha256").update(readFileSync(path)).digest("hex"),
+  }
 }
 
 // A stream reuses hashes for immutable screenshots as checkpoints arrive.
@@ -141,7 +146,7 @@ export function handoff(r: Run): Handoff {
       ...(o.quality && o.check === "reviewer" ? { related: `agent/${o.id}@${o.width}` } : {}),
       ...(o.steps?.length ? { steps: o.steps.map(clean) } : {}),
       ...(o.advice ? { advice: clean(o.advice) } : {}),
-      ...(o.evidence ? { evidence: evidence(r.id, o.evidence) } : {}),
+      ...(o.evidence ? { evidence: evidence(r.id, o.evidence, o.regions) } : {}),
     })),
   }))
   const cautions = [

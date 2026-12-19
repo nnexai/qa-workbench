@@ -37,6 +37,8 @@ test("offline editor distinguishes broken and corrected behavior at both widths"
       collisions.map((r) => r.width),
       target === "sample" ? [320] : [],
     )
+    if (target === "sample") assert.equal(collisions[0]?.regions?.length, 1)
+    assert(r.rows.filter((row) => row.status === "fail").every((row) => row.regions?.length === 1))
     assert.equal(getRun(task.id).verdict, r.verdict)
     assert(r.rows.some((row) => row.evidence))
     const dir = runPath(task.id)
@@ -65,6 +67,8 @@ test("a description checks accessible names and rendered text without activating
   )
   assert.equal(r.coverage.reached, 5)
   assert.equal(r.rows.at(-1)?.actual, "No visible match.")
+  assert.equal(r.rows.at(-1)?.regions, undefined)
+  assert.equal(r.rows[1]?.regions?.length, 1)
 })
 
 test("navigation failures and interrupted runs never pass", async () => {

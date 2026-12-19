@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs"
 import { z } from "zod"
 import type { Browser } from "playwright-core"
 import { entry, launch, openPage, settle, newTraffic, httpSummary } from "./browser.ts"
+import { captureFor } from "./regions.ts"
 import { QualityMonitor } from "./quality.ts"
 import { probe, runBuiltin, runSteps, type Kit } from "./checks.ts"
 import { waitForOrigin } from "./redirect.ts"
@@ -12,6 +13,7 @@ import { priorHints, reusableSteps } from "./insights.ts"
 import { getRun, moduleDir, runPath } from "./local.ts"
 import {
   InputError,
+  regionsSchema,
   key,
   type Check,
   type Finding,
@@ -38,6 +40,7 @@ const findingSchema = z.strictObject({
   steps: z.array(z.string().max(300)).max(200).optional(),
   source: z.enum(["browser", "audit", "observation", "completion"]).optional(),
   blockedDetails: z.array(z.string().max(800)).max(12).optional(),
+  regions: regionsSchema.optional(),
   evidence: z
     .string()
     .regex(/^shot-\d+\.png$/)
@@ -168,6 +171,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             page,
             width,
             fixture: { ...values },
+            screenshots: p.screenshots,
             step: (text) => {
               lastStep = text
               event(text)
@@ -207,9 +211,8 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
               }
             },
             audit: async (which, checkpoint, title) => {
-              const result = await probe(page, which, traffic)
-              const evidence = await kit.capture()
-              record({ id: checkpoint, title, ...result, evidence })
+              const { boxes, ...result } = await probe(page, which, traffic)
+              record({ id: checkpoint, title, ...result, ...(await captureFor(kit, boxes)) })
             },
           }
           const recipe = profile.recipes[check.id]

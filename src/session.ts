@@ -4,6 +4,7 @@ import { Prices } from "./prices.ts"
 import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, type Action, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
+import { captureFor, type Box } from "./regions.ts"
 import { probe, type Kit } from "./checks.ts"
 import { explore } from "./explore.ts"
 import { guard, hasTarget, input, measure, visibleOne } from "./measure.ts"
@@ -76,7 +77,7 @@ export class BrowserSession {
     )
   }
   get evidence() {
-    return this.findings.map(({ steps, ...row }) => ({
+    return this.findings.map(({ steps, regions, ...row }) => ({
       ...row,
       steps: steps?.length ?? 0,
       width: this.options.kit.width,
@@ -160,6 +161,7 @@ export class BrowserSession {
     const expected = planned?.expected ?? a.expected
     if (!title || !expected)
       throw new InputError("Supply both title and expected for additional checks, or use a planned id.")
+    let boxes: Box[] | undefined
     let data: Pick<Finding, "status" | "actual" | "advice" | "source">
     if (a.op === "observe") {
       this.replayable = false
@@ -176,6 +178,7 @@ export class BrowserSession {
         a.probe === "explore"
           ? await explore(res, id, kit.width, signal)
           : await probe(kit.page, a.probe, traffic)
+      if ("boxes" in result) boxes = result.boxes
       data = {
         source: "audit",
         status: result.status,
@@ -218,7 +221,7 @@ export class BrowserSession {
       title: (planned ? scratch.cleanBrief : clean)(title).slice(0, 240),
       expected: (planned ? scratch.cleanBrief : clean)(expected).slice(0, 600),
       steps: this.steps,
-      evidence: await kit.capture(),
+      ...(await captureFor(kit, a.op !== "audit" && hasTarget(a) ? this.view.locate(a) : boxes)),
     }
     if (!planned && a.op === "observe" && kit.issue) kit.issue(finding)
     else kit.record(finding)

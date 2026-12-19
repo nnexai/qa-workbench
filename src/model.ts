@@ -1,5 +1,6 @@
 import { z } from "zod"
 import type { Span, usageTotals } from "./metrics.ts"
+import { regionLimit } from "./regions.ts"
 import { actionSchema } from "./actions.ts"
 import { acceptanceItems, unmappedItems } from "./criteria.ts"
 
@@ -314,6 +315,22 @@ export type Plan = {
   fixture?: string
   account?: string
 }
+const fraction = z.number().min(0).max(1)
+export const regionsSchema = z
+  .array(
+    z
+      .strictObject({
+        x: fraction,
+        y: fraction,
+        width: fraction.positive(),
+        height: fraction.positive(),
+      })
+      .refine((b) => b.x + b.width <= 1.000001 && b.y + b.height <= 1.000001),
+  )
+  .min(1)
+  .max(regionLimit)
+  .describe("Visible element bounds as fractions of image width and height, measured from the top left.")
+
 export type Finding = {
   id: string
   title: string
@@ -322,6 +339,7 @@ export type Finding = {
   actual: string
   advice?: string
   evidence?: string
+  regions?: z.infer<typeof regionsSchema>
   steps?: string[]
   blockedDetails?: string[]
   source?: "browser" | "audit" | "observation" | "completion"

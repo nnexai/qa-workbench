@@ -93,6 +93,10 @@ test("a recording checks an intermediate screen independently of the requested o
     ["layout", "names", "health"],
   )
   assert(issues.every((row) => row.check === "quality" && row.status === "review"))
+  assert.equal(issues[1]?.regions?.length, 1)
+  assert.equal(issues[0]?.regions, undefined)
+  assert.equal(issues[2]?.regions, undefined)
+  assert.equal(r.rows.find((row) => row.check === "recording")?.regions?.length, 1)
   assert.match(issues[1]!.actual, /1 button/)
   assert.match(issues[1]!.actual, /After “Click/)
   assert(issues[0]?.evidence && issues[0]?.evidence === issues[1]?.evidence)
@@ -102,6 +106,10 @@ test("a recording checks an intermediate screen independently of the requested o
   assert.doesNotMatch(JSON.stringify(r), /private-(response|query|exception)/)
   const b = handoffSchema.parse(JSON.parse(readFileSync(join(runPath(r.id), "findings.json"), "utf8")))
   assert.deepEqual(b, handoff(r))
+  assert.deepEqual(
+    b.findings.find((g) => g.key === "quality/names")?.observations[0]?.evidence?.regions,
+    issues[1]?.regions,
+  )
   assert.equal(b.quality?.behavior, "pass")
   assert.deepEqual(
     b.quality?.refs,

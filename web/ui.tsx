@@ -8,6 +8,7 @@ const paths = {
   back: "M20 12H4m7-7-7 7 7 7",
   right: "m9 6 6 6-6 6",
   down: "m6 9 6 6 6-6",
+  target: "M5 12a7 7 0 1 1 14 0 7 7 0 1 1-14 0 M12 2v5m0 10v5 M2 12h5m10 0h5 M11 12h2",
   find: "M15 15l6 6 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0",
   save: "M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z",
   server: "M4 3h16v7H4z M4 14h16v7H4z M8 6.5h.2M8 17.5h.2",

@@ -146,6 +146,23 @@ test("a typed browser session explores a custom picker, handles a form and recor
   assert(inspected.qualityAlreadyReported?.some((s) => s.includes("1 button")))
   assert.deepEqual(context.state.qualityAlreadyReported, inspected.qualityAlreadyReported)
   assert(!JSON.stringify(inspected.qualityAlreadyReported).includes("masked-canary"))
+  const observations: Finding[] = []
+  const observer = new BrowserSession({
+    ...opts,
+    kit: { ...kit, issue: (f) => observations.push(f), capture: async () => "shot-1.png" },
+  })
+  const note = {
+    op: "observe",
+    title: "Control label",
+    expected: "A named action",
+    actual: "The action has no name.",
+  }
+  await observer.dispatch({ ...note, id: "issue", selector: "#unnamed" })
+  await observer.dispatch({ ...note, id: "general" })
+  await observer.dispatch({ ...note, id: "missing", selector: "#gone" })
+  assert.equal(observations[0]?.regions?.length, 1)
+  assert.equal(observations[1]?.regions, undefined)
+  assert.equal(observations[2]?.regions, undefined)
   await page.locator("#unnamed").evaluate((el) => el.remove())
   const session = new BrowserSession(opts)
   const view = await session.inspect()

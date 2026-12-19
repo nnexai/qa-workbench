@@ -1,3 +1,4 @@
+import { captureFor, type Box } from "./regions.ts"
 import axe from "axe-core"
 import { setTimeout as delay } from "node:timers/promises"
 import { type Page, type Locator } from "playwright-core"
@@ -7,6 +8,7 @@ import { InputError, type Finding, type Outcome, type Plan, type Step } from "./
 export type Kit = {
   page: Page
   width: number
+  screenshots?: boolean
   fixture: Record<string, string>
   step: (text: string) => void
   record: (row: Finding) => void
@@ -18,7 +20,7 @@ export type Kit = {
   audit: (probe: string, id: string, title: string) => Promise<void>
   settle: () => Promise<void>
 }
-type Result = Omit<Finding, "id" | "title" | "evidence">
+type Result = Omit<Finding, "id" | "title" | "evidence" | "regions"> & { boxes?: Box[] }
 export async function hits(locator: Locator) {
   return locator.evaluateAll((controls) => {
     const modal = document.querySelector("dialog[open],[role=dialog][aria-modal=true]")
@@ -37,6 +39,7 @@ export async function hits(locator: Locator) {
       samples = 0,
       intercepted = 0
     const issues: string[] = []
+    const boxes: Box[] = []
     for (const [i, el] of visible.slice(0, 200).entries()) {
       const r = el.getBoundingClientRect()
       let left = Math.max(0, r.left),
@@ -57,6 +60,7 @@ export async function hits(locator: Locator) {
       }
       if (right - left < 8 || bottom - top < 8) continue
       count++
+      const before = intercepted
       for (const dx of [0.12, 0.5, 0.88])
         for (const dy of [0.15, 0.5, 0.85]) {
           const x = left + (right - left) * dx,
@@ -71,8 +75,9 @@ export async function hits(locator: Locator) {
               )
           }
         }
+      if (before !== intercepted) boxes.push({ x: left, y: top, width: right - left, height: bottom - top })
     }
-    return { count, samples, intercepted, issues, truncated: visible.length > 200 }
+    return { count, samples, intercepted, issues, boxes, truncated: visible.length > 200 }
   })
 }
 export async function probe(page: Page, id: string, traffic: Traffic): Promise<Result> {
@@ -123,11 +128,12 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
     }
   }
   if (id === "layout") {
-    const { viewport, content, scrollbars } = await page.evaluate(() => {
+    const { viewport, content, scrollbars, boxes } = await page.evaluate(() => {
       // A one-pixel underline outside a tab bar can create a complete vertical
       // scrollbar even when the page itself fits. Measure the scroll ranges,
       // which are observable with both overlay and classic scrollbars.
       const scrollbars: string[] = []
+      const boxes: Box[] = []
       const modal = document.querySelector("dialog[open],[role=dialog][aria-modal=true]")
       const candidates = (modal ?? document).querySelectorAll(
         "nav, [role=navigation], [role=group], [role=toolbar], [role=tablist], :has(> button + button)",
@@ -146,6 +152,7 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
         if (near(y, style.overflowY)) ranges.push(y + " px vertical")
         if (!ranges.length) continue
         const box = el.getBoundingClientRect()
+        boxes.push({ x: box.x, y: box.y, width: box.width, height: box.height })
         const role = el.getAttribute("role") ?? ""
         const kind = ["tablist", "toolbar", "group", "navigation"].includes(role) ? role : "control strip"
         scrollbars.push(
@@ -157,9 +164,11 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
         viewport: document.documentElement.clientWidth,
         content: document.documentElement.scrollWidth,
         scrollbars,
+        boxes,
       }
     })
     return {
+      boxes,
       status: content > viewport + 1 || scrollbars.length ? "review" : "pass",
       expected: "The document fits the viewport and compact controls have no stray scrollbars.",
       actual: [
@@ -174,6 +183,7 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
   if (id === "hit-test") {
     const h = await hits(page.locator("button,a[href],input,select,textarea,[role=button],[role=combobox]"))
     return {
+      boxes: h.boxes,
       status: h.count === 0 ? "inconclusive" : h.intercepted || h.truncated ? "review" : "pass",
       expected: "Visible controls receive pointer input at sampled points.",
       actual: h.count
@@ -190,7 +200,25 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
       const result = await (window as any).axe.run(document, {
         runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
       })
+      const boxes: Box[] = []
+      for (const violation of result.violations) {
+        for (const node of violation.nodes.slice(0, 40)) {
+          // Cross-frame and shadow selectors are not document selectors.
+          const target = node.target
+          if (target.length !== 1 || typeof target[0] !== "string") continue
+          try {
+            const matches = document.querySelectorAll(target[0])
+            const el = matches[0]
+            if (matches.length !== 1 || !el || el.matches("body,html")) continue
+            const { x, y, width, height } = el.getBoundingClientRect()
+            boxes.push({ x, y, width, height })
+          } catch {
+            /* An unresolved node still counts toward the rule. */
+          }
+        }
+      }
       return {
+        boxes,
         rules: result.violations.map(
           (v: { id: string; nodes: unknown[] }) => v.id + " (" + v.nodes.length + ")",
         ) as string[],
@@ -199,6 +227,7 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
       }
     })
     return {
+      boxes: snapshot.boxes,
       status: snapshot.rules.length ? "review" : snapshot.passes ? "pass" : "inconclusive",
       expected: "No automated accessibility violations in this rendered state.",
       actual: [
@@ -240,7 +269,7 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
 }
 
 export async function runSteps(kit: Kit, steps: Step[]) {
-  const { page, fixture, record, step, capture } = kit
+  const { page, fixture, record, step } = kit
   for (const s of steps) {
     if (s.op === "audit") {
       await kit.audit(s.probe, s.id, s.title)
@@ -293,14 +322,14 @@ export async function runSteps(kit: Kit, steps: Step[]) {
               ? "Matches the expected value."
               : `Control is ${s.state}.`,
         actual: matched ? "Condition met." : "Condition not met.",
-        evidence: await capture(),
+        ...(await captureFor(kit, el)),
       })
     }
   }
 }
 
 export async function runBuiltin(kit: Kit, id: string, title: string, plan: Plan) {
-  const { page, fixture, step, record, capture } = kit
+  const { page, fixture, step, record } = kit
   if (id === "validation") {
     const field = page.getByRole("textbox", { name: "Title" }),
       save = page.getByRole("button", { name: "Save", exact: true })
@@ -329,7 +358,7 @@ export async function runBuiltin(kit: Kit, id: string, title: string, plan: Plan
         ? "The empty title disabled Save."
         : "The required-field error appeared, but Save stayed enabled.",
       advice: disabled ? undefined : "Use the same validity rule for the error and the Save action.",
-      evidence: await capture(),
+      ...(await captureFor(kit, save)),
     })
   } else if (id === "dialog") {
     const trigger = page.getByRole("button", { name: "Preferences" })
@@ -346,7 +375,7 @@ export async function runBuiltin(kit: Kit, id: string, title: string, plan: Plan
       actual: named
         ? "The combobox has the expected name."
         : "The selector has visible text but no matching accessible name.",
-      evidence: await capture(),
+      ...(await captureFor(kit, page.getByRole("combobox"))),
     })
     step("Check dismissal and focus return")
     for (const k of ["Tab", "Shift+Tab", "Escape"]) await page.keyboard.press(k)
@@ -363,7 +392,7 @@ export async function runBuiltin(kit: Kit, id: string, title: string, plan: Plan
         : focus
           ? "Focus returned to Preferences."
           : "The dialog closed but focus moved elsewhere.",
-      evidence: await capture(),
+      ...(await captureFor(kit, open ? page.locator("dialog[open]") : trigger)),
     })
   } else if (id === "assertions") {
     for (const [i, a] of (plan.request.assertions ?? []).entries()) {
@@ -393,7 +422,7 @@ export async function runBuiltin(kit: Kit, id: string, title: string, plan: Plan
               ? "Visible element with the specified text."
               : "Visible element.",
         actual: pass ? "Condition met." : visible ? "The requested text was missing." : "No visible match.",
-        evidence: await capture(),
+        ...(await captureFor(kit, visible ? el : undefined)),
       })
     }
   } else await kit.audit(id, id, title)

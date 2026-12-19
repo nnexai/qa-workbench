@@ -1,10 +1,11 @@
 import type { Action } from "./actions.ts"
 import { httpSummary, type Traffic } from "./browser.ts"
 import { probe, type Kit } from "./checks.ts"
+import { regions, type Box } from "./regions.ts"
 import type { Finding } from "./model.ts"
 
 type Sample = Pick<Finding, "steps" | "evidence">
-type Issue = Pick<Finding, "id" | "title" | "expected" | "actual" | "advice">
+type Issue = Pick<Finding, "id" | "title" | "expected" | "actual" | "advice"> & { boxes?: Box[] }
 const interactive = new Set([
   "button",
   "link",
@@ -16,11 +17,12 @@ const interactive = new Set([
   "spinbutton",
 ])
 
-// Only role counts and the first control’s position leave this function. Do not retain the accessibility tree, text,
+// Only role counts and element geometry leave this function. Do not retain the accessibility tree, text,
 // attributes, error messages, request URLs or response bodies.
 function unnamed(tree: unknown) {
   const counts = new Map<string, number>()
   let position = ""
+  const boxes: Box[] = []
   const pending: unknown[] = [tree]
   while (pending.length) {
     const node = pending.pop()
@@ -28,7 +30,7 @@ function unnamed(tree: unknown) {
       for (let i = node.length - 1; i >= 0; i--) pending.push(node[i])
     } else if (node && typeof node === "object") {
       const { role, name, children } = node as Record<string, unknown>
-      const box = (node as { box?: { x: number; y: number; width: number; height: number } }).box
+      const box = (node as { box?: Box }).box
       if (
         typeof role === "string" &&
         interactive.has(role) &&
@@ -37,6 +39,7 @@ function unnamed(tree: unknown) {
         box.width > 0 &&
         box.height > 0
       ) {
+        boxes.push(box)
         counts.set(role, (counts.get(role) ?? 0) + 1)
         if (!position)
           position = `First ${role} at (${Math.round(box.x)}, ${Math.round(box.y)}) · ${Math.round(box.width)} × ${Math.round(box.height)} px.`
@@ -46,7 +49,7 @@ function unnamed(tree: unknown) {
   }
   if (!counts.size) return
   const names = [...counts].map(([role, n]) => `${n} ${role}${n === 1 ? "" : /x$/.test(role) ? "es" : "s"}`)
-  return `Controls without accessible names · ${names.join(", ")}. ${position}`
+  return { actual: `Controls without accessible names · ${names.join(", ")}. ${position}`, boxes }
 }
 
 export class QualityMonitor {
@@ -96,6 +99,7 @@ export class QualityMonitor {
             expected: layout.expected,
             actual: layout.actual,
             advice: layout.advice,
+            boxes: layout.boxes,
           })
       }
       if (!this.seen.has("names")) {
@@ -105,7 +109,7 @@ export class QualityMonitor {
             id: "names",
             title: "Controls without accessible names",
             expected: "Interactive controls expose a name to assistive technology.",
-            actual: controls,
+            ...controls,
             advice: "Check the visible control and its associated label with a screen reader.",
           })
       }
@@ -128,11 +132,18 @@ export class QualityMonitor {
       }))
     const at = { steps: steps.slice(-200), evidence: image }
     if (error) this.firstError = at
-    for (const issue of issues) {
+    for (const { boxes, ...issue } of issues) {
       this.seen.set(issue.id, issue.actual)
       const action = steps.findLast((s) => !s.startsWith("Wait ") && !s.startsWith("Check "))
       const where = action ? ` After “${action}”.` : steps.length ? "" : " On the opening screen."
-      this.record({ ...issue, ...at, actual: issue.actual + where, source: "audit", status: "review" })
+      this.record({
+        ...issue,
+        ...at,
+        regions: image && boxes ? regions(boxes, page.viewportSize()) : undefined,
+        actual: issue.actual + where,
+        source: "audit",
+        status: "review",
+      })
     }
   }
 
