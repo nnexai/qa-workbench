@@ -77,10 +77,36 @@ const pointer = z
   .describe(
     "JSON Pointer. Use /items/0/name for a JSON field, /0/Heading for a CSV cell, or omit to check the whole body.",
   )
+const selection = z.strictObject({
+  mode: z.enum(["all", "any", "none"]),
+  path: pointer.optional().describe("Field within each item, e.g. /state. Omit for a list of scalars."),
+})
+export const itemProofSchema = selection.extend({
+  total: z.number().int().nonnegative(),
+  matched: z.number().int().nonnegative(),
+  unreadable: z.number().int().nonnegative(),
+  firstUnreadable: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("One-based ordinal of the first item that could not be compared."),
+  example: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("One-based ordinal of a decisive item, excluding CSV headers."),
+})
 export const readSchema = z
   .strictObject({
     source: key.describe("Name from evidenceSources. Never a URL, filename or command."),
     path: pointer.optional(),
+    items: selection
+      .optional()
+      .describe(
+        "Apply this comparison to every member of the list selected by path, using all, any or none.",
+      ),
     op: comparator,
     value: scalar.optional().describe("Expected JSON scalar. COUNT and HTTP status use numbers."),
     from: key.optional().describe("Saved or temporary text field for equals or contains instead of value."),
@@ -91,9 +117,12 @@ export const readSchema = z
   .superRefine((r, ctx) => {
     const err = (message: string) => ctx.addIssue({ code: "custom", message })
     const has = r.value !== undefined
+    if (r.items && r.op === "status") err("An HTTP status applies to the whole response.")
+    if (r.items && (r.op === "exists" || r.op === "missing") && !r.items.path)
+      err("Choose a field within each item for a presence check.")
     if (r.op === "exists" || r.op === "missing") {
       if (has || r.from) err("Presence checks take no comparison value.")
-      if (!r.path && r.op === "missing") err("Choose a field to check for absence.")
+      if (!r.items && !r.path && r.op === "missing") err("Choose a field to check for absence.")
       return
     }
     if (has === !!r.from) err("Choose one expected value or a saved field.")
@@ -117,6 +146,7 @@ export type SourceProof = {
   title: string
   op: Reading["op"]
   path?: string
+  items?: z.infer<typeof itemProofSchema>
   status?: number
   /** One source snapshot can support several assertions. */
   snapshot?: string

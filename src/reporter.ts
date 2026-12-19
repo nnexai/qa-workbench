@@ -47,7 +47,7 @@ export function reportChecks(rows: Row[], clean: (s: string) => string, brief: (
     steps: r.steps?.length ?? 0,
     evidence: r.evidence,
     source: r.source,
-    origin: r.proof && { title: clean(r.proof.title), kind: r.proof.kind },
+    origin: r.proof && { title: clean(r.proof.title), kind: r.proof.kind, items: r.proof.items },
     delivery: r.order,
     quality: r.quality,
   }))

@@ -1,3 +1,4 @@
+import { compareDocument } from "./document-checks.ts"
 import type { Reading, Source, SourceInfo, SourceProof } from "./evidence-spec.ts"
 import type { RecordSpan } from "./metrics.ts"
 import { InputError, type Check, type Probe, type Row, type Profile, type Plan } from "./model.ts"
@@ -30,7 +31,7 @@ export function checkSources(
       throw new InputError("The check needs an available data field named “" + r.from + "”.")
     if (r.op === "status" && source.kind !== "http")
       throw new InputError("Only HTTP sources have a status code.")
-    if (r.path && source.kind !== "adapter" && source.format === "text")
+    if ((r.path || r.items) && source.kind !== "adapter" && source.format === "text")
       throw new InputError("A plain text source has no fields. Compare the whole document.")
     used.add(r.source)
   }
@@ -50,59 +51,6 @@ export function checkSources(
     ...(Object.keys(adapters).length ? { adapters } : {}),
     instructions: selected.map((s) => sourceLabels[s.kind] + " · " + s.title + " · read once"),
   }
-}
-
-const absent = Symbol("absent")
-function atPointer(root: unknown, path: string) {
-  let value = root
-  const tokens = path.split("/").slice(1)
-  for (const [index, raw] of tokens.entries()) {
-    const field = raw.replaceAll("~1", "/").replaceAll("~0", "~")
-    if (
-      value === null ||
-      typeof value !== "object" ||
-      (Array.isArray(value) && !/^(?:0|[1-9]\d*)$/.test(field))
-    )
-      throw new InputError(
-        "The observed structure does not support this field. Check the source and field path.",
-      )
-    if (!Object.hasOwn(value, field)) {
-      if (index === tokens.length - 1) return absent
-      throw new InputError("A parent field is missing. The requested field could not be inspected.")
-    }
-    value = (value as Record<string, unknown>)[field]
-  }
-  return value
-}
-function match(value: unknown, op: Reading["op"], operand: unknown) {
-  switch (op) {
-    case "status":
-    case "equals":
-      return value === operand
-    case "contains":
-      return typeof value === "string" && typeof operand === "string" && value.includes(operand)
-    case "exists":
-      return value !== absent
-    case "missing":
-      return value === absent
-    case "count":
-      return Array.isArray(value) && value.length === operand
-    case "at-least":
-      return typeof value === "number" && typeof operand === "number" && value >= operand
-    case "at-most":
-      return typeof value === "number" && typeof operand === "number" && value <= operand
-  }
-}
-function description(value: unknown, clean: (s: string) => string) {
-  if (value === absent) return "The requested field was absent."
-  if (Array.isArray(value))
-    return "The list contained " + value.length + (value.length === 1 ? " item." : " items.")
-  if (value !== null && typeof value === "object") return "The source returned an object."
-  if (typeof value === "string") {
-    const safe = clean(value.slice(0, 4096))
-    return "The value was " + JSON.stringify(safe.length > 260 ? safe.slice(0, 257) + "…" : safe) + "."
-  }
-  return "The value was " + String(value) + "."
 }
 
 type Context = {
@@ -127,31 +75,14 @@ function measure(snapshot: Snapshot, read: Reading, source: Source, proof: Sourc
       "The server returned HTTP " + snapshot.status + ". The requested document was not verified.",
     )
   }
-  const value = atPointer(snapshot.document(), read.path ?? "")
-  const expected = read.from ? ctx.resolveField(read.from) : read.value
-  if (read.from && (expected === undefined || (read.op === "contains" && expected === "")))
-    throw new InputError("The supplied comparison value was unavailable or empty.")
-  const ok = match(value, read.op, expected)
-  const hidden =
-    !!read.from ||
-    !source.showValues ||
-    /pass(?:word|code|phrase)|api[_-]?key|secret|token|cookie|authorization|session/i.test(read.path ?? "")
-  let actual: string
-  if (value === absent || (read.op === "count" && Array.isArray(value)))
-    actual = description(value, ctx.clean)
-  else if (read.op === "exists" || read.op === "missing") actual = "The requested field was present."
-  else if (hidden) {
-    proof.hidden = true
-    actual = ok
-      ? "The source matched the expectation. Its value is hidden."
-      : "The source did not match the expectation. Its value is hidden."
-  } else if (typeof value === "string" && value.length > 4096) {
-    proof.hidden = true
-    actual = ok
-      ? "The text matched the expectation. The document is too long to display."
-      : "The text did not match the expectation. The document is too long to display."
-  } else actual = description(value, ctx.clean)
-  return { ok, actual }
+  const result = compareDocument(snapshot.document(), read, {
+    clean: ctx.clean,
+    showValues: source.showValues,
+    resolveField: ctx.resolveField,
+  })
+  if (result.hidden) proof.hidden = true
+  if (result.items) proof.items = result.items
+  return result
 }
 
 export async function executeSources(check: Check, ctx: Context) {
@@ -228,7 +159,7 @@ export async function executeSources(check: Check, ctx: Context) {
       if (!cache.has(info.name)) cache.set(info.name, load(info, source))
       const snapshot = await cache.get(info.name)!
       const result = measure(snapshot, read, source, proof, ctx)
-      record(result.ok ? "pass" : "fail", result.actual)
+      record(result.ok === undefined ? "inconclusive" : result.ok ? "pass" : "fail", result.actual)
     } catch (e) {
       signal.throwIfAborted()
       record("inconclusive", e instanceof InputError ? e.message : "The source could not be verified.")

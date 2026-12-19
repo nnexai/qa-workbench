@@ -58,6 +58,7 @@ Each independent check has an ID, a human-readable title and one `read` object. 
 | `source` | Registered name, e.g. `stored`. |
 | `path` | Optional JSON Pointer. `/items/0/name` picks a JSON field. `/0/Heading` picks the first CSV data row and the named column. Escape a literal slash with `~1` and a tilde with `~0`. Omit for the whole document. |
 | `op` | `equals` compares typed scalars. `contains` looks for a nonempty string. `exists` and `missing` check field presence. `count` counts array elements. `at-least` and `at-most` require numbers. `status` compares an HTTP status. |
+| `items` | Optional whole-list comparison. Choose `mode` of `all`, `any` or `none` and optionally a `path` within each item. |
 | `value` | Public comparison operand. CSV cells are strings. Presence checks take no value. |
 | `from` | Saved or one-run data field in place of `value` for text equality or containment. The measured value stays hidden. |
 | `after` | Optional browser checkpoint ID. Only read this source for this comparison if the named checkpoint passed at every selected width. |
@@ -69,3 +70,24 @@ The runner limits a test to 12 sources, a document to 1 MiB and a network or ada
 Raw documents and local paths stay out of run evidence. Counts, field presence, HTTP statuses and comparison outcomes are visible. Use `--show-values` only for public fields. It allows short measured values into results and model prompts. Never put private expected values in the request or in a JSON literal. With a saved or temporary comparison field use `from`.
 
 A source observation has a `proof` object and a reference ending in `@run`. Browser observations have a viewport and end in e.g. `@390`. See [agent exports](agent-exports.md) and [evaluating tests](evaluating-tests.md).
+
+## Check the whole list
+
+“Every record in the export must be ready” can be one check regardless of the row count. The planner can create this measurement from the request. In a formal test use the outer `path` for the array, then `items.path` for a field in each row. Omit the outer path for a CSV or root array. Omit the inner path for a list of scalar values.
+
+```json
+{
+  "id": "ready",
+  "title": "All records ready",
+  "read": {
+    "source": "output",
+    "items": { "mode": "all", "path": "/state" },
+    "op": "equals",
+    "value": "ready"
+  }
+}
+```
+
+Every item is checked. `all` requires a match on each item, `any` requires at least one match, and `none` excludes matches. An empty list fails `any` and leaves `all` and `none` unverified. Use `count` to explicitly check that a list is empty.
+
+Missing fields or incompatible types can leave a result inconclusive. A counterexample still disproves an `all` check, and a match still settles `any` or `none`. Use `exists` or `missing` to test presence itself. `proof.items` includes totals and one-based positions for the first decisive item and the first unusable one. Positions exclude the CSV header. Actual field values follow the same privacy setting as a single reading.

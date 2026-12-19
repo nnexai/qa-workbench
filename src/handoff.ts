@@ -1,5 +1,5 @@
 import { plannedCriteria, widthLabel, widthsLabel, scopeLabel } from "./scopes.ts"
-import { comparator } from "./evidence-spec.ts"
+import { comparator, itemProofSchema } from "./evidence-spec.ts"
 import { createHash } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -42,6 +42,7 @@ const groupSchema = z.strictObject({
             title: text,
             op: comparator,
             path: text.optional(),
+            items: itemProofSchema.optional(),
             status: count.optional(),
             snapshot: z.uuid().optional(),
             readAt: z.iso.datetime().optional(),

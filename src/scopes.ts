@@ -46,8 +46,49 @@ export function completeReadings(r: Run) {
   )
 }
 export function condition(read: Reading) {
-  const name = read.path || "The document"
   const expected = read.from ? "the supplied " + read.from.replaceAll("-", " ") : JSON.stringify(read.value)
+  if (read.items) {
+    const labels = (path: string) =>
+      path
+        .slice(1)
+        .split("/")
+        .map((s) => s.replaceAll("~1", "/").replaceAll("~0", "~"))
+        .join(" → ")
+    const group =
+      { all: "Every item", any: "At least one item", none: "No item" }[read.items.mode] +
+      (read.path ? " in " + labels(read.path) : "")
+    const field = read.items.path ? labels(read.items.path) : ""
+    const item = group + (read.items.mode === "none" ? " may " : " must ")
+    const relation = field ? "have " + field + " " : ""
+    switch (read.op) {
+      case "equals":
+        return item + relation + "equal " + (field ? "to " : "") + expected + "."
+      case "contains":
+        return item + relation + (field ? "containing " : "contain ") + expected + "."
+      case "count":
+        return (
+          item +
+          relation +
+          (field ? "with " : "have ") +
+          expected +
+          (read.value === 1 ? " entry." : " entries.")
+        )
+      case "exists":
+        return item + "include " + field + "."
+      case "missing":
+        return item + "omit " + field + "."
+      case "at-least":
+      case "at-most":
+        return (
+          item +
+          (field ? relation + "of " : "be ") +
+          (read.op === "at-most" ? "at most " : "at least ") +
+          expected +
+          "."
+        )
+    }
+  }
+  const name = read.path || "The document"
   switch (read.op) {
     case "equals":
       return name + " equals " + expected + "."

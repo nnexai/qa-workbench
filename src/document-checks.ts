@@ -1,0 +1,191 @@
+import type { Reading, SourceProof } from "./evidence-spec.ts"
+import { InputError } from "./model.ts"
+
+const absent = Symbol("absent")
+const invalid = Symbol("invalid")
+function parts(path = "") {
+  return path
+    .split("/")
+    .slice(1)
+    .map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"))
+}
+function lookup(root: unknown, tokens: string[]) {
+  let value = root
+  for (const [index, field] of tokens.entries()) {
+    if (
+      value === null ||
+      typeof value !== "object" ||
+      (Array.isArray(value) && !/^(?:0|[1-9]\d*)$/.test(field))
+    )
+      return invalid
+    if (!Object.hasOwn(value, field)) return index === tokens.length - 1 ? absent : invalid
+    value = (value as Record<string, unknown>)[field]
+  }
+  return value
+}
+function match(value: unknown, op: Reading["op"], operand: unknown) {
+  switch (op) {
+    case "status":
+    case "equals":
+      return value === operand
+    case "contains":
+      return typeof value === "string" && typeof operand === "string" && value.includes(operand)
+    case "exists":
+      return value !== absent
+    case "missing":
+      return value === absent
+    case "count":
+      return Array.isArray(value) && value.length === operand
+    case "at-least":
+      return typeof value === "number" && typeof operand === "number" && value >= operand
+    case "at-most":
+      return typeof value === "number" && typeof operand === "number" && value <= operand
+  }
+}
+function description(value: unknown, clean: (s: string) => string) {
+  if (value === absent) return "The requested field was absent."
+  if (Array.isArray(value))
+    return "The list contained " + value.length + (value.length === 1 ? " item." : " items.")
+  if (value !== null && typeof value === "object") return "The source returned an object."
+  if (typeof value === "string") {
+    const safe = clean(value.slice(0, 4096))
+    return "The value was " + JSON.stringify(safe.length > 260 ? safe.slice(0, 257) + "…" : safe) + "."
+  }
+  return "The value was " + String(value) + "."
+}
+
+export type Comparison = Pick<Reading, "path" | "items" | "op" | "from" | "value">
+type Summary = {
+  ok?: boolean
+  actual: string
+  hidden?: true
+  items?: SourceProof["items"]
+}
+type Clean = (text: string) => string
+
+// Indeterminate data cannot establish a negative. A proven counterexample
+// still has meaning even if another row is malformed. Count the whole list.
+function comparable(value: unknown, op: Reading["op"], expected: unknown) {
+  if (value === invalid) return false
+  if (op === "exists" || op === "missing") return true
+  if (value === absent) return false
+  if (op === "count") return Array.isArray(value)
+  if (op === "equals" && expected === null) return true
+  return value !== null && typeof value === typeof expected
+}
+function compareItems(
+  value: unknown,
+  read: Comparison,
+  items: NonNullable<Comparison["items"]>,
+  expected: unknown,
+  hidden: boolean,
+  clean: Clean,
+): Summary {
+  if (!Array.isArray(value))
+    throw new InputError("No list was available at the selected field. Check the document and path.")
+  const { mode, path } = items
+  const tokens = parts(path)
+  const total = value.length
+  const proof: NonNullable<Summary["items"]> = {
+    mode,
+    path: path && clean(path),
+    total,
+    matched: 0,
+    unreadable: 0,
+  }
+  if (!total)
+    return {
+      items: proof,
+      ok: mode === "any" ? false : undefined,
+      actual: "The list was empty. There were no items to compare.",
+    }
+  let witness: unknown
+  let unavailable = ""
+  for (const [index, entry] of value.entries()) {
+    const item = lookup(entry, tokens)
+    if (!comparable(item, read.op, expected)) {
+      if (!proof.unreadable) {
+        proof.firstUnreadable = index + 1
+        unavailable =
+          item === absent
+            ? "was missing the field"
+            : item === invalid
+              ? "had an incompatible structure"
+              : item === null
+                ? "had a null value"
+                : "had an unexpected value type"
+      }
+      proof.unreadable++
+      continue
+    }
+    const matches = match(item, read.op, expected)
+    if (matches) proof.matched++
+    if (!proof.example && (mode === "all" ? !matches : matches)) {
+      proof.example = index + 1
+      witness = item
+    }
+  }
+  const { matched, unreadable, example } = proof
+  const ok = example ? mode === "any" : unreadable ? undefined : mode !== "any"
+  const text = [
+    mode === "none" && ok
+      ? "Checked " + total + (total === 1 ? " item." : " items.") + " No excluded values were found."
+      : matched + " of " + total + (total === 1 ? " item matched." : " items matched."),
+  ]
+  if (unreadable)
+    text.push(
+      "Item " +
+        proof.firstUnreadable +
+        " " +
+        unavailable +
+        "." +
+        (unreadable > 1 ? " In total, " + unreadable + " items could not be compared." : ""),
+    )
+  const presence = read.op === "exists" || read.op === "missing"
+  const masked = !presence && (hidden || (typeof witness === "string" && witness.length > 4096))
+  if (example) {
+    const who = "Item " + example
+    if (presence) text.push(who + (witness === absent ? " lacked the field." : " included the field."))
+    else if (masked)
+      text.push(who + (mode === "all" ? " did not match." : " matched.") + " Its value is hidden.")
+    else text.push(who + (mode === "all" ? " did not match. " : " matched. ") + description(witness, clean))
+  }
+  return { ok, actual: text.join(" "), items: proof, hidden: masked ? true : undefined }
+}
+export function compareDocument(
+  document: unknown,
+  read: Comparison,
+  ctx: { clean: Clean; showValues?: boolean; resolveField: (name: string) => string | undefined },
+): Summary {
+  const value = lookup(document, parts(read.path))
+  if (value === invalid)
+    throw new InputError("The parent field is absent or has an incompatible structure. Check the field path.")
+  const expected = read.from ? ctx.resolveField(read.from) : read.value
+  if (read.from && (expected === undefined || (read.op === "contains" && expected === "")))
+    throw new InputError("The supplied comparison value was unavailable or empty.")
+  const hidden =
+    !!read.from ||
+    !ctx.showValues ||
+    /pass(?:word|code|phrase)|api[_-]?key|secret|token|cookie|authorization|session/i.test(
+      [read.path, read.items?.path].join("/"),
+    )
+  if (read.items) return compareItems(value, read, read.items, expected, hidden, ctx.clean)
+  const ok = match(value, read.op, expected)
+  let masked: true | undefined
+  let actual: string
+  if (value === absent || (read.op === "count" && Array.isArray(value)))
+    actual = description(value, ctx.clean)
+  else if (read.op === "exists" || read.op === "missing") actual = "The requested field was present."
+  else if (hidden) {
+    masked = true
+    actual = ok
+      ? "The source matched the expectation. Its value is hidden."
+      : "The source did not match the expectation. Its value is hidden."
+  } else if (typeof value === "string" && value.length > 4096) {
+    masked = true
+    actual = ok
+      ? "The text matched the expectation. The document is too long to display."
+      : "The text did not match the expectation. The document is too long to display."
+  } else actual = description(value, ctx.clean)
+  return { ok, actual, hidden: masked }
+}

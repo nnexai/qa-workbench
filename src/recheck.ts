@@ -39,7 +39,19 @@ const normalize = (s: string) => s.trim().replace(/\s+/g, " ")
 
 function reading(plan: Plan, id: string) {
   const r = probes(plan).find((p) => p.id === id)?.read
-  return r && JSON.stringify([r.source, r.op, r.path ?? "", r.after, r.from, r.value])
+  return (
+    r &&
+    JSON.stringify([
+      r.source,
+      r.op,
+      r.path ?? "",
+      r.items?.mode,
+      r.items?.path ?? "",
+      r.after,
+      r.from,
+      r.value,
+    ])
+  )
 }
 
 // A missing result, a different criterion or a browser interruption cannot

@@ -120,6 +120,7 @@ function capture(r: Run, profile: Profile) {
         name: clean(source.title),
         kind: source.kind,
         comparison: source.op,
+        items: source.items,
         hidden: source.hidden,
         snapshot: source.snapshot ? snapshots.get(source.snapshot) : undefined,
         blockedBy: source.blockedBy,
