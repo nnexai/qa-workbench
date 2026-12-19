@@ -2392,7 +2392,7 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
   font-size: 12px;
 }
 .report-header .memberships { margin: -5px 0 10px; }
-.memberships a, .memberships button {
+.memberships > a, .memberships > button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2402,8 +2402,8 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
   padding: 3px 0;
   overflow-wrap: anywhere;
 }
-.memberships a { background: var(--pale); color: #4f3eb4; padding-inline: 8px; border-radius: 6px; }
-.memberships a:hover, .memberships button:hover { color: var(--purple); text-decoration: underline; }
+.memberships > a { background: var(--pale); color: #4f3eb4; padding-inline: 8px; border-radius: 6px; }
+.memberships > a:hover, .memberships > button:hover { color: var(--purple); text-decoration: underline; }
 .choose-group summary {
   font-size: 13px;
   color: var(--muted);
@@ -2634,3 +2634,7 @@ dialog > .pop {
 }
 dialog > .pop > * { min-height: 44px; padding: 10px 14px; font-size: 14px; }
 dialog > .pop > .danger { border-top: 1px solid var(--line); }
+
+.pin-mark { display: inline-flex; color: var(--purple); }
+.run-note { margin: 12px 0 16px; padding: 11px 14px; border-left: 3px solid #9a8bdf; background: #f6f5fd; border-radius: 0 7px 7px 0; font-size: 13px; overflow-wrap: anywhere; }
+.run-note p { white-space: pre-line; margin: 4px 0 0; line-height: 1.55; }

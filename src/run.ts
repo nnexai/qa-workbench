@@ -12,6 +12,7 @@ import {
 } from "node:fs"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
+import { getMarker } from "./marker.ts"
 import { organize, storeTest } from "./collections.ts"
 import { cases, dataDir, getRun, read, root, runDir, runPath, write } from "./local.ts"
 import { InputError, type CollectionItem, type Listing, type Message, type Plan, type Run } from "./model.ts"
@@ -98,6 +99,10 @@ export function history(): Listing[] {
       if (!existsSync(file)) continue
       const item: Listing = read(file)
       listings.push(item)
+      if (item.ended) {
+        const mark = getMarker(id)
+        if (mark) item.mark = mark
+      }
       // Older reports kept these two values only in their metrics. Reading
       // that compact file avoids loading full run transcripts or rewriting them.
       if (item.ended && !item.mode) {

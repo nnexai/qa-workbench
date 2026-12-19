@@ -3,6 +3,7 @@ import { useEffect, useRef } from "preact/hooks"
 import type { Verdict, Plan, CollectionItem } from "../src/model.ts"
 
 const paths = {
+  pin: "M6 4h12l-2 2v5l3 3v1H5v-1l3-3V6z M12 15v6",
   folder: "M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zm0 2h18",
   runs: "M5 5h14v14H5z M9 9h6M9 13h4",
   plus: "M12 5v14M5 12h14",

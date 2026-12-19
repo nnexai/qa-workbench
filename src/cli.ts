@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { setTimeout as delay } from "node:timers/promises"
+import { editMarker, getMarker } from "./marker.ts"
 import { byRequirement } from "./requirements.ts"
 import { diagnose } from "./insights.ts"
 import { aggregate, compare, measures } from "./metrics.ts"
@@ -47,6 +48,7 @@ const help = `QA Workbench
   qa login ENV ALIAS --ready SELECTOR [--replace]
                                       Save a local test sign-in
   qa list [environments|cases]       List recent runs, environments or tests
+  qa mark ID [--title TEXT] [--note TEXT] [--pin|--unpin]   Read or edit local run details
   qa show ID                         Read a raw result
   qa summarize ID|latest             Ask the reporter for a fresh summary without rerunning the test
   qa events ID [--follow]            Read the event ledger as JSON Lines
@@ -91,6 +93,10 @@ async function cli() {
     options: {
       json: { type: "boolean" },
       jsonl: { type: "boolean" },
+      title: { type: "string" },
+      note: { type: "string" },
+      pin: { type: "boolean" },
+      unpin: { type: "boolean" },
       visual: { type: "boolean" },
       fresh: { type: "boolean" },
       schema: { type: "boolean" },
@@ -131,6 +137,8 @@ async function cli() {
     },
   })
   const [cmd, ...args] = pos
+  if (cmd !== "mark" && [v.title, v.note, v.pin, v.unpin].some((a) => a !== undefined))
+    throw new InputError("Use title, note and pin options only with mark.")
   if (v.visual && cmd !== "compare") throw new InputError("Use --visual with compare.")
   if (v.fresh && cmd !== "replay") throw new InputError("Use --fresh with replay.")
   if (v.jsonl && (v.json || !["run", "test", "replay", "smoke"].includes(cmd ?? "")))
@@ -328,6 +336,18 @@ async function cli() {
       widths: saved.request.widths,
       actions: saved.request.recording?.actions.length,
     })
+  }
+  if (cmd === "mark") {
+    if (args.length !== 1 || (v.pin && v.unpin))
+      throw new InputError("Choose one run and only one pin setting.")
+    const id = getId(args[0])
+    if (v.title === undefined && v.note === undefined && !v.pin && !v.unpin) {
+      getRun(id)
+      return print(getMarker(id) ?? null)
+    }
+    return print(
+      editMarker({ id, title: v.title, note: v.note, pinned: v.pin ? true : v.unpin ? false : undefined }),
+    )
   }
   if (cmd === "show") return print(getRun(getId(args[0])))
   if (cmd === "export") {

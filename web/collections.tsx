@@ -2,6 +2,7 @@ import { useState } from "preact/hooks"
 import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
 import { byRequirement } from "../src/requirements.ts"
 import { requirementTitle } from "../src/overview.ts"
+import { RunMark } from "./run-mark.tsx"
 import { Trends } from "./trends.tsx"
 import { BatchProgress, StartBatch } from "./batch.tsx"
 import { count } from "./agent-work.tsx"
@@ -141,6 +142,7 @@ function Assign({ item, data, close, refresh }: Shared & Closing & { item: Colle
 
 export function Organize({ data, item, refresh }: Shared & { item: CollectionItem }) {
   const [show, set] = useState(false)
+  const run = "run" in item ? data.runs.find((r) => r.id === item.run) : undefined
   const inGroups = data.collections.filter((g) => belongs(g, item))
   return (
     <div class="memberships">
@@ -154,6 +156,7 @@ export function Organize({ data, item, refresh }: Shared & { item: CollectionIte
         <Icon name={inGroups.length ? "edit" : "folder"} size={14} />
         {inGroups.length ? "Organize" : "Add to collection"}
       </button>
+      {run?.ended && <RunMark run={run} refresh={refresh} />}
       {show && <Assign item={item} data={data} refresh={refresh} close={() => set(false)} />}
     </div>
   )
@@ -447,7 +450,7 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
             <a key={r.id} class="group-entry run-entry" href={"#runs/" + r.id}>
               <Badge value={r.verdict} />
               <div>
-                <strong>{requirementTitle(r.goal)}</strong>
+                <strong>{r.mark?.title || requirementTitle(r.goal)}</strong>
                 <p>
                   {targetLabel(r.target)} · {r.widths.join(" / ")} px
                 </p>

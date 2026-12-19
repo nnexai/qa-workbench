@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto"
-import { existsSync, linkSync, rmSync } from "node:fs"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { z } from "zod"
-import { dataDir, loadCase, read, runPath, write, saveCase, removeCase } from "./local.ts"
+import { dataDir, loadCase, read, runPath, write, saveCase, removeCase, withLocalEdit } from "./local.ts"
 import { batchSchema, type Batch, InputError, key, type Collection, type CollectionItem } from "./model.ts"
 
 const file = join(dataDir, "collections.json")
@@ -120,36 +120,13 @@ function identifier(name: string, all: Collection[]) {
   if (!all.some((g) => g.id === id)) return id
   return id + "-" + randomUUID().slice(0, 6)
 }
-// The CLI and web server can share a workspace. Serialize read-modify-write,
-// publish by rename, and recover the guard when a previous process exited.
 function change<T>(fn: (all: Collection[]) => T): T {
-  const temp = join(dataDir, "edit-" + randomUUID() + ".json")
-  const lock = file + ".lock"
-  write(temp, { pid: process.pid })
-  try {
-    if (existsSync(lock)) {
-      try {
-        process.kill(read(lock).pid, 0)
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ESRCH") rmSync(lock, { force: true })
-      }
-    }
-    try {
-      linkSync(temp, lock)
-    } catch {
-      throw new InputError("Another process is updating collections. Try again.")
-    }
-    try {
-      const all = collections()
-      const result = fn(all)
-      write(file, index.parse(all))
-      return result
-    } finally {
-      rmSync(lock, { force: true })
-    }
-  } finally {
-    rmSync(temp, { force: true })
-  }
+  return withLocalEdit(file, "collections", () => {
+    const all = collections()
+    const result = fn(all)
+    write(file, index.parse(all))
+    return result
+  })
 }
 const touch = () => ({ revision: randomUUID(), updated: new Date().toISOString() })
 function toggle(g: Collection, item: CollectionItem, add: boolean) {

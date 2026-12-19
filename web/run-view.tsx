@@ -711,8 +711,16 @@ function ExportDialog({ run, close }: { run: Run; close: () => void }) {
   )
 }
 
-export function Requirement({ goal, heading: Heading = "h1" }: { goal: string; heading?: "h1" | "h2" }) {
-  const title = requirementTitle(goal)
+export function Requirement({
+  goal,
+  label,
+  heading: Heading = "h1",
+}: {
+  goal: string
+  label?: string
+  heading?: "h1" | "h2"
+}) {
+  const title = label || requirementTitle(goal)
   if (goal === title) return <Heading>{title}</Heading>
   return (
     <>
@@ -798,6 +806,7 @@ function Detail({
   open: Open
   select: (id?: string) => void
 }) {
+  const mark = data.runs.find((a) => a.id === r.id)?.mark
   const [tab, setTab] = useState("Checks")
   const [initial, clearInitial] = useState(() =>
     r.rows.find((row) => location.hash === findingLink(r.id, row.check + "/" + row.id + "@" + row.width)),
@@ -911,8 +920,14 @@ function Detail({
             <Menu run={r} setup={configure} open={open} visual={visual} remove={() => setRemove(true)} />
           </div>
         </div>
-        <Requirement goal={r.plan.goal} />
+        <Requirement goal={r.plan.goal} label={mark?.title} />
         <Organize data={data} item={{ run: r.id }} refresh={refresh} />
+        {mark?.note && (
+          <div class="run-note">
+            <strong>Local note</strong>
+            <p>{mark.note}</p>
+          </div>
+        )}
         <div class="row metadata wrap">
           <span>
             <Icon name="globe" size={15} />
@@ -1126,15 +1141,25 @@ function RunList({
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("all")
   const terms = query.trim().toLowerCase().split(/\s+/)
-  const list = runs.filter((r) => {
-    if (!applies(collections, filter, { run: r.id })) return false
-    if (scope === "attention" && !["fail", "review", "inconclusive"].includes(r.verdict)) return false
-    if (scope === "pass" && r.verdict !== "pass") return false
-    const text = [r.target, r.goal, statuses[r.verdict], r.mode && modes[r.mode], r.previous && "Recheck"]
-      .join(" ")
-      .toLowerCase()
-    return terms.every((t) => text.includes(t))
-  })
+  const list = runs
+    .filter((r) => {
+      if (!applies(collections, filter, { run: r.id })) return false
+      if (scope === "attention" && !["fail", "review", "inconclusive"].includes(r.verdict)) return false
+      if (scope === "pass" && r.verdict !== "pass") return false
+      const text = [
+        r.target,
+        r.goal,
+        r.mark?.title,
+        r.mark?.note,
+        statuses[r.verdict],
+        r.mode && modes[r.mode],
+        r.previous && "Recheck",
+      ]
+        .join(" ")
+        .toLowerCase()
+      return terms.every((t) => text.includes(t))
+    })
+    .sort((a, b) => Number(!!b.mark?.pinned) - Number(!!a.mark?.pinned))
   return (
     <aside>
       <div class="row spread">
@@ -1178,11 +1203,16 @@ function RunList({
             <div class="row spread">
               <span class="row">
                 <Mark value={r.verdict} />
+                {r.mark?.pinned && (
+                  <span class="pin-mark" title="Pinned">
+                    <Icon name="pin" size={14} />
+                  </span>
+                )}
                 <span class="target-name">{targetLabel(r.target)}</span>
               </span>
               <time>{displayDate(r.started)}</time>
             </div>
-            <div class="goal">{requirementTitle(r.goal)}</div>
+            <div class="goal">{r.mark?.title || requirementTitle(r.goal)}</div>
             <div class="item-info">
               <span title={`${r.coverage.reached} of ${r.coverage.required} required observations reached`}>
                 {r.verdict === "fail" && r.counts?.fail

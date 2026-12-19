@@ -1,6 +1,8 @@
 import {
   existsSync,
   mkdirSync,
+  rmSync,
+  linkSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -45,6 +47,34 @@ export function write(file: string, obj: unknown) {
   const temp = file + "." + randomUUID() + ".tmp"
   writeFileSync(temp, JSON.stringify(obj, null, 2) + "\n", { mode: 0o600, flag: "wx" })
   renameSync(temp, file)
+}
+// The CLI and web server can share a workspace. Serialize read-modify-write,
+// publish by rename, and recover the guard when a previous process exited.
+export function withLocalEdit<T>(file: string, category: string, fn: () => T): T {
+  const temp = join(dataDir, "edit-" + randomUUID() + ".json")
+  const lock = file + ".lock"
+  write(temp, { pid: process.pid })
+  try {
+    if (existsSync(lock)) {
+      try {
+        process.kill(read(lock).pid, 0)
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ESRCH") rmSync(lock, { force: true })
+      }
+    }
+    try {
+      linkSync(temp, lock)
+    } catch {
+      throw new InputError("Another process is updating " + category + ". Try again.")
+    }
+    try {
+      return fn()
+    } finally {
+      rmSync(lock, { force: true })
+    }
+  } finally {
+    rmSync(temp, { force: true })
+  }
 }
 export function config(): Config {
   return configSchema.parse(existsSync(configPath) ? read(configPath) : {})

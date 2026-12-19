@@ -82,6 +82,7 @@ Both paths retain the source collections. In the app, change the selection befor
 
 Open **Collections** to group related work by requirement, feature or release. A collection can span environments. An environment holds the address, access permissions and test data for one target.
 
+- Choose **Name, note & pin** on a result for a short display name or a follow-up note. Pin useful examples to the top of the history. Search includes names and notes. These stay in the local library and are excluded from model prompts, replay plans and exported reports.
 - Use **Add to collection** on a result or saved test. You can group past runs in bulk with **Manage collection**.
 - Start a test from the collection to file its result there. Use **Save as test** to make its plan reusable.
 - Running a saved test or repeating a run keeps its collections by default. You can change the selection before starting. Adding a saved test leaves its earlier runs where they were.
@@ -101,6 +102,8 @@ node src/cli.ts metrics --collection search-and-filters
 ```
 
 Use the ID returned by `collection create`. The CLI runs local tests by default. Add `--agent` to include tests with saved agent plans. The batch result lists each run ID, its verdict and any excluded tests. When some tests are skipped, a batch with no failures exits with code 2. Renaming a collection preserves this ID. `collection remove ID --run RUN_ID` and `collection remove ID --case NAME` remove a single membership. The local index contains names, notes and references to results. It stays outside exported evidence.
+
+Use `qa mark RUN_ID --title "Mobile walkthrough" --note "Check focus on the next build" --pin` from the CLI. Use `--unpin` or pass an empty title or note to clear a field. `qa mark RUN_ID` reads the local details. The CLI history stays chronological so `latest` always selects the newest run.
 
 ## Compare screenshots
 

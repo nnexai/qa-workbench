@@ -386,6 +386,7 @@ export type RunMode = "agent" | "recording" | "retest" | "checks"
 export type Listing = Pick<Run, "id" | "started" | "ended" | "verdict" | "coverage" | "previous"> & {
   goal: string
   target: string
+  mark?: import("./marker.ts").Marker
   counts: Record<Outcome, number>
   mode?: RunMode
   durationMs?: number

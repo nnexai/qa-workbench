@@ -36,6 +36,7 @@ import { changeSummary } from "./insights.ts"
 import { Preparations } from "./preparation.ts"
 import { visualJob } from "./visual-job.ts"
 import { beginBatch } from "./batch.ts"
+import { editMarker } from "./marker.ts"
 import { active, cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
 import { report } from "./report.ts"
@@ -377,6 +378,7 @@ export async function serve(port: number) {
     )
       return json(res, { error: "Invalid local request." }, 403)
     const raw = await body(req)
+    if (path === "/api/mark") return json(res, editMarker(raw))
     if (path === "/api/launch") return json(res, preparations.launch(raw), 202)
     if (path === "/api/stop-planning") {
       const { id } = z.strictObject({ id: z.uuidv4() }).parse(raw)
