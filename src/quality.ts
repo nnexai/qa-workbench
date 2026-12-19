@@ -54,7 +54,10 @@ export class QualityMonitor {
   private traffic: Traffic
   private inScope: () => boolean
   private record: (f: Finding) => void
-  private seen = new Set<string>()
+  private seen = new Map<string, string>()
+  get reported() {
+    return this.seen.size ? [...this.seen.values()] : undefined
+  }
   private firstError?: Sample
   private lastWasCheck = false
   samples = 0
@@ -126,7 +129,7 @@ export class QualityMonitor {
     const at = { steps: steps.slice(-200), evidence: image }
     if (error) this.firstError = at
     for (const issue of issues) {
-      this.seen.add(issue.id)
+      this.seen.set(issue.id, issue.actual)
       const action = steps.findLast((s) => !s.startsWith("Wait ") && !s.startsWith("Check "))
       const where = action ? ` After “${action}”.` : steps.length ? "" : " On the opening screen."
       this.record({ ...issue, ...at, actual: issue.actual + where, source: "audit", status: "review" })

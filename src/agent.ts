@@ -63,7 +63,7 @@ const reviewInstructions =
     "Do not infer errors from a lack of screenshots or step details in this summary.",
     "Do not require broader coverage than requested.",
     "Read the full user story and acceptance criteria. Identify any mandatory outcome omitted by the plan and use the follow-up to measure it. Keep incidental quality observations separate from unmet requirements.",
-    "List any separate observed usability issues in quality. For each, cite a measured checkpoint id from the affected screen and explain what the user saw. Include unexpected language changes or conflicting content when evident. Leave quality empty if none. Avoid speculative issues and duplicates of qa_observe or automatic layout, naming and browser error checks.",
+    "List any separate observed usability issues in quality. For each, cite a measured checkpoint id from the affected screen and explain what the user saw. Include unexpected language changes or conflicting content when evident. Leave quality empty if none. Avoid speculative issues and duplicates of qa_observe or qualityAlreadyReported.",
     "Check only the current viewport.",
     "Do not invent extra requirements about other screens, hidden state or how a component is implemented.",
   ].join(" ") + " "
@@ -101,7 +101,7 @@ const executionInstructions =
     "For visible wording, prefer the observed ref or a contains comparison. Never guess which HTML tag contains text.",
     "Prefer refs to role/name for status text.",
     "While testing, notice other problems such as a misleading message, a broken control or lost input. Record specific observed problems via qa_observe with a separate id, title and expected behavior. Avoid speculative claims or extra detours.",
-    "Workbench automatically samples page overflow, unnamed controls and browser errors. Focus on the requirement and quality issues those checks cannot see.",
+    "Workbench automatically samples page overflow, unnamed controls and browser errors. Check qualityAlreadyReported before using qa_observe. Mention useful context like the affected field in the summary instead of reporting the same issue twice.",
     "Finish once planned checks are covered.",
     "Report gaps only for untested requirements, not for incidental limits or recovered attempts.",
     "Additional checks require a fresh lowercase hyphenated id, title and expected.",
@@ -215,6 +215,7 @@ export async function executeAgent(
           ? "Already executed. Only request checks that can be observed without repeating any submission."
           : undefined,
       checks: session.evidence,
+      qualityAlreadyReported: session.state.qualityAlreadyReported,
       execution: messages,
       missing: session.missing,
       gaps,

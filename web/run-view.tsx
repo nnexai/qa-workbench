@@ -362,7 +362,7 @@ function Results({ r }: { r: Run }) {
                 aria-pressed={f === filter}
               >
                 {f !== "all" && <span class={"dot " + f} />}
-                {f === "all" ? "All checks" : statuses[f]} <span class="number">{n}</span>
+                {f === "all" ? "All results" : statuses[f]} <span class="number">{n}</span>
               </button>
             ) : null
           })}
@@ -940,11 +940,15 @@ function RunList({ runs, id, select }: { runs: Listing[]; id?: string; select: (
               </span>
               <time>{displayDate(r.started)}</time>
             </div>
-            <div class="goal">{r.goal}</div>
+            <div class="goal">{requirementTitle(r.goal)}</div>
             <div class="item-info">
-              <span>
-                {statuses[r.verdict]} · {r.coverage.reached}/{r.coverage.required}
-                <span class="sr-only"> observations</span>
+              <span title={`${r.coverage.reached} of ${r.coverage.required} required observations reached`}>
+                {r.verdict === "fail" && r.counts?.fail
+                  ? count(r.counts.fail, "failure")
+                  : r.verdict === "review"
+                    ? "Needs review"
+                    : statuses[r.verdict]}
+                {r.verdict === "running" && ` · ${r.coverage.reached}/${r.coverage.required}`}
               </span>
               <span>
                 {r.mode ? modes[r.mode] : r.previous ? "Recheck" : ""}

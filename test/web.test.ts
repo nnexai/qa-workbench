@@ -155,6 +155,7 @@ test("web journey from a description through save, progress, evidence, replay, a
     .locator(".item.active .item-info")
     .getByText(/Checks · [0-9]/)
     .waitFor()
+  assert.match(await page.locator(".item.active .item-info").innerText(), /2 failures/)
   await runs.fill("recording sample validation")
   await page.getByText("No runs match that search.").waitFor()
   await runs.fill("")
@@ -452,6 +453,17 @@ test("old screenshots group by adjacent content per width and jump to a filtered
     [2, 1, 1, 1, 1],
   )
   assert.equal(screens[0]?.primary.status, "fail")
+  const reviewed: Run = {
+    ...run,
+    rows: [...run.rows, { ...run.rows[1]!, quality: true, check: "reviewer", status: "review", time: 12 }],
+  }
+  const updated = storyboard(withScreenshots(reviewed), 390)
+  assert.deepEqual(
+    updated.map((s) => s.rows.length),
+    [3, 1, 1, 1, 1],
+  )
+  assert.equal(updated[0]?.rows.at(-1)?.check, "reviewer")
+  assert.equal(updated[0]?.primary.status, "fail")
   const ui = await serve(0)
   t.after(() => ui.close())
   await page.goto(ui.url + "/#runs/" + run.id)

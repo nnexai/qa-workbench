@@ -79,6 +79,7 @@ export const rank: Outcome[] = ["fail", "inconclusive", "review", "pass"]
 export type Screen = { rows: Row[]; primary: Row; hash: string }
 export function storyboard(run: Pick<Run, "rows" | "imageHashes">, width: number) {
   const screens: Screen[] = []
+  const captures = new Map<string, Screen>()
   // Rows arrive in capture order. The findings below are sorted by severity,
   // and a return to a previous page is a new step in the journey.
   let previous: Screen | undefined
@@ -89,11 +90,17 @@ export function storyboard(run: Pick<Run, "rows" | "imageHashes">, width: number
       previous = undefined
       continue
     }
-    if (previous?.hash === hash) {
-      previous.rows.push(row)
-      if (rank.indexOf(row.status) < rank.indexOf(previous.primary.status)) previous.primary = row
+    // A reviewer can cite an earlier image after the browser has moved on.
+    // Keep that observation with the exact capture it references.
+    const linked = row.quality && captures.get(row.evidence)
+    const screen = linked || (previous?.hash === hash ? previous : undefined)
+    if (screen) {
+      screen.rows.push(row)
+      if (rank.indexOf(row.status) < rank.indexOf(screen.primary.status)) screen.primary = row
+      captures.set(row.evidence, screen)
     } else {
       previous = { rows: [row], primary: row, hash }
+      captures.set(row.evidence, previous)
       screens.push(previous)
     }
   }

@@ -10,6 +10,7 @@ import { plan, resolve } from "../src/plan.ts"
 import { groups } from "../src/results.ts"
 import { start } from "../src/run.ts"
 import { BrowserSession } from "../src/session.ts"
+import { QualityMonitor } from "../src/quality.ts"
 import { measure } from "../src/measure.ts"
 import { Observation } from "../src/observation.ts"
 import { Prices } from "../src/prices.ts"
@@ -125,7 +126,28 @@ test("a typed browser session explores a custom picker, handles a form and recor
   const signal = new AbortController().signal
   const clean = scrubber(fixture)
   const scratch = new Scratch(clean)
-  const session = new BrowserSession({ kit, signal, scratch, plan: p, res, traffic, id: randomUUID(), clean })
+  const opts = { kit, signal, scratch, plan: p, res, traffic, id: randomUUID(), clean }
+  const audit = new QualityMonitor(
+    kit,
+    traffic,
+    () => true,
+    () => {},
+  )
+  const context = new BrowserSession({ ...opts, quality: audit })
+  assert.equal(context.state.qualityAlreadyReported, undefined)
+  await page.evaluate(() => {
+    const icon = document.createElement("button")
+    icon.id = "unnamed"
+    icon.style.cssText = "position:fixed;left:2px;top:2px"
+    document.body.append(icon)
+  })
+  await audit.sample([])
+  const inspected = await context.inspect()
+  assert(inspected.qualityAlreadyReported?.some((s) => s.includes("1 button")))
+  assert.deepEqual(context.state.qualityAlreadyReported, inspected.qualityAlreadyReported)
+  assert(!JSON.stringify(inspected.qualityAlreadyReported).includes("masked-canary"))
+  await page.locator("#unnamed").evaluate((el) => el.remove())
+  const session = new BrowserSession(opts)
   const view = await session.inspect()
   assert(scratch.files["page.json"])
   const status = {

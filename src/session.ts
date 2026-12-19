@@ -111,6 +111,7 @@ export class BrowserSession {
   get state() {
     return {
       page: this.lastPage,
+      qualityAlreadyReported: this.options.quality?.reported,
       remaining: this.remaining,
       missing: this.missing.map((a) => a.id),
       blocked: this.options.traffic.blockedDetails.map(this.options.clean),
@@ -124,7 +125,7 @@ export class BrowserSession {
     const { plan, scratch } = this.options
     if (plan.effect !== "commit" && !plan.inputKeys?.length && !plan.account)
       scratch.put("page.json", this.lastPage)
-    return this.lastPage
+    return { ...this.lastPage, qualityAlreadyReported: this.options.quality?.reported }
   }
   private log(tool: string, description: string, error = false) {
     const { scratch, kit, clean } = this.options
