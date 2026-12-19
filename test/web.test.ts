@@ -141,6 +141,26 @@ test("web journey from a description through save, progress, evidence, replay, a
   await page.keyboard.press("Escape")
   await page.locator("header").getByRole("button", { name: "New test" }).click()
   await modal.getByRole("textbox", { name: "What should we test?" }).fill("test sample for validation")
+  await page.setViewportSize({ width: 320, height: 680 })
+  await modal.getByText("Test data, account and viewport").click()
+  const data = modal.getByRole("combobox", { name: "Test data", exact: true })
+  await modal.getByText("Test data fields · title").waitFor()
+  assert.match(await data.locator("option:checked").innerText(), /draft/)
+  const size = await data.boundingBox()
+  assert(size && size.width > 240)
+  const controls = modal.locator(".checks-grid input")
+  assert((await controls.count()) > 2)
+  await controls.first().focus()
+  for (let i = 0; i < (await controls.count()); i++) {
+    if (i) await page.keyboard.press("Tab")
+    const box = await controls.nth(i).evaluate((el) => {
+      const b = el.getBoundingClientRect()
+      const visible = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === el
+      return { focused: document.activeElement === el, visible, large: b.width >= 24 && b.height >= 24 }
+    })
+    assert.deepEqual(box, { focused: true, visible: true, large: true })
+  }
+  await page.setViewportSize({ width: 1280, height: 920 })
   await modal.getByRole("button", { name: "Preview plan" }).click()
   await modal.getByText("4 required observations").waitFor()
   await modal.getByRole("button", { name: "Save as test" }).click()

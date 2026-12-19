@@ -575,7 +575,7 @@ export function Composer({
                     </label>
                   </div>
                   {dataFields?.length ? (
-                    <p class="helper">Available fields · {dataFields.join(", ")}</p>
+                    <p class="helper">Test data fields · {dataFields.join(", ")}</p>
                   ) : null}
                   {autonomous && (
                     <div class="extra-input">
@@ -633,7 +633,12 @@ export function Composer({
                   {env && (
                     <fieldset>
                       <legend>
-                        Checks <small>Leave blank to infer from the request</small>
+                        Checks{" "}
+                        <small>
+                          {piAvailable && pi
+                            ? "Selecting a check replaces the agent plan"
+                            : "Leave blank to infer from the request"}
+                        </small>
                       </legend>
                       <div class="checks-grid">
                         {env.checks.map((c) => (

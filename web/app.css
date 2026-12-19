@@ -988,6 +988,10 @@ dialog {
   box-shadow: 0 15px 70px #17174033;
   padding: 0;
 }
+/* Keep focused fields clear of the sticky title and action bar. */
+dialog:has(.modal-body > .footer) {
+  scroll-padding-block: 74px 84px;
+}
 dialog::backdrop {
   background: #12162c60;
   backdrop-filter: blur(2px);
@@ -1753,6 +1757,16 @@ legend small {
   }
   .checks-grid {
     grid-template-columns: 1fr;
+    row-gap: 8px;
+  }
+  .modal-body .checkbox {
+    align-items: center;
+    min-height: 28px;
+  }
+  .modal-body input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+    margin-top: 0;
   }
   .settings .card {
     padding: 0 16px 14px;
@@ -1798,6 +1812,9 @@ legend small {
   }
 }
 @media (max-width: 365px) {
+  .advanced .grid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .top .shell {
     gap: 8px 5px;
   }
