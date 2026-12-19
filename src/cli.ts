@@ -22,7 +22,7 @@ import { caseInventory, config, configPath, dataDir, getRun, init, loadCase, run
 import { observationRef, scopeLabel } from "./scopes.ts"
 import { explain, InputError, type Plan } from "./model.ts"
 import { address, responseGoal, smokeGoal, splitRequest } from "./request.ts"
-import { environments, frozen, parse, plan } from "./plan.ts"
+import { environments, frozen, parse, plan, requestDocument } from "./plan.ts"
 import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts"
 import { hasPi, runnerDefault } from "./pi.ts"
 import { allowOrigin } from "./redirect.ts"
@@ -33,6 +33,7 @@ const help = `QA Workbench
 
   qa ui [--port 4185]               Open the loopback web interface
   qa plan "test sample for validation and keyboard"
+  qa plan --schema                  Show the input schema for plan or run --file
   qa run "test sample for validation and keyboard" [--save title]
   qa test sample for mobile layout
   qa smoke URL|ENV                   Check a page at two widths without any model calls
@@ -186,6 +187,15 @@ async function cli() {
     throw new InputError("Use --jsonl with run, test, smoke or replay, on its own.")
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2))
   if (v.help || !cmd || cmd === "help") return console.log(help)
+  if (v.schema) {
+    if (
+      !["plan", "export"].includes(cmd) ||
+      args.length ||
+      Object.keys(v).some((k) => k !== "schema" && k !== "json")
+    )
+      throw new InputError("Use plan --schema or export --schema on its own.")
+    return print(cmd === "plan" ? requestDocument() : schemaDocument())
+  }
   init()
   if ((cmd === "data" && args[0] === "remove") || (cmd === "account" && args[0] === "forget")) {
     if (args.length !== 3 || Object.keys(v).some((k) => k !== "json" && k !== "confirm"))
@@ -474,7 +484,6 @@ async function cli() {
   }
   if (cmd === "show") return print(getRun(getId(args[0])))
   if (cmd === "export") {
-    if (v.schema) return print(schemaDocument())
     if (args.length !== 1) throw new InputError("Choose a completed run ID or latest.")
     if (v["include-images"] && !v.out)
       throw new InputError("Choose a destination with --out to include screenshots.")

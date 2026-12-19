@@ -2,6 +2,18 @@
 
 Open a completed run and choose **Export**. Copy or preview the Markdown brief, download structured findings, or take the portable ZIP. This creates local files. It never submits a ticket, contacts an agent, or runs the browser again.
 
+## Describe a test from another tool
+
+Use `plan --schema` for the JSON request shape and `export --schema` for the resulting findings. Either command works without a workspace, a browser or model calls. Request `target` and `goal` are required. For autonomous planning, set `usePi` to true and omit `checks`. Reference saved data and sign-ins by name.
+
+```sh
+node src/cli.ts plan --schema
+node src/cli.ts plan --file - --no-agent < examples/test.json
+node src/cli.ts run --file - --no-agent --jsonl < examples/test.json
+```
+
+The example intentionally finds defects. The schema checks the structure. Planning also checks permissions, available data and compatibility between fields. Planning with agents enabled can visit the target and use model tokens. Pick the completed run ID from the last result event before exporting.
+
 ## Use from a script
 
 Resolve each finding by its complete reference. Browser observations have a width, such as 390 pixels. Independent measurements omit width and use an @run suffix. Their proof includes the source kind, display name, comparison and any shared snapshot ID, HTTP status or unmet prerequisite. Hidden values must stay unknown. See [independent checks](independent-checks.md).

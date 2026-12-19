@@ -169,6 +169,7 @@ These examples use `node src/cli.ts` directly. Use `npm run qa --` followed by t
 ```sh
 node src/cli.ts plan "test sample for mobile layout"
 node src/cli.ts test control for validation
+node src/cli.ts plan --schema
 node src/cli.ts run --file examples/test.json
 node src/cli.ts run staging --requirement "$HOME/requirement.md" --agent --jsonl
 node src/cli.ts list --json

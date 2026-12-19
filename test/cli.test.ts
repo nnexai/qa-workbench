@@ -3,7 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { init, saveConfig, loadCase, dataDir, root, write, runPath, getRun } from "../src/local.ts"
 import { receipt } from "../src/meter.ts"
 import { plan } from "../src/plan.ts"
@@ -29,6 +29,35 @@ function cli(args: string[], options: { input?: string; exit?: number } = {}) {
   return child.stdout
 }
 const json = (...args: string[]) => JSON.parse(cli(args))
+
+test("input and export schemas need no workspace and cannot accidentally start a test", () => {
+  const home = join(temp, "without-a-workspace")
+  const schema = (args: string[], code = 0) => {
+    const child = spawnSync(process.execPath, [join(root, "src/cli.ts"), ...args, "--schema", "--json"], {
+      encoding: "utf8",
+      timeout: 10000,
+      env: { ...process.env, QA_WORKBENCH_HOME: home },
+    })
+    assert.equal(child.status, code, child.stderr + child.stdout.slice(0, 170))
+    assert(!existsSync(home))
+    assert(!child.stdout.includes(temp))
+    return JSON.parse(child.stdout)
+  }
+  const input = schema(["plan"])
+  assert.deepEqual(input.required, ["target", "goal"])
+  assert.equal(input.additionalProperties, false)
+  assert.match(input.properties.usePi.description, /model calls/)
+  assert.equal(input.properties.widths.uniqueItems, true)
+  assert.equal(input.properties.responseOnly.type, "boolean")
+  assert(input.properties.probes.items.required.includes("read"))
+  assert(schema(["export"]).properties.findings)
+  for (const args of [
+    ["run", "control"],
+    ["plan", "--file", "-"],
+    ["export", "latest"],
+  ])
+    assert.match(schema(args, 2).error, /plan --schema/)
+})
 
 test("response CLI previews an exact guest status check without visiting the target", () => {
   const url = "https://feed.example.invalid/month.json"

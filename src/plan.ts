@@ -320,6 +320,16 @@ export function environments(cfg = config()): Environment[] {
     (name) => resolve(name, cfg).env,
   )
 }
+export function requestDocument() {
+  return z.toJSONSchema(
+    requestSchema.meta({
+      title: "QA Workbench test request",
+      description:
+        "Input to plan --file or run --file. Use plan to check the selected environment, permissions and combinations of fields.",
+    }),
+    { io: "input", reused: "inline" },
+  )
+}
 export function parse(input: unknown): Request {
   if (typeof input !== "string") return requestSchema.parse(input)
   const s = input.trim()

@@ -352,28 +352,69 @@ export const recordingSchema = z
   )
 export type Recording = z.infer<typeof recordingSchema>
 export const requestSchema = z.strictObject({
-  target: z.union([key, httpUrl]),
+  target: z
+    .union([key, httpUrl.meta({ pattern: "^\\s*[Hh][Tt][Tt][Pp][Ss]?://\\S+" })])
+    .describe("Saved environment name or a plain HTTP(S) URL without credentials or access tokens."),
   responseOnly: z
     .boolean()
     .optional()
     .describe("Measure only the exact target URL with one guest GET. No browser, cookies or redirects."),
-  goal: z.string().trim().min(1).max(12000),
-  checks: z.array(key).min(1).max(16).optional(),
-  widths: widths.optional(),
-  account: key.optional(),
-  fixture: dataSelection.optional(),
-  environmentData: z.boolean().optional(),
+  goal: z
+    .string()
+    .trim()
+    .min(1)
+    .max(12000)
+    .describe("Requirement in plain text or Markdown. Include the observable acceptance criteria."),
+  checks: z
+    .array(key)
+    .min(1)
+    .max(16)
+    .optional()
+    .describe("Explicit check names. Omit for a new agent-led test. Use smoke alone for a guest page check."),
+  widths: widths
+    .optional()
+    .meta({
+      uniqueItems: true,
+      description: "Distinct viewport widths in CSS pixels. Omit for independent checks without a browser.",
+    }),
+  account: key.optional().describe("Saved sign-in name. Omit to use a guest session."),
+  fixture: dataSelection
+    .optional()
+    .describe("One or more saved test data names. Never put the underlying values here."),
+  environmentData: z
+    .boolean()
+    .optional()
+    .describe("Set false to exclude optional environment data. Explicitly selected data stays selected."),
   // Saved tests retain the original set of optional entries. This list can
   // only narrow what the environment currently allows.
-  availableData: z.array(key).optional(),
-  usePi: z.boolean().optional(),
+  availableData: z
+    .array(key)
+    .optional()
+    .describe("Optional data names retained by a saved plan. Omit for a new test."),
+  usePi: z
+    .boolean()
+    .optional()
+    .describe(
+      "Set true to use configured Pi roles, or false to prevent model calls. Omit to use the target defaults.",
+    ),
   maxSteps: z.number().int().min(1).max(MAX_STEPS).optional(),
   scripts: z.boolean().optional(),
   screenshots: z.boolean().optional(),
   readPaths: profileSchema.shape.readPaths,
-  agentPlan: agentPlanSchema.optional(),
-  probes: z.array(probeSchema).min(1).max(40).optional(),
-  recording: recordingSchema.optional(),
+  agentPlan: agentPlanSchema
+    .optional()
+    .describe("Plan from an earlier preview. Omit to let the planner design the test."),
+  probes: z
+    .array(probeSchema)
+    .min(1)
+    .max(40)
+    .optional()
+    .describe(
+      "Checks against named sources, measured once per run. Use the source entry for a guest response check.",
+    ),
+  recording: recordingSchema
+    .optional()
+    .describe("Measured browser actions from a saved replay. Omit for a new test."),
   assertions: z
     .array(
       z.union([
