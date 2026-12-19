@@ -1,0 +1,18 @@
+export const smokeGoal = "Page smoke test"
+export const smokeDescription = (s: string) => /^(?:quick )?(?:page )?smoke(?: test)?[.!]?$/i.test(s.trim())
+
+// Keep this parsing small and identical for the web app and CLI. Infer a
+// protocol only for unambiguous addresses. Never turn prose into a hostname.
+export function address(token: string) {
+  const name = token.trim()
+  if (/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]\S*)?$/i.test(name)) return "http://" + name
+  if (/^(?:[a-z\d-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i.test(name)) return "https://" + name
+  return name
+}
+export function splitRequest(value: string) {
+  const match = value.trim().match(/^(?:test\s+)?(\S+)(?:\s+(?:for\s+)?([\s\S]+))?$/i)
+  const target = address(match?.[1] ?? "")
+  const goal = match?.[2]?.trim() ?? ""
+  return { target, goal: goal.toLowerCase() === "for" ? "" : goal }
+}
+export const isAddress = (s: string) => /^https?:\/\//i.test(s)

@@ -11,6 +11,7 @@ import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
 import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath, saveCase } from "./local.ts"
 import { explain, InputError, type Plan } from "./model.ts"
+import { address, smokeGoal } from "./request.ts"
 import { environments, frozen, parse, plan } from "./plan.ts"
 import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts"
 import { hasPi, runnerDefault } from "./pi.ts"
@@ -24,6 +25,7 @@ const help = `QA Workbench
   qa plan "test sample for validation and keyboard"
   qa run "test sample for validation and keyboard" [--save title]
   qa test sample for mobile layout
+  qa smoke URL|ENV                   Check a page at two widths without any model calls
   qa run --file examples/test.json
   qa run --case title                Execute a saved test
   qa run ENV --requirement FILE --agent   Test a requirement from local text or Markdown
@@ -53,6 +55,8 @@ const help = `QA Workbench
   --jsonl                 Stream a run and its final status as JSON Lines
   --include-images        Include private screenshots with export --out
   --checks a,b            Explicit check IDs
+  --screenshots           Save local captures for a pasted URL
+  --no-screenshots        Disable screenshots for this test
   --widths 390,1280       One to five viewport widths
   --fixture NAME          Select fixture data by alias
   --data FILE             One-run JSON fixture values for an agent test
@@ -96,6 +100,8 @@ async function cli() {
       pi: { type: "boolean" },
       agent: { type: "boolean" },
       "no-agent": { type: "boolean" },
+      screenshots: { type: "boolean" },
+      "no-screenshots": { type: "boolean" },
       "no-scripts": { type: "boolean" },
       "no-survey": { type: "boolean" },
       steps: { type: "string" },
@@ -109,8 +115,8 @@ async function cli() {
   })
   const [cmd, ...args] = pos
   if (v.fresh && cmd !== "replay") throw new InputError("Use --fresh with replay.")
-  if (v.jsonl && (v.json || !["run", "test", "replay"].includes(cmd ?? "")))
-    throw new InputError("Use --jsonl with run, test or replay, on its own.")
+  if (v.jsonl && (v.json || !["run", "test", "replay", "smoke"].includes(cmd ?? "")))
+    throw new InputError("Use --jsonl with run, test, smoke or replay, on its own.")
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2))
   if (v.help || !cmd || cmd === "help") return console.log(help)
   init()
@@ -323,9 +329,24 @@ async function cli() {
     return
   }
   if (cmd === "replay") return execute(replay(args[0] || "", v.fresh), args[0])
-  if (!["run", "plan", "test"].includes(cmd)) throw new InputError(help)
+  if (!["run", "plan", "test", "smoke"].includes(cmd)) throw new InputError(help)
   if ([!!v.file, !!v.case, !!args.length].filter(Boolean).length !== 1)
     throw new InputError("Provide one request, --file or --case.")
+  if (
+    cmd === "smoke" &&
+    (args.length !== 1 ||
+      v.case ||
+      v.file ||
+      v.checks ||
+      v.requirement ||
+      v.fixture ||
+      v.data ||
+      /\s/.test(args[0]!))
+  )
+    throw new InputError(
+      "Use smoke with a single URL or environment. Provide a requirement with run instead.",
+    )
+  if (v.screenshots && v["no-screenshots"]) throw new InputError("Choose one screenshot setting.")
   const saved = v.case ? loadCase(v.case) : undefined
   if ((v.file === "-" || v.requirement === "-") && v.data === "-")
     throw new InputError("Read only one file from standard input.")
@@ -334,7 +355,14 @@ async function cli() {
   const input = saved?.request ?? (v.file ? readInput(v.file) : args.join(" "))
   if (v.requirement && (args.length !== 1 || (v.requirement !== "-" && !existsSync(v.requirement))))
     throw new InputError("Provide one target and a readable requirement file.")
-  const req = v.requirement ? parse({ target: args[0], goal: readInput(v.requirement) }) : parse(input)
+  const req =
+    cmd === "smoke"
+      ? parse({ target: address(args[0]!), goal: smokeGoal, checks: ["smoke"] })
+      : v.requirement
+        ? parse({ target: address(args[0]!), goal: readInput(v.requirement) })
+        : parse(input)
+  if (v.screenshots || cmd === "smoke") req.screenshots = true
+  if (v["no-screenshots"]) req.screenshots = false
   if (v.checks) req.checks = v.checks.split(",")
   if (v.widths) req.widths = v.widths.split(",").map(Number)
   if (v.account) req.account = v.account

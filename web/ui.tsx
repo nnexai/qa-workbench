@@ -171,7 +171,8 @@ export function duration(ms: number) {
 }
 export const targetLabel = (s: string) => {
   try {
-    return new URL(s).host || s
+    const url = new URL(s)
+    return url.host + (url.pathname === "/" ? "" : url.pathname)
   } catch {
     return s
   }

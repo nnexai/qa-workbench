@@ -242,6 +242,7 @@ export const requestSchema = z.strictObject({
   usePi: z.boolean().optional(),
   maxSteps: z.number().int().min(1).max(MAX_STEPS).optional(),
   scripts: z.boolean().optional(),
+  screenshots: z.boolean().optional(),
   readPaths: profileSchema.shape.readPaths,
   agentPlan: agentPlanSchema.optional(),
   recording: recordingSchema.optional(),

@@ -5,6 +5,7 @@ import { z } from "zod"
 import type { Browser } from "playwright-core"
 import { entry, launch, openPage, settle, newTraffic, httpSummary } from "./browser.ts"
 import { captureFor } from "./regions.ts"
+import { smoke } from "./smoke.ts"
 import { QualityMonitor } from "./quality.ts"
 import { probe, runBuiltin, runSteps, type Kit } from "./checks.ts"
 import { waitForOrigin } from "./redirect.ts"
@@ -216,7 +217,8 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             },
           }
           const recipe = profile.recipes[check.id]
-          if (check.id === "agent" || check.id === "recording") {
+          if (check.id === "smoke") await smoke(kit, traffic)
+          else if (check.id === "agent" || check.id === "recording") {
             quality = new QualityMonitor(
               kit,
               traffic,

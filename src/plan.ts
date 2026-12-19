@@ -27,6 +27,9 @@ import {
   type Recipe,
 } from "./model.ts"
 
+import { splitRequest, smokeGoal, smokeDescription } from "./request.ts"
+import { smokeCheck } from "./smoke.ts"
+
 const planningInstructions = [
   "Turn the user's requirement into a focused executable test strategy.",
   "An optional read-only entry snapshot is context, never evidence.",
@@ -161,7 +164,7 @@ const keywords: Record<string, string[]> = {
     "pointer",
     "mobile",
   ],
-  keyboard: ["keyboard", "focus", "tab", "tabbing"],
+  keyboard: ["keyboard", "keyboard navigation", "focus", "tab", "tabbing"],
   health: ["console", "errors", "exceptions", "http", "health", "network"],
   validation: ["validation", "title", "save", "forms", "form", "draft", "invalid", "empty"],
   dialog: ["keyboard", "dialog", "modal", "preferences", "escape", "focus"],
@@ -237,7 +240,7 @@ export function resolve(target: string, cfg = config()): Resolved {
     recipes.some(
       (c) =>
         genericIds.includes(c.id) ||
-        ["assertions", "agent", "recording"].includes(c.id) ||
+        ["assertions", "agent", "recording", "smoke"].includes(c.id) ||
         sampleChecks.some((s) => s.id === c.id),
     )
   )
@@ -282,13 +285,9 @@ export function parse(input: unknown): Request {
   if (typeof input !== "string") return requestSchema.parse(input)
   const s = input.trim()
   if (s.startsWith("{")) return requestSchema.parse(JSON.parse(s))
-  const match = s.match(/^(?:test\s+)?(\S+)(?:\s+(?:for\s+)?([\s\S]+))?$/i)
-  if (!match) throw new InputError("Describe a test or paste a URL.")
-  const [, target, goal] = match
-  return requestSchema.parse({
-    target,
-    goal: !goal || goal.toLowerCase() === "for" ? "Page health, layout and accessibility" : goal,
-  })
+  const { target, goal } = splitRequest(s)
+  if (!target) throw new InputError("Describe a test or paste a URL.")
+  return requestSchema.parse({ target, goal: goal || smokeGoal })
 }
 export function revision(resolved: Resolved, checks: Check[]) {
   const { profile, fixtureApp } = resolved
@@ -361,13 +360,24 @@ function infer(req: Request, res: Resolved) {
       "health",
       ...(isEditor(res) ? ["validation", "dialog"] : []),
     ]
-  return res.env.checks
-    .filter((c) =>
-      [c.id, ...(res.profile.recipes[c.id]?.keywords ?? keywords[c.id] ?? [])].some(
-        (term) => !!normalize(term).trim() && words.includes(normalize(term)),
-      ),
-    )
-    .map((c) => c.id)
+  // Keywords are shortcuts for named checks. Never treat a partial match
+  // inside a larger requirement (or a negation) as permission to act.
+  const matched = new Set<string>()
+  const terms = new Set<string>()
+  for (const c of res.env.checks) {
+    for (const term of [c.id, ...(res.profile.recipes[c.id]?.keywords ?? keywords[c.id] ?? [])]) {
+      const phrase = normalize(term)
+      if (!phrase.trim() || !words.includes(phrase)) continue
+      terms.add(phrase)
+      matched.add(c.id)
+    }
+  }
+  let rest = words
+  for (const phrase of Array.from(terms).sort((a, b) => b.length - a.length))
+    rest = rest.replaceAll(phrase, " ")
+  if (rest.replace(/\b(?:please|check|verify|test|the|of|for|and|on|page|with|at|screen)\b/g, "").trim())
+    return []
+  return [...matched]
 }
 const privateValues = new WeakMap<Plan, Record<string, string>>()
 const fixtureValues = z
@@ -397,6 +407,31 @@ export async function plan(
   const adHoc = httpUrl.safeParse(req.target).success
   if (req.readPaths?.length && !adHoc)
     throw new InputError("Configure read paths in Permissions for a named environment.")
+  if (
+    smokeDescription(req.goal) &&
+    !req.checks &&
+    !req.agentPlan &&
+    !req.assertions &&
+    !req.recording &&
+    !req.usePi
+  )
+    req.checks = ["smoke"]
+  if (req.checks?.includes("smoke")) {
+    if (
+      req.checks.length > 1 ||
+      req.account ||
+      req.usePi ||
+      req.agentPlan ||
+      req.recording ||
+      req.assertions ||
+      options.allowCommit
+    )
+      throw new InputError(
+        "Run a smoke test on its own as a guest, without models or submission permissions.",
+      )
+    req.usePi = false
+    env.checks.push(smokeCheck)
+  }
   const enabled = profile.allowModels || adHoc
   const preferAgents =
     profile.allowModels && !isEditor(res) && !req.checks && !req.recording && !req.assertions?.length
@@ -486,6 +521,10 @@ export async function plan(
   }
   const warnings: string[] = []
   const coverageGaps: string[] = []
+  if (req.checks?.includes("smoke") && !smokeDescription(req.goal))
+    coverageGaps.push(
+      "A page smoke test cannot confirm a separate requirement. Run the requirement with an agent or explicit assertions.",
+    )
   let source: Plan["source"] = req.checks ? "explicit" : "rules"
   let ids = req.checks ?? (req.assertions?.length ? [] : infer(req, res))
   const scripts = !!(
@@ -680,7 +719,10 @@ export async function plan(
     effect,
     locale: env.locale,
     timezone: env.timezone,
-    screenshots: env.screenshots && !req.account && !extraValues,
+    screenshots:
+      !req.account &&
+      !extraValues &&
+      (adHoc ? !!req.screenshots : env.screenshots && req.screenshots !== false),
     inputKeys: extraValues && Object.keys(extraValues),
     warnings,
     coverageGaps,

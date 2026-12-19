@@ -18,7 +18,7 @@ import {
 } from "./ui.tsx"
 
 import { browserTimings, measures } from "../src/metrics.ts"
-import { diagnostic, journeyOverview, overview, requirementTitle } from "../src/overview.ts"
+import { diagnostic, journeyOverview, overview, requirementTitle, smokeRun } from "../src/overview.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
 import { Screenshot, Storyboard, Viewer } from "./storyboard.tsx"
 import { followUps, groups, rank, storyboard, type Group } from "../src/results.ts"
@@ -340,7 +340,33 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
           </details>
         </div>
       )}
-      {!journey && <TimingTable run={run} />}
+
+      {!journey && smokeRun(run) ? (
+        <div class="quality-line">
+          <details class="test-scope">
+            <summary>What was checked?</summary>
+            <p>
+              This guest test opens the initial page and samples it without activating controls. Test a
+              requirement to follow a user journey.
+            </p>
+            {groups(run)
+              .filter((g) => g.rows[0]?.check === "smoke" && !diagnostic(g.rows[0]))
+              .map((g) => {
+                const row = g.rows.find((r) => r.status === g.status)!
+                return (
+                  <button key={g.name} class="result-jump" onClick={() => jump(row)}>
+                    <Mark value={row.status} />
+                    <span>{row.title}</span>
+                    <Icon name="right" size={15} />
+                  </button>
+                )
+              })}
+            <TimingTable run={run} />
+          </details>
+        </div>
+      ) : (
+        !journey && <TimingTable run={run} />
+      )}
       {gaps.map((gap) => (
         <p key={gap} class="plan-limit">
           {gap}
@@ -502,6 +528,9 @@ function Menu({ run, open, remove }: { run: Run; open: Open; remove: () => void 
           ref.current!.open = false
         }}
       >
+        <button onClick={() => open({ input: run.plan.target })}>
+          <Icon name="play" /> Test a requirement here
+        </button>
         <button onClick={() => open({ input: run.plan.request })}>
           <Icon name="edit" />
           Edit request
@@ -717,6 +746,7 @@ function Detail({
   const slices = groups(r)
   const extra = followUps(r)
   const problem = slices.filter((g) => g.status === "fail").length
+  const toReview = slices.filter((g) => g.status === "review").length
   useEffect(() => {
     if (!active) {
       setOrigin("")
@@ -820,7 +850,9 @@ function Detail({
                   ? `${problem} failed check${problem === 1 ? "" : "s"}`
                   : r.verdict === "pass"
                     ? "All checks passed"
-                    : statuses[r.verdict]}
+                    : r.verdict === "review" && toReview
+                      ? count(toReview, "check") + (toReview === 1 ? " needs" : " need") + " review"
+                      : statuses[r.verdict]}
             </span>
             <span>
               {journey?.planned
@@ -994,7 +1026,7 @@ function RunList({ runs, id, select }: { runs: Listing[]; id?: string; select: (
             <div class="row spread">
               <span class="row">
                 <Mark value={r.verdict} />
-                {targetLabel(r.target)}
+                <span class="target-name">{targetLabel(r.target)}</span>
               </span>
               <time>{displayDate(r.started)}</time>
             </div>

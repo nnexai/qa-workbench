@@ -2,13 +2,19 @@
 
 Start with **Environments → Add environment**. Choose a URL you are authorized to test, an alias such as `staging`, viewport widths and an optional selector that only appears when the page is ready. The UI writes an entry to your local `workspace.json`. Run `node src/cli.ts doctor` to find it.
 
-A pasted URL always starts anonymously, even if it matches a configured environment. Opt into agent interaction for that request with the checkbox or `--agent`. Select the alias to use the environment's permissions and fixtures. Use ordinary URLs without secrets, personal identifiers or signed parameters. Local reports retain the request.
+A pasted URL always starts anonymously, even if it matches a configured environment. With a requirement and a configured model, the app selects agent interaction for a new URL. You can uncheck it before planning. From the CLI use `run --agent` for this option. Select the alias to use the environment's permissions and fixtures. Use ordinary URLs without secrets, personal identifiers or signed parameters. Local reports retain the request.
+
+### First visit without setup
+
+Paste a URL or type `localhost:4300`. Use **Run smoke test** to check the opening page in a guest session without invoking Pi. **Preview plan** lets you review the pages and widths first. Use **Test data, account and viewport** to adjust the viewport widths. Test a feature by adding a description or loading a file. You can paste an entire command such as `test staging for keyboard navigation` into either empty field.
+
+The web app and the CLI `smoke` command turn on local screenshots by default for a pasted URL. Use the screenshot checkbox or `--no-screenshots` for text-only evidence. The CLI `run` command and JSON requests for new URLs require `--screenshots` or `"screenshots": true`. Named environments must allow screenshots in their configuration. Signed-in sessions and tests with one-run data always suppress screenshots.
 
 ## Checking visible content from a description
 
 With local checks selected, use one or more quoted expectations, separated by commas or `and`. For example, `test sample for heading "New entry", textbox "Title" and button "Save"` checks three elements at each configured width. Supported roles are `button`, `heading`, `link`, `textbox`, `checkbox`, `combobox` and `tab`. Labels match accessible names exactly. Use `text "Ready to save"` for case-sensitive text on the rendered page.
 
-Each assertion waits up to 2.5 seconds after the page readiness check. Configure a ready selector for slow applications. A quoted label is treated as data. For a sequence of actions, choose agent execution or a journey. An unsupported quoted request falls back to diagnostics with a coverage gap when using local matching.
+Each assertion waits up to 2.5 seconds after the page readiness check. Configure a ready selector for slow applications. A quoted label is treated as data. For a sequence of actions, choose agent execution or a journey. When a request contains unmatched instructions, local matching falls back to diagnostics and records a gap. A passing page check cannot prove the rest of the requirement.
 
 ## A formal request
 

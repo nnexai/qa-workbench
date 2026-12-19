@@ -225,7 +225,7 @@ export async function openPage(
     if (response && !response.ok()) {
       // Readiness explicitly tests the entry response. A broken entry cannot
       // establish anything about downstream journeys or signed-in state.
-      if (check.id === "render" && !plan.account) return { page, context, traffic }
+      if ((check.id === "render" || check.id === "smoke") && !plan.account) return { page, context, traffic }
       throw new InputError(`Initial navigation returned HTTP ${response.status()}.`)
     }
     await page

@@ -1,17 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Catalog, Plan, Request } from "../src/model.ts"
+import { address, isAddress, smokeDescription, smokeGoal, splitRequest } from "../src/request.ts"
 import { PlanInfo } from "./run-view.tsx"
 import { api, Icon, message, Modal, Notice, type OpenTest, type Refresh } from "./ui.tsx"
 
 export type Preview = { token: string; plan: Plan }
-const prefill = (s: string) =>
-  s
-    .trim()
-    .replace(/^test\s+/i, "")
-    .split(/\s+/)[0] || ""
-function describe(req: Request) {
-  return `test ${req.target} for ${req.goal}`
-}
 const toName = (s: string) =>
   s
     .toLowerCase()
@@ -34,7 +27,10 @@ export function Composer({
 }) {
   const prior = data.cases.find((c) => c.name === opts.saved)?.request
   const req = typeof opts.input === "object" ? (opts.input as Request) : prior
-  const [text, setText] = useState(req ? describe(req) : typeof opts.input === "string" ? opts.input : "")
+  const initial = req ?? splitRequest(typeof opts.input === "string" ? opts.input : "")
+  const [site, setSite] = useState(initial.target)
+  const [text, setText] = useState(initial.goal)
+  const [screenshots, setScreenshots] = useState(req?.screenshots ?? true)
   const [json, setJson] = useState(req ? JSON.stringify(req, null, 2) : "")
   const [advanced, setAdvanced] = useState(!!req && !opts.inputKeys?.length)
   const [fresh, setFresh] = useState(opts.inputKeys)
@@ -45,12 +41,7 @@ export function Composer({
     data.pi &&
     (data.models.planner || data.models.executor || (!Object.keys(data.models).length && data.defaultModel))
   )
-  const usesAgents = (target: string) =>
-    configured &&
-    !!data.environments.find(
-      (e) => e.name === target && (!e.builtin || target === "workshop") && e.allowModels,
-    )
-  const [pi, setPi] = useState(req?.usePi ?? usesAgents(prefill(text)))
+  const [modelChoice, setPi] = useState<boolean | undefined>(req?.usePi)
   const [scripts, setScripts] = useState(req?.scripts !== false)
   const [stepLimit, setStepLimit] = useState(req?.maxSteps?.toString() || "")
   const [planning, setPlanning] = useState(false)
@@ -67,8 +58,14 @@ export function Composer({
   const [saveName, setSaveName] = useState("")
   const [saved, setSaved] = useState("")
   const [saving, setSaving] = useState(opts.name === "")
-  const current = prefill(text)
+  const current = address(site)
   const env = data.environments.find((e) => e.name === current)
+  const chosenSite = !!env || isAddress(current)
+  const piAvailable = !!(configured && (env?.allowModels || isAddress(current)))
+  const quick = !advanced && !ids.length && (!text.trim() || smokeDescription(text))
+  const pi = piAvailable && !quick && (modelChoice ?? (!env?.builtin || current === "workshop"))
+  const autonomous = pi && !ids.length && !advanced
+  const shotAllowed = !!(isAddress(current) || env?.screenshots) && !account && !dataFile && !fresh?.length
   const textBox = useRef<HTMLTextAreaElement>(null)
   const head = useRef<HTMLDivElement>(null)
   function clean() {
@@ -78,40 +75,53 @@ export function Composer({
     setSaved("")
     setSaving(false)
   }
-  function setTarget(t: string) {
+  function changeSite(next: string, goal?: string) {
     setSubmission(false)
-    if (prefill(t) !== current) {
+    setErr("")
+    if (address(next) !== current) {
       setIds([])
       setAccount("")
       setFixture("")
-      setPi(usesAgents(prefill(t)))
+      setPi((value) => (value === false ? false : undefined))
       setScripts(true)
       setPaths("")
       setDataFile(undefined)
       setFresh(undefined)
       setWidths("")
+      setStepLimit("")
     }
+    setSite(next)
+    if (goal !== undefined) setText(goal)
+  }
+  function command(t: string) {
+    const { target, goal } = splitRequest(t)
+    if (!isAddress(target) && !data.environments.some((e) => e.name === target)) return false
+    changeSite(target, goal)
+    return true
+  }
+  function describe(t: string) {
+    setSubmission(false)
+    if ((/^test\s+\S+\s+for\b/i.test(t) || (!site && /^\S+\s+\S/.test(t))) && command(t)) return
     setText(t)
   }
   function input() {
     if (advanced) return JSON.parse(json)
-    if (!text.trim()) throw new Error("Enter an environment or a URL.")
-    const goal =
-      text
-        .trim()
-        .replace(/^test\s+/i, "")
-        .replace(/^\S+\s*(?:for(?:\s+|$))?/i, "")
-        .trim() || "Page health, layout and accessibility"
+    if (!current) throw new Error("Enter an environment or a URL.")
+    if (!chosenSite) throw new Error("Choose a saved environment or paste the address of a page.")
+    if (quick && account)
+      throw new Error("Clear the account to run a guest smoke test, or enter a requirement.")
+    const goal = quick ? smokeGoal : text.trim() || "Selected checks"
     return {
       target: current,
       goal,
+      screenshots: shotAllowed && screenshots,
       account: account || undefined,
       fixture: fixture || undefined,
       usePi: pi && !ids.length,
       scripts: pi && !ids.length ? scripts : undefined,
       readPaths: !env && paths.trim() ? paths.trim().split(/\s+/) : undefined,
       maxSteps: pi && stepLimit ? Number(stepLimit) : undefined,
-      checks: ids.length ? ids : undefined,
+      checks: quick ? ["smoke"] : ids.length ? ids : undefined,
       widths: widths.trim()
         ? widths
             .trim()
@@ -128,7 +138,7 @@ export function Composer({
       if (jsonMode)
         setJson(
           JSON.stringify(
-            text.trim()
+            current
               ? input()
               : {
                   target: "sample",
@@ -147,12 +157,13 @@ export function Composer({
         if (value.assertions?.length)
           throw new Error("Page assertions are available in JSON mode. Remove them before switching.")
         if (!value.target || !value.goal) throw new Error("Enter a target and goal first.")
-        setText(describe(value))
-        setIds(value.checks || [])
+        changeSite(value.target, value.goal)
+        setScreenshots(value.screenshots ?? true)
+        setIds(value.checks?.[0] === "smoke" ? [] : value.checks || [])
         setWidths(value.widths?.join(", ") || "")
         setAccount(value.account || "")
         setFixture(value.fixture || "")
-        setPi(value.usePi ?? usesAgents(value.target))
+        setPi(value.usePi)
         setScripts(value.scripts !== false)
         setStepLimit(value.maxSteps?.toString() || "")
         setPaths(value.readPaths?.join("\n") || "")
@@ -167,7 +178,7 @@ export function Composer({
   async function load(source?: unknown, run = false) {
     const controller = new AbortController()
     pending.current = controller
-    setPlanning(pi || run)
+    setPlanning(autonomous && !source)
     setBusy(true)
     setErr("")
     setAllow(false)
@@ -184,7 +195,14 @@ export function Composer({
         controller.signal,
       )
       if (controller.signal.aborted) return
-      if (run && result.plan.agent && result.plan.effect === "interact" && !result.plan.coverageGaps.length) {
+      if (
+        run &&
+        !result.plan.coverageGaps.length &&
+        ((result.plan.agent && result.plan.effect === "interact") ||
+          (result.plan.checks.length === 1 &&
+            result.plan.checks[0]?.id === "smoke" &&
+            result.plan.effect === "inspect"))
+      ) {
         const task = await api("start", { token: result.token })
         started(task.id)
         return
@@ -209,10 +227,11 @@ export function Composer({
   function edit() {
     if (!preview) return
     const { plan: p } = preview
-    setText(describe(p.request))
+    changeSite(p.request.target, p.request.goal)
+    setScreenshots(p.request.screenshots ?? p.screenshots)
     setJson(JSON.stringify(p.request, null, 2))
     setWidths(p.request.widths?.join(", ") || "")
-    setIds(p.request.checks || [])
+    setIds(p.request.checks?.[0] === "smoke" ? [] : p.request.checks || [])
     setAccount(p.request.account || "")
     setFixture(p.request.fixture || "")
     setAdvanced(!!(p.request.assertions?.length || p.request.recording || p.request.agentPlan))
@@ -245,8 +264,6 @@ export function Composer({
     }
   }
   const p = preview?.plan
-  const piAvailable = configured && (env?.allowModels || /^https?:\/\//i.test(current))
-  const autonomous = piAvailable && pi && !ids.length && !advanced
   // This choice lives outside both request formats. Loading a saved case
   // or replaying a plan still requires a separate confirmation at start.
   function submissionEnvironment() {
@@ -288,7 +305,8 @@ export function Composer({
     }
     setErr("")
     setIds([])
-    setTarget("test " + current + " for " + requirement)
+    setText(requirement)
+    setSubmission(false)
   }
   return (
     <Modal title={p ? "Review test plan" : "New test"} onClose={close}>
@@ -363,7 +381,7 @@ export function Composer({
                   setDataFile(undefined)
                   setAccount("")
                   setFixture("")
-                  setTarget(
+                  command(
                     configured
                       ? "test workshop\nThe booking summary for two people must show Fabric, 11:00 and €24 total. Check that leaving the second name blank blocks review. Use the time picker and stop before payment."
                       : data.exampleRequest,
@@ -393,51 +411,124 @@ export function Composer({
               </label>
             ) : (
               <>
-                <label>
-                  What should we test?
-                  <textarea
-                    rows={3}
-                    ref={textBox}
-                    value={text}
-                    placeholder="test sample for keyboard navigation and mobile layout"
-                    onInput={(e) => setTarget(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !busy) void load()
-                    }}
-                  />
-                </label>
-                <div class="helper">Paste a URL or choose an environment, then describe the requirement.</div>
-                <div class="row wrap targets">
-                  {data.environments.map((t) => (
-                    <button
-                      key={t.name}
-                      class={"tiny " + (env?.name === t.name ? "selected" : "")}
-                      onClick={() => {
-                        const goal =
-                          env || /^https?:/.test(current)
-                            ? text.replace(/^(?:test\s+)?\S+\s*(?:for(?:\s+|$))?/i, "")
-                            : text
-                        setTarget("test " + t.name + " for " + goal)
-                        textBox.current?.focus()
-                      }}
-                    >
-                      <Icon name={t.builtin ? "screen" : "globe"} size={14} />
-                      {t.name}
-                    </button>
-                  ))}
-                </div>
-                {(env || /^https?:/.test(current)) && (
-                  <label class="file-picker">
-                    <Icon name="file" size={15} />
-                    Load a requirement from text or Markdown
+                <div class="target-field">
+                  <label>
+                    URL or environment
                     <input
-                      type="file"
-                      accept=".txt,.md,text/plain,text/markdown"
-                      onChange={(e) => void readRequirement(e.currentTarget.files?.[0])}
+                      type="text"
+                      list="sites"
+                      value={site}
+                      placeholder="Paste a web address or choose a saved site"
+                      autoComplete="off"
+                      autoCapitalize="off"
+                      spellcheck={false}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData?.getData("text/plain")?.trim()
+                        if (pasted && /\s/.test(pasted) && command(pasted)) {
+                          e.preventDefault()
+                          textBox.current?.focus()
+                        }
+                      }}
+                      onInput={(e) => {
+                        const t = e.currentTarget.value
+                        if (/\s/.test(t.trim()) && command(t)) {
+                          textBox.current?.focus()
+                          return
+                        }
+                        changeSite(t)
+                      }}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === "Enter" &&
+                          !busy &&
+                          !data.active &&
+                          chosenSite &&
+                          quick &&
+                          !e.isComposing
+                        )
+                          void load(undefined, true)
+                      }}
                     />
                   </label>
+                  <datalist id="sites">
+                    {data.environments.map((t) => (
+                      <option key={t.name} value={t.name}>
+                        {t.description || t.host}
+                      </option>
+                    ))}
+                  </datalist>
+                  {!site && data.environments.some((t) => !t.builtin) && (
+                    <div class="row wrap targets">
+                      {data.environments
+                        .filter((t) => !t.builtin)
+                        .slice(0, 4)
+                        .map((t) => (
+                          <button
+                            key={t.name}
+                            class="tiny"
+                            onClick={() => {
+                              changeSite(t.name)
+                              textBox.current?.focus()
+                            }}
+                          >
+                            <Icon name="globe" size={14} />
+                            {t.name}
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                  {env && (
+                    <span class="minor target-info">
+                      {env.host} {env.description ? "· " + env.description : ""}
+                    </span>
+                  )}
+                </div>
+                <div class="requirement-field">
+                  <div class="row wrap spread">
+                    <label for="requirement">What should we test?</label>
+                    <label class="file-picker" title="Load from text or Markdown">
+                      <Icon name="file" size={15} /> Load file
+                      <input
+                        type="file"
+                        aria-label="Load a requirement from text or Markdown"
+                        accept=".txt,.md,text/plain,text/markdown"
+                        onChange={(e) => void readRequirement(e.currentTarget.files?.[0])}
+                      />
+                    </label>
+                  </div>
+                  <textarea
+                    id="requirement"
+                    rows={4}
+                    ref={textBox}
+                    value={text}
+                    placeholder="Paste a story or acceptance criteria. Leave blank for a quick smoke test."
+                    onInput={(e) => describe(e.currentTarget.value)}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData?.getData("text/plain")?.trim()
+                      if (!site && !text && pasted && command(pasted)) e.preventDefault()
+                    }}
+                    onBlur={() => {
+                      if (!site && text.trim()) command(text)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !busy && !data.active)
+                        void load(undefined, autonomous || quick)
+                    }}
+                  />
+                </div>
+                {quick && (
+                  <div class="quick-note">
+                    <Icon name="play" size={17} />
+                    <div>
+                      <b>Page smoke test</b>
+                      <p>
+                        Checks loading, layout, accessibility, controls and browser errors. Guest session · no
+                        model calls.
+                      </p>
+                    </div>
+                  </div>
                 )}
-                {piAvailable && !ids.length && (
+                {piAvailable && !ids.length && !quick && (
                   <div class={"agent-choice" + (pi ? " enabled" : "")}>
                     <label class="checkbox">
                       <input
@@ -450,46 +541,45 @@ export function Composer({
                       />
                       <b>Run autonomously with AI</b>
                     </label>
-                    {pi && (
-                      <>
-                        <p>
-                          {submissionEnv && submission
-                            ? "Inspect and plan visits the entry page. You will review the plan before execution."
-                            : "Choose Plan and run to inspect the entry page and test the requirement."}{" "}
-                          Preview plan skips the visit. Your model provider receives the goal, visible page
-                          text and evidence. Keep secrets out of the request.
-                        </p>
-                        <div class="row wrap spread">
-                          {data.runtimes?.length && env?.allowScripts !== false ? (
-                            <label class="checkbox">
-                              <input
-                                type="checkbox"
-                                checked={scripts}
-                                onChange={(e) => setScripts(e.currentTarget.checked)}
-                              />
-                              Allow isolated scripts
-                            </label>
-                          ) : (
-                            <span>Browser tools only · Scripts unavailable</span>
-                          )}
-                          <label class="row inline-field">
-                            Step limit
-                            <input
-                              type="number"
-                              placeholder="200"
-                              min="1"
-                              max="200"
-                              value={stepLimit}
-                              onInput={(e) => setStepLimit(e.currentTarget.value)}
-                            />
-                          </label>
-                        </div>
-                      </>
+                    {pi ? (
+                      <p>
+                        {submissionEnv && submission
+                          ? "You’ll review the plan before any submission."
+                          : "Agents inspect, plan, test and review."}{" "}
+                        Your provider can receive the request and page content. Charges may apply.
+                      </p>
+                    ) : (
+                      <p>
+                        Preview the matched browser checks before running. Use agents for multi-step
+                        requirements.
+                      </p>
                     )}
                   </div>
                 )}
-                {env && !env.builtin && !env.allowModels && configured && (
+                {!configured && chosenSite && !quick && !ids.length && (
+                  <p class="helper">
+                    Use quoted labels or select checks below. Set up Pi in Models for free-form requirements.
+                  </p>
+                )}
+                {env && !env.builtin && !env.allowModels && configured && !quick && (
                   <p class="helper">To run agent tests, enable models under Environments → Permissions.</p>
+                )}
+                {chosenSite && (
+                  <div class="row spread wrap capture-options">
+                    <span>{widths.trim() || (env?.widths ?? [390, 1280]).join(" / ")} px</span>
+                    {shotAllowed ? (
+                      <label class="checkbox">
+                        <input
+                          type="checkbox"
+                          checked={screenshots}
+                          onChange={(e) => setScreenshots(e.currentTarget.checked)}
+                        />
+                        Save screenshots locally
+                      </label>
+                    ) : (
+                      <span>Screenshots off</span>
+                    )}
+                  </div>
                 )}
                 {env && !env.builtin && env.journeys.length > 0 && (
                   <div class="recipes">
@@ -501,7 +591,7 @@ export function Composer({
                           class="recipe"
                           key={c.id}
                           onClick={() => {
-                            setText(`test ${env.name} for ${c.title}`)
+                            setText(c.title)
                             setIds([c.id])
                             setPi(false)
                             setWidths("")
@@ -526,6 +616,33 @@ export function Composer({
                 )}
                 <details class="advanced" open={!!(account || fixture || widths || fresh?.length)}>
                   <summary>Test data, account and viewport</summary>
+                  {autonomous && (
+                    <div class="row wrap spread agent-options">
+                      {data.runtimes?.length && env?.allowScripts !== false ? (
+                        <label class="checkbox">
+                          <input
+                            type="checkbox"
+                            checked={scripts}
+                            onChange={(e) => setScripts(e.currentTarget.checked)}
+                          />
+                          Allow isolated scripts
+                        </label>
+                      ) : (
+                        <span>Browser tools only · Scripts unavailable</span>
+                      )}
+                      <label class="row inline-field">
+                        Step limit
+                        <input
+                          type="number"
+                          placeholder="200"
+                          min="1"
+                          max="200"
+                          value={stepLimit}
+                          onInput={(e) => setStepLimit(e.currentTarget.value)}
+                        />
+                      </label>
+                    </div>
+                  )}
                   <p class="helper">
                     Test data is optional. A saved set of values (a fixture) can supply a draft title or a
                     fictional name. An account supplies a signed-in session.
@@ -717,18 +834,28 @@ export function Composer({
                 Cancel
               </button>
               <div class="grow" />
-              <button class={autonomous ? "btn" : "btn primary"} disabled={busy} onClick={() => load()}>
+              <button
+                class={autonomous || quick ? "btn" : "btn primary"}
+                disabled={busy || (!advanced && !current)}
+                onClick={() => load()}
+              >
                 {busy && !planning ? "Preparing…" : "Preview plan"}
                 <Icon name="arrow" size={15} />
               </button>
-              {autonomous && (
+              {(autonomous || quick) && (
                 <button
                   class="btn primary"
-                  disabled={busy || !!data.active}
+                  disabled={busy || !!data.active || !chosenSite}
                   onClick={() => load(undefined, true)}
                 >
                   <Icon name="play" size={15} />
-                  {planning ? "Planning…" : submissionEnv && submission ? "Inspect and plan" : "Plan and run"}
+                  {planning
+                    ? "Planning…"
+                    : quick
+                      ? "Run smoke test"
+                      : submissionEnv && submission
+                        ? "Inspect and plan"
+                        : "Plan and run"}
                 </button>
               )}
             </>

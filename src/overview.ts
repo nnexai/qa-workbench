@@ -59,6 +59,73 @@ export function journeyOverview(r: Run) {
   }
 }
 
+export function smokeRun(run: Run) {
+  return run.plan.checks.length === 1 && run.plan.checks[0]?.id === "smoke"
+}
+
+function issuePhrase(row: Row) {
+  if (row.status === "inconclusive") {
+    if (row.id === "hit-test" && row.actual.startsWith("No visible controls"))
+      return "There were no visible controls to sample"
+    if (row.id === "keyboard" && row.actual.includes("no page focus"))
+      return "The keyboard sample didn’t reach a control"
+    return "The browser couldn’t verify " + row.title.toLowerCase()
+  }
+  switch (row.id) {
+    case "render":
+      return row.actual.replace(/\.$/, "")
+    case "layout":
+      return /Overflow of /.test(row.actual)
+        ? "The page extends past the screen"
+        : "A control has an unexpected scrollbar"
+    case "hit-test":
+      return /· 0 of/.test(row.actual)
+        ? "The page had too many controls to check every target"
+        : "Some controls may be hard to click"
+    case "accessibility":
+      return "The accessibility scan flagged potential barriers"
+    case "keyboard":
+      return "Keyboard focus may be hidden"
+    case "health":
+      return "The browser reported a script or network error"
+    case "timing":
+      return row.actual.startsWith("Content shifted")
+        ? "Content moved unexpectedly during loading"
+        : "The page was slow to load or respond"
+    default:
+      return row.title
+  }
+}
+
+function smokeSummary(run: Run) {
+  if (run.verdict === "pass")
+    return "The opening page passed all seven checks at " + run.plan.widths.join(" and ") + " px."
+  const problems = new Map<string, Set<number>>()
+  for (const g of groups(run)) {
+    for (const row of g.rows) {
+      if (row.check !== "smoke" || row.status === "pass" || diagnostic(row)) continue
+      const phrase = issuePhrase(row)
+      const widths = problems.get(phrase) ?? new Set()
+      widths.add(row.width)
+      problems.set(phrase, widths)
+    }
+  }
+  const lines = Array.from(
+    problems,
+    ([text, widths]) => text + " at " + Array.from(widths).join(" and ") + " px.",
+  )
+  if (lines.length > 2)
+    return (
+      lines.slice(0, 2).join(" ") +
+      " " +
+      (lines.length - 2) +
+      " more " +
+      (lines.length === 3 ? "issue needs" : "issues need") +
+      " attention."
+    )
+  return lines.join(" ")
+}
+
 export function overview(r: Run) {
   const { plan } = r
   const byWidth = new Map<number, string[]>()
@@ -100,7 +167,9 @@ export function overview(r: Run) {
   let fallback = ""
   if (!lead && r.ended) {
     if (r.verdict === "cancelled") fallback = "The run was cancelled before it could finish."
-    else if (r.verdict === "inconclusive") {
+    else if (smokeRun(r) && !gaps.length && !r.rows.some((row) => row.id === "restricted"))
+      fallback = smokeSummary(r)
+    if (!fallback && r.verdict === "inconclusive") {
       const blocked = r.rows.some((row) => row.id === "restricted" && row.title === "Network scope")
       fallback = blocked
         ? "Workbench blocked requests outside the allowed network scope. Some of the requested behavior remains unverified."

@@ -23,7 +23,7 @@ node src/cli.ts run staging --agent --requirement "$HOME/requirement.md" --fixtu
 node src/cli.ts run "$TARGET_URL" --agent --requirement "$HOME/requirement.md" --data "$HOME/inputs.json"
 ```
 
-For the last command, set `TARGET_URL` to an authorized HTTP(S) URL. It needs no saved environment. A pasted URL uses a guest browser with screenshots off. Use `--read-paths /bootstrap,/search` only if those specific same-origin POSTs are known to be read-only. Configure other network permissions on a named environment.
+For the last command, set `TARGET_URL` to an authorized HTTP(S) URL. It needs no saved environment. The CLI uses a guest browser for a new URL. Add `--screenshots` to `run` for local images. In the web app, use the screenshot checkbox. Use `--read-paths /bootstrap,/search` only if those specific same-origin POSTs are known to be read-only. Configure other network permissions on a named environment.
 
 The optional one-run input file is a flat JSON object, for example `{"first":"Test A","second":"Test B"}`. Agents receive the field names. The browser resolves the values locally when an action asks for a field. Screenshots, automatic replay and saving are disabled for this input mode. Keep credentials out of descriptions and data files. See [configuration](configuration.md) for aliases and signed-in testing.
 

@@ -1455,9 +1455,29 @@ legend small {
 .helper {
   margin-top: -10px;
 }
-.targets {
-  margin-top: -5px;
+.targets { margin-top: 9px; }
+.target-info { display: block; margin-top: 5px; }
+.requirement-field .file-picker {
+  margin: 0;
+  padding: 3px 1px;
+  min-height: 28px;
+  font-size: 12px;
 }
+.requirement-field textarea { margin-top: 6px; min-height: 88px; }
+.quick-note {
+  background: #f5f5fb;
+  color: var(--text);
+  border-radius: 9px;
+  display: flex;
+  padding: 13px 15px;
+  gap: 11px;
+  font-size: 13px;
+}
+.quick-note svg { flex: none; margin-top: 2px; color: var(--purple); }
+.quick-note p { color: #505872; margin-top: 3px; }
+.capture-options { color: var(--muted); font-size: 12px; }
+.capture-options label { font-size: 13px; }
+.agent-options { margin-block: 12px 18px; }
 .recipe {
   display: flex;
   align-items: center;
@@ -2337,3 +2357,8 @@ legend small {
   margin-top: 4px;
   line-height: 1.55;
 }
+
+.agent-choice p:last-child { margin-bottom: 0; }
+.item .row, .item .target-name { min-width: 0; }
+.item .target-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item time { flex: none; }

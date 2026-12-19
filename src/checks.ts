@@ -279,9 +279,16 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
       )
     }
     return {
-      status: trail.some((t) => !t.visible) ? "review" : "pass",
+      // A Tab can legitimately leave the document, especially when it has a single control.
+      status: trail.every((t) => t.name === "no page focus")
+        ? "inconclusive"
+        : trail.some((t) => t.name !== "no page focus" && !t.visible)
+          ? "review"
+          : "pass",
       expected: "Tab twice, then Shift+Tab. Focused controls should be visible.",
-      actual: trail.map((t) => t.name + (t.visible ? "" : " (verify visibility)")).join(" → "),
+      actual: trail
+        .map((t) => t.name + (t.visible || t.name === "no page focus" ? "" : " (verify visibility)"))
+        .join(" → "),
       advice:
         "This short sample covers focus visibility. Dialog exit and complete keyboard journeys require specific checks.",
     }

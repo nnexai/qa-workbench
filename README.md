@@ -18,6 +18,17 @@ Open the loopback address that the server prints. The demo tests a bundled edito
 
 If browser discovery fails, set `CHROME` to the executable path. Run `npm run qa -- doctor` to check local paths, the browser, the optional agent runner and isolated script support. Use `npm start -- --port 0` for a free port.
 
+## Check a new page in seconds
+
+In **New test**, paste the page address or choose an environment. Leave the description empty and select **Run smoke test**. For a terminal, try a bundled page or set `TARGET_URL` to an address you’re authorized to test.
+
+```sh
+node src/cli.ts smoke control --json
+node src/cli.ts smoke "$TARGET_URL" --widths 390,1280 --no-screenshots
+```
+
+A fresh guest browser opens the page once per width. The test samples rendering, scrolling, pointer targets, accessibility, keyboard focus, browser errors and loading performance. It never calls a model or activates a control. The web app and `smoke` command save screenshots locally for a new URL unless you turn them off. An environment can restrict screenshots. The result menu includes **Test a requirement here** to start a deeper check on the same target.
+
 ## Test a requirement
 
 Install the Pi CLI separately and configure a provider in Pi. In **Models**, choose the runner default for all roles or set a model and thinking level for each one. The workbench uses the existing local sign-in.
@@ -32,7 +43,7 @@ The bundled workshop has a deliberate pricing defect. At 390 px the summary show
 
 ### Use your own app
 
-- **Paste a URL** into **New test** and describe the requirement. Select **Run autonomously with AI** to explore and interact. Without that selection, a URL starts with anonymous page checks.
+- **Paste a URL** into **New test** and describe the requirement. With Pi configured, adding a requirement selects **Run autonomously with AI**. Turn it off to preview local checks only.
 - **Name a target** in **Environments** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Add reusable test data and signed-in accounts only when needed.
 - **Load a requirement** from text or Markdown or submit a [formal JSON request](examples/test.json). Quoted labels such as `test sample for heading "New entry" and button "Save"` also work as local visibility checks.
 
