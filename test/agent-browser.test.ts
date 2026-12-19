@@ -10,6 +10,9 @@ import { plan, resolve } from "../src/plan.ts"
 import { groups } from "../src/results.ts"
 import { start } from "../src/run.ts"
 import { BrowserSession } from "../src/session.ts"
+import { measure } from "../src/measure.ts"
+import { Observation } from "../src/observation.ts"
+import { Prices } from "../src/prices.ts"
 import { scrubber, LimitReached } from "../src/pi.ts"
 import { Scratch, runtimes } from "../src/scratch.ts"
 import { probe, type Kit } from "../src/checks.ts"
@@ -36,6 +39,34 @@ test("layout catches a one-pixel scrollbar in a tab strip even when the page fit
   assert.equal((await audit()).status, "pass")
   await page.addStyleTag({ content: "section { width: 900px }" })
   assert.match((await audit()).actual, /Overflow of/)
+})
+
+test("accessible names preserve punctuation and use the label instead of the visible caption", async (t) => {
+  const b = await launch()
+  t.after(() => b.close())
+  const page = await b.newPage()
+  await page.setContent(`<button id="order" aria-pressed="true">Sort: Newest</button>
+    <button id="filter" aria-label="Owner's filter: &quot;Archived&quot;">Show</button>
+    <button id="unnamed"><span aria-hidden="true">Show</span></button>
+    <div id="container"><button>First</button><button>Second</button></div>`)
+  const clean = (s: string) => s
+  const view = new Observation(page, resolve("sample"), clean)
+  const check = (selector: string, text: string) =>
+    measure(
+      { op: "checkpoint", id: "label", selector, state: "accessible-name", text },
+      view,
+      {},
+      clean,
+      new Prices(),
+    )
+  assert.equal((await check("#order", "Sort: Newest")).status, "pass")
+  const expected = `Owner's filter: "Archived"`
+  assert.equal((await check("#filter", expected)).status, "pass")
+  const mismatch = await check("#filter", "Show")
+  assert.equal(mismatch.status, "fail")
+  assert(!mismatch.actual.includes(expected))
+  assert.equal((await check("#unnamed", "Show")).status, "fail")
+  assert.equal((await check("#container", "First")).status, "fail")
 })
 
 function workspace(url: string) {

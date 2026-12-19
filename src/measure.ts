@@ -172,9 +172,10 @@ export async function measure(
     return compare(current, true)
   }
   if (state === "accessible-name") {
-    const aria = await el.ariaSnapshot({ timeout: 2000 })
-    const encoded = aria.split("\n")[0]?.match(/^\s*- [a-z]+ ("(?:[^"\\]|\\.)*")/)?.[1]
-    return compare(encoded ? JSON.parse(encoded) : "", true)
+    // A snapshot's YAML rendering may quote the whole role, including the name.
+    const nodes = await el.ariaSnapshotJSON({ timeout: 2000 })
+    const name = nodes.length === 1 ? nodes[0]?.name : undefined
+    return compare(typeof name === "string" ? name : "", true)
   }
   if (["contains", "excludes"].includes(state) && !value().trim())
     throw new InputError("Use a nonempty comparison.")
