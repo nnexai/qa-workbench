@@ -73,6 +73,8 @@ For a failed or incomplete test use `node src/cli.ts diagnose RUN_ID`. Compare t
 
 Run `node src/cli.ts metrics --collection ID --json` or open **Collections → Run insights → Download metrics**. Both default to the 30 most recent finished runs. Use `--last N` on the CLI to change the window. The report includes verdict counts, complete coverage, duration percentiles, token and cost totals, and usage by execution mode. Coverage counts fully measured runs even when a check failed.
 
+The `collection show ID` command includes `results` for the full timeline and `requirements` for the newest completed run per description and destination. Each `latest` entry includes the evidence run ID, recorded method, widths and number of attempts. Cancelled and unfinished runs stay in the timeline. Matching descriptions do not establish identical test setup.
+
 The `signals` array groups repeated titles by target and kind. Blocked requests are grouped by target and method/path. Each source carries a run ID and the observation references for that run, newest first. Each run counts once, even when both widths are affected. Running and cancelled tests are excluded from these groups. Check the linked evidence for a common cause and current status before opening an issue. Use `export RUN_ID --json` for the individual handoff.
 
 ## Privacy

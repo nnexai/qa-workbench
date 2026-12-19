@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { setTimeout as delay } from "node:timers/promises"
+import { byRequirement } from "./requirements.ts"
 import { diagnose } from "./insights.ts"
 import { aggregate, compare, measures } from "./metrics.ts"
 import { localUsage } from "./meter.ts"
@@ -9,7 +10,7 @@ import { join } from "node:path"
 import { exportTo, handoff, markdown, schemaDocument } from "./handoff.ts"
 import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
-import { collections, getCollection, editCollection, storeTest } from "./collections.ts"
+import { collections, getCollection, editCollection, memberships, storeTest } from "./collections.ts"
 import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath } from "./local.ts"
 import { explain, InputError, type Plan } from "./model.ts"
 import { address, smokeGoal } from "./request.ts"
@@ -29,6 +30,8 @@ const help = `QA Workbench
   qa smoke URL|ENV                   Check a page at two widths without any model calls
   qa run --file examples/test.json
   qa run --case title                Execute a saved test
+  qa run ENV --from-test NAME        Replan a saved requirement for another site
+  qa run ENV --from-run ID           Reuse only the requirement from a run or latest
   qa collection create "Search"      Start a collection and get its ID
   qa collection list                 Show collections
   qa collection show ID              Read a collection and its run summaries
@@ -122,6 +125,8 @@ async function cli() {
       target: { type: "string" },
       days: { type: "string" },
       requirement: { type: "string" },
+      "from-test": { type: "string" },
+      "from-run": { type: "string" },
       "allow-commit": { type: "boolean" },
     },
   })
@@ -141,6 +146,26 @@ async function cli() {
   if ((v.run !== undefined || v.description !== undefined) && cmd !== "collection")
     throw new InputError("Use --run or --description with collection.")
   const group = v.collection !== undefined ? getCollection(v.collection) : undefined
+  const fromTest = v["from-test"],
+    fromRun = v["from-run"]
+  const reuse = fromRun !== undefined || fromTest !== undefined
+  if (
+    reuse &&
+    (!["run", "test", "plan"].includes(cmd) ||
+      args.length !== 1 ||
+      /\s/.test(args[0]!) ||
+      v.requirement !== undefined ||
+      v.case !== undefined ||
+      v.file !== undefined ||
+      fromTest === "" ||
+      fromRun === "" ||
+      (fromTest !== undefined && fromRun !== undefined))
+  )
+    throw new InputError(
+      "Provide one target and one requirement source, either --from-run ID or --from-test NAME.",
+    )
+  const source = fromTest ? { test: fromTest } : fromRun ? { run: getId(fromRun) } : undefined
+  const selectedGroups = group ? [group.id] : source ? memberships(source) : undefined
   const filterHistory = () => history().filter((r) => !group || group.runs.includes(r.id))
   if (cmd === "collection") {
     const [action, id] = args
@@ -179,7 +204,8 @@ async function cli() {
     }
     if (action === "show" && id && args.length === 2) {
       const selection = getCollection(id)
-      return print({ ...selection, results: history().filter((r) => selection.runs.includes(r.id)) })
+      const results = history().filter((r) => selection.runs.includes(r.id))
+      return print({ ...selection, results, requirements: byRequirement(results) })
     }
     if ((action === "add" || action === "remove") && id && args.length === 2 && !!v.case !== !!v.run) {
       const item = v.case ? { test: v.case } : { run: getId(v.run) }
@@ -334,7 +360,7 @@ async function cli() {
       activityCount = reported
     const task = start(p, {
       previous,
-      collections: group ? [group.id] : undefined,
+      collections: selectedGroups,
       saved: cmd === "run" || cmd === "test" ? v.case : undefined,
       allowCommit: v["allow-commit"],
       onEvent: v.jsonl ? (id, m) => console.log(JSON.stringify({ id, ...m })) : undefined,
@@ -433,12 +459,21 @@ async function cli() {
   const input = saved?.request ?? (v.file ? readInput(v.file) : args.join(" "))
   if (v.requirement && (args.length !== 1 || (v.requirement !== "-" && !existsSync(v.requirement))))
     throw new InputError("Provide one target and a readable requirement file.")
+  // A new destination gets only the story. Never merge its setup with an
+  // earlier plan, script bundle, account, recording or submission scope.
+  const goal = source?.test
+    ? loadCase(source.test).request.goal
+    : source?.run
+      ? getRun(source.run).plan.goal
+      : undefined
   const req =
-    cmd === "smoke"
-      ? parse({ target: address(args[0]!), goal: smokeGoal, checks: ["smoke"] })
-      : v.requirement
-        ? parse({ target: address(args[0]!), goal: readInput(v.requirement) })
-        : parse(input)
+    goal !== undefined
+      ? parse({ target: address(args[0]!), goal })
+      : cmd === "smoke"
+        ? parse({ target: address(args[0]!), goal: smokeGoal, checks: ["smoke"] })
+        : v.requirement
+          ? parse({ target: address(args[0]!), goal: readInput(v.requirement) })
+          : parse(input)
   if (v.screenshots || cmd === "smoke") req.screenshots = true
   if (v["no-screenshots"]) req.screenshots = false
   if (v.checks) req.checks = v.checks.split(",")
@@ -480,7 +515,7 @@ async function cli() {
   if (v.save)
     storeTest(
       [v.save, frozen(p), p.revision, preparedFiles(p), p.effect === "commit"],
-      group ? [group.id] : undefined,
+      selectedGroups,
       saved ? { test: saved.name } : undefined,
     )
   if (cmd === "plan") return print(p)

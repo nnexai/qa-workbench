@@ -67,6 +67,17 @@ Use a sample draft. Stop before publishing.
 
 [Agent runs](docs/agent-runs.md) covers planning, tools, scripts, models, the review loop and costs. [Configuration](docs/configuration.md) explains data, permissions, accounts and local journeys.
 
+### Use the same requirement elsewhere
+
+Choose **Reuse requirement** from a result menu or a saved test. The editable description opens with a blank destination. Choose another environment or paste a URL. The new target supplies its own defaults. The old plan, actions, scripts, accounts, test data and submission permissions stay behind. Review the description itself for any site-specific instructions.
+
+```sh
+node src/cli.ts plan control --from-run latest --no-agent
+node src/cli.ts run staging --from-test draft-validation --agent
+```
+
+Both paths retain the source collections. In the app, change the selection before starting. On the command line, specify `--collection ID` to file it elsewhere. Use **Run again** to keep an existing plan on its original target.
+
 ## Group a feature across runs
 
 Open **Collections** to group related work by requirement, feature or release. A collection can span environments. An environment holds the address, access permissions and test data for one target.
@@ -75,6 +86,7 @@ Open **Collections** to group related work by requirement, feature or release. A
 - Start a test from the collection to file its result there. Use **Save as test** to make its plan reusable.
 - Running a saved test or repeating a run keeps its collections by default. You can change the selection before starting. Adding a saved test leaves its earlier runs where they were.
 - Filter **Runs** or **Saved tests** by a collection or by **Unassigned**. Removing a collection keeps the tests and evidence.
+- Switch between **By requirement** for the latest completed result per site and **All runs** for the timeline. Matching uses the full description. Widths, data and methods can vary. Check the linked run before using a result as sign-off.
 - Expand **Run insights** to find repeated failures and quality findings, jump to the latest observation and compare time and model usage across execution modes.
 - Choose **Run saved tests** to review and start a batch. Select agent tests explicitly. The queue checks all selected plans before starting, then runs one at a time. A failed test leaves the remaining tests in the queue. Stopping a test stops the batch. Submissions always need an individual preview and approval.
 

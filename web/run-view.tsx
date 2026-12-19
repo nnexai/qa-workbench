@@ -14,6 +14,7 @@ import {
   Notice,
   statuses,
   targetLabel,
+  reuseRequirement,
   type Open,
   type Refresh,
 } from "./ui.tsx"
@@ -519,12 +520,16 @@ function Menu({
   visual?: () => void
 }) {
   const ref = useRef<HTMLDetailsElement>(null)
+  const [sheet, show] = useState(false)
   useEffect(() => {
     const close = (e: Event) => {
       if (ref.current && !ref.current.contains(e.target as Node)) ref.current.open = false
     }
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && ref.current) ref.current.open = false
+      if (e.key === "Escape" && ref.current?.open) {
+        ref.current.open = false
+        ref.current.querySelector("summary")?.focus()
+      }
     }
     document.addEventListener("click", close)
     document.addEventListener("keydown", esc)
@@ -534,58 +539,92 @@ function Menu({
     }
   }, [])
   const path = "/api/runs/" + run.id + "/"
-  return (
-    <details class="menu" ref={ref}>
-      <summary class="btn icon" aria-label="Run options">
-        <Icon name="more" size={20} />
-      </summary>
-      <div
-        class="pop"
-        onClick={() => {
-          ref.current!.open = false
-        }}
+  const actions = (
+    <div
+      class="pop"
+      onClick={() => {
+        if (ref.current) ref.current.open = false
+        show(false)
+      }}
+    >
+      <button onClick={() => open({ input: run.plan.target })}>
+        <Icon name="play" /> Test a requirement here
+      </button>
+      <button onClick={() => open(reuseRequirement(run.plan, { run: run.id }))}>
+        <Icon name="copy" /> Reuse requirement
+      </button>
+      {setup && (
+        <button onClick={setup}>
+          <Icon name="globe" />
+          {isAddress(run.plan.target) ? "Save as environment" : "Environment permissions"}
+        </button>
+      )}
+      <button
+        onClick={() =>
+          open({
+            input: run.plan.request,
+            inputKeys: run.plan.inputKeys,
+            describe:
+              !run.plan.request.recording &&
+              !run.plan.request.agentPlan &&
+              !run.plan.request.assertions?.length &&
+              !run.plan.request.checks?.length,
+          })
+        }
       >
-        <button onClick={() => open({ input: run.plan.target })}>
-          <Icon name="play" /> Test a requirement here
+        <Icon name="edit" />
+        Edit request
+      </button>
+      {run.ended && !run.plan.inputKeys?.length && (
+        <button onClick={() => open({ previous: run.id, name: "" })}>
+          <Icon name="save" />
+          Save as test
         </button>
-        {setup && (
-          <button onClick={setup}>
-            <Icon name="globe" />
-            {isAddress(run.plan.target) ? "Save as environment" : "Environment permissions"}
-          </button>
-        )}
-        <button onClick={() => open({ input: run.plan.request, inputKeys: run.plan.inputKeys })}>
-          <Icon name="edit" />
-          Edit request
+      )}
+      {visual && (
+        <button onClick={visual}>
+          <Icon name="image" />
+          Compare screenshots
         </button>
-        {run.ended && !run.plan.inputKeys?.length && (
-          <button onClick={() => open({ previous: run.id, name: "" })}>
-            <Icon name="save" />
-            Save as test
-          </button>
-        )}
-        {visual && (
-          <button onClick={visual}>
-            <Icon name="image" />
-            Compare screenshots
-          </button>
-        )}
-        <a href={path + "report.html"} download>
-          <Icon name="export" />
-          HTML report
-        </a>
-        <a href={path + "result.json"} download>
-          <Icon name="file" />
-          Result JSON
-        </a>
-        {run.ended && (
-          <button class="danger" onClick={remove}>
-            <Icon name="trash" />
-            Delete run
-          </button>
-        )}
-      </div>
-    </details>
+      )}
+      <a href={path + "report.html"} download>
+        <Icon name="export" />
+        HTML report
+      </a>
+      <a href={path + "result.json"} download>
+        <Icon name="file" />
+        Result JSON
+      </a>
+      {run.ended && (
+        <button class="danger" onClick={remove}>
+          <Icon name="trash" />
+          Delete run
+        </button>
+      )}
+    </div>
+  )
+  return (
+    <>
+      <details class="menu" ref={ref}>
+        <summary
+          class="btn icon"
+          aria-label="Run options"
+          onClick={(e) => {
+            if (!matchMedia("(max-width: 720px)").matches) return
+            e.preventDefault()
+            show(true)
+          }}
+        >
+          <Icon name="more" size={20} />
+        </summary>
+        {!sheet && actions}
+      </details>
+      {sheet && (
+        <Modal title="Run actions" onClose={() => show(false)}>
+          {actions}
+        </Modal>
+      )}
+    </>
   )
 }
 function ExportDialog({ run, close }: { run: Run; close: () => void }) {

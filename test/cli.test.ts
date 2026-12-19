@@ -191,6 +191,21 @@ test("CLI agent submission previews preserve intent but never authorize a saved 
   assert(saved.requiresCommit)
   assert(!JSON.stringify(saved).includes("allowCommit"))
   assert.equal(json("plan", "--case", "training").effect, "commit")
+  const copied = json("plan", "control", "--from-test", "training", "--no-agent")
+  assert.equal(copied.goal, saved.request.goal)
+  assert.equal(copied.target, "control")
+  assert.notEqual(copied.effect, "commit")
+  assert.equal(copied.agent, undefined)
+  assert(!JSON.stringify(copied).includes("One order"))
+  for (const args of [
+    ["replay", "latest", "--from-test", "training"],
+    ["run", "control", "--from-test", "training", "--from-run", "latest"],
+    ["run", "--from-test", "training"],
+    ["plan", "control", "--from-test", "training", "--requirement", "-"],
+  ]) {
+    const conflict = JSON.parse(cli([...args, "--json"], { exit: 2 }))
+    assert.match(conflict.error, /one requirement source/)
+  }
   const failed = JSON.parse(cli(["run", "--case", "training", "--jsonl"], { exit: 2 }))
   assert.match(failed.error, /explicitly/)
 })

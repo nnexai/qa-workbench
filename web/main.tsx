@@ -17,6 +17,7 @@ import {
   Modal,
   Notice,
   targetLabel,
+  reuseRequirement,
   type Open,
   type OpenTest,
   type Refresh,
@@ -123,13 +124,21 @@ function Saved({ data, open, refresh }: Shared) {
             )}
             <Organize data={data} refresh={refresh} item={{ test: c.name }} />
             <div class="card-bottom">
-              <button class="btn" onClick={() => open({ input: c.request })}>
-                Edit copy
+              <button
+                class="link reuse-link"
+                onClick={() => open(reuseRequirement(c.request, { test: c.name }))}
+              >
+                <Icon name="copy" size={14} /> Reuse requirement
               </button>
-              <button class="btn primary" onClick={() => open({ saved: c.name })}>
-                <Icon name="play" size={14} />
-                Preview
-              </button>
+              <div class="row wrap">
+                <button class="btn" onClick={() => open({ input: c.request })}>
+                  Edit copy
+                </button>
+                <button class="btn primary" onClick={() => open({ saved: c.name })}>
+                  <Icon name="play" size={14} />
+                  Preview
+                </button>
+              </div>
             </div>
           </article>
         ))}

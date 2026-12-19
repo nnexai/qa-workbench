@@ -4,7 +4,7 @@ import { address, isAddress, smokeDescription, smokeGoal, splitRequest } from ".
 import { belongs } from "./collections.tsx"
 import { PlanInfo } from "./run-view.tsx"
 import { blankField, collectFields, readFields, TestFields, type TestField } from "./test-fields.tsx"
-import { api, Icon, message, Modal, Notice, type OpenTest, type Refresh } from "./ui.tsx"
+import { api, Icon, message, Modal, Notice, targetLabel, type OpenTest, type Refresh } from "./ui.tsx"
 
 export type Preview = { token: string; plan: Plan }
 const toName = (s: string) =>
@@ -29,13 +29,19 @@ export function Composer({
   preparing: (id: string) => void
   refresh: Refresh
 }) {
-  const source = opts.previous ? { run: opts.previous } : opts.saved ? { test: opts.saved } : undefined
+  const source =
+    opts.reuse?.source ??
+    (opts.previous ? { run: opts.previous } : opts.saved ? { test: opts.saved } : undefined)
   const inherited = source ? data.collections.filter((g) => belongs(g, source)).map((g) => g.id) : []
-  const [chosen, setChosen] = useState<string[] | undefined>(opts.collections)
+  const [chosen, setChosen] = useState<string[] | undefined>(
+    opts.collections ?? (opts.reuse ? inherited : undefined),
+  )
   const collectionIds = chosen ?? inherited
   const prior = data.cases.find((c) => c.name === opts.saved)?.request
   const req = typeof opts.input === "object" ? (opts.input as Request) : prior
-  const initial = req ?? splitRequest(typeof opts.input === "string" ? opts.input : "")
+  const initial = opts.reuse
+    ? { target: "", goal: opts.reuse.goal }
+    : (req ?? splitRequest(typeof opts.input === "string" ? opts.input : ""))
   const [site, setSite] = useState(initial.target)
   const [text, setText] = useState(initial.goal)
   const [screenshots, setScreenshots] = useState(req?.screenshots ?? true)
@@ -151,12 +157,14 @@ export function Composer({
           JSON.stringify(
             current
               ? input()
-              : {
-                  target: "sample",
-                  goal: "Check draft validation",
-                  checks: ["validation"],
-                  widths: [320, 1024],
-                },
+              : text.trim()
+                ? { target: "", goal: text.trim() }
+                : {
+                    target: "sample",
+                    goal: "Check draft validation",
+                    checks: ["validation"],
+                    widths: [320, 1024],
+                  },
             null,
             2,
           ),
@@ -332,7 +340,7 @@ export function Composer({
     setSubmission(false)
   }
   return (
-    <Modal title={p ? "Review test plan" : "New test"} onClose={close}>
+    <Modal title={p ? "Review test plan" : opts.reuse ? "Reuse requirement" : "New test"} onClose={close}>
       <div class="modal-body" ref={head}>
         {p ? (
           <>
@@ -387,6 +395,12 @@ export function Composer({
           </>
         ) : (
           <div class="composer-inputs" inert={busy}>
+            {opts.reuse && (
+              <p class="reuse-note">
+                Copied the description from <strong>{targetLabel(opts.reuse.target)}</strong>. Choose a
+                destination for a fresh plan using its own settings and test data.
+              </p>
+            )}
             <div class="row spread wrap">
               <div class="segmented">
                 <button class={!advanced ? "selected" : ""} onClick={() => mode(false)}>
@@ -396,27 +410,29 @@ export function Composer({
                   JSON
                 </button>
               </div>
-              <button
-                class="link"
-                onClick={() => {
-                  setAdvanced(false)
-                  setFresh(undefined)
-                  setDataFile(undefined)
-                  setAccount("")
-                  setFixture("")
-                  command(
-                    configured
-                      ? "test workshop\nThe booking summary for two people must show Fabric, 11:00 and €24 total. Check that leaving the second name blank blocks review. Use the time picker and stop before payment."
-                      : data.exampleRequest,
-                  )
-                  setPi(configured)
-                  setIds([])
-                  setWidths("")
-                  textBox.current?.focus()
-                }}
-              >
-                {configured ? "Try a requirement" : "Use offline example"}
-              </button>
+              {!opts.reuse && (
+                <button
+                  class="link"
+                  onClick={() => {
+                    setAdvanced(false)
+                    setFresh(undefined)
+                    setDataFile(undefined)
+                    setAccount("")
+                    setFixture("")
+                    command(
+                      configured
+                        ? "test workshop\nThe booking summary for two people must show Fabric, 11:00 and €24 total. Check that leaving the second name blank blocks review. Use the time picker and stop before payment."
+                        : data.exampleRequest,
+                    )
+                    setPi(configured)
+                    setIds([])
+                    setWidths("")
+                    textBox.current?.focus()
+                  }}
+                >
+                  {configured ? "Try a requirement" : "Use offline example"}
+                </button>
+              )}
             </div>
             {advanced ? (
               <label>

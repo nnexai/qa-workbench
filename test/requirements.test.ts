@@ -1,0 +1,137 @@
+import "./support.ts"
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { launch } from "../src/browser.ts"
+import { byRequirement } from "../src/requirements.ts"
+import { init, getRun, root } from "../src/local.ts"
+import type { Listing } from "../src/model.ts"
+import { editCollection, memberships, storeTest } from "../src/collections.ts"
+import { plan } from "../src/plan.ts"
+import { start, history } from "../src/run.ts"
+import { serve } from "../src/server.ts"
+
+init()
+function cli(...args: string[]) {
+  const r = spawnSync(process.execPath, ["src/cli.ts", ...args, "--json"], {
+    cwd: root,
+    timeout: 20000,
+    encoding: "utf8",
+  })
+  assert.equal(r.status, 0, r.stdout.slice(0, 320) + r.stderr.slice(0, 160))
+  return JSON.parse(r.stdout)
+}
+test("group full requirements and link only the latest finished evidence at each site", () => {
+  const listing = (id: string, target: string, goal = "Same story\n- One"): Listing => ({
+    id,
+    started: id,
+    ended: id,
+    target,
+    goal,
+    verdict: "pass",
+    widths: [320],
+    effect: "inspect",
+    coverage: { required: 1, reached: 1, missing: [] },
+    counts: { pass: 1, review: 0, fail: 0, inconclusive: 0 },
+  })
+  const results: Listing[] = [
+    listing("1", "a"),
+    { ...listing("2", "a"), verdict: "fail" },
+    listing("4", "b", "Same story\r\n- One"),
+    listing("3", "a", "Same story\n- Two"),
+    { ...listing("6", "a"), verdict: "running", ended: undefined },
+    { ...listing("5", "b"), verdict: "cancelled" },
+  ]
+  const grouped = byRequirement(results)
+  assert.deepEqual(
+    grouped.map((g) => g.latest.map((s) => [s.id, s.runs, s.verdict])),
+    [
+      [
+        ["4", 1, "pass"],
+        ["2", 2, "fail"],
+      ],
+      [["3", 1, "pass"]],
+    ],
+  )
+  assert.equal(results[0]!.id, "1")
+})
+
+test("reuse the description and its collection from a run or saved test, with fresh destination settings", async (t) => {
+  const goal = 'heading "New entry" and button "Save"'
+  const group = editCollection({ op: "create", title: "Publish a draft" })!
+  assert("id" in group)
+  const source = await plan({ target: "sample", goal, checks: ["render"], widths: [390], screenshots: false })
+  const first = await start(source, { collections: [group.id] }).done
+  const destination = cli("run", "control", "--from-run", first.id, "--no-agent", "--widths", "320")
+  assert.equal(destination.plan.goal, goal)
+  assert.equal(destination.plan.request.assertions.length, 2)
+  assert.deepEqual(destination.plan.widths, [320])
+  assert.equal(destination.previous, undefined)
+  assert.deepEqual(memberships({ run: destination.id }), [group.id])
+  const info = cli("collection", "show", group.id)
+  assert.equal(info.requirements.length, 1)
+  assert.deepEqual(
+    info.requirements[0].latest.map((r: Listing) => r.id),
+    [destination.id, first.id],
+  )
+  storeTest(
+    [
+      "old-plan",
+      {
+        target: "sample",
+        goal,
+        fixture: "prior",
+        account: "signed-in",
+        widths: [431],
+        readPaths: ["/query/"],
+        usePi: true,
+        agentPlan: {
+          strategy: "Old route",
+          steps: ["Old step"],
+          checkpoints: [{ id: "old", title: "Old heading", expected: "Displayed" }],
+        },
+      },
+      "old",
+      { "prepared.txt": "old copy" },
+      true,
+    ],
+    [group.id],
+  )
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const b = await launch()
+  t.after(() => b.close())
+  const page = await b.newPage({ viewport: { width: 320, height: 780 } })
+  page.setDefaultTimeout(7500)
+  const modal = page.getByRole("dialog")
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  const inspect = async () => {
+    assert.equal(await modal.getByLabel("URL or environment").inputValue(), "")
+    assert.equal(await modal.getByLabel("What should we test?").inputValue(), goal)
+    assert.match(await modal.innerText(), /Publish a draft/)
+    await modal.getByLabel("URL or environment").fill("control")
+    await button("JSON").click()
+    const req = JSON.parse(await modal.getByLabel("Structured request").inputValue())
+    assert.deepEqual(req, { target: "control", goal, screenshots: true, usePi: false })
+    await page.keyboard.press("Escape")
+    await modal.waitFor({ state: "hidden" })
+  }
+  await page.goto(ui.url + "/#saved")
+  await button("Reuse requirement").click()
+  await inspect()
+  await page.goto(ui.url + "/#collections/" + group.id)
+  await page.locator(".brief-results").waitFor()
+  assert.equal(await page.locator(".brief-results .run-entry").count(), 2)
+  await button("All runs").click()
+  assert.equal(await page.locator(".brief-results").count(), 0)
+  await button("By requirement").click()
+  await button("Reuse requirement").click()
+  await inspect()
+  await page.goto(ui.url + "/#runs/" + first.id)
+  await page.getByLabel("Run options").click()
+  await page.getByRole("dialog", { name: "Run actions" }).waitFor()
+  await button("Reuse requirement").click()
+  await inspect()
+  assert.equal(history().length, 2)
+  assert.deepEqual(getRun(first.id).plan.widths, [390])
+})

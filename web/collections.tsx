@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks"
 import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
+import { byRequirement } from "../src/requirements.ts"
 import { requirementTitle } from "../src/overview.ts"
 import { Trends } from "./trends.tsx"
 import { BatchProgress, StartBatch } from "./batch.tsx"
@@ -14,6 +15,7 @@ import {
   Modal,
   Notice,
   targetLabel,
+  reuseRequirement,
   type Open,
   type Refresh,
 } from "./ui.tsx"
@@ -348,17 +350,134 @@ function Members({ data, group, refresh, close }: Shared & Closing & { group: Co
     </Modal>
   )
 }
+function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id: string }) {
+  const [attention, setAttention] = useState(false)
+  const [limit, more] = useState(20)
+  const [grouped, setGrouped] = useState<boolean>()
+  const requirements = byRequirement(runs)
+  const overlap = requirements.some((g) => g.latest.length > 1 || g.latest[0]!.runs > 1)
+  const byGoal = requirements.length > 0 && (grouped ?? (overlap && runs.every((r) => !!r.ended)))
+  const include = (r: Pick<Catalog["runs"][number], "verdict">) =>
+    !attention || ["fail", "review", "inconclusive"].includes(r.verdict)
+  const recent = runs.filter(include)
+  const briefs = requirements
+    .map((g) => ({ ...g, latest: g.latest.filter(include) }))
+    .filter((g) => g.latest.length)
+  const size = byGoal ? briefs.length : recent.length
+  const modes = {
+    agent: "Agent test",
+    retest: "Agent recheck",
+    recording: "Recorded test",
+    checks: "Local checks",
+  }
+  return (
+    <section class="group-panel group-history">
+      <div class="row wrap spread">
+        <h2>
+          Run history <span class="count">{runs.length}</span>
+        </h2>
+        {requirements.length > 0 && (
+          <div class="segmented">
+            <button class={byGoal ? "selected" : ""} aria-pressed={byGoal} onClick={() => setGrouped(true)}>
+              By requirement
+            </button>
+            <button
+              class={!byGoal ? "selected" : ""}
+              aria-pressed={!byGoal}
+              onClick={() => setGrouped(false)}
+            >
+              All runs
+            </button>
+          </div>
+        )}
+        {!!runs.length && (
+          <label class="checkbox">
+            <input type="checkbox" checked={attention} onChange={() => setAttention(!attention)} />
+            Needs attention
+          </label>
+        )}
+      </div>
+      {byGoal && (
+        <p>
+          Latest completed result for each requirement and environment. Open a result to see its test data,
+          scope and evidence.
+        </p>
+      )}
+      {byGoal
+        ? briefs.slice(0, limit).map(({ goal, latest }) => (
+            <section key={goal} class="brief-results">
+              <div class="row spread wrap">
+                {goal === requirementTitle(goal) ? (
+                  <h3>{goal}</h3>
+                ) : (
+                  <details>
+                    <summary>{requirementTitle(goal)}</summary>
+                    <p>{goal}</p>
+                  </details>
+                )}
+                <button
+                  class="link"
+                  onClick={() =>
+                    open({
+                      ...reuseRequirement({ ...latest[0]!, goal }, { run: latest[0]!.id }),
+                      collections: [id],
+                    })
+                  }
+                >
+                  <Icon name="copy" size={14} /> Reuse requirement
+                </button>
+              </div>
+              {latest.map((r) => (
+                <a key={r.id} class="group-entry run-entry" href={"#runs/" + r.id}>
+                  <Badge value={r.verdict} />
+                  <div>
+                    <strong>{targetLabel(r.target)}</strong>
+                    <p>
+                      {r.widths.join(" / ")} px{r.mode && " · " + modes[r.mode]}
+                      {r.runs > 1 && " · Latest of " + r.runs}
+                    </p>
+                  </div>
+                  <time>{displayDate(r.started)}</time>
+                  <Icon name="right" size={16} />
+                </a>
+              ))}
+            </section>
+          ))
+        : recent.slice(0, limit).map((r) => (
+            <a key={r.id} class="group-entry run-entry" href={"#runs/" + r.id}>
+              <Badge value={r.verdict} />
+              <div>
+                <strong>{requirementTitle(r.goal)}</strong>
+                <p>
+                  {targetLabel(r.target)} · {r.widths.join(" / ")} px
+                </p>
+              </div>
+              <time>{displayDate(r.started)}</time>
+              <Icon name="right" size={16} />
+            </a>
+          ))}
+      {!size && (
+        <p>
+          {runs.length
+            ? "No runs need attention in this view."
+            : "Start a test here or select past runs in Manage collection."}
+        </p>
+      )}
+      {size > limit && (
+        <button class="link" onClick={() => more(limit + 20)}>
+          Show more {byGoal ? "requirements" : "runs"}
+        </button>
+      )}
+    </section>
+  )
+}
+
 function Detail({ data, group, open, refresh }: Context & { group: Collection }) {
   const [editing, edit] = useState<"info" | "members" | "batch">()
   const close = () => edit(undefined)
   const tests = data.cases.filter((c) => group.tests.includes(c.name))
   const runs = data.runs.filter((r) => group.runs.includes(r.id))
-  const [attention, setAttention] = useState(false)
-  const [limit, more] = useState(20)
-  const filtered = attention
-    ? runs.filter((r) => ["fail", "review", "inconclusive"].includes(r.verdict))
-    : runs
-  const recent = filtered.slice(0, limit)
+
   return (
     <section class="page collection-page">
       <a class="link" href="#collections">
@@ -431,44 +550,7 @@ function Detail({ data, group, open, refresh }: Context & { group: Collection })
         )}
       </section>
       <Trends key={group.id} id={group.id} runs={runs} />
-      <section class="group-panel">
-        <div class="row wrap spread">
-          <h2>
-            Run history <span class="count">{runs.length}</span>
-          </h2>
-          {!!runs.length && (
-            <label class="checkbox">
-              <input type="checkbox" checked={attention} onChange={() => setAttention(!attention)} />
-              Needs attention
-            </label>
-          )}
-        </div>
-        {recent.map((r) => (
-          <a key={r.id} class="group-entry run-entry" href={"#runs/" + r.id}>
-            <Badge value={r.verdict} />
-            <div>
-              <strong>{requirementTitle(r.goal)}</strong>
-              <p>
-                {targetLabel(r.target)} · {r.widths.join(" / ")} px
-              </p>
-            </div>
-            <time>{displayDate(r.started)}</time>
-            <Icon name="right" size={16} />
-          </a>
-        ))}
-        {!recent.length && (
-          <p>
-            {runs.length
-              ? "No runs need attention."
-              : "Start a test here or select past runs in Manage collection."}
-          </p>
-        )}
-        {filtered.length > limit && (
-          <button class="link" onClick={() => more(limit + 20)}>
-            Show more runs
-          </button>
-        )}
-      </section>
+      <RunHistory runs={runs} open={open} id={group.id} />
       {editing === "batch" && <StartBatch group={group} data={data} refresh={refresh} close={close} />}
       {editing === "info" && <Info group={group} close={close} refresh={refresh} />}
       {editing === "members" && <Members group={group} data={data} close={close} refresh={refresh} />}

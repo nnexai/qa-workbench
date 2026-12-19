@@ -2597,3 +2597,40 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
 }
 
 .trend-body .link { min-height: 32px; }
+
+.reuse-note {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--soft, #f3f4fc);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.card-bottom { align-items: center; }
+.card-bottom .reuse-link { margin-right: auto; font-size: 13px; }
+
+.brief-results { margin: 20px 0; border-top: 1px solid var(--line); }
+.brief-results > .row { padding: 14px 0; }
+.brief-results :is(h3,details) { flex: 1 1 250px; margin: 0; font-size: 15px; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
+.brief-results summary { font-weight: 650; cursor: pointer; }
+.brief-results details p { margin: 9px 0 0; white-space: pre-line; font-size: 14px; }
+.brief-results .run-entry { padding: 10px 12px; font-size: 13px; }
+.brief-results .run-entry:nth-of-type(odd) { background: #f7f8fc; }
+.brief-results .link { font-size: 13px; }
+.group-history .segmented { flex-wrap: wrap; }
+@media (max-width: 420px) {
+  .group-history .segmented button { padding: 6px 9px; font-size: 12px; }
+  .brief-results .run-entry { gap: 7px; }
+}
+
+dialog:has(> .pop) { width: min(390px, 94vw); }
+dialog > .pop {
+  position: static;
+  width: 100%;
+  box-shadow: none;
+  border: 0;
+  padding: 6px 10px 12px;
+}
+dialog > .pop > * { min-height: 44px; padding: 10px 14px; font-size: 14px; }
+dialog > .pop > .danger { border-top: 1px solid var(--line); }
