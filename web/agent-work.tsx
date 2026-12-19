@@ -4,7 +4,14 @@ import { interruption } from "../src/interruption.ts"
 import type { localUsage } from "../src/meter.ts"
 import type { Role, Run } from "../src/model.ts"
 import { api, Icon, message, Modal, Notice, type Refresh } from "./ui.tsx"
-import { completeReadings, probes, wordingChoices } from "../src/scopes.ts"
+import {
+  canSaveAgentPlan,
+  completeReadings,
+  hasFailureOnlyCheck,
+  probes,
+  widthsLabel,
+  wordingChoices,
+} from "../src/scopes.ts"
 
 const number = (n: number) => n.toLocaleString("en-US")
 export function count(n: number, label: string, plural = label + "s") {
@@ -266,8 +273,11 @@ export function AgentWork({ run }: { run: Run }) {
 }
 
 export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
-  const widths = Object.keys(run.recordings ?? {}).map(Number)
-  const [width, setWidth] = useState(widths[0])
+  const recorded = Object.keys(run.recordings ?? {}).map(Number)
+  const widths = recorded.filter((w) => !hasFailureOnlyCheck(run.recordings![w]!))
+  const canAdapt = canSaveAgentPlan(run)
+  const [width, setWidth] = useState<number | undefined>(widths[0])
+  const adaptive = !width && canAdapt
   const [accepted, setAccepted] = useState<string[]>([])
   const wording = wordingChoices(run, width)
   const reads = probes(run.plan)
@@ -278,7 +288,7 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
   const [saved, setSaved] = useState("")
   const [busy, setBusy] = useState(false)
   if (
-    (!widths.length && !sourceOnly) ||
+    (!widths.length && !sourceOnly && !canAdapt) ||
     !run.ended ||
     run.verdict === "cancelled" ||
     interruption(run) ||
@@ -313,7 +323,11 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
               setBusy(true)
               setError("")
               try {
-                await api("promote", { name, width, id: run.id, accepted })
+                await api("promote", {
+                  name,
+                  id: run.id,
+                  ...(adaptive ? { agent: true } : { width, accepted }),
+                })
                 setSaved(name)
                 await refresh()
                 setOpen(false)
@@ -324,12 +338,41 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
               }
             }}
           >
+            {!sourceOnly && !!widths.length && (
+              <label>
+                How to repeat
+                <select
+                  value={width ?? "agent"}
+                  onChange={(e) => {
+                    setAccepted([])
+                    setWidth(e.currentTarget.value === "agent" ? undefined : Number(e.currentTarget.value))
+                  }}
+                >
+                  {widths.map((w) => (
+                    <option key={w} value={w}>
+                      Recording · {w} px · {run.recordings![w]!.actions.length} actions ·{" "}
+                      {run.recordings![w]!.checkpoints.length} checks
+                    </option>
+                  ))}
+                  {canAdapt && <option value="agent">Agent plan · {widthsLabel(run.plan.widths)}</option>}
+                </select>
+              </label>
+            )}
+            {adaptive && !widths.length && <strong>Agent plan · {widthsLabel(run.plan.widths)}</strong>}
+            {recorded.length > widths.length && (
+              <p>
+                Some steps captured an error without reaching a success screen. An agent can check whether the
+                intended outcome now works.
+              </p>
+            )}
             <p>
-              {sourceOnly
-                ? "Repeat the same comparisons against fresh data, without a model or browser."
-                : reads.length
-                  ? "Repeat the measured browser actions and independent checks without a model."
-                  : "Repeat the measured browser actions and assertions without a model. Scripts, commentary and the agent's exploratory decisions are left out."}
+              {adaptive
+                ? "Keep the original plan and prepared files. Each run uses the configured models to choose fresh steps and collect new evidence. Saving uses no model calls."
+                : sourceOnly
+                  ? "Repeat the same comparisons against fresh data, without a model or browser."
+                  : reads.length
+                    ? "Repeat the measured browser actions and independent checks without a model."
+                    : "Repeat the measured browser actions and assertions without a model. Scripts, commentary and the agent's exploratory decisions are left out."}
               {run.rows.some((r) => r.quality) &&
                 " To make a quality finding a required check, use Add to requirement on the finding first."}
             </p>
@@ -342,25 +385,6 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
                 placeholder="title-validation"
               />
             </label>
-            {!sourceOnly && (
-              <label>
-                Recording
-                <select
-                  value={width}
-                  onChange={(e) => {
-                    setAccepted([])
-                    setWidth(Number(e.currentTarget.value))
-                  }}
-                >
-                  {widths.map((w) => (
-                    <option key={w} value={w}>
-                      {w} px · {run.recordings![w]!.actions.length} actions ·{" "}
-                      {run.recordings![w]!.checkpoints.length} checks
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             {wording.length > 0 && (
               <div class="wording-options">
                 <strong>Accept wording for this test</strong>

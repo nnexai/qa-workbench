@@ -283,6 +283,23 @@ test(
     const regression = await plan(loadCase("validation").request)
     assert.deepEqual(regression.models, {})
     assert.equal(regression.screenshots, p.screenshots)
+    const savedAgent = await promote(r.id, "validation-agent", { agent: true })
+    assert.deepEqual(savedAgent.request.agentPlan, r.plan.agent)
+    assert.equal(savedAgent.request.recording, undefined)
+    assert.deepEqual(savedAgent.request.widths, [320])
+    assert.deepEqual(savedAgent.prepared, { "cases.json": '["empty","corrected"]' })
+    const restored = await plan(savedAgent.request, undefined, undefined, { prepared: savedAgent.prepared })
+    assert.deepEqual(preparedFiles(restored), savedAgent.prepared)
+    assert.equal(restored.retestFrom, undefined)
+    assert.equal(restored.revision, r.plan.revision)
+    assert.deepEqual(restored.agent, p.agent)
+    assert.equal(calls.length, 11)
+    await assert.rejects(promote(r.id, "choose-mode", { width: 320, agent: true }), /original widths/)
+    await assert.rejects(
+      promote(r.id, "choose-mode", { accepted: ["blank"], agent: true }),
+      /original widths/,
+    )
+    await assert.rejects(promote(r.id, "validation-agent", { agent: true }), /already in use/)
     const withoutImages = randomUUID()
     const file = join(runPath(withoutImages), "run.json")
     const privatePlan = { ...p, screenshots: false }
@@ -292,6 +309,28 @@ test(
       plan: { ...privatePlan, coverageGaps: ["Unverified requirement"] },
     })
     await assert.rejects(promote(withoutImages, "partial-test"), /coverage gaps/)
+    await assert.rejects(promote(withoutImages, "partial-plan", { agent: true }), /coverage gaps/)
+    write(file, { ...r, id: withoutImages, plan: { ...privatePlan, inputKeys: ["temporary"] } })
+    await assert.rejects(promote(withoutImages, "temporary", { agent: true }), /temporary data/)
+    write(file, { ...r, id: withoutImages, plan: { ...privatePlan, effect: "commit" } })
+    await assert.rejects(promote(withoutImages, "submit-plan", { agent: true }), /submission/)
+    write(file, { ...r, id: withoutImages, plan: { ...privatePlan, revision: "old" } })
+    await assert.rejects(promote(withoutImages, "old-plan", { agent: true }), /environment or recipe changed/)
+    write(file, { ...r, id: withoutImages, coverage: { ...r.coverage, missing: ["blank"] } })
+    await assert.rejects(promote(withoutImages, "missing-plan", { agent: true }), /fully measured/)
+    write(file, { ...r, id: withoutImages, recordings: undefined })
+    assert.deepEqual(
+      (await promote(withoutImages, "plan-only", { agent: true })).request.agentPlan,
+      r.plan.agent,
+    )
+    const blocked = structuredClone(r)
+    const failed = blocked.recordings![320]!.actions.find((a) => a.op === "checkpoint")!
+    failed.state = "blocking-message"
+    failed.text = "Try again later."
+    write(file, { ...blocked, id: withoutImages })
+    assert(!reusableSteps(blocked, blocked.plan))
+    await assert.rejects(promote(withoutImages, "fixed-blocker"), /without a success check/)
+    assert((await promote(withoutImages, "check-again", { agent: true })).request.agentPlan)
     write(file, { ...r, id: withoutImages, plan: privatePlan })
     await promote(withoutImages, "no-images")
     assert.equal((await plan(loadCase("no-images").request)).screenshots, false)
@@ -337,10 +376,22 @@ test(
     await page.locator(".file-preview").filter({ hasText: "corrected" }).waitFor()
     await page.keyboard.press("Escape")
     await button("Save as regression").click()
+    await page.getByLabel("How to repeat").selectOption("agent")
+    await page.getByText(/Saving uses no model calls/).waitFor()
+    await page.getByLabel("How to repeat").selectOption("320")
     await page.getByLabel("Test name").fill("web-regression")
     await button("Save regression").click()
     await page.getByText("Saved as web-regression").waitFor()
     assert.equal(loadCase("web-regression").request.usePi, false)
+    await page.reload()
+    await button("Save as regression").click()
+    await page.getByLabel("How to repeat").selectOption("agent")
+    await page.getByLabel("Test name").fill("web-agent")
+    await button("Save regression").click()
+    await page.getByText("Saved as web-agent").waitFor()
+    assert.deepEqual(loadCase("web-agent").prepared, savedAgent.prepared)
+    assert.deepEqual(loadCase("web-agent").request.agentPlan, p.agent)
+    assert.equal(calls.length, 11)
     await page.locator("header").getByRole("button", { name: "New test" }).click()
     await button("Try a requirement").click()
     assert(await page.getByLabel("Run autonomously with AI").isChecked())
@@ -660,8 +711,11 @@ test(
     await heading.getByText("Observed · The accessible name was “Save”.", { exact: true }).waitFor()
     await heading.getByText("AI review · Conflicts with the request", { exact: true }).waitFor()
     assert(report(readName).includes("Expected · Spanish name"))
-    await assert.rejects(promote(readName.id, "no-width", undefined, ["button-name"]), /screen width/)
-    await assert.rejects(promote(readName.id, "no-match", 390, ["wrong"]), /public wording/)
+    await assert.rejects(promote(readName.id, "no-width", { accepted: ["button-name"] }), /screen width/)
+    await assert.rejects(
+      promote(readName.id, "no-match", { width: 390, accepted: ["wrong"] }),
+      /public wording/,
+    )
     await page.getByRole("button", { name: "Save as regression" }).first().click()
     const approval = page.getByRole("dialog", { name: "Save as regression" })
     const option = approval.getByRole("checkbox", { name: /Accept “Save”/ })
@@ -672,7 +726,7 @@ test(
     await page.getByRole("button", { name: "Save as regression" }).first().click()
     assert.equal(await option.isChecked(), false)
     await approval.getByRole("button", { name: "Cancel" }).click()
-    const plainCopy = await promote(readName.id, "public-wording", 390)
+    const plainCopy = await promote(readName.id, "public-wording", { width: 390 })
     assert.equal(plainCopy.request.recording?.acceptedWording, undefined)
     assert.equal(getRun(readName.id).verdict, "review")
 

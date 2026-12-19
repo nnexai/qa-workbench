@@ -247,6 +247,10 @@ node src/cli.ts compare RUN_ID SECOND_RUN_ID
 
 Promotion saves a browser recording for one width. The runner saves a unique accessible role and name for a clicked reference when possible. It keeps fixture keys and records control fingerprints. It avoids embedding per-session UUIDs in generated selectors. An unexpected target can stop playback before an action. A test failure can make a useful regression. Incomplete runs, one-run input, subjective observations, property exploration and unsafe-to-save actions may prevent recording. Only promote a flow you can repeat safely.
 
+Use **Save as regression → Agent plan** or `node src/cli.ts promote RUN_ID NAME --agent` to keep the original plan, all widths and the planner’s prepared files. Saving makes no model calls. Each future run uses the configured models for fresh execution. Collection runs skip these tests unless you enable models with `--agent`. This option requires a fully measured browser run without temporary inputs or a submission.
+
+For example, an error may keep the browser from reaching a results list. If the recording only knows the error, it cannot verify a fix when the message disappears. The agent can look for results again. A check with a known success control and an optional `failureText` can still use a fixed recording.
+
 A repeat of the same requirement can use a previous result to identify earlier tool errors, blocked requests or missing evidence. Matching requires the same environment revision, goal, identity, fixture and widths. The worker must measure the current page again. The UI can show the previous outcome and changed checkpoints.
 
 ## Observe runs and model use

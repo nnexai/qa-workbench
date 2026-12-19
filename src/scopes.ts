@@ -1,4 +1,4 @@
-import type { Aim, Check, Plan, Probe, Row, Run } from "./model.ts"
+import type { Aim, Check, Plan, Probe, Recording, Row, Run } from "./model.ts"
 import type { Reading, SourceProof } from "./evidence-spec.ts"
 
 // One absence of a width means a single measurement for the run, never
@@ -30,6 +30,20 @@ export function widthsLabel(widths: number[]) {
 }
 export function browserAims(plan: Plan): Aim[] {
   return plan.agent?.checkpoints.filter((c) => !c.read) ?? plan.request.recording?.checkpoints ?? []
+}
+// An explicit error proves a failure on this screen. Its disappearance does
+// not tell a fixed recording which control would prove the requested outcome.
+export function hasFailureOnlyCheck(recording: Recording) {
+  return recording.actions.some((a) => a.op === "checkpoint" && a.state === "blocking-message")
+}
+export function canSaveAgentPlan(run: Run) {
+  return (
+    !!run.plan.agent &&
+    run.plan.effect === "interact" &&
+    run.plan.widths.length > 0 &&
+    !run.plan.inputKeys?.length &&
+    !run.coverage.missing.length
+  )
 }
 // Only offer complete public quotes from the selected recording. The reviewer
 // may give an opinion, but the caller has to choose every accepted example.

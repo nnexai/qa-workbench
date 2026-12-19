@@ -526,15 +526,16 @@ export async function serve(port: number, signIn = new SignIn()) {
     }
     if (path === "/api/permissions") return json(res, permissions(raw))
     if (path === "/api/promote") {
-      const { id, name, width, accepted } = z
+      const { id, name, ...options } = z
         .strictObject({
           id: z.uuid(),
           name: key,
           width: z.number().int().positive().optional(),
           accepted: z.array(key).optional(),
+          agent: z.boolean().optional(),
         })
         .parse(raw)
-      const saved = await promote(id, name, width, accepted)
+      const saved = await promote(id, name, options)
       return json(res, { name: saved.name })
     }
     if (path === "/api/environments") return json(res, newEnvironment(raw))

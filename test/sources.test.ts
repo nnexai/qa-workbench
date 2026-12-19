@@ -514,7 +514,8 @@ test("completed source-only agent cases become fast deterministic regressions, i
   })
   const observed = await start(p).done
   assert.equal(observed.verdict, "fail")
-  await assert.rejects(promote(observed.id, "wrong-width", 390), /no browser width/)
+  await assert.rejects(promote(observed.id, "wrong-width", { width: 390 }), /no browser width/)
+  await assert.rejects(promote(observed.id, "wrong-mode", { agent: true }), /browser run/)
   const saved = await promote(observed.id, "fixed-count")
   assert.equal(saved.request.probes?.length, 1)
   assert(!saved.request.usePi && !saved.request.agentPlan && !saved.request.recording)

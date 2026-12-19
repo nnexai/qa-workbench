@@ -202,6 +202,7 @@ The comparison also follows automatic layout, focus, overlap and naming warnings
 | **Run again** or `replay RUN_ID` | The original plan and model settings. Eligible guest tests try recorded steps first, measure the page again and send the new evidence for review. Use `--fresh` to start with the executor. |
 | **Save as test** or `run … --save NAME` | A named plan with checks, fixture aliases and viewport widths. An agent plan uses the configured models for execution. |
 | **Save as regression** or `promote RUN_ID NAME` | Repeat the measured checks without a model. For a browser run, pick a recorded width with `--widths 390`. Independent checks carry over, including on runs without a browser. |
+| **Save as regression → Agent plan** or `promote RUN_ID NAME --agent` | Save the plan for all original widths with its prepared files. The executor chooses fresh steps on each run. Useful when the first run could only measure an error. |
 
 Run a saved test with `node src/cli.ts run --case NAME --json`. Review a new plan if its environment or recipe has changed. Replaying a browser action can affect the application again.
 

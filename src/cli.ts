@@ -54,6 +54,7 @@ const help = `QA Workbench
   qa replay ID [--fresh]             Remeasure a plan, reusing eligible browser steps before review
   qa promote ID NAME [--widths N]    Save the measured actions as a model-free regression
     --accept-wording CHECK_ID        Accept this observed phrase at the chosen width (repeatable)
+  qa promote ID NAME --agent         Save the agent plan and all widths for fresh execution
   qa scratch ID [FILENAME]           List or read local files shared between roles
   qa allow-origin ID ORIGIN           Approve an exact pending HTTPS host for one run
   qa cancel ID                       Stop a live run
@@ -465,15 +466,16 @@ async function cli() {
     return print(scratchFiles(id))
   }
   if (cmd === "promote") {
-    if (args.length !== 2) throw new InputError("Use promote ID NAME [--widths N].")
-    const saved = await promote(
-      getId(args[0]),
-      args[1]!,
-      v.widths ? Number(v.widths) : undefined,
-      v["accept-wording"],
-    )
+    if (args.length !== 2 || (v["no-agent"] && (v.agent || v.pi)))
+      throw new InputError("Use promote ID NAME [--widths N | --agent].")
+    const saved = await promote(getId(args[0]), args[1]!, {
+      width: v.widths !== undefined ? Number(v.widths) : undefined,
+      accepted: v["accept-wording"],
+      agent: v.agent || v.pi,
+    })
     return print({
       name: saved.name,
+      agent: !!saved.request.agentPlan,
       widths: saved.request.widths,
       actions: saved.request.recording?.actions.length,
       acceptedWording: saved.request.recording?.acceptedWording?.map((c) => c.id),

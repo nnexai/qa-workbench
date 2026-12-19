@@ -29,11 +29,11 @@ import {
 import { InputError, type CollectionItem, type Listing, type Message, type Plan, type Run } from "./model.ts"
 import { attachWordingNote } from "./review.ts"
 import { baseline, reusableSteps } from "./insights.ts"
-import { completeReadings, probes, wordingChoices } from "./scopes.ts"
+import { canSaveAgentPlan, completeReadings, hasFailureOnlyCheck, probes, wordingChoices } from "./scopes.ts"
 import { measures } from "./metrics.ts"
 import { interruption } from "./interruption.ts"
 import { runtimeVersion } from "./meter.ts"
-import { startDraft, restoreDraft } from "./scratch.ts"
+import { startDraft, restoreDraft, preparedFiles } from "./scratch.ts"
 import { resolve, revision, plan, frozen, inputsFor } from "./plan.ts"
 import { coverage, outcome, summary } from "./results.ts"
 import { report } from "./report.ts"
@@ -176,7 +176,12 @@ export function replay(id: string, fresh = false): Plan {
     warnings: p.warnings.filter((w) => !w.startsWith("Configured roles")),
   }
 }
-export async function promote(id: string, name: string, width?: number, accepted: string[] = []) {
+export async function promote(
+  id: string,
+  name: string,
+  options: { width?: number; accepted?: string[]; agent?: boolean } = {},
+) {
+  const { width, accepted = [], agent } = options
   const run = getRun(id)
   const readings = probes(run.plan)
   const sourceOnly = !run.plan.widths.length && readings.length > 0
@@ -185,7 +190,7 @@ export async function promote(id: string, name: string, width?: number, accepted
     run.verdict === "cancelled" ||
     interruption(run) ||
     !run.plan.agent ||
-    (!sourceOnly && !run.recordings)
+    (!sourceOnly && !agent && !run.recordings)
   )
     throw new InputError("Choose a completed agent run with recorded measurements.")
   if (!completeReadings(run))
@@ -193,9 +198,26 @@ export async function promote(id: string, name: string, width?: number, accepted
   if (sourceOnly && width !== undefined) throw new InputError("This test has no browser width.")
   if (run.plan.coverageGaps.length)
     throw new InputError("Resolve the coverage gaps before saving this plan as a regression.")
+  if (hasCase(name)) throw new InputError("That test name is already in use.")
+  if (agent) {
+    if (width !== undefined || accepted.length)
+      throw new InputError(
+        "An agent plan uses all original widths. Choose a recording to accept wording or select one width.",
+      )
+    if (!canSaveAgentPlan(run))
+      throw new InputError("Choose a fully measured browser run without a submission or temporary data.")
+    // Validate the same scope as a fresh replay. Only the original planner's
+    // files belong in a saved plan, never the executor's scratch or answers.
+    const next = replay(id, true)
+    return storeTest([name, frozen(next), next.revision, preparedFiles(next)], undefined, { run: id })
+  }
   const widthKey = width ?? Number(Object.keys(run.recordings ?? {})[0])
   const recording = sourceOnly ? undefined : run.recordings?.[widthKey]
   if (!sourceOnly && !recording) throw new InputError("No complete recording at this width.")
+  if (recording && hasFailureOnlyCheck(recording))
+    throw new InputError(
+      "This recording captured an error without a success check. Save the agent plan with --agent to verify a fix.",
+    )
   if (accepted.length) {
     if (!recording || !width || new Set(accepted).size !== accepted.length)
       throw new InputError("Choose one screen width and select each wording check once.")
@@ -207,7 +229,6 @@ export async function promote(id: string, name: string, width?: number, accepted
       return { id, width, quote: observed[0]!.quote }
     })
   }
-  if (hasCase(name)) throw new InputError("That test name is already in use.")
   const p = run.plan
   inputsFor(p)
   if (p.revision !== revision(resolve(p.target), p.checks, p))
