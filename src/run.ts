@@ -12,8 +12,9 @@ import {
 } from "node:fs"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
-import { saveCase, cases, dataDir, getRun, read, root, runDir, runPath, write } from "./local.ts"
-import { InputError, type Listing, type Message, type Plan, type Run } from "./model.ts"
+import { organize, storeTest } from "./collections.ts"
+import { cases, dataDir, getRun, read, root, runDir, runPath, write } from "./local.ts"
+import { InputError, type CollectionItem, type Listing, type Message, type Plan, type Run } from "./model.ts"
 import { baseline, reusableSteps } from "./insights.ts"
 import { measures } from "./metrics.ts"
 import { runtimeVersion } from "./meter.ts"
@@ -113,6 +114,7 @@ export function history(): Listing[] {
 export function removeRun(id: string) {
   if (active() === id) throw new InputError("Cancel the active run before removing its data.")
   getRun(id)
+  organize({ run: id }, [])
   rmSync(runPath(id), { recursive: true, force: true })
 }
 export function replay(id: string, fresh = false): Plan {
@@ -158,11 +160,13 @@ export async function promote(id: string, name: string, width?: number) {
     fixture: p.fixture,
     usePi: false,
   })
-  return saveCase(name, frozen(next), next.revision)
+  return storeTest([name, frozen(next), next.revision], undefined, { run: id })
 }
 export type Options = {
   allowCommit?: boolean
   previous?: string
+  saved?: string
+  collections?: string[]
   onChange?: (r: Run) => void
   onEvent?: (id: string, m: Message) => void
   timeoutMs?: number
@@ -222,6 +226,12 @@ export function start(plan: Plan, opts: Options = {}) {
   let child
   try {
     r.baseline = baseline(plan, history(), opts.previous)
+    const source: CollectionItem | undefined = opts.previous
+      ? { run: opts.previous }
+      : opts.saved
+        ? { test: opts.saved }
+        : undefined
+    organize({ run: id }, opts.collections, source)
     mkdirSync(dir, { mode: 0o700 })
     r.version = runtimeVersion()
     const draft = startDraft(id, plan)
@@ -241,6 +251,7 @@ export function start(plan: Plan, opts: Options = {}) {
     })
   } catch (e) {
     release(id)
+    if (existsSync(dir) && !existsSync(join(dir, "summary.json"))) organize({ run: id }, [])
     throw e
   }
   let finished = false,

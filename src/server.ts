@@ -6,19 +6,8 @@ import { join } from "node:path"
 import { build } from "esbuild"
 import { withSummary } from "./reporter.ts"
 import { z } from "zod"
-import {
-  authDir,
-  cases,
-  config,
-  getRun,
-  init,
-  loadCase,
-  removeCase,
-  root,
-  runPath,
-  saveCase,
-  saveConfig,
-} from "./local.ts"
+import { collections, editCollection, selection, storeTest, forgetTest } from "./collections.ts"
+import { authDir, cases, config, getRun, init, loadCase, root, runPath, saveConfig } from "./local.ts"
 import {
   InputError,
   explain,
@@ -163,7 +152,7 @@ function savedTests(runs: Catalog["runs"]): Catalog["cases"] {
   })
 }
 
-type Pending = { plan: Plan; previous?: string; expires: number }
+type Pending = { plan: Plan; previous?: string; saved?: string; expires: number }
 export async function serve(port: number) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new InputError("Invalid port.")
   init()
@@ -228,6 +217,7 @@ export async function serve(port: number) {
         const data: Catalog = {
           environments: environments(c),
           cases: savedTests(runs),
+          collections: collections(),
           runs,
           active: active(),
           models: c.models,
@@ -308,6 +298,7 @@ export async function serve(port: number) {
     )
       return json(res, { error: "Invalid local request." }, 403)
     const raw = await body(req)
+    if (path === "/api/collections") return json(res, editCollection(raw))
     if (path === "/api/plan") {
       const input = z
         .strictObject({
@@ -353,17 +344,30 @@ export async function serve(port: number) {
       for (const [token, item] of previews) if (item.expires < Date.now()) previews.delete(token)
       if (previews.size >= 120) previews.delete(previews.keys().next().value!)
       const token = randomUUID()
-      previews.set(token, { plan: p, previous: input.previous, expires: Date.now() + 900000 })
+      previews.set(token, {
+        plan: p,
+        previous: input.previous,
+        saved: input.saved,
+        expires: Date.now() + 900000,
+      })
       return json(res, { token, plan: p })
     }
     if (path === "/api/start" || path === "/api/save") {
-      const { token, allowCommit, name, overwrite, fresh } = z
+      const {
+        token,
+        allowCommit,
+        name,
+        overwrite,
+        fresh,
+        collections: ids,
+      } = z
         .strictObject({
           token: z.string().uuid(),
           allowCommit: z.boolean().optional(),
           fresh: z.boolean().optional(),
           name: key.optional(),
           overwrite: z.boolean().optional(),
+          collections: selection.optional(),
         })
         .parse(raw)
       const preview = previews.get(token)
@@ -375,19 +379,32 @@ export async function serve(port: number) {
           throw new InputError("That test name already exists. Choose another.")
         return json(
           res,
-          saveCase(
-            name,
-            frozen(preview.plan),
-            preview.plan.revision,
-            preparedFiles(preview.plan),
-            !!preview.plan.agent && preview.plan.effect === "commit",
+          storeTest(
+            [
+              name,
+              frozen(preview.plan),
+              preview.plan.revision,
+              preparedFiles(preview.plan),
+              !!preview.plan.agent && preview.plan.effect === "commit",
+            ],
+            ids,
+            preview.previous
+              ? { run: preview.previous }
+              : preview.saved
+                ? { test: preview.saved }
+                : undefined,
           ),
         )
       }
       const plannedRetest = preview.plan.retestFrom
       if (fresh) delete preview.plan.retestFrom
       try {
-        current = start(preview.plan, { allowCommit, previous: preview.previous })
+        current = start(preview.plan, {
+          allowCommit,
+          previous: preview.previous,
+          saved: preview.saved,
+          collections: ids,
+        })
       } catch (error) {
         if (plannedRetest) preview.plan.retestFrom = plannedRetest
         throw error
@@ -414,7 +431,7 @@ export async function serve(port: number) {
     }
     if (path === "/api/unsave") {
       const { name } = z.strictObject({ name: key }).parse(raw)
-      removeCase(name)
+      forgetTest(name)
       return json(res, { ok: true })
     }
     if (path === "/api/permissions") return json(res, permissions(raw))

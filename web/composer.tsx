@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Catalog, Plan, Request } from "../src/model.ts"
 import { address, isAddress, smokeDescription, smokeGoal, splitRequest } from "../src/request.ts"
+import { belongs } from "./collections.tsx"
 import { PlanInfo } from "./run-view.tsx"
 import { api, Icon, message, Modal, Notice, type OpenTest, type Refresh } from "./ui.tsx"
 
@@ -25,6 +26,10 @@ export function Composer({
   started: (id: string) => void
   refresh: Refresh
 }) {
+  const source = opts.previous ? { run: opts.previous } : opts.saved ? { test: opts.saved } : undefined
+  const inherited = source ? data.collections.filter((g) => belongs(g, source)).map((g) => g.id) : []
+  const [chosen, setChosen] = useState<string[] | undefined>(opts.collections)
+  const collectionIds = chosen ?? inherited
   const prior = data.cases.find((c) => c.name === opts.saved)?.request
   const req = typeof opts.input === "object" ? (opts.input as Request) : prior
   const initial = req ?? splitRequest(typeof opts.input === "string" ? opts.input : "")
@@ -203,7 +208,7 @@ export function Composer({
             result.plan.checks[0]?.id === "smoke" &&
             result.plan.effect === "inspect"))
       ) {
-        const task = await api("start", { token: result.token })
+        const task = await api("start", { token: result.token, collections: chosen })
         started(task.id)
         return
       }
@@ -248,6 +253,7 @@ export function Composer({
     try {
       const result = await api(kind, {
         token: preview!.token,
+        collections: chosen,
         allowCommit: kind === "start" && allow,
         fresh: preview!.plan.retestFrom && !reuse ? true : undefined,
         ...(kind === "save" ? { name: saveName } : {}),
@@ -797,6 +803,36 @@ export function Composer({
               </div>
             )}
           </div>
+        )}
+        {data.collections.length > 0 && (
+          <details class="choose-group">
+            <summary>
+              {collectionIds.length
+                ? "Collection · " +
+                  data.collections
+                    .filter((g) => collectionIds.includes(g.id))
+                    .map((g) => g.title)
+                    .join(", ")
+                : "Add to a collection"}
+            </summary>
+            {data.collections.map((g) => (
+              <label key={g.id} class="checkbox">
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={collectionIds.includes(g.id)}
+                  onChange={(e) =>
+                    setChosen(
+                      e.currentTarget.checked
+                        ? [...collectionIds, g.id]
+                        : collectionIds.filter((id) => id !== g.id),
+                    )
+                  }
+                />
+                {g.title}
+              </label>
+            ))}
+          </details>
         )}
         {planning && (
           <div role="status" class="live">

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "preact/hooks"
 import type { Catalog, Models, Role, Environment } from "../src/model.ts"
 import { RecentUsage } from "./agent-work.tsx"
 import { Composer } from "./composer.tsx"
+import { Collections, Organize, CollectionFilter, applies } from "./collections.tsx"
 import { Requirement, Runs } from "./run-view.tsx"
 import {
   api,
@@ -21,6 +22,7 @@ import {
 
 type Shared = { data: Catalog; open: Open; refresh: Refresh }
 function Saved({ data, open, refresh }: Shared) {
+  const [collection, setCollection] = useState("")
   const [del, setDel] = useState("")
   const [err, setErr] = useState("")
   const [query, setQuery] = useState("")
@@ -29,7 +31,8 @@ function Saved({ data, open, refresh }: Shared) {
   const scope = targets.includes(target) ? target : ""
   const terms = query.toLowerCase().trim().split(/\s+/)
   const list = data.cases.filter(({ name, request }) => {
-    if (scope && request.target !== scope) return false
+    if (!applies(data.collections, collection, { test: name }) || (scope && request.target !== scope))
+      return false
     const text = [name, targetLabel(request.target), request.goal, ...(request.checks ?? [])]
       .join(" ")
       .toLowerCase()
@@ -54,6 +57,7 @@ function Saved({ data, open, refresh }: Shared) {
               {list.length}
             </span>
           </label>
+          <CollectionFilter all={data.collections} value={collection} change={setCollection} />
           {targets.length > 1 && (
             <select
               aria-label="Filter by environment"
@@ -78,6 +82,7 @@ function Saved({ data, open, refresh }: Shared) {
             onClick={() => {
               setQuery("")
               setTarget("")
+              setCollection("")
             }}
           >
             Clear filters
@@ -114,6 +119,7 @@ function Saved({ data, open, refresh }: Shared) {
             ) : (
               <span class="minor">No matching run yet</span>
             )}
+            <Organize data={data} refresh={refresh} item={{ test: c.name }} />
             <div class="card-bottom">
               <button class="btn" onClick={() => open({ input: c.request })}>
                 Edit copy
@@ -717,12 +723,25 @@ function App() {
           <nav aria-label="Workspace">
             {[
               ["runs", "Runs"],
-              ["saved", "Saved tests"],
+              ["collections", "Collections"],
+              ["saved", "Saved tests", "Saved"],
               ["environments", "Environments"],
               ["models", "Models"],
-            ].map(([key, title]) => (
-              <a key={key} href={"#" + key} aria-current={section === key ? "page" : undefined}>
-                {title}
+            ].map(([key, title, short]) => (
+              <a
+                key={key}
+                href={"#" + key}
+                aria-label={title}
+                aria-current={section === key ? "page" : undefined}
+              >
+                {short ? (
+                  <>
+                    <span class="full-nav">{title}</span>
+                    <span class="short-nav">{short}</span>
+                  </>
+                ) : (
+                  title
+                )}
               </a>
             ))}
           </nav>
@@ -738,7 +757,17 @@ function App() {
               Local
             </span>
           )}
-          <button class="btn primary" onClick={() => setCompose({})} disabled={!catalog}>
+          <button
+            class="btn primary"
+            onClick={() =>
+              setCompose(
+                section === "collections" && selected && catalog?.collections.some((g) => g.id === selected)
+                  ? { collections: [selected] }
+                  : {},
+              )
+            }
+            disabled={!catalog}
+          >
             <Icon name="plus" size={17} />
             New test
           </button>
@@ -754,7 +783,9 @@ function App() {
           </Notice>
         )}
         {shared ? (
-          section === "saved" ? (
+          section === "collections" ? (
+            <Collections {...shared} selected={selected} />
+          ) : section === "saved" ? (
             <Saved {...shared} />
           ) : section === "environments" ? (
             <Environments {...shared} />

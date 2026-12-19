@@ -17,6 +17,7 @@ import {
   type Refresh,
 } from "./ui.tsx"
 
+import { Organize, CollectionFilter, applies } from "./collections.tsx"
 import { browserTimings, measures } from "../src/metrics.ts"
 import { diagnostic, journeyOverview, overview, requirementTitle, smokeRun } from "../src/overview.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
@@ -711,11 +712,13 @@ function Comparison({ r, select }: { r: Run; select: (id: string) => void }) {
 }
 function Detail({
   r,
+  data,
   refresh,
   open,
   select,
 }: {
   r: Run
+  data: Catalog
   refresh: Refresh
   open: Open
   select: (id?: string) => void
@@ -817,6 +820,7 @@ function Detail({
           </div>
         </div>
         <Requirement goal={r.plan.goal} />
+        <Organize data={data} item={{ run: r.id }} refresh={refresh} />
         <div class="row metadata wrap">
           <span>
             <Icon name="globe" size={15} />
@@ -972,11 +976,23 @@ function Detail({
     </section>
   )
 }
-function RunList({ runs, id, select }: { runs: Listing[]; id?: string; select: (id: string) => void }) {
+function RunList({
+  runs,
+  collections,
+  id,
+  select,
+}: {
+  runs: Listing[]
+  collections: Catalog["collections"]
+  id?: string
+  select: (id: string) => void
+}) {
+  const [filter, setFilter] = useState("")
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("all")
   const terms = query.trim().toLowerCase().split(/\s+/)
   const list = runs.filter((r) => {
+    if (!applies(collections, filter, { run: r.id })) return false
     if (scope === "attention" && !["fail", "review", "inconclusive"].includes(r.verdict)) return false
     if (scope === "pass" && r.verdict !== "pass") return false
     const text = [r.target, r.goal, statuses[r.verdict], r.mode && modes[r.mode], r.previous && "Recheck"]
@@ -988,7 +1004,7 @@ function RunList({ runs, id, select }: { runs: Listing[]; id?: string; select: (
     <aside>
       <div class="row spread">
         <h2>Run history</h2>
-        <span class="count">{runs.length}</span>
+        <span class="count">{list.length}</span>
       </div>
       <label class="search">
         <Icon name="find" size={16} />
@@ -999,6 +1015,7 @@ function RunList({ runs, id, select }: { runs: Listing[]; id?: string; select: (
           onInput={(e) => setQuery(e.currentTarget.value)}
         />
       </label>
+      <CollectionFilter all={collections} value={filter} change={setFilter} />
       <div class="history-filters row wrap">
         {[
           ["all", "All"],
@@ -1126,6 +1143,7 @@ export function Runs({
       </button>
       <RunList
         runs={data.runs}
+        collections={data.collections}
         id={id}
         select={(id) => {
           select(id)
@@ -1140,7 +1158,7 @@ export function Runs({
           </button>
         </div>
       ) : run && run.id === id ? (
-        <Detail key={id} r={run} open={open} refresh={refresh} select={select} />
+        <Detail key={id} r={run} data={data} open={open} refresh={refresh} select={select} />
       ) : (
         <div class="detail placeholder">Loading report…</div>
       )}

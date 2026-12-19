@@ -9,7 +9,8 @@ import { join } from "node:path"
 import { exportTo, handoff, markdown, schemaDocument } from "./handoff.ts"
 import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
-import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath, saveCase } from "./local.ts"
+import { collections, getCollection, editCollection, storeTest } from "./collections.ts"
+import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath } from "./local.ts"
 import { explain, InputError, type Plan } from "./model.ts"
 import { address, smokeGoal } from "./request.ts"
 import { environments, frozen, parse, plan } from "./plan.ts"
@@ -28,6 +29,11 @@ const help = `QA Workbench
   qa smoke URL|ENV                   Check a page at two widths without any model calls
   qa run --file examples/test.json
   qa run --case title                Execute a saved test
+  qa collection create "Search"      Start a collection and get its ID
+  qa collection list                 Show collections
+  qa collection show ID              Read a collection and its run summaries
+  qa collection add ID --case NAME   Group a saved test
+  qa collection add ID --run latest  Group a past run (use remove to ungroup)
   qa run ENV --requirement FILE --agent   Test a requirement from local text or Markdown
   qa replay ID [--fresh]             Remeasure a plan, reusing eligible browser steps before review
   qa promote ID NAME [--widths N]    Save the measured actions as a model-free regression
@@ -54,6 +60,7 @@ const help = `QA Workbench
   --json                  Print one machine-readable result
   --jsonl                 Stream a run and its final status as JSON Lines
   --include-images        Include private screenshots with export --out
+  --collection ID         Group a new run or filter list and metrics
   --checks a,b            Explicit check IDs
   --screenshots           Save local captures for a pasted URL
   --no-screenshots        Disable screenshots for this test
@@ -87,6 +94,9 @@ async function cli() {
       help: { type: "boolean", short: "h" },
       file: { type: "string" },
       case: { type: "string" },
+      collection: { type: "string" },
+      run: { type: "string" },
+      description: { type: "string" },
       save: { type: "string" },
       ready: { type: "string" },
       replace: { type: "boolean" },
@@ -120,6 +130,32 @@ async function cli() {
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2))
   if (v.help || !cmd || cmd === "help") return console.log(help)
   init()
+  if (
+    v.collection !== undefined &&
+    !["run", "replay", "smoke", "test", "list", "metrics", "plan"].includes(cmd)
+  )
+    throw new InputError("Use --collection when testing, listing runs or measuring results.")
+  if ((v.run !== undefined || v.description !== undefined) && cmd !== "collection")
+    throw new InputError("Use --run or --description with collection.")
+  const group = v.collection !== undefined ? getCollection(v.collection) : undefined
+  const filterHistory = () => history().filter((r) => !group || group.runs.includes(r.id))
+  if (cmd === "collection") {
+    const [action, id] = args
+    if (!action || action === "list") return print(collections())
+    if (action === "create" && id && args.length === 2)
+      return print(editCollection({ op: "create", title: id, description: v.description }))
+    if (action === "show" && id && args.length === 2) {
+      const selection = getCollection(id)
+      return print({ ...selection, results: history().filter((r) => selection.runs.includes(r.id)) })
+    }
+    if ((action === "add" || action === "remove") && id && args.length === 2 && !!v.case !== !!v.run) {
+      const item = v.case ? { test: v.case } : { run: getId(v.run) }
+      return print(editCollection({ op: action, id, item }))
+    }
+    throw new InputError(
+      "Use collection create NAME, list, show ID, or add/remove ID with --case NAME or --run ID.",
+    )
+  }
   if (cmd === "ui") {
     const { serve } = await import("./server.ts")
     const api = await serve(Number(v.port ?? process.env.QA_PORT ?? 4185))
@@ -160,8 +196,9 @@ async function cli() {
   }
   if (cmd === "list") {
     if (args[0] === "environments") return print(environments())
-    if (args[0] === "cases") return print(cases())
-    const all = history()
+    if (args[0] === "cases") return print(cases().filter((t) => !group || group.tests.includes(t.name)))
+    if (args[0] === "collections") return print(collections())
+    const all = filterHistory()
     if (v.json) return print(all)
     for (const run of all) console.log(`${run.id}  ${run.verdict.padEnd(12)}  ${run.target}  ${run.goal}`)
     return
@@ -202,7 +239,7 @@ async function cli() {
   if (cmd === "diagnose") return print(diagnose(getRun(getId(args[0]))))
   if (cmd === "metrics") {
     if (args.length) return print(measures(getRun(getId(args[0]))))
-    const recent = history()
+    const recent = filterHistory()
       .filter((r) => r.ended && (!v.target || v.target === r.target))
       .slice(0, limit(v.last, 30, 500))
     return print(aggregate(recent.map((r) => getRun(r.id))))
@@ -258,6 +295,8 @@ async function cli() {
       activityCount = 0
     const task = start(p, {
       previous,
+      collections: group ? [group.id] : undefined,
+      saved: cmd === "run" || cmd === "test" ? v.case : undefined,
       allowCommit: v["allow-commit"],
       onEvent: v.jsonl ? (id, m) => console.log(JSON.stringify({ id, ...m })) : undefined,
       onChange: (r) => {
@@ -389,7 +428,12 @@ async function cli() {
   })
   if (saved && p.revision !== saved.revision && cmd !== "plan")
     throw new InputError("The saved test or environment has changed. Review the plan before saving again.")
-  if (v.save) saveCase(v.save, frozen(p), p.revision, preparedFiles(p), !!p.agent && p.effect === "commit")
+  if (v.save)
+    storeTest(
+      [v.save, frozen(p), p.revision, preparedFiles(p), !!p.agent && p.effect === "commit"],
+      group ? [group.id] : undefined,
+      saved ? { test: saved.name } : undefined,
+    )
   if (cmd === "plan") return print(p)
   return execute(p)
 }

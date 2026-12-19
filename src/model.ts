@@ -400,7 +400,18 @@ export type SavedCase = {
   updated: string
   prepared?: Record<string, string>
 }
+export type CollectionItem = { run: string } | { test: string }
+export type Collection = {
+  id: string
+  title: string
+  description: string
+  runs: string[]
+  tests: string[]
+  updated: string
+  revision: string
+}
 export type Catalog = {
+  collections: Collection[]
   environments: Environment[]
   cases: (SavedCase & { latest?: Pick<Listing, "id" | "started" | "verdict"> })[]
   runs: Listing[]

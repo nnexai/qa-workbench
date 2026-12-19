@@ -1,0 +1,521 @@
+import { useState } from "preact/hooks"
+import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
+import { requirementTitle } from "../src/overview.ts"
+import { count } from "./agent-work.tsx"
+import {
+  api,
+  Badge,
+  displayDate,
+  Icon,
+  Mark,
+  message,
+  Modal,
+  Notice,
+  targetLabel,
+  type Open,
+  type Refresh,
+} from "./ui.tsx"
+
+type Shared = { data: Catalog; refresh: Refresh }
+type Context = Shared & { open: Open }
+type Closing = { close: () => void }
+
+export function belongs(g: Collection, item: CollectionItem) {
+  return "run" in item ? g.runs.includes(item.run) : g.tests.includes(item.test)
+}
+export function applies(all: Collection[], scope: string, item: CollectionItem) {
+  if (scope === "*") return !all.some((g) => belongs(g, item))
+  const group = all.find((g) => g.id === scope)
+  return !group || belongs(group, item)
+}
+export function CollectionFilter({
+  all,
+  value,
+  change,
+}: {
+  all: Collection[]
+  value: string
+  change: (value: string) => void
+}) {
+  if (!all.length) return null
+  return (
+    <select
+      class="collection-filter"
+      aria-label="Filter by collection"
+      value={value}
+      onChange={(e) => change(e.currentTarget.value)}
+    >
+      <option value="">All collections</option>
+      <option value="*">Unassigned</option>
+      {all.map((g) => (
+        <option key={g.id} value={g.id}>
+          {g.title}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+function useEdit(refresh: Refresh, close: () => void) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState("")
+  async function submit(raw: object, next?: (result: Collection) => void) {
+    setBusy(true)
+    try {
+      const result = await api("collections", raw)
+      await refresh()
+      close()
+      next?.(result)
+    } catch (error) {
+      setErr(message(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, submit, notice: err && <Notice kind="error">{err}</Notice> }
+}
+function toggle(ids: string[], id: string) {
+  return ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]
+}
+
+function Assign({ item, data, close, refresh }: Shared & Closing & { item: CollectionItem }) {
+  const [from] = useState(() => data.collections.filter((g) => belongs(g, item)).map((g) => g.id))
+  const [ids, set] = useState(from)
+  const [create, newTitle] = useState("")
+  const { busy, notice, submit } = useEdit(refresh, close)
+  return (
+    <Modal title={"Organize " + ("run" in item ? "run" : "saved test")} onClose={close}>
+      <form
+        class="modal-body"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit({ op: "assign", item, from, ids, create: create.trim() || undefined })
+        }}
+      >
+        <p>Group related work by feature, release or requirement. You can choose more than one collection.</p>
+        {!!data.collections.length && (
+          <div class="pick-list">
+            {data.collections.map((g) => (
+              <label key={g.id}>
+                <input type="checkbox" checked={ids.includes(g.id)} onChange={() => set(toggle(ids, g.id))} />
+                <span>
+                  {g.title}
+                  <small>
+                    {count(g.tests.length, "saved test")} · {count(g.runs.length, "run")}
+                  </small>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        <label>
+          New collection
+          <input
+            value={create}
+            onInput={(e) => newTitle(e.currentTarget.value)}
+            maxLength={100}
+            placeholder="e.g. Search and filters"
+          />
+        </label>
+        {notice}
+        <div class="footer">
+          <button type="button" class="btn" onClick={close}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            class="btn primary"
+            disabled={busy || (!data.collections.length && !create.trim())}
+          >
+            {create.trim() ? "Create and add" : "Save changes"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export function Organize({ data, item, refresh }: Shared & { item: CollectionItem }) {
+  const [show, set] = useState(false)
+  const inGroups = data.collections.filter((g) => belongs(g, item))
+  return (
+    <div class="memberships">
+      {inGroups.map((g) => (
+        <a key={g.id} href={"#collections/" + g.id}>
+          <Icon name="folder" size={14} />
+          {g.title}
+        </a>
+      ))}
+      <button class="link" onClick={() => set(true)}>
+        <Icon name={inGroups.length ? "edit" : "folder"} size={14} />
+        {inGroups.length ? "Organize" : "Add to collection"}
+      </button>
+      {show && <Assign item={item} data={data} refresh={refresh} close={() => set(false)} />}
+    </div>
+  )
+}
+
+function Info({ group, refresh, close }: Closing & { group?: Collection; refresh: Refresh }) {
+  const [original] = useState(group)
+  const [title, setTitle] = useState(group?.title ?? "")
+  const [description, setDescription] = useState(group?.description ?? "")
+  const [remove, setRemove] = useState(false)
+  const { busy, notice, submit } = useEdit(refresh, close)
+  const op = remove ? "delete" : original ? "edit" : "create"
+  return (
+    <Modal
+      title={remove ? "Delete collection?" : original ? "Edit collection" : "New collection"}
+      onClose={close}
+    >
+      <form
+        class="modal-body"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit(
+            { op, id: original?.id, revision: original?.revision, ...(!remove && { title, description }) },
+            (g) => {
+              location.hash = remove ? "collections" : "collections/" + g.id
+            },
+          )
+        }}
+      >
+        {remove ? (
+          <p>
+            Delete <b>{title}</b>? The saved tests, runs and evidence stay on this computer.
+          </p>
+        ) : (
+          <>
+            <label>
+              Name
+              <input
+                value={title}
+                required
+                maxLength={100}
+                placeholder="e.g. Search and filters"
+                onInput={(e) => setTitle(e.currentTarget.value)}
+              />
+            </label>
+            <label>
+              Description (optional)
+              <textarea
+                rows={3}
+                maxLength={800}
+                value={description}
+                placeholder="Which requirement or release are you checking?"
+                onInput={(e) => setDescription(e.currentTarget.value)}
+              />
+            </label>
+          </>
+        )}
+        {notice}
+        <div class="footer">
+          {original && !remove && (
+            <button type="button" class="link remove-group" onClick={() => setRemove(true)}>
+              Delete collection
+            </button>
+          )}
+          <div class="grow" />
+          <button type="button" class="btn" onClick={remove ? () => setRemove(false) : close}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            class={"btn " + (remove ? "danger" : "primary")}
+            disabled={busy || (!remove && !title.trim())}
+          >
+            {remove ? "Delete" : original ? "Save changes" : "Create collection"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function Members({ data, group, refresh, close }: Shared & Closing & { group: Collection }) {
+  const [original] = useState(group)
+  const [runs, setRuns] = useState(group.runs)
+  const [tests, setTests] = useState(group.tests)
+  const [saved, tab] = useState(!!data.cases.length)
+  const [query, search] = useState("")
+  const { busy, notice, submit } = useEdit(refresh, close)
+  const terms = query.toLowerCase().trim().split(/\s+/)
+  const ids = saved ? tests : runs
+  const set = saved ? setTests : setRuns
+  const items = saved
+    ? data.cases.map((t) => ({
+        key: t.name,
+        head: t.name,
+        target: t.request.target,
+        goal: t.request.goal,
+        verdict: t.latest?.verdict,
+      }))
+    : data.runs.map((r) => ({
+        key: r.id,
+        head: displayDate(r.started),
+        target: r.target,
+        goal: r.goal,
+        verdict: r.verdict,
+      }))
+  const shown = items.filter((t) =>
+    terms.every((term) =>
+      [t.key, t.goal, t.head, t.target, t.verdict].join(" ").toLowerCase().includes(term),
+    ),
+  )
+  const all = shown.every((t) => ids.includes(t.key))
+  return (
+    <Modal title="Manage collection" onClose={close}>
+      <div class="modal-body">
+        <div class="row wrap spread">
+          <div class="segmented">
+            {[true, false].map((t) => (
+              <button
+                key={String(t)}
+                aria-pressed={t === saved}
+                class={t === saved ? "selected" : ""}
+                onClick={() => {
+                  tab(t)
+                  search("")
+                }}
+              >
+                {t ? "Saved tests" : "Runs"} · {t ? tests.length : runs.length}
+              </button>
+            ))}
+          </div>
+          {!!shown.length && (
+            <button
+              class="link"
+              onClick={() =>
+                set(
+                  all
+                    ? ids.filter((id) => !shown.some((t) => t.key === id))
+                    : [...new Set([...ids, ...shown.map((t) => t.key)])],
+                )
+              }
+            >
+              {all ? "Deselect" : "Select"} {shown.length} shown
+            </button>
+          )}
+        </div>
+        <label class="search member-search">
+          <Icon name="find" size={16} />
+          <input
+            type="search"
+            aria-label="Search items"
+            placeholder={saved ? "Find saved tests" : "Find past runs"}
+            value={query}
+            onInput={(e) => search(e.currentTarget.value)}
+          />
+        </label>
+        {shown.length ? (
+          <div class="pick-list" key={String(saved)}>
+            {shown.map((t) => (
+              <label key={t.key}>
+                <input
+                  type="checkbox"
+                  checked={ids.includes(t.key)}
+                  onChange={() => set(toggle(ids, t.key))}
+                />
+                <span>
+                  {t.head} · {targetLabel(t.target)}
+                  <small>{requirementTitle(t.goal)}</small>
+                </span>
+                {t.verdict && <Mark value={t.verdict} />}
+              </label>
+            ))}
+          </div>
+        ) : (
+          <p class="muted">{items.length ? "Nothing matches your search." : "No items here yet."}</p>
+        )}
+        <p class="minor">Adding a saved test also groups its future runs. Choose past runs separately.</p>
+        {notice}
+        <div class="footer">
+          <button class="btn" onClick={close}>
+            Cancel
+          </button>
+          <button
+            class="btn primary"
+            disabled={busy}
+            onClick={() =>
+              submit({ op: "members", id: original.id, revision: original.revision, runs, tests })
+            }
+          >
+            Save changes
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+function Detail({ data, group, open, refresh }: Context & { group: Collection }) {
+  const [editing, edit] = useState<"info" | "members">()
+  const close = () => edit(undefined)
+  const tests = data.cases.filter((c) => group.tests.includes(c.name))
+  const runs = data.runs.filter((r) => group.runs.includes(r.id))
+  const [attention, setAttention] = useState(false)
+  const [limit, more] = useState(20)
+  const filtered = attention
+    ? runs.filter((r) => ["fail", "review", "inconclusive"].includes(r.verdict))
+    : runs
+  const recent = filtered.slice(0, limit)
+  return (
+    <section class="page collection-page">
+      <a class="link" href="#collections">
+        <Icon name="back" size={15} /> Collections
+      </a>
+      <div class="collection-head">
+        <div>
+          <h1>{group.title}</h1>
+          {group.description && <p class="lede">{group.description}</p>}
+          <div class="row wrap minor">
+            <code>{group.id}</code>
+            <button class="link" onClick={() => edit("info")}>
+              <Icon name="edit" size={14} />
+              Edit
+            </button>
+          </div>
+        </div>
+        <div class="row wrap">
+          <button class="btn" onClick={() => edit("members")}>
+            <Icon name="folder" size={16} />
+            Manage collection
+          </button>
+          <button class="btn primary" onClick={() => open({ collections: [group.id] })}>
+            <Icon name="plus" size={16} />
+            New test here
+          </button>
+        </div>
+      </div>
+      <section class="group-panel">
+        <div class="row spread wrap">
+          <h2>
+            Saved tests <span class="count">{tests.length}</span>
+          </h2>
+        </div>
+        {tests.map((t) => (
+          <article key={t.name} class="group-entry">
+            <div>
+              <strong>{t.name}</strong>
+              <p>
+                {targetLabel(t.request.target)} · {requirementTitle(t.request.goal)}
+              </p>
+            </div>
+            {t.latest ? (
+              <a href={"#runs/" + t.latest.id} class="row link">
+                <Badge value={t.latest.verdict} />
+                Latest result
+              </a>
+            ) : (
+              <span class="muted">No result yet</span>
+            )}
+            <button class="btn" onClick={() => open({ saved: t.name })}>
+              <Icon name="play" size={14} /> Preview
+            </button>
+          </article>
+        ))}
+        {!tests.length && (
+          <p>
+            <button class="link" onClick={() => edit("members")}>
+              Add saved tests
+            </button>{" "}
+            or save a plan to repeat it here.
+          </p>
+        )}
+      </section>
+      <section class="group-panel">
+        <div class="row wrap spread">
+          <h2>
+            Run history <span class="count">{runs.length}</span>
+          </h2>
+          {!!runs.length && (
+            <label class="checkbox">
+              <input type="checkbox" checked={attention} onChange={() => setAttention(!attention)} />
+              Needs attention
+            </label>
+          )}
+        </div>
+        {recent.map((r) => (
+          <a key={r.id} class="group-entry run-entry" href={"#runs/" + r.id}>
+            <Badge value={r.verdict} />
+            <div>
+              <strong>{requirementTitle(r.goal)}</strong>
+              <p>
+                {targetLabel(r.target)} · {r.widths.join(" / ")} px
+              </p>
+            </div>
+            <time>{displayDate(r.started)}</time>
+            <Icon name="right" size={16} />
+          </a>
+        ))}
+        {!recent.length && (
+          <p>
+            {runs.length
+              ? "No runs need attention."
+              : "Start a test here or select past runs in Manage collection."}
+          </p>
+        )}
+        {filtered.length > limit && (
+          <button class="link" onClick={() => more(limit + 20)}>
+            Show more runs
+          </button>
+        )}
+      </section>
+      {editing === "info" && <Info group={group} close={close} refresh={refresh} />}
+      {editing === "members" && <Members group={group} data={data} close={close} refresh={refresh} />}
+    </section>
+  )
+}
+export function Collections(props: Context & { selected?: string }) {
+  const { data, refresh, selected } = props
+  const [create, show] = useState(false)
+  const group = data.collections.find((g) => g.id === selected)
+  if (group) return <Detail {...props} key={group.id} group={group} />
+  return (
+    <section class="page">
+      <div class="row wrap spread">
+        <h1>Collections</h1>
+        <button class="btn primary" onClick={() => show(true)}>
+          <Icon name="plus" size={16} />
+          New collection
+        </button>
+      </div>
+      <p class="lede">Keep requirements, saved tests and their runs together across environments.</p>
+      {!data.collections.length && (
+        <div class="empty">
+          <Icon name="folder" size={32} />
+          <h2>Group tests for a feature or release</h2>
+          <p>Create a collection here, or choose Add to collection on a result or saved test.</p>
+        </div>
+      )}
+      <div class="cardgrid">
+        {data.collections
+          .slice()
+          .sort((a, b) => b.updated.localeCompare(a.updated))
+          .map((g) => {
+            const latest = data.runs.find((r) => g.runs.includes(r.id))
+            return (
+              <a class="card collection-card" key={g.id} href={"#collections/" + g.id}>
+                <div class="row spread">
+                  <Icon name="folder" size={22} />
+                  <Icon name="right" size={17} />
+                </div>
+                <h2>{g.title}</h2>
+                {g.description && <p>{g.description}</p>}
+                <div class="collection-counts">
+                  {count(g.tests.length, "saved test")} · {count(g.runs.length, "run")}
+                </div>
+                {latest ? (
+                  <div class="row wrap">
+                    <Badge value={latest.verdict} />
+                    <span>Latest · {displayDate(latest.started)}</span>
+                  </div>
+                ) : (
+                  <span>No runs yet</span>
+                )}
+              </a>
+            )
+          })}
+      </div>
+      {create && <Info refresh={refresh} close={() => show(false)} />}
+    </section>
+  )
+}
