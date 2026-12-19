@@ -654,6 +654,12 @@ test(
     await page.getByText("AI review · Conflicts with the request", { exact: true }).waitFor()
     await page.getByText(interpretation, { exact: true }).waitFor()
     assert.equal(await page.getByText(/Check whether the wording/).count(), 0)
+    const heading = page.locator(".finding-title").filter({ hasText: "Expected · Spanish name" })
+    assert.equal(await heading.getAttribute("aria-expanded"), "true")
+    await heading.click()
+    await heading.getByText("Observed · The accessible name was “Save”.", { exact: true }).waitFor()
+    await heading.getByText("AI review · Conflicts with the request", { exact: true }).waitFor()
+    assert(report(readName).includes("Expected · Spanish name"))
 
     const before = localUsage(0).usage.calls
     const saved = getRun(r.id)

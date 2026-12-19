@@ -29,7 +29,16 @@ import { diagnostic, journeyOverview, overview, requirementTitle, smokeRun } fro
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
 import { VisualCompare } from "./visual.tsx"
 import { Screenshot, Storyboard, Viewer } from "./storyboard.tsx"
-import { followUps, groups, rank, storyboard, wordingLabels, type Group } from "../src/results.ts"
+import {
+  findingHeading,
+  followUps,
+  groups,
+  primaryObservation,
+  rank,
+  storyboard,
+  wordingLabels,
+  type Group,
+} from "../src/results.ts"
 
 const modes: Record<RunMode, string> = {
   checks: "Checks",
@@ -131,6 +140,17 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
     </section>
   )
 }
+function briefObservation(row: Row, multiWidth: boolean) {
+  if (row.source !== "browser" || (!row.wording && row.status !== "fail") || row.actual.length > 160) return
+  const width = multiWidth ? " at " + row.width + " px" : ""
+  return "Observed" + width + " · " + row.actual
+}
+
+function failureSummary(group: Group) {
+  const row = primaryObservation(group)
+  return briefObservation(row, group.rows.length > 1) ?? findingHeading(row)
+}
+
 function Evidence({
   g,
   run,
@@ -151,7 +171,8 @@ function Evidence({
   openImage: (r: Row) => void
 }) {
   const [expanded, setExpanded] = useState(first)
-  const primary = g.rows.find((r) => r.status === g.status)!
+  const primary = primaryObservation(g)
+  const brief = briefObservation(primary, g.rows.length > 1)
   const heading = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!jump) return
@@ -180,11 +201,12 @@ function Evidence({
         <Mark value={g.status} />
         <span class="finding-name">
           {primary.quality && <span class="quality-label">Quality · </span>}
-          {primary.title}
-          {!expanded && row.wordingReview && (
+          {findingHeading(primary)}
+          {!expanded && brief && <small class="wording-summary">{brief}</small>}
+          {!expanded && primary.wordingReview && (
             <small class="wording-summary">
-              AI review · {wordingLabels[row.wordingReview.conclusion]}
-              {g.rows.length > 1 ? " at " + row.width + " px" : ""}
+              AI review · {wordingLabels[primary.wordingReview.conclusion]}
+              {g.rows.length > 1 ? " at " + primary.width + " px" : ""}
             </small>
           )}
         </span>
@@ -443,7 +465,10 @@ function Results({ r, initial, amend }: { r: Run; initial?: Row; amend: Open }) 
   )
   const widths = r.plan.widths.filter((w) => r.rows.some((row) => row.width === w))
   const ready = r.rows.filter((row) => row.evidence && (!r.imageHashes || r.imageHashes[row.evidence]))
-  const firstIssue = all[0]?.rows.find((row) => row.status === all[0]?.status && ready.includes(row))
+  const firstIssue =
+    all[0] && (all[0].status === "fail" || all[0].status === "review")
+      ? primaryObservation(all[0])
+      : all[0]?.rows.find((row) => row.status === all[0]?.status && ready.includes(row))
   const width = chosen ?? firstIssue?.width ?? ready[0]?.width ?? widths[0] ?? r.plan.widths[0]!
   const screens = storyboard(r, width)
   const openImage = (row: Row) => {
@@ -887,6 +912,7 @@ function Detail({
   const slices = groups(r)
   const extra = followUps(r)
   const problem = slices.filter((g) => g.status === "fail").length
+  const onlyFailure = problem === 1 ? slices.find((g) => g.status === "fail") : undefined
   const toReview = slices.filter((g) => g.status === "review").length
   useEffect(() => {
     if (!active) {
@@ -1025,10 +1051,10 @@ function Detail({
             )}
           </div>
         </div>
-        {r.plan.agent && r.ended && problem === 1 && (
+        {r.plan.agent && r.ended && onlyFailure && (
           <div class="result-line">
-            <b>{slices[0]?.rows[0]?.title}</b>
-            {slices[0]?.rows.map((o) => (
+            <b>{failureSummary(onlyFailure)}</b>
+            {onlyFailure.rows.map((o) => (
               <span key={o.width}>
                 <span class={"dot " + o.status} />
                 {statuses[o.status]} at {o.width} px

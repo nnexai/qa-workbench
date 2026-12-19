@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { runPath } from "./local.ts"
 import type { Run } from "./model.ts"
 import { regionStyle } from "./regions.ts"
-import { groups, wordingLabels } from "./results.ts"
+import { findingHeading, groups, wordingLabels } from "./results.ts"
 import { diagnostic, journeyOverview, overview, requirementTitle } from "./overview.ts"
 import { measures, timingSummary } from "./metrics.ts"
 
@@ -71,7 +71,7 @@ export function report(r: Run) {
           ? `<dt>Next step</dt><dd>${esc(row.advice)}</dd>`
           : ""
       const card = `<article><div><b class="${esc(row.status)}">${esc(row.status)}</b> · ${row.width} px · ${esc(row.check)} / ${esc(row.id)}</div>
-      <h2>${row.quality ? "Quality · " : ""}${esc(row.title)}</h2><dl><dt>Expected</dt><dd>${esc(row.expected)}</dd>
+      <h2>${row.quality ? "Quality · " : ""}${esc(findingHeading(row))}</h2><dl><dt>Expected</dt><dd>${esc(row.expected)}</dd>
       <dt>Observed</dt><dd>${esc(row.actual)}</dd>${clause && clause !== row.expected ? `<dt>Request</dt><dd>“${esc(clause)}”</dd>` : ""}${explanation}</dl>
       ${steps.length ? `<details><summary>Reproduce</summary><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>` : ""}${image}</article>`
       return diagnostic(row) ? details(row.title + " · " + row.width + " px", card) : card

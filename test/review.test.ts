@@ -9,6 +9,35 @@ import {
   attachWordingNote,
 } from "../src/review.ts"
 import type { Aim, Finding, Row } from "../src/model.ts"
+import { findingHeading, primaryObservation } from "../src/results.ts"
+
+test("headings separate expectations from results and prioritize conflicting evidence at another width", () => {
+  const first: Row = {
+    check: "agent",
+    id: "name",
+    title: "Button has a Spanish name",
+    expected: "An action in Spanish",
+    width: 1280,
+    time: 1,
+    actual: "The accessible name was “Guardar”.",
+    source: "browser",
+    status: "review",
+    wordingReview: { conclusion: "supports", explanation: "Spanish." },
+  }
+  const second: Row = {
+    ...first,
+    width: 390,
+    actual: "The accessible name was “Save”.",
+    wordingReview: { conclusion: "contradicts", explanation: "English." },
+  }
+  const group = { name: "agent/name", status: "review" as const, rows: [first, second] }
+  assert.equal(primaryObservation(group).width, 390)
+  assert.equal(findingHeading(second), "Expected · Button has a Spanish name")
+  assert.equal(findingHeading({ ...second, status: "fail" }), "Expected · Button has a Spanish name")
+  assert.equal(findingHeading({ ...first, status: "pass" }), first.title)
+  assert.equal(findingHeading({ ...second, quality: true, title: "Unnamed control" }), "Unnamed control")
+  assert.equal(findingHeading({ ...second, title: "Expected total" }), "Expected total")
+})
 
 test("wording opinions only annotate a reviewable public quote at the same width", () => {
   const row: Row = {

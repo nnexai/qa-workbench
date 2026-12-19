@@ -49,6 +49,7 @@ const planningInstructions = [
   "If an expectation lacks support in the goal keep it out of the acceptance checks.",
   "For an open-ended exploration, quote the part that defines its scope.",
   "Use short lowercase hyphenated checkpoint ids.",
+  "Give checkpoints short, neutral titles like 'Summary total' or 'Language of the close button'. Put the requested outcome in expected.",
   "Create ONE width-independent list, never add widths to ids or duplicate cases per device.",
   "Each checkpoint must be one atomic browser assertion on ONE control in ONE state.",
   "Separate each requested variation.",

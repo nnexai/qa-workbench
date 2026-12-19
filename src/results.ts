@@ -118,6 +118,19 @@ export function storyboard(run: Pick<Run, "rows" | "imageHashes">, width: number
 }
 
 export type Group = { name: string; status: Outcome; rows: Row[] }
+// Browser checkpoint titles describe what a test set out to prove. They can
+// read like a successful assertion even when the observation disagrees.
+export function findingHeading(row: Row) {
+  const expected =
+    row.source === "browser" && !row.quality && (row.status === "fail" || row.status === "review")
+  return expected && !/^expected\b/i.test(row.title) ? "Expected · " + row.title : row.title
+}
+
+export function primaryObservation(g: Group) {
+  const relevant = g.rows.filter((row) => row.status === g.status)
+  return relevant.find((row) => row.wordingReview?.conclusion === "contradicts") ?? relevant[0]!
+}
+
 function wordingOrder(group: Group) {
   if (group.status !== "review") return 0
   const rows = group.rows.filter((row) => row.status === "review")
