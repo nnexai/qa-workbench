@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { aimSchema, InputError, type Recording, type Plan, type Role, type Row } from "./model.ts"
 import { askPiWithPrompt } from "./pi.ts"
+import { outcome } from "./results.ts"
+import { reportChecks, reporterAnswer, reporterInput, reporterInstructions } from "./reporter.ts"
 import { BrowserSession } from "./session.ts"
 import type { Scratch } from "./scratch.ts"
 
@@ -309,19 +311,9 @@ export async function executeAgent(
 
 export async function reportRoles(ctx: Context, rows: Row[], notes: Partial<Record<Role, string>>) {
   const { plan, clean, signal, scratch, event, note } = ctx
-  const checks = rows.map((r) => ({
-    id: r.id,
-    check: r.check,
-    title: scratch.cleanBrief(r.title),
-    status: r.status,
-    width: r.width,
-    expected: scratch.cleanBrief(r.expected),
-    actual: r.source === "browser" ? scratch.cleanBrief(r.actual) : clean(r.actual),
-    steps: r.steps?.length ?? 0,
-    evidence: r.evidence,
-    source: r.source,
-  }))
+  const checks = reportChecks(rows, clean, scratch.cleanBrief)
   const result = {
+    verdict: outcome({ plan, rows, activity: scratch.activity }),
     goal: scratch.cleanBrief(plan.goal),
     checks,
     gaps: plan.coverageGaps.map(clean),
@@ -338,13 +330,13 @@ export async function reportRoles(ctx: Context, rows: Row[], notes: Partial<Reco
       const answer = await askPiWithPrompt(
         role,
         plan.models,
-        (role === "reviewer"
-          ? reviewInstructions
-          : comparisonPolicy +
-            " Report the measured statuses and reviewed gaps. Do not invent new gaps for masked observations or optional steps that were legitimately skipped. Write a concise, decision-ready report against the requirement. Separate measured failures, evidence gaps, review items and passing behavior. Use plain text, no markup. Write the outcome and the most important observed difference first, followed by short reproduction steps, relevant widths and checkpoint ids. Aim for 100 words or fewer. Never upgrade a missing test to a pass. ") +
-          "Return one text field.",
-        { ...result, notes, files: scratch.list() },
-        paragraph,
+        role === "reviewer"
+          ? reviewInstructions + "Return one text field."
+          : comparisonPolicy + " " + reporterInstructions,
+        role === "reporter"
+          ? { ...reporterInput(result, notes.reviewer), files: scratch.list() }
+          : { ...result, notes, files: scratch.list() },
+        role === "reporter" ? reporterAnswer : paragraph,
         roleOptions(ctx, role),
       )
       const content = scratch.cleanBrief(answer.text)

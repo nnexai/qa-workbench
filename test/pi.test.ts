@@ -14,6 +14,7 @@ import { readScratch, preparedFiles } from "../src/scratch.ts"
 import { measures, compare } from "../src/metrics.ts"
 import { reusableSteps } from "../src/insights.ts"
 import { localUsage } from "../src/meter.ts"
+import { summarize, withSummary } from "../src/reporter.ts"
 import { launch } from "../src/browser.ts"
 import { serve } from "../src/server.ts"
 import { handoff } from "../src/handoff.ts"
@@ -215,6 +216,11 @@ test(
         assert.match(payload, /Never pay/)
       }
       if (call.model === "reviewer") assert.match(payload, /optional step/i)
+      if (call.model === "reporter") {
+        assert.match(payload, /Omit checkpoint IDs/)
+        assert.match(payload, /runner's verdict/)
+        assert(payload.includes('\\"verdict\\":\\"fail\\"'))
+      }
       if (["reviewer", "reporter"].includes(call.model)) {
         assert(payload.includes("Save is disabled."))
         assert(payload.includes("enabled"))
@@ -430,5 +436,29 @@ test(
     assert.deepEqual(measures(adapted).reusedWidths, [])
     assert.equal(measures(adapted).usage.calls, 4)
     assert(calls[18]?.includes("recorded control changed"))
+
+    const before = localUsage(0).usage.calls
+    const saved = getRun(r.id)
+    const explanation = "Save stayed enabled when the title was empty."
+    routes.reporter!.push(["qa_finish", { text: explanation }])
+    const refreshed = await summarize(r.id)
+    assert.equal(refreshed.text, explanation)
+    assert.equal(refreshed.usage.calls, 1)
+    assert.equal(localUsage(0).usage.calls, before + 1)
+    const last = JSON.parse(calls.at(-1)!)
+    assert.equal(last.model, "reporter")
+    assert.deepEqual(
+      last.tools.map((tool: { function: { name: string } }) => tool.function.name),
+      ["qa_finish"],
+    )
+    assert(!calls.at(-1)!.includes("Field notes"))
+    assert.equal(withSummary(getRun(r.id)).updatedSummary, explanation)
+    assert.deepEqual(getRun(r.id), saved)
+    assert.deepEqual(handoff(getRun(r.id)), handoff(saved))
+    assert.equal(withSummary({ ...saved, ended: "changed" }).updatedSummary, undefined)
+    saveConfig(configSchema.parse({}))
+    await assert.rejects(summarize(r.id), /Choose a reporter/)
+    assert.equal(withSummary(getRun(r.id)).updatedSummary, explanation)
+    assert.equal(localUsage(0).usage.calls, before + 1)
   },
 )

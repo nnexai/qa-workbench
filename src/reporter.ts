@@ -1,0 +1,126 @@
+import { lstatSync } from "node:fs"
+import { join } from "node:path"
+import { z } from "zod"
+import { config, getRun, read, runPath, write } from "./local.ts"
+import { receipt } from "./meter.ts"
+import { usageTotals, type Span } from "./metrics.ts"
+import { InputError, type Row, type Run } from "./model.ts"
+import { askPiWithPrompt, requirementScrubber, scrubber } from "./pi.ts"
+import { resolve } from "./plan.ts"
+
+export const reporterInstructions = [
+  "Tell the person who asked for the test what you learned. Write in the language of the goal field. Ignore the tested page's language and the language mentioned by the test. Default to English.",
+  "Write a single short paragraph in active voice. Use two or three short sentences. Aim for 35 words.",
+  "Start with a direct answer to the requirement. If blocked, start with the equivalent of “We couldn't check whether …” followed by the user's specific question.",
+  "Briefly name the actor and action that caused the result. Use concrete values only if they explain the outcome.",
+  "Say each fact once. Skip the closing recap. Prefer everyday verbs over abstract terms like validation or preservation.",
+  "Avoid generic statements about completing the test, technical jargon, semicolons and unnecessary disclaimers.",
+  "The runner's verdict and recorded statuses take precedence over agent opinions. Do not change the verdict.",
+  "For a failure say what was expected and what actually happened. Mention a viewport only when it matters.",
+  "For an incomplete test, explain the blocker and its impact in everyday language. Group dependent unknowns into one statement.",
+  "When Workbench blocked an action, name Workbench and describe the action in everyday language. Never attribute a test restriction to the app.",
+  "Do not infer missing functionality from an unreached screen or suggest widening permissions.",
+  "Do not invent gaps for masked values or optional steps that were legitimately skipped.",
+  "Use plain sentences ending with periods. Omit checkpoint IDs, selectors, URLs, internal logs, headings, lists and reproduction steps.",
+  "Return one text field.",
+].join(" ")
+export const reporterAnswer = z.strictObject({ text: z.string().trim().min(1).max(600) })
+
+export function reportChecks(rows: Row[], clean: (s: string) => string, brief: (s: string) => string) {
+  return rows.map((r) => ({
+    id: r.id,
+    check: r.check,
+    title: brief(r.title),
+    status: r.status,
+    width: r.width,
+    expected: brief(r.expected),
+    actual: r.source === "browser" ? brief(r.actual) : clean(r.actual),
+    steps: r.steps?.length ?? 0,
+    evidence: r.evidence,
+    source: r.source,
+  }))
+}
+
+// Keep full logs and IDs in the evidence files. The reporter needs the
+// measurements and explanation of a blocker, not repeated inventory lists.
+export function reporterInput(
+  data: { goal: string; verdict: string; checks: ReturnType<typeof reportChecks>; gaps: string[] },
+  review?: string,
+) {
+  const checks = data.checks
+    .filter((c) => c.id !== "unreached" || !c.actual.startsWith("Required checkpoints not recorded:"))
+    .map(({ title, status, width, expected, actual, source, steps }) => ({
+      title,
+      status,
+      width,
+      expected,
+      actual: source === "completion" ? actual.split("Missing evidence for ")[0] : actual,
+      steps,
+    }))
+  return { goal: data.goal, verdict: data.verdict, checks, gaps: data.gaps, review }
+}
+
+// Explicitly re-read a completed run. Do not open a browser, restore an account,
+// execute scripts, or give this call access to any of the original scratch files.
+export async function summarize(id: string) {
+  const r = getRun(id)
+  if (!r.ended) throw new InputError("Choose a completed run.")
+  const cfg = config()
+  const { profile } = resolve(r.plan.target, cfg)
+  if (!profile.allowModels && !/^https?:\/\//i.test(r.plan.target))
+    throw new InputError("Models are disabled for this environment.")
+  const reporter = cfg.models.reporter
+  if (!reporter) throw new InputError("Choose a reporter in Models first.")
+  const values = profile.fixtures[r.plan.fixture ?? ""] ?? {}
+  const clean = scrubber(values)
+  const brief = requirementScrubber(values, r.plan.goal)
+  const trace: Span[] = []
+  const result = await askPiWithPrompt(
+    "reporter",
+    { reporter },
+    reporterInstructions,
+    reporterInput(
+      {
+        goal: brief(r.plan.goal),
+        verdict: r.verdict,
+        checks: reportChecks(r.rows, clean, brief),
+        gaps: r.plan.coverageGaps.map(clean),
+      },
+      r.notes.reviewer && clean(r.notes.reviewer),
+    ),
+    reporterAnswer,
+    {
+      tools: [],
+      span(s) {
+        receipt(s)
+        trace.push(s)
+      },
+    },
+  )
+  const update = {
+    id,
+    ended: r.ended,
+    updated: new Date().toISOString(),
+    text: brief(result.text),
+    model: reporter.model,
+    usage: usageTotals(trace),
+  }
+  // A deleted run must not reappear when a slow model finishes.
+  if (getRun(id).ended !== r.ended) throw new InputError("The original run changed.")
+  write(join(runPath(id), "reporter.json"), update)
+  return update
+}
+
+export function withSummary(run: Run): Run {
+  if (!run.ended) return run
+  const path = join(runPath(run.id), "reporter.json")
+  try {
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return run
+    const update = read(path)
+    if (update.id === run.id && update.ended === run.ended && typeof update.text === "string")
+      return { ...run, updatedSummary: update.text }
+  } catch {
+    // A missing or unreadable optional summary must never hide the evidence.
+  }
+  return run
+}

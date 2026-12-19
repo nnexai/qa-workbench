@@ -6,14 +6,17 @@ import { unzipSync } from "fflate"
 import { once } from "node:events"
 import { createServer } from "node:http"
 import { launch } from "../src/browser.ts"
-import { configSchema } from "../src/model.ts"
+import { configSchema, type Run } from "../src/model.ts"
+import { randomUUID } from "node:crypto"
+import { report } from "../src/report.ts"
+import { overview } from "../src/overview.ts"
 import { config, init, saveConfig, loadCase, removeCase, getRun, runPath, write } from "../src/local.ts"
 import { serve } from "../src/server.ts"
 import { history, start } from "../src/run.ts"
 import { hasPi } from "../src/pi.ts"
 import { join } from "node:path"
 import { plan } from "../src/plan.ts"
-import { summary, storyboard } from "../src/results.ts"
+import { coverage, summary, storyboard } from "../src/results.ts"
 import { withScreenshots } from "../src/handoff.ts"
 import { copyFileSync, writeFileSync, unlinkSync } from "node:fs"
 
@@ -491,4 +494,122 @@ test("old screenshots group by adjacent content per width and jump to a filtered
   }
   unlinkSync(path(6))
   assert.equal(withScreenshots(run).imageHashes["shot-6.png"], undefined)
+})
+
+test("an incomplete run leads with a readable summary and keeps coverage and diagnostics available", async (t) => {
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const id = randomUUID()
+  const lead = "We couldn't check if the draft survived a refresh. Workbench blocked saving the draft."
+  const extra = "More evidence from the original reporter. ".repeat(20)
+  const steps = [
+    { id: "initial-title", title: "Original draft title", expected: "The draft has a title." },
+    { id: "saved-title", title: "Saved draft title", expected: "The title survives a refresh." },
+  ]
+  const p = await plan(
+    {
+      target: "sample",
+      goal: "Does the draft survive a refresh?",
+      agentPlan: { strategy: "Save a draft.", steps: ["Refresh the draft."], checkpoints: steps },
+      usePi: true,
+      widths: [390, 1280],
+    },
+    configSchema.parse({ models: { executor: { model: "example/test", thinking: "low" } } }),
+  )
+  const now = new Date().toISOString()
+  const run: Run = {
+    id,
+    plan: p,
+    started: now,
+    ended: now,
+    verdict: "inconclusive",
+    events: [],
+    notes: { reporter: lead + "\n\n" + extra },
+    activity: [
+      {
+        role: "reviewer",
+        at: Date.now(),
+        description: "Check the list",
+        tool: "follow_up",
+        width: 390,
+        checkpoint: { id: "draft-list", title: "Draft in the list", expected: "One draft" },
+      },
+    ],
+    coverage: { reached: 0, required: 0, missing: [] },
+    rows: [
+      {
+        check: "agent",
+        id: "agent-outcome",
+        width: 390,
+        title: "Test completion",
+        source: "completion",
+        actual: "Missing evidence for initial-title, saved-title.",
+        expected: "Record the results.",
+        status: "inconclusive",
+        time: 1,
+      },
+      {
+        check: "agent",
+        id: "restricted",
+        width: 390,
+        title: "Network scope",
+        status: "inconclusive",
+        time: 2,
+        expected: "Allowed requests",
+        actual: "Blocked PUT /drafts",
+      },
+    ],
+  }
+  run.coverage = coverage(run)
+  const root = runPath(id)
+  write(join(root, "run.json"), run)
+  write(join(root, "summary.json"), summary(run))
+  assert.equal(run.coverage.required, 7)
+  const old = overview(run)
+  assert.equal(old.lead, lead)
+  assert.match(overview({ ...run, notes: {} }).fallback, /Workbench blocked/)
+  assert.equal(overview({ ...run, ended: undefined }).count, 0)
+  assert.deepEqual(old.byWidth.get(1280), ["Original draft title", "Saved draft title", "Test completion"])
+  assert.equal(old.byWidth.get(390)?.at(-1), "Draft in the list")
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 840 } })
+  page.setDefaultTimeout(5000)
+  await page.goto(ui.url + "/#runs/" + id)
+  const heading = page.getByRole("region", { name: "Run summary" })
+  await heading.getByText(lead, { exact: true }).waitFor()
+  const results = page.locator(".results")
+  assert.doesNotMatch(
+    await results.innerText(),
+    /Missing evidence|initial-title|Original draft title|More evidence|Blocked PUT/,
+  )
+  assert.equal(await results.locator(".finding.expanded").count(), 0)
+  await heading.getByText("7 unverified observations").click()
+  assert.equal(await heading.getByText("Original draft title", { exact: true }).count(), 2)
+  await heading.getByText("Draft in the list").waitFor()
+  assert.doesNotMatch(await heading.innerText(), /initial-title|agent-outcome/)
+  await heading.getByText("More from the reporter").click()
+  await heading.getByText(/More evidence from/).waitFor()
+  await page.getByRole("button", { name: /Test completion/ }).click()
+  await results.getByText(/Missing evidence for/).waitFor()
+  const text = "Updated description <i>for readers</i>"
+  write(join(root, "reporter.json"), { id, ended: now, text })
+  await page.reload()
+  await heading.getByText(text, { exact: true }).waitFor()
+  assert.equal(await heading.locator("i").count(), 0)
+  const downloaded = await page.evaluate(async (id) => {
+    const base = "/api/runs/" + id + "/"
+    return {
+      html: await (await fetch(base + "report.html")).text(),
+      raw: await (await fetch(base + "result.json")).json(),
+    }
+  }, id)
+  assert.deepEqual(downloaded.raw, JSON.parse(JSON.stringify(run)))
+  assert.equal(downloaded.html, report({ ...run, updatedSummary: text }))
+  assert(downloaded.html.includes("Updated description &lt;i&gt;for readers&lt;/i&gt;"))
+  assert(!downloaded.html.includes(text))
+  assert(downloaded.html.includes("<summary>7 unverified observations</summary>"))
+  writeFileSync(join(root, "reporter.json"), "{")
+  await page.reload()
+  await heading.getByText(lead, { exact: true }).waitFor()
 })

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { build } from "esbuild"
+import { withSummary } from "./reporter.ts"
 import { z } from "zod"
 import {
   authDir,
@@ -241,7 +242,7 @@ export async function serve(port: number) {
       if (!match) return json(res, { error: "Unknown resource." }, 404)
       const [, id, asset] = match
       const run = getRun(id!)
-      if (!asset) return json(res, withScreenshots(run))
+      if (!asset) return json(res, withScreenshots(withSummary(run)))
       if (asset === "comparison") return json(res, changeSummary(run) ?? null)
       if (asset === "scratch") {
         const name = new URL(req.url!, url).searchParams.get("name")
@@ -286,7 +287,7 @@ export async function serve(port: number) {
           `attachment; filename="qa-${id!.slice(0, 8)}.${html ? "html" : "json"}"`,
         )
         res.setHeader("Content-Type", html ? "text/html; charset=utf-8" : "application/json")
-        res.end(html ? report(run) : JSON.stringify(run, null, 2))
+        res.end(html ? report(withSummary(run)) : JSON.stringify(run, null, 2))
         return
       }
       if (/^shot-\d+\.png$/.test(asset) && run.rows.some((r) => r.evidence === asset)) {

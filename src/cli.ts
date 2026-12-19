@@ -36,6 +36,7 @@ const help = `QA Workbench
                                       Save a local test sign-in
   qa list [environments|cases]       List recent runs, environments or tests
   qa show ID                         Read a raw result
+  qa summarize ID|latest             Ask the reporter for a fresh summary without rerunning the test
   qa events ID [--follow]            Read the event ledger as JSON Lines
   qa diagnose ID                     Inspect failures, recovery, gaps and evidence
   qa metrics [ID|latest]             Inspect one trace, or summarize recent runs
@@ -169,6 +170,12 @@ async function cli() {
     if (!Number.isInteger(count) || count <= 0 || count > max)
       throw new InputError("Choose a count from 1 to " + max + ".")
     return count
+  }
+  if (cmd === "summarize") {
+    if (args.length !== 1) throw new InputError("Choose a completed run ID or latest.")
+    const { summarize } = await import("./reporter.ts")
+    const result = await summarize(getId(args[0]))
+    return v.json ? print(result) : console.log(result.text)
   }
   if (cmd === "events") {
     const id = getId(args[0])

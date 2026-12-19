@@ -71,7 +71,7 @@ Run a saved test with `node src/cli.ts run --case NAME --json`. Review a new pla
 
 ## Read the evidence
 
-In **Runs → Checks**, follow the screenshots from left to right at the selected width. A count groups consecutive identical captures. Open a screen, use the left and right arrow keys to step through the journey, and choose a checkpoint to jump to its finding. Selecting a screenshot zooms to original size.
+In **Runs → Checks**, the reporter answers the requirement first. Expand unverified observations to see individual checks grouped by screen width. The original measurements, reproduction steps and agent notes stay available. Follow the screenshots from left to right at the selected width. A count groups consecutive identical captures. Open a screen, use the left and right arrow keys to step through the journey, and choose a checkpoint to jump to its finding. Selecting a screenshot zooms to original size.
 
 | Result | Meaning |
 | --- | --- |

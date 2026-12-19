@@ -18,6 +18,7 @@ import {
 } from "./ui.tsx"
 
 import { measures } from "../src/metrics.ts"
+import { diagnostic, overview, requirementTitle } from "../src/overview.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
 import { Storyboard, Viewer } from "./storyboard.tsx"
 import { followUps, groups, rank, storyboard, type Group } from "../src/results.ts"
@@ -246,6 +247,47 @@ function Evidence({
     </article>
   )
 }
+function Summary({ run }: { run: Run }) {
+  const { lead, rest, fallback, gaps, count: missing, byWidth } = overview(run)
+  if (!lead && !fallback && !gaps.length && !missing) return null
+  return (
+    <section class="run-summary" aria-label="Run summary">
+      {(lead || fallback) && (
+        <>
+          <h3>{lead ? "Reporter summary" : "What happened"}</h3>
+          <p class="lead">{lead || fallback}</p>
+          {rest && (
+            <details class="report-more">
+              <summary>More from the reporter</summary>
+              <p>{rest}</p>
+            </details>
+          )}
+        </>
+      )}
+      {gaps.map((gap) => (
+        <p key={gap} class="plan-limit">
+          {gap}
+        </p>
+      ))}
+      {missing > 0 && (
+        <details class="unverified">
+          <summary>{count(missing, "unverified observation")}</summary>
+          {Array.from(byWidth, ([width, labels]) => (
+            <div key={width}>
+              {width > 0 && <b>{width} px</b>}
+              <ul>
+                {labels.map((label, index) => (
+                  <li key={index}>{label}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </details>
+      )}
+    </section>
+  )
+}
+
 function Results({ r }: { r: Run }) {
   const [filter, setFilter] = useState<"all" | Outcome>("all")
   const [image, setImage] = useState<Row>()
@@ -262,23 +304,10 @@ function Results({ r }: { r: Run }) {
     setImage(row)
   }
   const filtered = all.filter((g) => filter === "all" || g.status === filter)
-  const gaps = [
-    ...r.plan.coverageGaps,
-    ...(r.ended
-      ? r.coverage.missing.map((item) => {
-          const [identifier, screen] = item.split(" @ ")
-          const id = identifier?.split("/")[1]
-          if (id === "agent-outcome") {
-            const row = r.rows.find((o) => o.id === id && o.width === parseInt(screen ?? "0"))
-            return (screen ?? "") + " · " + (row?.actual ?? "The agent did not finish this test.")
-          }
-          const label = r.plan.agent?.checkpoints.find((c) => c.id === id)?.title
-          return label ? label + " at " + screen : item
-        })
-      : []),
-  ]
+  const diagnosticsOnly = all.length > 0 && r.rows.every(diagnostic)
   return (
     <div class="results">
+      <Summary run={r} />
       {ready.length > 0 && (
         <Storyboard
           runId={r.id}
@@ -289,43 +318,35 @@ function Results({ r }: { r: Run }) {
           openImage={openImage}
         />
       )}
-      {r.notes.reporter && r.activity?.length ? (
-        <details class="report-note" open={r.notes.reporter.length < 550}>
-          <summary>Reporter · note</summary>
-          <p>{r.notes.reporter}</p>
-        </details>
-      ) : null}
-      {!!gaps.length && (
-        <Notice kind="warn">
-          <b>Coverage gaps</b>
-          <div>{gaps.join(" · ")}</div>
-        </Notice>
+      {diagnosticsOnly ? (
+        <h3>Run details</h3>
+      ) : (
+        <div class="row wrap filters">
+          {(["all", ...rank] as const).map((f) => {
+            const n = f === "all" ? all.length : all.filter((g) => g.status === f).length
+            return n > 0 ? (
+              <button
+                key={f}
+                onClick={() => {
+                  setJump(undefined)
+                  setFilter(f)
+                }}
+                class={"tiny " + (filter === f ? "selected" : "")}
+                aria-pressed={f === filter}
+              >
+                {f !== "all" && <span class={"dot " + f} />}
+                {f === "all" ? "All checks" : statuses[f]} <span class="number">{n}</span>
+              </button>
+            ) : null
+          })}
+        </div>
       )}
-      <div class="row wrap filters">
-        {(["all", ...rank] as const).map((f) => {
-          const n = f === "all" ? all.length : all.filter((g) => g.status === f).length
-          return n > 0 ? (
-            <button
-              key={f}
-              onClick={() => {
-                setJump(undefined)
-                setFilter(f)
-              }}
-              class={"tiny " + (filter === f ? "selected" : "")}
-              aria-pressed={f === filter}
-            >
-              {f !== "all" && <span class={"dot " + f} />}
-              {f === "all" ? "All checks" : statuses[f]} <span class="number">{n}</span>
-            </button>
-          ) : null
-        })}
-      </div>
       {filtered.length > 0 ? (
         <div class="findings">
           {filtered.map((g, i) => (
             <Evidence
               key={(r.ended ? "done" : "live") + filter + "/" + g.name}
-              first={i === 0}
+              first={i === 0 && !g.rows.every(diagnostic)}
               g={g}
               run={r}
               openImage={openImage}
@@ -347,12 +368,14 @@ function Results({ r }: { r: Run }) {
         </p>
       )}
       {!r.activity?.length &&
-        Object.entries(r.notes).map(([role, text]) => (
-          <Notice key={role}>
-            <b>{role[0]!.toUpperCase() + role.slice(1)} · note</b>
-            <p>{text}</p>
-          </Notice>
-        ))}
+        Object.entries(r.notes)
+          .filter(([role]) => role !== "reporter")
+          .map(([role, text]) => (
+            <Notice key={role}>
+              <b>{role[0]!.toUpperCase() + role.slice(1)} · note</b>
+              <p>{text}</p>
+            </Notice>
+          ))}
       {image && (
         <Viewer
           runId={r.id}
@@ -512,9 +535,8 @@ function ExportDialog({ run, close }: { run: Run; close: () => void }) {
 }
 
 export function Requirement({ goal, heading: Heading = "h1" }: { goal: string; heading?: "h1" | "h2" }) {
-  if (goal.length <= 100) return <Heading>{goal}</Heading>
-  const first = goal.split(/(?<=[.!?])\s|\n/)[0]!
-  const title = first.length <= 112 ? first : first.slice(0, 104).replace(/\s+\S*$/, "") + "…"
+  const title = requirementTitle(goal)
+  if (goal === title) return <Heading>{title}</Heading>
   return (
     <>
       <Heading>{title}</Heading>

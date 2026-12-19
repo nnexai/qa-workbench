@@ -333,6 +333,8 @@ export type Run = {
   rows: Row[]
   /** Computed for the local web view, including runs saved before the storyboard. */
   imageHashes?: Record<string, string>
+  /** Optional reporter refresh for display only. Original notes stay in the run. */
+  updatedSummary?: string
   events: Progress[]
   coverage: Coverage
   notes: Partial<Record<Role, string>>
