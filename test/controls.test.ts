@@ -316,6 +316,59 @@ test("validity checks explain an accepted entry and retain browser constraints a
   assert.equal(rows.at(-1)?.status, "pass")
 })
 
+test("the pointer sample flags only an independent action at the center, without copying text or following a link", async (t) => {
+  const { session, page, rows } = await screen(
+    t,
+    `<style>
+      .box { width:300px;height:40px;position:relative }
+      .child { display:block;position:absolute;inset:0 20% }
+      .edge { left:86%;right:0 }
+    </style>
+    <div role=switch class=box aria-checked=false>Updates<a class=child tabindex=-1 href="#private"><span>Private label</span></a></div>
+    <button class=box>Move<span class=child>Icon</span></button>
+    <label class=box>Active<input type=checkbox></label>
+    <div role=button class=box>Safe<a href="#other" class="child edge">Right</a></div>
+    <div role=radio class=box aria-checked=false>Disabled<button disabled class=child>Disabled</button></div>
+    <div role=button class=box>Safe<a href="#invisible" style="pointer-events:none" class=child>Inactive</a></div>`,
+  )
+  const { kit, traffic } = session.options
+  kit.capture = async () => "shot-1.png"
+  const warnings: Finding[] = []
+  const monitor = new QualityMonitor(
+    kit,
+    traffic,
+    () => true,
+    (f) => warnings.push(f),
+  )
+  await monitor.sample([])
+  await monitor.sample(["Wait for page"], { op: "wait", ms: 1 })
+  const nested = warnings.filter((f) => f.id === "nested-action")
+  assert.equal(nested.length, 1)
+  assert.equal(nested[0]?.status, "review")
+  assert.equal(nested[0]?.regions?.length, 2)
+  assert.match(nested[0]!.actual, /center of a switch targets a link/)
+  assert.doesNotMatch(JSON.stringify(nested), /private/i)
+  assert.equal(new URL(page.url()).hash, "")
+  await session.dispatch({ op: "checkpoint", role: "switch", id: "selection", state: "unobstructed" })
+  assert.equal(rows.at(-1)?.status, "fail")
+  await page.locator("[role=switch] a").evaluate((el) => el.remove())
+  const later: Finding[] = []
+  await new QualityMonitor(
+    kit,
+    traffic,
+    () => true,
+    (f) => later.push(f),
+  ).sample([])
+  assert(!later.some((f) => f.id === "nested-action"))
+  await new BrowserSession(session.options).dispatch({
+    op: "checkpoint",
+    role: "switch",
+    id: "selection",
+    state: "unobstructed",
+  })
+  assert.equal(rows.at(-1)?.status, "pass")
+})
+
 test("a real Tab flags a silent digit rewrite, but skips formatting, rejected, private and replaced fields", async (t) => {
   const { session } = await screen(
     t,

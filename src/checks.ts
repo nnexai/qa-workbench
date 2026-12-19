@@ -22,8 +22,10 @@ export type Kit = {
   settle: () => Promise<void>
 }
 type Result = Omit<Finding, "id" | "title" | "evidence" | "regions"> & { boxes?: Box[] }
+export const pointerControls =
+  "button,a[href],input,select,textarea,[role=button],[role=link],[role=combobox],[role=switch],[role=checkbox],[role=radio]"
 export async function hits(locator: Locator) {
-  return locator.evaluateAll((controls) => {
+  return locator.evaluateAll((controls, selector) => {
     const modal = document.querySelector("dialog[open],[role=dialog][aria-modal=true]")
     const visible = controls.filter((el) => {
       if (modal && !modal.contains(el)) return false
@@ -41,6 +43,7 @@ export async function hits(locator: Locator) {
       intercepted = 0
     const issues: string[] = []
     const boxes: Box[] = []
+    const nested: { target: Box; covering: Box; outer: string; inner: string }[] = []
     const overlaps: { target: Box; covering: Box; intercepted: number; samples: number; side: string }[] = []
     for (const [i, el] of visible.slice(0, 200).entries()) {
       const r = el.getBoundingClientRect()
@@ -75,11 +78,46 @@ export async function hits(locator: Locator) {
           if (!el.contains(hit) && !document.elementsFromPoint(x, y).some((node) => el.contains(node)))
             continue
           samples++
+          // A nested link can consume a click even though the outer
+          // control still contains the hit. Only report an independent
+          // action at the actual center, never icons or a label wrapper.
+          if (
+            dx === 0.5 &&
+            dy === 0.5 &&
+            el.contains(hit) &&
+            Math.abs(x - (r.left + r.width / 2)) < 1 &&
+            Math.abs(y - (r.top + r.height / 2)) < 1 &&
+            el.matches("button,a[href],[role=button],[role=link],[role=switch],[role=checkbox],[role=radio]")
+          ) {
+            const child = hit?.closest("a[href],button,[role=link],[role=button]")
+            if (
+              child &&
+              child !== el &&
+              el.contains(child) &&
+              !child.matches(":disabled,[aria-disabled=true]") &&
+              child.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+            ) {
+              const outer =
+                ["switch", "checkbox", "radio"].find((role) => el.matches("[role=" + role + "]")) ??
+                (el.matches("a[href],[role=link]") ? "link" : "button")
+              const inner = child.matches("a[href],[role=link]") ? "link" : "button"
+              const rect = child.getBoundingClientRect()
+              nested.push({
+                target: { x: r.x, y: r.y, width: r.width, height: r.height },
+                covering: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+                outer,
+                inner,
+              })
+              intercepted++
+              if (issues.length < 3)
+                issues.push("The center of a " + outer + " targets a nested " + inner + ".")
+            }
+          }
           if (!el.contains(hit)) {
             intercepted++
             // A label, child icon or custom wrapper can legitimately route
             // input. Only flag a separate control in passive journey checks.
-            const other = hit?.closest("button,a[href],input,select,textarea,[role=button],[role=combobox]")
+            const other = hit?.closest(selector)
             if (
               other &&
               !other.contains(el) &&
@@ -114,8 +152,8 @@ export async function hits(locator: Locator) {
         }
       }
     }
-    return { count, samples, intercepted, issues, boxes, overlaps, truncated: visible.length > 200 }
-  })
+    return { count, samples, intercepted, issues, boxes, overlaps, nested, truncated: visible.length > 200 }
+  }, pointerControls)
 }
 export async function probe(page: Page, id: string, traffic: Traffic): Promise<Result> {
   if (id === "same-document") {
@@ -243,9 +281,9 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
     }
   }
   if (id === "hit-test") {
-    const h = await hits(page.locator("button,a[href],input,select,textarea,[role=button],[role=combobox]"))
+    const h = await hits(page.locator(pointerControls))
     return {
-      boxes: [...h.boxes, ...h.overlaps.map((o) => o.covering)],
+      boxes: [...h.boxes, ...h.overlaps.map((o) => o.covering), ...h.nested.map((n) => n.covering)],
       status: h.count === 0 ? "inconclusive" : h.intercepted || h.truncated ? "review" : "pass",
       expected: "Visible controls receive pointer input at sampled points.",
       actual: h.count

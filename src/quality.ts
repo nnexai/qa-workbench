@@ -2,7 +2,7 @@ import type { Action } from "./actions.ts"
 import type { DigitChange } from "./field-edit.ts"
 import { httpSummary, type Traffic } from "./browser.ts"
 import { httpDetail, httpEvidence } from "./http-observations.ts"
-import { hits, probe, type Kit } from "./checks.ts"
+import { hits, pointerControls, probe, type Kit } from "./checks.ts"
 import { tabIssue } from "./focus.ts"
 import { regions, type Box } from "./regions.ts"
 import type { BrowserTiming } from "./metrics.ts"
@@ -176,10 +176,12 @@ export class QualityMonitor {
             advice: "Check the visible control and its associated label with a screen reader.",
           })
       }
-      if (!this.seen.has("overlap")) {
-        const controls = page.locator("button,a[href],input,select,textarea,[role=button],[role=combobox]")
-        const conflicts = (await hits(controls)).overlaps
-        if (conflicts.length) {
+      if (!this.seen.has("overlap") || !this.seen.has("nested-action")) {
+        const controls = page.locator(pointerControls)
+        const initial = await hits(controls)
+        const conflicts = this.seen.has("overlap") ? [] : initial.overlaps
+        const nested = this.seen.has("nested-action") ? [] : initial.nested
+        if (conflicts.length || nested.length) {
           // Re-sample after a short transition so a passing animation alone
           // does not generate a finding.
           await page.waitForTimeout(80)
@@ -188,7 +190,27 @@ export class QualityMonitor {
             Math.abs(a.y - b.y) < 2 &&
             Math.abs(a.width - b.width) < 2 &&
             Math.abs(a.height - b.height) < 2
-          const still = (await hits(controls)).overlaps.filter((b) =>
+          const second = await hits(controls)
+          const stable = second.nested.filter((b) =>
+            nested.some(
+              (a) =>
+                a.outer === b.outer &&
+                a.inner === b.inner &&
+                near(a.target, b.target) &&
+                near(a.covering, b.covering),
+            ),
+          )
+          const embedded = stable[0]
+          if (embedded)
+            issues.push({
+              id: "nested-action",
+              title: "Another action at the center of a control",
+              expected: "The center of each control activates the intended action.",
+              actual: "The center of a " + embedded.outer + " targets a " + embedded.inner + " inside it.",
+              advice: "Check the center and the edge separately. Give each action its own target.",
+              boxes: [embedded.target, embedded.covering],
+            })
+          const still = second.overlaps.filter((b) =>
             conflicts.some((a) => near(a.target, b.target) && near(a.covering, b.covering)),
           )
           const pair = still[0]
