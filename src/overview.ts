@@ -169,7 +169,32 @@ export function overview(r: Run) {
   let fallback = ""
   if (!lead && r.ended) {
     if (r.verdict === "cancelled") fallback = "The run was cancelled before it could finish."
-    else if (smokeRun(r) && !gaps.length && !r.rows.some((row) => row.id === "restricted"))
+    else if (r.plan.request.recording) {
+      const stopped = r.rows.find(
+        (row) =>
+          row.check === "recording" &&
+          row.id === "unreached" &&
+          row.actual.startsWith("Recording stopped at step "),
+      )
+      if (stopped)
+        fallback =
+          stopped.actual + " Review the page at " + stopped.width + " px before updating the recording."
+      else {
+        const failed = r.rows.filter(
+          (row) => row.check === "recording" && row.status === "fail" && !row.quality,
+        )
+        if (failed.length)
+          fallback =
+            "The browser replay failed " +
+            failed.length +
+            (failed.length === 1 ? " check" : " checks") +
+            ". " +
+            failed
+              .slice(0, 2)
+              .map((row) => row.title + " (" + row.width + " px)")
+              .join(" · ")
+      }
+    } else if (smokeRun(r) && !gaps.length && !r.rows.some((row) => row.id === "restricted"))
       fallback = smokeSummary(r)
     if (!fallback && r.verdict === "inconclusive") {
       const blocked = r.rows.some((row) => row.id === "restricted" && row.title === "Network scope")

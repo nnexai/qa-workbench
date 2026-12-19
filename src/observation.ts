@@ -327,6 +327,32 @@ export class Observation {
     const named = this.locate(candidate)
     if ((await named.count()) === 1 && (await named.and(this.locate({ ref })).count()) === 1) return candidate
   }
+  // Bind assertions about a heading to its position in the interface,
+  // independent of its text and any id generated when a dialog opens. A
+  // measurement must still fail if the heading's contents change on replay.
+  async headingTarget(ref: number): Promise<Target | undefined> {
+    const sig = this.refs.get(ref)
+    if (!sig) return
+    const heading = sig.role === "heading" ? "[role=heading]" : /^h[1-6]$/.test(sig.tag) ? sig.tag : undefined
+    if (!heading) return
+    const inspected = this.locate({ ref })
+    if ((await inspected.count()) !== 1) return
+    const region = await inspected.evaluate((el) => {
+      const area = el.closest(
+        "dialog,[role=dialog],main,[role=main],form,article,[role=article],nav,[role=navigation]",
+      )
+      if (!area) return ""
+      if (area.matches("dialog,[role=dialog]")) return ":is(dialog,[role=dialog]) "
+      if (area.matches("main,[role=main]")) return ":is(main,[role=main]) "
+      if (area.matches("article,[role=article]")) return ":is(article,[role=article]) "
+      if (area.matches("nav,[role=navigation]")) return ":is(nav,[role=navigation]) "
+      return "form "
+    })
+    if (!region) return
+    const candidate = { selector: region + heading }
+    const matched = this.locate(candidate)
+    if ((await matched.count()) === 1 && (await inspected.and(matched).count()) === 1) return candidate
+  }
   describe(t: Target) {
     const ref = t.ref && this.refs.get(t.ref)
     return this.clean(

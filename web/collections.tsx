@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks"
 import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
+import { acceptanceItems } from "../src/criteria.ts"
 import { byRequirement } from "../src/requirements.ts"
 import { requirementTitle } from "../src/overview.ts"
 import { RunMark } from "./run-mark.tsx"
@@ -10,6 +11,7 @@ import {
   api,
   Badge,
   displayDate,
+  duration,
   Icon,
   Mark,
   message,
@@ -353,11 +355,42 @@ function Members({ data, group, refresh, close }: Shared & Closing & { group: Co
     </Modal>
   )
 }
+// Two versions of a story often start with the same sentence. Surface
+// a distinguishing clause without inventing a title for either version.
+function distinguish(goals: string[]) {
+  const titles = new Map<string, string[]>()
+  for (const goal of goals) {
+    const heading = requirementTitle(goal)
+    const peers = titles.get(heading) ?? []
+    peers.push(goal)
+    titles.set(heading, peers)
+  }
+  const hints = new Map<string, string>()
+  for (const peers of titles.values()) {
+    if (peers.length < 2) continue
+    const clauses = peers.map(acceptanceItems)
+    const counts = new Map<string, number>()
+    for (const set of clauses) for (const text of set) counts.set(text, (counts.get(text) ?? 0) + 1)
+    for (const [i, goal] of peers.entries()) {
+      const items = clauses[i]!
+      const extra = items.find((item) => counts.get(item) === 1)
+      const count = items.length === 1 ? "1 acceptance criterion" : items.length + " acceptance criteria"
+      if (items.length) hints.set(goal, count + (extra ? " · " + requirementTitle(extra) : ""))
+      else {
+        const rest = goal.slice(requirementTitle(goal).replace(/…$/, "").length).trim()
+        if (rest) hints.set(goal, requirementTitle(rest))
+      }
+    }
+  }
+  return hints
+}
 function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id: string }) {
   const [attention, setAttention] = useState(false)
   const [limit, more] = useState(20)
   const [grouped, setGrouped] = useState<boolean>()
   const requirements = byRequirement(runs)
+  const runById = new Map(runs.map((r) => [r.id, r]))
+  const hints = distinguish(requirements.map((g) => g.goal))
   const overlap = requirements.some((g) => g.latest.length > 1 || g.latest[0]!.runs > 1)
   const byGoal = requirements.length > 0 && (grouped ?? (overlap && runs.every((r) => !!r.ended)))
   const include = (r: Pick<Catalog["runs"][number], "verdict">) =>
@@ -402,8 +435,8 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
       </div>
       {byGoal && (
         <p>
-          Latest completed result for each requirement and environment. Open a result to see its test data,
-          scope and evidence.
+          The latest completed run sets the status for each requirement and environment.
+          {attention && " Expand earlier runs to see the full history, including passes."}
         </p>
       )}
       {byGoal
@@ -430,20 +463,50 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
                   <Icon name="copy" size={14} /> Reuse requirement
                 </button>
               </div>
-              {latest.map((r) => (
-                <a key={r.id} class="group-entry run-entry" href={"#runs/" + r.id}>
-                  <Badge value={r.verdict} />
-                  <div>
-                    <strong>{targetLabel(r.target)}</strong>
-                    <p>
-                      {r.widths.join(" / ")} px{r.mode && " · " + modes[r.mode]}
-                      {r.runs > 1 && " · Latest of " + r.runs}
-                    </p>
+              {hints.has(goal) && <p class="brief-hint">{hints.get(goal)}</p>}
+              {latest.map((r) => {
+                const entry = (itemId: string, earlier = false) => {
+                  const item = runById.get(itemId)!
+                  const mode = item.mode && modes[item.mode]
+                  return (
+                    <a
+                      key={item.id}
+                      class={"group-entry run-entry" + (earlier ? " earlier" : "")}
+                      href={"#runs/" + item.id}
+                    >
+                      <Badge value={item.verdict} />
+                      <div>
+                        <strong>
+                          {earlier
+                            ? item.mark?.title || mode || targetLabel(item.target)
+                            : targetLabel(item.target) + (item.mark?.title ? " · " + item.mark.title : "")}
+                        </strong>
+                        <p>
+                          {item.widths.join(" / ")} px{mode && (!earlier || item.mark?.title) && " · " + mode}
+                          {item.durationMs !== undefined && " · " + duration(item.durationMs)}
+                          {!earlier && r.runs > 1 && " · Latest of " + r.runs}
+                        </p>
+                      </div>
+                      <time>{displayDate(item.started)}</time>
+                      <Icon name="right" size={16} />
+                    </a>
+                  )
+                }
+                return (
+                  <div key={r.id} class="site-results">
+                    {entry(r.id)}
+                    {r.earlier.length > 0 && (
+                      <details class="earlier-results">
+                        <summary>
+                          {count(r.earlier.length, "earlier run")}{" "}
+                          <span class="sr-only">on {targetLabel(r.target)}</span>
+                        </summary>
+                        {r.earlier.map((id) => entry(id, true))}
+                      </details>
+                    )}
                   </div>
-                  <time>{displayDate(r.started)}</time>
-                  <Icon name="right" size={16} />
-                </a>
-              ))}
+                )
+              })}
             </section>
           ))
         : recent.slice(0, limit).map((r) => (

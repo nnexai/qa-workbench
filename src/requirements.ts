@@ -2,6 +2,7 @@ import type { Listing } from "./model.ts"
 
 type Latest = Pick<Listing, "id" | "target" | "verdict" | "mode" | "widths" | "started" | "effect"> & {
   runs: number
+  earlier: string[]
 }
 
 // Group by the entire brief, including its acceptance criteria. The same
@@ -16,8 +17,10 @@ export function byRequirement(runs: Listing[]) {
     const text = goal.trim().replace(/\r\n/g, "\n")
     const sites = groups.get(text) ?? new Map<string, Latest>()
     const last = sites.get(target)
-    if (last) last.runs++
-    else sites.set(target, { target, id, verdict, mode, widths, started, effect, runs: 1 })
+    if (last) {
+      last.runs++
+      last.earlier.push(id)
+    } else sites.set(target, { target, id, verdict, mode, widths, started, effect, runs: 1, earlier: [] })
     groups.set(text, sites)
   }
   return Array.from(groups, ([goal, sites]) => ({ goal, latest: [...sites.values()] }))

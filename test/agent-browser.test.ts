@@ -8,6 +8,7 @@ import { init, saveConfig } from "../src/local.ts"
 import type { Assertion } from "../src/actions.ts"
 import { entry, launch, openPage, permitted, settle, blockedLocation } from "../src/browser.ts"
 import { plan, resolve } from "../src/plan.ts"
+import { overview } from "../src/overview.ts"
 import { groups } from "../src/results.ts"
 import { start } from "../src/run.ts"
 import { BrowserSession } from "../src/session.ts"
@@ -67,6 +68,8 @@ test("accessible names preserve punctuation and use the label instead of the vis
   const mismatch = await check("#filter", "Show")
   assert.equal(mismatch.status, "fail")
   assert(!mismatch.actual.includes(expected))
+  assert.match(mismatch.actual, /did not match “Show”/)
+  assert(!mismatch.actual.includes("#filter"))
   assert.equal((await check("#unnamed", "Show")).status, "fail")
   assert.equal((await check("#container", "First")).status, "fail")
 })
@@ -655,4 +658,94 @@ test("whole-page matches say where a fixture was found without revealing it or t
   assert(!message.actual.includes("list item"))
   assert(!message.actual.includes(fixture.title))
   assert(!("contexts" in (await view.snapshot())))
+})
+
+test("recorded checks survive new dialog IDs and switch order, but still measure changed text and state", async (t) => {
+  const b = await launch()
+  t.after(() => b.close())
+  const p = await plan({ target: "sample", goal: "Check settings", checks: ["render"], widths: [390] })
+  const res = resolve("sample")
+  const { page, traffic } = await openPage(b, p, res, p.checks[0]!, 390)
+  const clean = (s: string) => s
+  const kit: Kit = {
+    page,
+    width: 390,
+    fixture: {},
+    record: () => {},
+    capture: async () => undefined,
+    settle: async () => {},
+    step: () => {},
+    audit: async () => {},
+  }
+  const session = new BrowserSession({
+    kit,
+    res,
+    plan: p,
+    traffic,
+    clean,
+    signal: new AbortController().signal,
+    scratch: new Scratch(clean),
+    id: randomUUID(),
+  })
+  await page.setContent(
+    '<main><h2>Home</h2></main><dialog open><h2 id="modal-title-xyzqbrh">Settings</h2><button role="switch" id="toggle-37ahj5h" aria-checked="false">Alerts</button><button role="switch" aria-checked="false">Music</button></dialog>',
+  )
+  const controls = (await session.inspect()).controls
+  const ref = (name: string) => controls.find((c) => c.name === name)!.ref
+  await session.dispatch({
+    op: "checkpoint",
+    id: "heading",
+    title: "Dialog title",
+    expected: "Settings",
+    ref: ref("Settings"),
+    state: "text",
+    text: "Settings",
+  })
+  await session.dispatch({
+    op: "checkpoint",
+    id: "alerts",
+    title: "Alerts",
+    expected: "Off",
+    ref: ref("Alerts"),
+    state: "unchecked",
+  })
+  const recording = session.recording!
+  assert(!JSON.stringify(recording).includes("xyzqbrh"))
+  assert(!JSON.stringify(recording).includes("37ahj5h"))
+  assert.deepEqual(
+    session.findings.map((x) => x.status),
+    ["pass", "pass"],
+  )
+  await page.setContent(
+    '<dialog open><h2 id="modal-title-plk6a2z">Other</h2><button role="switch" aria-checked="false">Music</button><button role="switch" aria-checked="true" id="new-toggle">Alerts</button></dialog>',
+  )
+  const replay = new BrowserSession(session.options)
+  for (const action of recording.actions) await replay.dispatch(action)
+  assert.deepEqual(
+    replay.findings.map((x) => x.status),
+    ["fail", "fail"],
+  )
+  await page.locator("dialog").evaluate((el) => el.insertAdjacentHTML("beforeend", "<h2>Second</h2>"))
+  const ambiguous = new BrowserSession(session.options)
+  await assert.rejects(ambiguous.dispatch(recording.actions[0]), /Multiple visible/)
+  const heading = (await session.inspect()).controls.find((c) => c.name === "Other")!
+  assert.equal(await session.view.headingTarget(heading.ref), undefined)
+})
+
+test("an interrupted replay identifies the step and the intended measurement in the summary", async () => {
+  const p = await plan({
+    target: "sample",
+    goal: "Check a heading",
+    widths: [390],
+    usePi: false,
+    recording: {
+      actions: [{ op: "checkpoint", id: "heading", selector: "#unused", state: "text", text: "Settings" }],
+      checkpoints: [{ id: "heading", title: "Settings title", expected: "Settings" }],
+    },
+  })
+  const run = await start(p).done
+  assert.equal(run.verdict, "inconclusive")
+  assert.match(overview(run).fallback, /Recording stopped at step 1 of 1 · Settings title/)
+  assert.match(overview(run).fallback, /390 px/)
+  assert.doesNotMatch(overview(run).fallback, /Inspect the live controls/)
 })

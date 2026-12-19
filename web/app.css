@@ -2614,9 +2614,14 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
 .brief-results > .row { padding: 14px 0; }
 .brief-results :is(h3,details) { flex: 1 1 250px; margin: 0; font-size: 15px; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
 .brief-results summary { font-weight: 650; cursor: pointer; }
-.brief-results details p { margin: 9px 0 0; white-space: pre-line; font-size: 14px; }
+.brief-results > .row details p { margin: 9px 0 0; white-space: pre-line; font-size: 14px; }
 .brief-results .run-entry { padding: 10px 12px; font-size: 13px; }
-.brief-results .run-entry:nth-of-type(odd) { background: #f7f8fc; }
+.brief-results .site-results > .run-entry { background: #f7f8fc; }
+.brief-results > .brief-hint { color: var(--muted); font-size: 13px; margin: -4px 0 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.brief-results .earlier-results { margin: 0 0 8px; }
+.brief-results .earlier-results summary { font-size: 13px; color: var(--purple); padding: 9px 12px; font-weight: 550; }
+.brief-results .earlier-results .run-entry { font-size: 13px; border-left: 2px solid #ddd7f9; }
+.brief-results .run-entry > div { min-width: 0; overflow-wrap: anywhere; }
 .brief-results .link { font-size: 13px; }
 .group-history .segmented { flex-wrap: wrap; }
 @media (max-width: 420px) {

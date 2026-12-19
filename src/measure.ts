@@ -256,7 +256,24 @@ export async function measure(
     // A snapshot's YAML rendering may quote the whole role, including the name.
     const nodes = await el.ariaSnapshotJSON({ timeout: 2000 })
     const name = nodes.length === 1 ? nodes[0]?.name : undefined
-    return compare(typeof name === "string" ? name : "", true)
+    const current = typeof name === "string" ? name : ""
+    // A structural path is useful for reproduction, but it does not explain
+    // a label mismatch. Keep the actual private text masked on replay.
+    if (s.selector && !s.from) {
+      const expected = value()
+      const wanted = expected ? "“" + clean(expected).slice(0, 200) + "”" : "an empty name"
+      const matches = expected === current
+      const length = current.length + (current.length === 1 ? " character" : " characters")
+      return {
+        status: matches ? "pass" : "fail",
+        actual: matches
+          ? "The accessible name matched " + wanted + "."
+          : current
+            ? "The accessible name was " + length + " long and did not match " + wanted + "."
+            : "No accessible name was found. Expected " + wanted + ".",
+      }
+    }
+    return compare(current, true)
   }
   if (["contains", "excludes"].includes(state) && !value().trim())
     throw new InputError("Use a nonempty comparison.")

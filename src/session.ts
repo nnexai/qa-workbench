@@ -161,6 +161,38 @@ export class BrowserSession {
       const named = await this.view.namedControl(a.ref)
       if (named) return { op: "click", ...named }
     }
+    if (
+      a.op === "checkpoint" &&
+      this.replayable &&
+      this.options.plan.effect !== "commit" &&
+      !a.strictTarget
+    ) {
+      // Preserve the actual measurement and all its operands. Selecting by
+      // name would mask a changed label when the label itself is under test.
+      const byName = [
+        "checked",
+        "unchecked",
+        "enabled",
+        "disabled",
+        "active",
+        "inactive",
+        "expanded",
+        "collapsed",
+        "focused",
+        "unfocused",
+        "unobstructed",
+      ].includes(a.state)
+      const semantic = byName
+        ? await this.view.namedControl(a.ref)
+        : ["text", "contains", "excludes", "has-text", "accessible-name"].includes(a.state)
+          ? await this.view.headingTarget(a.ref)
+          : undefined
+      if (semantic) {
+        const { ref, ...check } = a
+        const recorded = actionSchema.safeParse({ ...check, ...semantic })
+        if (recorded.success) return recorded.data
+      }
+    }
     // A valid live reference may expand to a path too long to save. Keep
     // the public action bounds and omit replay for this session only.
     const parsed = actionSchema.safeParse(expanded)

@@ -53,6 +53,7 @@ test("group full requirements and link only the latest finished evidence at each
       [["3", 1, "pass"]],
     ],
   )
+  assert.deepEqual(grouped[0]!.latest[1]!.earlier, ["1"])
   assert.equal(results[0]!.id, "1")
 })
 
@@ -134,4 +135,27 @@ test("reuse the description and its collection from a run or saved test, with fr
   await inspect()
   assert.equal(history().length, 2)
   assert.deepEqual(getRun(first.id).plan.widths, [390])
+  const base =
+    "Check the draft publish action. When the editor is ready, make sure that everything is visible.\n\nAcceptance criteria\n- Show a Publish action."
+  const make = async (goal: string) =>
+    start(await plan({ target: "sample", goal, checks: ["render"], widths: [320], screenshots: false }), {
+      collections: [group.id],
+    }).done
+  const older = await make(base)
+  await make(base)
+  await make(base + "\n- Only enable Publish when a title is present.")
+  await page.goto(ui.url + "/#collections/" + group.id)
+  await page.reload()
+  const section = page.locator(".brief-results").filter({ hasText: "1 acceptance criterion" })
+  const historyList = section.locator(".earlier-results")
+  await historyList.locator("summary").waitFor()
+  assert.match(await historyList.locator("summary").innerText(), /1 earlier run/)
+  assert.match(await page.locator(".brief-hint").first().innerText(), /Only enable Publish/)
+  const earlier = historyList.locator("a")
+  assert.equal(await earlier.isVisible(), false)
+  await historyList.locator("summary").click()
+  assert(await earlier.isVisible())
+  assert.equal(await earlier.getAttribute("href"), "#runs/" + older.id)
+  await earlier.click()
+  await page.waitForURL("**/#runs/" + older.id)
 })

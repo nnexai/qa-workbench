@@ -258,8 +258,23 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
               }
             } else {
               const recording = p.request.recording!
-              for (const [index, a] of recording.actions.entries())
-                await session.dispatch(a, recording.anchors?.[index])
+              for (const [index, a] of recording.actions.entries()) {
+                try {
+                  await session.dispatch(a, recording.anchors?.[index])
+                } catch (e) {
+                  const checkpoint = "id" in a && recording.checkpoints.find((c) => c.id === a.id)
+                  const label = checkpoint ? clean(checkpoint.title).slice(0, 120) : a.op.replaceAll("_", " ")
+                  lastStep =
+                    "Recording stopped at step " +
+                    (index + 1) +
+                    " of " +
+                    recording.actions.length +
+                    " · " +
+                    label
+                  const reason = safeError(e).replace(" Inspect the live controls before checking it.", "")
+                  throw new InputError(lastStep + ". " + reason)
+                }
+              }
             }
           } else if (recipe?.module) {
             const local = await import(pathToFileURL(join(moduleDir, recipe.module)).href)
@@ -286,7 +301,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
       if (!seen.has("unreached"))
         record({
           id: "unreached",
-          title: lastStep || check.title,
+          title: (lastStep || check.title).slice(0, 240),
           status: "inconclusive",
           expected: "Complete all planned observations in the expected state.",
           actual,

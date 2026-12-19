@@ -98,7 +98,7 @@ Open **Collections** to group related work by requirement, feature or release. A
 - Start a test from the collection to file its result there. Use **Save as test** to make its plan reusable.
 - Running a saved test or repeating a run keeps its collections by default. You can change the selection before starting. Adding a saved test leaves its earlier runs where they were.
 - Filter **Runs** or **Saved tests** by a collection or by **Unassigned**. Removing a collection keeps the tests and evidence.
-- Switch between **By requirement** for the latest completed result per site and **All runs** for the timeline. Matching uses the full description. Widths, data and methods can vary. Check the linked run before using a result as sign-off.
+- Switch between **By requirement** for the latest completed result per site and **All runs** for the timeline. Expand earlier runs at a site to see how its result changed. Matching uses the full description. When versions start with the same sentence, a distinguishing criterion appears below the heading if available. Widths, data and methods can vary. Check the linked run before using a result as sign-off.
 - Expand **Run insights** to find repeated failures and quality findings, jump to the latest observation and compare time and model usage across execution modes.
 - Choose **Run saved tests** to review and start a batch. Select agent tests explicitly. The queue checks all selected plans before starting, then runs one at a time. A failed test leaves the remaining tests in the queue. Stopping a test stops the batch. Submissions always need an individual preview and approval.
 
@@ -156,6 +156,8 @@ node src/cli.ts usage --days 30
 | **Save as regression** or `promote RUN_ID NAME --widths 390` | A completed, replayable sequence of browser actions and assertions from one width. No model is called when it runs. |
 
 Run a saved test with `node src/cli.ts run --case NAME --json`. Review a new plan if its environment or recipe has changed. Replaying a browser action can affect the application again.
+
+Recordings favor a unique named control for state checks and a heading within its dialog or page region for text checks. If the replay stops because a required control is missing or ambiguous, the report identifies the step. Check that screen before recording a new path. When testing translated labels, review the exact wording in the recording. A different valid translation may also need to be accepted.
 
 ## Read the evidence
 
