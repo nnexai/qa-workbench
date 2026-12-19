@@ -29,6 +29,17 @@ node src/cli.ts smoke "$TARGET_URL" --widths 390,1280 --no-screenshots
 
 A fresh guest browser opens the page once per width. The test samples rendering, scrolling, pointer targets, accessibility, keyboard focus, browser errors and loading performance. It never calls a model or activates a control. The web app and `smoke` command save screenshots locally for a new URL unless you turn them off. An environment can restrict screenshots. Use **Test a requirement here** in the result menu to go deeper. **Save as environment** keeps the address, widths and locale under a short name. You can review blocked requests there before choosing which permissions to keep.
 
+## Check a response without a browser
+
+Paste a URL or choose a saved website and select **Check the URL response only**. A blank description checks for HTTP 200 without a model. Describe the data you expect to let Pi plan comparisons across JSON, CSV or text. All checks see the same response from one guest GET. The runner does not follow redirects.
+
+```sh
+node src/cli.ts run "$TARGET_URL" --response --json
+node src/cli.ts run "$TARGET_URL" "Expect HTTP 200 and five entries in items." --response --agent
+```
+
+You can also provide [explicit comparisons or local sources](docs/independent-checks.md). Save a completed agent test as a regression to repeat the comparisons with fresh data and no model calls.
+
 ## Test a requirement
 
 Install the Pi CLI separately and configure a provider in Pi. In **Models**, choose the runner default for all roles or set a model and thinking level for each one. The workbench uses the existing local sign-in.

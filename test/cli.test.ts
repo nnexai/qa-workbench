@@ -30,6 +30,18 @@ function cli(args: string[], options: { input?: string; exit?: number } = {}) {
 }
 const json = (...args: string[]) => JSON.parse(cli(args))
 
+test("response CLI previews an exact guest status check without visiting the target", () => {
+  const url = "https://feed.example.invalid/month.json"
+  const p = json("plan", "--response", url, "--json")
+  assert.deepEqual(p.widths, [])
+  assert.equal(p.request.responseOnly, true)
+  assert.deepEqual(p.request.probes[0].read, { op: "status", value: 200, source: "entry" })
+  assert(!p.agent)
+  cli(["plan", url, "Look for something", "--response", "--no-agent"], { exit: 2 })
+  cli(["replay", "latest", "--response"], { exit: 2 })
+  cli(["smoke", url, "--response"], { exit: 2 })
+})
+
 test("CLI streams parseable results and supports Markdown, standard input, diagnosis and comparison", () => {
   const text = 'heading "New entry" and button "Save"'
   const filename = join(temp, "required.md")

@@ -20,7 +20,7 @@ import { selection } from "./data-selection.ts"
 import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath } from "./local.ts"
 import { observationRef, scopeLabel } from "./scopes.ts"
 import { explain, InputError, type Plan } from "./model.ts"
-import { address, smokeGoal } from "./request.ts"
+import { address, responseGoal, smokeGoal, splitRequest } from "./request.ts"
 import { environments, frozen, parse, plan } from "./plan.ts"
 import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts"
 import { hasPi, runnerDefault } from "./pi.ts"
@@ -95,6 +95,7 @@ const help = `QA Workbench
   --fresh                 Start replay with the executor, skipping the earlier action sequence
   --no-scripts            Disable analysis and browser scripts
   --no-survey             Plan without inspecting the entry page first
+  --response              Check the exact URL with a single guest GET. Without a goal, expect HTTP 200
   --steps N               Browser step limit per width (default 200)
   --allow-commit          Plan or authorize one sandbox submission, including --agent
   --save NAME             Save the test plan locally
@@ -146,6 +147,7 @@ async function cli() {
       "no-screenshots": { type: "boolean" },
       "no-scripts": { type: "boolean" },
       "no-survey": { type: "boolean" },
+      response: { type: "boolean" },
       steps: { type: "string" },
       follow: { type: "boolean" },
       last: { type: "string" },
@@ -159,6 +161,8 @@ async function cli() {
     },
   })
   const [cmd, ...args] = pos
+  if (v.response && (!["plan", "test", "run"].includes(cmd ?? "") || v.case))
+    throw new InputError("Use --response with a new request to run or plan.")
   if (v.finding !== undefined && cmd !== "draft") throw new InputError("Use --finding with draft.")
   if (
     cmd !== "mark" &&
@@ -575,6 +579,11 @@ async function cli() {
         : v.requirement
           ? parse({ target: address(args[0]!), goal: readInput(v.requirement) })
           : parse(input)
+  if (v.response) {
+    req.responseOnly = true
+    if (!v.file && !v.requirement && !source && !splitRequest(args.join(" ")).goal && req.goal === smokeGoal)
+      req.goal = responseGoal
+  }
   if (v.screenshots || cmd === "smoke") req.screenshots = true
   if (v["no-screenshots"]) req.screenshots = false
   if (v.checks) req.checks = v.checks.split(",")

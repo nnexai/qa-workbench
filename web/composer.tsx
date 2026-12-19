@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Catalog, Plan, Request } from "../src/model.ts"
-import { address, isAddress, smokeDescription, smokeGoal, splitRequest } from "../src/request.ts"
+import {
+  address,
+  isAddress,
+  responseGoal,
+  smokeDescription,
+  smokeGoal,
+  splitRequest,
+} from "../src/request.ts"
 import { TestSetup, selectionSummary } from "./test-setup.tsx"
 import { available, selectedNames, selection } from "../src/data-selection.ts"
 import { belongs } from "./collections.tsx"
@@ -45,6 +52,7 @@ export function Composer({
     ? { target: "", goal: opts.reuse.goal }
     : (req ?? splitRequest(typeof opts.input === "string" ? opts.input : ""))
   const [site, setSite] = useState(initial.target)
+  const [response, setResponse] = useState(!!req?.responseOnly)
   const [text, setText] = useState(initial.goal)
   const [screenshots, setScreenshots] = useState(req?.screenshots ?? true)
   const [json, setJson] = useState(req ? JSON.stringify(req, null, 2) : "")
@@ -79,8 +87,12 @@ export function Composer({
   const current = address(site)
   const env = data.environments.find((e) => e.name === current)
   const chosenSite = !!env || isAddress(current)
+  const canReadResponse = chosenSite && !env?.builtin && !env?.localOnly
+  const responseOnly = canReadResponse && response
+  const noPage = responseOnly || env?.localOnly
   const piAvailable = !!(configured && (env?.allowModels || isAddress(current)))
-  const quick = !env?.localOnly && !advanced && !ids.length && (!text.trim() || smokeDescription(text))
+  const quick =
+    !env?.localOnly && !advanced && !ids.length && (!text.trim() || (!responseOnly && smokeDescription(text)))
   const pi = piAvailable && !quick && (modelChoice ?? (!env?.builtin || current === "workshop"))
   const autonomous = pi && !ids.length && !advanced
   const restricted =
@@ -103,6 +115,8 @@ export function Composer({
     setSubmission(false)
     setErr("")
     if (address(next) !== current) {
+      if (!next || data.environments.some((e) => e.name === address(next) && (e.builtin || e.localOnly)))
+        setResponse(false)
       setIds([])
       setAccount("")
       setFixture("")
@@ -135,6 +149,15 @@ export function Composer({
     if (quick && account)
       throw new Error("Clear the account to run a guest smoke test, or enter a requirement.")
     if (env?.localOnly && !text.trim()) throw new Error("Describe what the source should contain.")
+    if (responseOnly)
+      return {
+        target: current,
+        responseOnly: true,
+        goal: quick ? responseGoal : text.trim(),
+        usePi: pi,
+        fixture: fixture || undefined,
+        environmentData,
+      }
     const goal = quick ? smokeGoal : text.trim() || "Selected checks"
     return {
       target: current,
@@ -188,6 +211,7 @@ export function Composer({
           throw new Error("Page assertions are available in JSON mode. Remove them before switching.")
         if (!value.target || !value.goal) throw new Error("Enter a target and goal first.")
         changeSite(value.target, value.goal)
+        setResponse(!!value.responseOnly)
         setScreenshots(value.screenshots ?? true)
         setIds(value.checks?.[0] === "smoke" ? [] : value.checks || [])
         setWidths(value.widths?.join(", ") || "")
@@ -233,7 +257,7 @@ export function Composer({
         !result.plan.coverageGaps.length &&
         ((result.plan.agent && result.plan.effect !== "commit") ||
           (result.plan.checks.length === 1 &&
-            result.plan.checks[0]?.id === "smoke" &&
+            (result.plan.checks[0]?.id === "smoke" || result.plan.request.responseOnly) &&
             result.plan.effect === "inspect"))
       ) {
         const task = await api("start", { token: result.token, collections: chosen })
@@ -290,7 +314,20 @@ export function Composer({
   function edit() {
     if (!preview) return
     const { plan: p } = preview
+    if (
+      quick &&
+      responseOnly &&
+      p.request.responseOnly &&
+      p.goal === responseGoal &&
+      !opts.saved &&
+      !opts.previous
+    ) {
+      clean()
+      setPreview(undefined)
+      return
+    }
     changeSite(p.request.target, p.request.goal)
+    setResponse(!!p.request.responseOnly)
     setScreenshots(p.request.screenshots ?? p.screenshots)
     setJson(JSON.stringify(p.request, null, 2))
     setWidths(p.request.widths?.join(", ") || "")
@@ -345,11 +382,12 @@ export function Composer({
         advanced
           ? !value ||
             value.usePi === false ||
+            value.responseOnly ||
             value.recording ||
             value.probes?.length ||
             value.assertions?.length ||
             (value.checks && !value.checks.includes("agent"))
-          : !autonomous
+          : !autonomous || responseOnly
       )
         return
       const candidate = advanced ? data.environments.find((e) => e.name === value.target) : env
@@ -486,6 +524,7 @@ export function Composer({
                   class="link"
                   onClick={() => {
                     setAdvanced(false)
+                    setResponse(false)
                     setOneRun({})
                     setAccount("")
                     setFixture("")
@@ -591,6 +630,26 @@ export function Composer({
                       {env.host} {env.description ? "· " + env.description : ""}
                     </span>
                   )}
+                  {canReadResponse && (
+                    <div class="response-option">
+                      <label class="checkbox">
+                        <input
+                          type="checkbox"
+                          checked={responseOnly}
+                          onChange={(e) => {
+                            setResponse(e.currentTarget.checked)
+                            setIds([])
+                            setAccount("")
+                            clean()
+                          }}
+                        />
+                        Check the URL response only
+                      </label>
+                      {responseOnly && (
+                        <span class="minor">One guest request. No browser, cookies or redirects.</span>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div class="requirement-field">
                   <div class="row wrap spread">
@@ -611,9 +670,11 @@ export function Composer({
                     ref={textBox}
                     value={text}
                     placeholder={
-                      env?.localOnly
-                        ? "Describe what the export or record should contain."
-                        : "Paste a story or acceptance criteria. Leave blank for a quick smoke test."
+                      responseOnly
+                        ? "Describe the expected data or status. Leave blank to check for HTTP 200."
+                        : env?.localOnly
+                          ? "Describe what the export or record should contain."
+                          : "Paste a story or acceptance criteria. Leave blank for a quick smoke test."
                     }
                     onInput={(e) => describe(e.currentTarget.value)}
                     onPaste={(e) => {
@@ -633,11 +694,20 @@ export function Composer({
                   <div class="quick-note">
                     <Icon name="play" size={17} />
                     <div>
-                      <b>Page smoke test</b>
-                      <p>
-                        Checks loading, layout, accessibility, controls and browser errors. Guest session · no
-                        model calls.
-                      </p>
+                      {responseOnly ? (
+                        <>
+                          <b>HTTP status</b>
+                          <p>Expects HTTP 200. No model calls.</p>
+                        </>
+                      ) : (
+                        <>
+                          <b>Page smoke test</b>
+                          <p>
+                            Checks loading, layout, accessibility, controls and browser errors. Guest session
+                            · no model calls.
+                          </p>
+                        </>
+                      )}
                     </div>
                   </div>
                 )}
@@ -656,7 +726,7 @@ export function Composer({
                     </label>
                     {pi ? (
                       <p>
-                        {env?.localOnly ? (
+                        {noPage ? (
                           "Agents plan and review the comparisons. Your provider can receive source descriptions and measured results. Charges may apply."
                         ) : (
                           <>
@@ -669,7 +739,7 @@ export function Composer({
                       </p>
                     ) : (
                       <p>
-                        {env?.localOnly
+                        {noPage
                           ? "Enable AI to plan comparisons from a description, or supply explicit checks in JSON."
                           : "Preview the matched browser checks before running. Use agents for multi-step requirements."}
                       </p>
@@ -678,7 +748,7 @@ export function Composer({
                 )}
                 {!configured && chosenSite && !quick && !ids.length && (
                   <p class="helper">
-                    {env?.localOnly
+                    {noPage
                       ? "Set up Pi in Models for free-form requirements, or supply comparisons in JSON."
                       : "Use quoted labels or select checks below. Set up Pi in Models for free-form requirements."}
                   </p>
@@ -686,7 +756,7 @@ export function Composer({
                 {env && !env.builtin && !env.allowModels && configured && !quick && (
                   <p class="helper">To run agent tests, enable models under Environments → Permissions.</p>
                 )}
-                {chosenSite && !env?.localOnly && (
+                {chosenSite && !noPage && (
                   <div class="row spread wrap capture-options">
                     <span>{widths.trim() || (env?.widths ?? [390, 1280]).join(" / ")} px</span>
                     {shotAllowed ? (
@@ -703,7 +773,7 @@ export function Composer({
                     )}
                   </div>
                 )}
-                {env && !env.builtin && env.journeys.length > 0 && (
+                {env && !env.builtin && !noPage && env.journeys.length > 0 && (
                   <div class="recipes">
                     <small>Configured journeys</small>
                     {env.checks
@@ -742,14 +812,18 @@ export function Composer({
                     <span>
                       <b>Test setup</b>
                       <small>
-                        {selectionSummary(env, { account, fixture: fixture || undefined, environmentData })}
+                        {selectionSummary(
+                          env,
+                          { account, fixture: fixture || undefined, environmentData },
+                          responseOnly,
+                        )}
                       </small>
                     </span>
                     <strong>
                       {env.fixtures.length ||
-                      env.accounts.length ||
+                      (!responseOnly && env.accounts.length) ||
                       env.localOnly ||
-                      (env.sources?.length ?? 0) > 1
+                      (!responseOnly && (env.sources?.length ?? 0) > 1)
                         ? "Change"
                         : "Add"}
                     </strong>
@@ -757,7 +831,7 @@ export function Composer({
                   </button>
                 )}
                 {account && <p class="setup-hint">Screenshots are off for signed-in tests.</p>}
-                {restricted && !account && !env?.localOnly && (
+                {restricted && !account && !noPage && (
                   <p class="setup-hint">Screenshots are off for restricted data.</p>
                 )}
                 {(autonomous || temporary) && (
@@ -773,7 +847,7 @@ export function Composer({
                     }}
                   />
                 )}
-                {!env?.localOnly && (
+                {!noPage && (
                   <details class="advanced" open={!!(widths || (env?.builtin && fixture))}>
                     <summary>
                       {env?.builtin ? "Test data and screen size" : "Screen size and options"}
@@ -993,7 +1067,9 @@ export function Composer({
                   {planning
                     ? "Planning…"
                     : quick
-                      ? "Run smoke test"
+                      ? responseOnly
+                        ? "Check response"
+                        : "Run smoke test"
                       : submissionEnv && submission
                         ? "Inspect and plan"
                         : "Plan and run"}
@@ -1011,6 +1087,7 @@ export function Composer({
       {setupOpen && env && (
         <TestSetup
           env={env}
+          dataOnly={responseOnly}
           initial={{ fixture: fixture || undefined, account, environmentData }}
           refresh={refresh}
           close={() => setSetupOpen(false)}

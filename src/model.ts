@@ -313,6 +313,10 @@ export const recordingSchema = z
 export type Recording = z.infer<typeof recordingSchema>
 export const requestSchema = z.strictObject({
   target: z.union([key, httpUrl]),
+  responseOnly: z
+    .boolean()
+    .optional()
+    .describe("Measure only the exact target URL with one guest GET. No browser, cookies or redirects."),
   goal: z.string().trim().min(1).max(12000),
   checks: z.array(key).min(1).max(16).optional(),
   widths: widths.optional(),

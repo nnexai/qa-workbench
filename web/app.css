@@ -1476,6 +1476,9 @@ legend small {
 }
 .quick-note svg { flex: none; margin-top: 2px; color: var(--purple); }
 .quick-note p { color: #505872; margin-top: 3px; }
+.response-option { display: grid; gap: 4px; margin-top: 9px; }
+.response-option .checkbox { margin: 0; width: fit-content; }
+.response-option .minor { padding-left: 24px; }
 .capture-options { color: var(--muted); font-size: 12px; }
 .capture-options label { font-size: 13px; }
 .agent-options { margin-block: 12px 18px; }

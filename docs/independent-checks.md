@@ -4,6 +4,26 @@ A test can use a browser, read independent evidence or do both. A requirement li
 
 **Environment data** provides optional inputs for the test. **Evidence sources** supply observations about the system under test. Neither requires an app-specific template.
 
+## Start with a URL
+
+In **New test**, choose **Check the URL response only**. With no description, the check expects HTTP 200. With a description, the planner works from your requirement. It never needs a browser preview of the response. State the expected field names and values. The test fetches the exact address once at execution time. For a terminal, use `--response`. Add `--agent` to plan a free-form requirement.
+
+For explicit comparisons, save this request as a JSON file and run `node src/cli.ts run --file request.json --json` after substituting the target. No model or saved environment is necessary.
+
+```json
+{
+  "target": "https://example.invalid/feed.json",
+  "responseOnly": true,
+  "goal": "The feed returns HTTP 200 and each entry in items has a title field.",
+  "probes": [
+    { "id": "status", "title": "HTTP status", "read": { "source": "entry", "op": "status", "value": 200 } },
+    { "id": "titles", "title": "Title fields", "read": { "source": "entry", "path": "/items", "items": { "mode": "all", "path": "/title" }, "op": "exists" } }
+  ]
+}
+```
+
+`responseOnly` restricts the plan to `entry`, the exact starting URL. Browser settings, other evidence sources, sign-ins, scripts and submissions are unavailable in this mode. This is a guest read with no redirect following. Workbench interprets JSON and CSV by content type and treats other responses as text. It retains measurements and masks observed field values by default. Keep private details out of URLs and requests.
+
 ## Try a file without a browser
 
 This example uses a temporary workspace. Run the commands in the same shell from the checkout after installing dependencies.

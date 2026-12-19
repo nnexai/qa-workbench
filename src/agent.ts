@@ -524,7 +524,7 @@ export async function reportRoles(ctx: Context, rows: Row[], notes: Partial<Reco
       )
     } catch {
       signal.throwIfAborted()
-      event("The " + role + " was unavailable. All browser evidence was preserved.", true)
+      event("The " + role + " was unavailable. The recorded evidence was preserved.", true)
     }
   }
 }

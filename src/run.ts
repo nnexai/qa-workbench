@@ -203,6 +203,7 @@ export async function promote(id: string, name: string, width?: number) {
     throw new InputError("The environment changed. Check a fresh run before saving this recording.")
   const next = await plan({
     target: p.target,
+    responseOnly: p.request.responseOnly,
     goal: p.goal,
     recording,
     probes: readings.length ? readings : undefined,

@@ -10,12 +10,16 @@ import { api, Icon, Modal, Notice, message, type Refresh } from "./ui.tsx"
 type Step = { kind: "data" | "account" | "journey" | "source"; id?: string }
 export type ChosenSetup = { fixture?: DataSelection; account?: string; environmentData?: boolean }
 
-export function selectionSummary(env: Environment, { fixture, account, environmentData }: ChosenSetup) {
+export function selectionSummary(
+  env: Environment,
+  { fixture, account, environmentData }: ChosenSetup,
+  dataOnly = false,
+) {
   const selected = selectedNames(fixture)
   const n = availableNames(env).filter((k) => !selected.includes(k)).length
   return [
     env.localOnly ? "" : account ? env.accountNames?.[account] || account : "Guest",
-    ...(env.sources?.filter((s) => s.name !== "entry").map((s) => s.title) ?? []),
+    ...(dataOnly ? [] : (env.sources?.filter((s) => s.name !== "entry").map((s) => s.title) ?? [])),
     ...selected.map((name) => selectedTitle(env, name)),
     n > 0 ? (environmentData === false ? "Optional data off" : n + " available if needed") : "",
   ]
@@ -25,6 +29,7 @@ export function selectionSummary(env: Environment, { fixture, account, environme
 
 export function TestSetup({
   env,
+  dataOnly,
   initial,
   refresh,
   close,
@@ -32,6 +37,7 @@ export function TestSetup({
   removed,
 }: {
   env: Environment
+  dataOnly?: boolean
   initial?: ChosenSetup
   refresh: Refresh
   close: () => void
@@ -207,7 +213,7 @@ export function TestSetup({
           )}
           {chosen.length > 12 && <Notice kind="error">Choose up to 12 entries for this test.</Notice>}
         </section>
-        {!env.localOnly && (
+        {!env.localOnly && !dataOnly && (
           <section class="setup-saved-items">
             <div class="row spread wrap setup-section">
               <h3>Sign-in</h3>
@@ -242,8 +248,8 @@ export function TestSetup({
             )}
           </section>
         )}
-        <SourceList env={env} add={() => edit({ kind: "source" })} refresh={refresh} />
-        {!env.localOnly && (
+        {!dataOnly && <SourceList env={env} add={() => edit({ kind: "source" })} refresh={refresh} />}
+        {!env.localOnly && !dataOnly && (
           <details class="setup-advanced">
             <summary>Advanced tools</summary>
             <button class="link" onClick={() => edit({ kind: "journey" })}>

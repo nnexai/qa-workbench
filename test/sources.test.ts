@@ -13,6 +13,7 @@ import { active, start, replay, promote } from "../src/run.ts"
 import { changeSummary } from "../src/insights.ts"
 import { handoff, markdown } from "../src/handoff.ts"
 import { saveData } from "../src/setup.ts"
+import { responseGoal } from "../src/request.ts"
 
 init()
 const target = "trial"
@@ -435,6 +436,50 @@ test("HTTP assertions are pinned to registered paths or the exact entry, without
   assert.match(observed.rows[1]!.actual, /302/)
   assert.match(observed.rows[2]!.actual, /limit/)
   assert(!observed.browser)
+})
+
+test("a response-only request uses one exact guest GET, including replay, with no browser fallback", async (t) => {
+  const h = await host(t)
+  const req = { target: h.url + "/saved", responseOnly: true, goal: responseGoal }
+  const p = await plan(req, config(), undefined, { survey: true })
+  assert.deepEqual(p.widths, [])
+  assert.deepEqual(p.models, {})
+  assert.equal(p.screenshots, false)
+  assert.equal(p.effect, "inspect")
+  assert.equal(p.checks.length, 1)
+  assert.deepEqual(h.calls, [])
+  const r = await start(p).done
+  assert.equal(r.verdict, "pass")
+  assert.equal(r.browser, undefined)
+  assert.match(r.rows[0]!.actual, /HTTP 200/)
+  assert.equal((await start(await plan(frozen(p))).done).verdict, "pass")
+  const moved = await start(await plan({ ...req, target: h.url + "/moving" })).done
+  assert.equal(moved.verdict, "fail")
+  assert.match(moved.rows[0]!.actual, /HTTP 302/)
+  assert.deepEqual(h.calls, ["/saved", "/saved", "/moving"])
+  assert.deepEqual(h.cookies, ["", "", ""])
+  assert.doesNotMatch(runFiles(r), /UnusedMarkerCanary/)
+  await assert.rejects(plan({ ...req, goal: "Expect an active view", usePi: false }), /explicit comparisons/)
+  await assert.rejects(plan({ ...req, target: "sample" }), /saved website/)
+  await assert.rejects(
+    plan({
+      ...req,
+      target,
+      probes: [{ id: "wrong", title: "Other", read: { source: "saved", op: "exists" } }],
+    }),
+    /entry source/,
+  )
+  await assert.rejects(plan(req, config(), undefined, { allowCommit: true }), /guest GET/)
+  for (const incompatible of [
+    { account: "owner" },
+    { checks: ["smoke"] },
+    { widths: [320] },
+    { scripts: true },
+    { screenshots: true },
+    { readPaths: ["/other"] },
+  ])
+    await assert.rejects(plan({ ...req, ...incompatible }), /guest GET/)
+  assert.equal(h.calls.length, 3)
 })
 
 test("completed source-only agent cases become fast deterministic regressions, incomplete data never qualifies", async () => {

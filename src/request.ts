@@ -1,4 +1,5 @@
 export const smokeGoal = "Page smoke test"
+export const responseGoal = "The target URL returns HTTP 200."
 export const smokeDescription = (s: string) => /^(?:quick )?(?:page )?smoke(?: test)?[.!]?$/i.test(s.trim())
 
 // Keep this parsing small and identical for the web app and CLI. Infer a

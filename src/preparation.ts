@@ -107,7 +107,8 @@ export class Preparations {
     while (this.states.size >= 64) this.states.delete(this.states.keys().next().value!)
     const state: Preparation = {
       id: randomUUID(),
-      stage: config().environments[input.target]?.url === "" ? "planning" : "inspecting",
+      stage:
+        input.responseOnly || config().environments[input.target]?.url === "" ? "planning" : "inspecting",
       started: Date.now(),
       request: input,
       activity: [],

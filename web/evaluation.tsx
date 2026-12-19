@@ -381,6 +381,7 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
                   open({
                     input: {
                       target: run.plan.target,
+                      responseOnly: run.plan.request.responseOnly,
                       goal: run.plan.goal,
                       usePi: true,
                       screenshots: run.plan.screenshots,

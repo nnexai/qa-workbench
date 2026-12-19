@@ -39,7 +39,7 @@ import {
   type Recipe,
 } from "./model.ts"
 
-import { splitRequest, smokeGoal, smokeDescription } from "./request.ts"
+import { splitRequest, responseGoal, smokeGoal, smokeDescription } from "./request.ts"
 import { smokeCheck } from "./smoke.ts"
 import { checkSources } from "./source-checks.ts"
 import { adapterVersion, describeSources } from "./source-registry.ts"
@@ -481,9 +481,44 @@ export async function plan(
   const res = resolve(req.target, cfg)
   const { profile, env } = res
   const adHoc = httpUrl.safeParse(req.target).success
+  const noPage = req.responseOnly || env.localOnly
+  const evidenceSources = req.responseOnly ? env.sources?.filter((s) => s.name === "entry") : env.sources
+  if (req.responseOnly) {
+    if (env.builtin || !profile.url || !evidenceSources?.length)
+      throw new InputError("A response check needs a URL or saved website.")
+    if (
+      req.account ||
+      req.checks ||
+      req.assertions ||
+      req.recording ||
+      req.widths ||
+      req.screenshots ||
+      req.readPaths?.length ||
+      req.scripts ||
+      req.maxSteps ||
+      options.allowCommit
+    )
+      throw new InputError(
+        "A response check uses one guest GET. Remove browser settings, scripts, checks and submission permissions.",
+      )
+    if (
+      req.probes?.some((p) => p.read.source !== "entry" || p.read.after) ||
+      req.agentPlan?.checkpoints.some(
+        (c) => c.read?.source !== "entry" || c.read.after || c.condition || c.download,
+      )
+    )
+      throw new InputError("Response checks can measure only the target URL using the entry source.")
+    if (req.goal === responseGoal && !req.probes && !req.agentPlan && !req.usePi) {
+      req.probes = [
+        { id: "http-status", title: "HTTP status", read: { source: "entry", op: "status", value: 200 } },
+      ]
+      req.usePi = false
+    }
+  }
   if (req.readPaths?.length && !adHoc)
     throw new InputError("Configure read paths in Permissions for a named environment.")
   if (
+    !req.responseOnly &&
     smokeDescription(req.goal) &&
     !req.checks &&
     !req.agentPlan &&
@@ -612,6 +647,8 @@ export async function plan(
       (req.checks && (req.checks[0] !== "agent" || req.checks.length !== 1)))
   )
     throw new InputError("Autonomous tests need a planner or executor model and a standalone goal.")
+  if (req.responseOnly && !wantsAgent && !req.probes)
+    throw new InputError("Enable AI to plan a response requirement, or supply explicit comparisons in JSON.")
   if (req.fixture) selectedValues(profile, req.fixture)
   if (
     req.account &&
@@ -638,6 +675,7 @@ export async function plan(
   let ids = req.checks ?? (req.assertions?.length || req.probes ? [] : infer(req, res))
   const scripts = !!(
     req.usePi &&
+    !req.responseOnly &&
     req.scripts !== false &&
     profile.allowScripts !== false &&
     runtimes().length
@@ -655,7 +693,7 @@ export async function plan(
       goal: clean(req.goal),
       acceptanceItems: acceptanceItems(clean(req.goal)),
       application: cleanPage(env.description),
-      viewport: env.localOnly
+      viewport: noPage
         ? "No browser. Use only declared evidence sources."
         : "The runner repeats browser measurements at every selected width.",
       locale: env.locale,
@@ -670,19 +708,20 @@ export async function plan(
       signedIn: !!req.account,
       stepLimit: req.maxSteps ?? MAX_STEPS,
       capabilities: {
-        browser: !env.localOnly,
-        reversedResponses: !res.fixtureApp && !env.localOnly && !req.account && !submitting,
-        downloads: !res.fixtureApp && !env.localOnly && !req.account && !submitting,
-        evidenceSources: env.sources?.map((s) => ({
+        browser: !noPage,
+        reversedResponses: !res.fixtureApp && !noPage && !req.account && !submitting,
+        downloads: !res.fixtureApp && !noPage && !req.account && !submitting,
+        evidenceSources: evidenceSources?.map((s) => ({
           ...s,
           title: cleanPage(s.title),
           note: s.note && cleanPage(s.note),
         })),
         scripts,
-        probes: [...genericIds, "same-document"],
+        probes: noPage ? [] : [...genericIds, "same-document"],
         propertyExploration: isEditor(res),
         approvedWritePaths:
-          !!profile.agentWritePaths?.length || (submitting && !!profile.agentCommitPaths?.length),
+          !noPage &&
+          (!!profile.agentWritePaths?.length || (submitting && !!profile.agentCommitPaths?.length)),
         sandboxSubmission: submitting,
       },
     }
@@ -698,15 +737,18 @@ export async function plan(
         description: "Read the requirement and identify testable outcomes.",
       })
       const entry =
-        options.survey && !env.localOnly
+        options.survey && !noPage
           ? await survey(res, req, scratch, cleanPage, signal, !submitting && !extraValues)
           : undefined
       const draft = await askPiWithPrompt(
         "planner",
         models,
         planningInstructions +
-          (env.sources?.length ? " " + sourceInstructions : "") +
-          (env.localOnly ? " No browser is available. Every checkpoint needs read." : "") +
+          (evidenceSources?.length ? " " + sourceInstructions : "") +
+          (noPage ? " No browser is available. Every checkpoint needs read." : "") +
+          (req.responseOnly
+            ? " Use only the entry response. Do not invent status or body requirements. If the goal requires a browser or another source, flag that gap."
+            : "") +
           (submitting
             ? " Plan one explicitly requested sandbox submission only. A payment and approved checkout redirect are allowed only if requested. Use fixture keys for private data. Never plan a retry."
             : " Never perform transactions."),
@@ -736,11 +778,11 @@ export async function plan(
                 issue("Use one format per download group.")
             }
             if (!c.read) {
-              if (env.localOnly) issue("This target has no browser. Choose a named evidence source.")
+              if (noPage) issue("This test has no browser. Choose a named evidence source.")
               continue
             }
             const r = c.read
-            if (!env.sources?.some((s) => s.name === r.source)) issue("Choose a listed evidence source.")
+            if (!evidenceSources?.some((s) => s.name === r.source)) issue("Choose a listed evidence source.")
             if (r.after && !ids.includes(r.after)) issue("Set after to a browser checkpoint ID or omit it.")
             if (typeof r.value === "string" && !request.goal.includes(r.value))
               issue("Use literal expected text from the request, or refer to a field by name with from.")
@@ -874,6 +916,11 @@ export async function plan(
       "Chrome will hold back an earlier reply to test how the page handles out-of-order results. Only matching guest GETs can establish this condition.",
     )
   }
+  if (
+    req.responseOnly &&
+    (hasBrowser || !reads.length || reads.some((p) => p.read.source !== "entry" || p.read.after))
+  )
+    throw new InputError("A response check must measure only the response from this URL.")
   if (env.localOnly && hasBrowser)
     throw new InputError(
       "This target has only local sources. Choose a source check or describe a requirement for an agent.",
@@ -952,7 +999,9 @@ export async function plan(
     warnings.push("Observation only. Same-origin reads are allowed. Blocked requests are reported.")
   if (req.usePi)
     warnings.push(
-      "Configured roles may send the goal, visible page content and evidence to your model provider. Keep private details out of the request.",
+      hasBrowser
+        ? "Configured roles may send the goal, visible page content and evidence to your model provider. Keep private details out of the request."
+        : "Configured roles may send the goal, source descriptions and measured results to your model provider. Keep private details out of the request.",
     )
   if (req.account && !verifiedAccount)
     coverageGaps.push("Workbench cannot verify this sign-in yet. Refresh the account in Test setup.")
