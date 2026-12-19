@@ -42,34 +42,52 @@ export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
         if (row.check !== "agent" && row.check !== "recording") return true
         const criterion = criteria.get(row.id)
         const live = criterion?.live
+        const download = criterion?.download
+        const against = live?.against ?? download?.against
+        if (
+          against &&
+          !r.rows.some(
+            (base) =>
+              base.id === against &&
+              base.check === row.check &&
+              base.width === row.width &&
+              base.status === "pass" &&
+              base.source === "browser" &&
+              base.live?.op.startsWith("read-") &&
+              base.live.op === criteria.get(base.id)?.live?.op,
+          )
+        )
+          return false
+        if (live?.op === "same-list" || download?.op === "same-list") {
+          if (!row.listProof || row.listProof.order !== (live?.order ?? download?.order)) return false
+          const proof = row.listProof
+          const equal =
+            proof.initial === proof.observed &&
+            proof.matched === proof.initial &&
+            !proof.firstMissing &&
+            !proof.firstUnexpected &&
+            !proof.firstMoved
+          if ((row.status === "pass") !== equal) return false
+        }
         if (live) {
           if (
             row.source !== "browser" ||
             !row.live ||
             row.live.op !== live.op ||
             row.live.delta !== live.delta ||
+            row.live.order !== live.order ||
             row.live.against !== live.against
           )
             return false
-          if (
-            live.against &&
-            !r.rows.some(
-              (base) =>
-                base.id === live.against &&
-                base.check === row.check &&
-                base.width === row.width &&
-                base.status === "pass" &&
-                base.source === "browser" &&
-                base.live?.op.startsWith("read-") &&
-                base.live.op === criteria.get(base.id)?.live?.op,
-            )
-          )
-            return false
         }
-        const download = criterion?.download
         if (download)
           return (
+            row.source === "browser" &&
             !!row.downloadProof?.snapshot &&
+            row.downloadProof.op === download.op &&
+            row.downloadProof.against === download.against &&
+            row.downloadProof.itemPath === download.itemPath &&
+            row.downloadProof.path === download.path &&
             row.downloadProof.outcome === "captured" &&
             row.downloadProof.format === download.format &&
             row.downloadProof.group === (download.group ?? "export")

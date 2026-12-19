@@ -1,3 +1,4 @@
+import { normalizedLabels } from "./list-comparison.ts"
 import type { Reading, SourceProof } from "./evidence-spec.ts"
 import { InputError } from "./model.ts"
 
@@ -23,6 +24,14 @@ function lookup(root: unknown, tokens: string[]) {
   }
   return value
 }
+export function documentLabels(document: unknown, path?: string, itemPath?: string) {
+  const values = lookup(document, parts(path))
+  if (!Array.isArray(values))
+    throw new InputError("The chosen field did not contain a list. Check the document path.")
+  const field = parts(itemPath)
+  return normalizedLabels(values.map((entry) => lookup(entry, field)))
+}
+
 function match(value: unknown, op: Reading["op"], operand: unknown) {
   switch (op) {
     case "status":

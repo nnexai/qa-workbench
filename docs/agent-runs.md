@@ -138,6 +138,7 @@ Ask for a relationship that should hold on each visit. For instance, “Adding a
 | `read-text` | `same-text` or `changed-text` | Nonblank visible text, case sensitive, with whitespace normalized |
 | `read-integer` | `integer-change` | A single whole number in a visible field. Use the signed `delta` you expect. |
 | `read-count` | `count-change` | Visible elements matching the supplied selector or role. Use the signed `delta` you expect. |
+| `read-list` | `same-list` | One rendered text label per item. Use `order: "same"` for exact order or `order: "any"` for membership including duplicate counts. |
 
 The `live` field holds the rule. For example, a formal recording can include these checkpoints and actions.
 
@@ -156,6 +157,8 @@ The `live` field holds the rule. For example, a formal recording can include the
 ```
 
 An agent calls `qa_live` for those same IDs. The runner resolves `against` locally. A new guest session clears prior readings. The runner rejects ambiguous numbers, masked fields and text selectors tied to the observed value. It also rejects a comparison that would prove stability by immediately measuring the same element twice. When both counts are zero, the runner cannot tell whether the selector is valid. Use an explicit count assertion for a known empty state.
+
+To compare two lists, choose a stable locator for one public text label per entry. Use a first checkpoint with `live: { "op": "read-list" }` and a later one with `live: { "op": "same-list", "against": "first-id", "order": "same" }`. You can also [compare a downloaded column with the page](independent-checks.md#compare-a-file-with-the-current-page). The measurements refer to the current session and width. A different set of labels on the next visit is fine.
 
 ### Out-of-order responses
 

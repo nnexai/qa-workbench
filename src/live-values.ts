@@ -2,9 +2,13 @@ import type { Action, LiveRule } from "./actions.ts"
 import type { Observation } from "./observation.ts"
 import { InputError } from "./model.ts"
 import type { Locator } from "playwright-core"
+import { compareLabels } from "./list-comparison.ts"
 
 type Target = Extract<Action, { op: "live" }>
-type Reading = { kind: "text"; value: string } | { kind: "integer" | "count"; value: number }
+type Reading =
+  | { kind: "list"; value: string[] }
+  | { kind: "text"; value: string }
+  | { kind: "integer" | "count"; value: number }
 
 function wholeNumber(text: string) {
   // Avoid turning a date, currency, range, formatted decimal or several
@@ -32,6 +36,20 @@ async function observe(
   el: Locator,
   clean: (s: string) => string,
 ): Promise<Reading> {
+  if (rule.op === "read-list" || rule.op === "same-list") {
+    if (
+      target.nth !== undefined ||
+      target.ref !== undefined ||
+      target.name ||
+      target.label ||
+      !(target.selector || target.role) ||
+      /:(?:text|has-text)\b/i.test(target.selector ?? "")
+    )
+      throw new InputError(
+        "Select the whole visible list using a role or a CSS selector for one label per item. Omit name, nth and ref.",
+      )
+    return { kind: "list", value: (await view.comparisonLabels(el)).labels }
+  }
   const collection = rule.op === "read-count" || rule.op === "count-change"
   if (
     collection &&
@@ -69,6 +87,25 @@ export class LiveReadings {
   advanced() {
     this.step++
   }
+  labels(id: string) {
+    const reading = this.readings.get(id)?.value
+    if (reading?.kind !== "list")
+      throw new InputError("Measure the planned list with qa_live before downloading the file at this width.")
+    return reading.value
+  }
+  async positions(view: Observation, id: string) {
+    const base = this.readings.get(id)
+    if (base?.value.kind !== "list") return
+    const initial = base.value.value
+    const current = await view.comparisonLabels(base.field).catch(() => undefined)
+    // Only draw on the export screenshot if the original list is still there.
+    if (
+      current &&
+      current.labels.length === initial.length &&
+      current.labels.every((item, i) => item === initial[i])
+    )
+      return current.boxes
+  }
   async check(view: Observation, target: Target, rule: LiveRule, clean: (s: string) => string) {
     const baseline = rule.against ? this.readings.get(rule.against) : undefined
     const base = baseline?.value
@@ -76,7 +113,11 @@ export class LiveReadings {
       throw new InputError("Measure the baseline first in this browser session and width.")
     const field = view.locate(target)
     const current = await observe(view, target, rule, field, clean)
-    if (baseline && baseline.step === this.step && (rule.op === "same-text" || rule.delta === 0)) {
+    if (
+      baseline &&
+      baseline.step === this.step &&
+      (rule.op === "same-text" || rule.op === "same-list" || rule.delta === 0)
+    ) {
       const n = await field.count()
       if (n > 0 && n === (await baseline.field.count()) && n === (await field.and(baseline.field).count()))
         throw new InputError(
@@ -91,6 +132,11 @@ export class LiveReadings {
     if (!base) {
       if (current.kind === "text" && !current.value) return result(false, "The field was blank.")
       this.readings.set(target.id, { value: current, field, step: this.step })
+      if (current.kind === "list")
+        return result(
+          true,
+          "The page showed " + current.value.length + (current.value.length === 1 ? " label." : " labels."),
+        )
       if (current.kind === "text")
         return result(true, "The starting text was " + literal(current.value, clean) + ".")
       if (current.kind === "integer") return result(true, "The starting number was " + current.value + ".")
@@ -98,6 +144,12 @@ export class LiveReadings {
         true,
         current.value === 1 ? "One visible item matched." : current.value + " visible items matched.",
       )
+    }
+    if (base.kind === "list" || current.kind === "list") {
+      if (base.kind !== "list" || current.kind !== "list" || rule.op !== "same-list" || !rule.order)
+        throw new InputError("Choose a list of labels for both measurements.")
+      const comparison = compareLabels(base.value, current.value, rule.order)
+      return { ...result(comparison.ok, comparison.actual), listProof: comparison.listProof }
     }
     if (base.kind === "text" && current.kind === "text") {
       if (!current.value) return result(false, "The field became blank.")

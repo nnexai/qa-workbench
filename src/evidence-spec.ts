@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { key } from "./keys.ts"
+import { listOrder } from "./actions.ts"
 
 // Requests select a registered source by name. Only the local configuration
 // contains the address, file path or trusted adapter entry point.
@@ -140,8 +141,19 @@ export const readSchema = comparison
       .describe("Only if dependent on a browser checkpoint passing at every width, its exact id."),
   })
   .superRefine(validate)
+const downloadOp = z.enum([...comparator.options, "same-list"])
 export const downloadSchema = comparison
   .extend({
+    op: downloadOp,
+    against: key
+      .optional()
+      .describe("For same-list only, the earlier live read-list checkpoint id from the page."),
+    itemPath: pointer
+      .optional()
+      .describe(
+        "For same-list, the field inside each exported entry, e.g. /Title. Omit for a list of strings.",
+      ),
+    order: listOrder.optional(),
     format: sourceFormat,
     group: key
       .optional()
@@ -149,8 +161,19 @@ export const downloadSchema = comparison
         "For separate downloads give each file a group name. Omit for one file. Checks in the same group use a single download.",
       ),
   })
-  .superRefine(validate)
   .superRefine((r, ctx) => {
+    if (r.op === "same-list") {
+      if (!r.against || !r.order || r.format === "text" || r.from || r.value !== undefined || r.items)
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "For same-list choose CSV or JSON, an earlier read-list id in against and order. Omit items, value and from.",
+        })
+      return
+    }
+    if (r.against || r.order || r.itemPath !== undefined)
+      ctx.addIssue({ code: "custom", message: "Only same-list uses against, order or itemPath." })
+    validate({ ...r, op: r.op }, ctx)
     if (r.op === "status")
       ctx.addIssue({ code: "custom", message: "A downloaded document has no HTTP status check." })
     if (r.format === "text" && (r.path || r.items || r.op === "count"))
@@ -163,7 +186,9 @@ export const downloadProofSchema = z.strictObject({
   outcome: z.enum(["captured", "invalid", "missing", "blocked", "ambiguous", "oversize", "interrupted"]),
   snapshot: z.uuid().optional(),
   bytes: z.number().int().nonnegative().optional(),
-  op: comparator,
+  op: downloadOp,
+  against: key.optional(),
+  itemPath: pointer.optional(),
   path: pointer.optional(),
   items: itemProofSchema.optional(),
   hidden: z.literal(true).optional(),

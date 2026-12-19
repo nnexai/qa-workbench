@@ -150,7 +150,14 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
                 </small>
               )}
               {c.download && (
-                <small>Downloaded {c.download.format.toUpperCase()} · Checked at each width</small>
+                <small>
+                  Downloaded {c.download.format.toUpperCase()} ·{" "}
+                  {c.download.against
+                    ? "Compared with " +
+                      (plannedCriteria(p).find(({ checkpoint }) => checkpoint.id === c.download?.against)
+                        ?.checkpoint.title ?? "the page list")
+                    : "Checked at each width"}
+                </small>
               )}
               {c.condition === "reversed-responses" && (
                 <small>Controlled timing · Deliver the earlier response last</small>
@@ -232,11 +239,10 @@ function Evidence({
     return () => cancelAnimationFrame(frame)
   }, [jump])
   const row = g.rows.find((r) => r.width === width) ?? primary
+  const against = row.live?.against ?? row.downloadProof?.against
   const baseline =
-    row.live?.against &&
-    run.rows.find(
-      (base) => base.check === row.check && base.width === row.width && base.id === row.live?.against,
-    )
+    against &&
+    run.rows.find((base) => base.check === row.check && base.width === row.width && base.id === against)
   const draft = findingDraft(run, row)
   const source =
     !row.quality &&
@@ -306,7 +312,7 @@ function Evidence({
               </div>
               {baseline && (
                 <div class="metric">
-                  <label>Starting value</label>
+                  <label>{baseline.live?.op === "read-list" ? "Original list" : "Starting value"}</label>
                   <a class="link baseline-link" href={findingLink(run.id, observationRef(baseline))}>
                     {baseline.title} · {scopeLabel(baseline)} <Icon name="right" size={14} />
                   </a>

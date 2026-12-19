@@ -121,6 +121,7 @@ function capture(r: Run, profile: Profile) {
       measurement: row.status,
       delivery: row.order,
       live: row.live,
+      listProof: row.listProof,
       download: download && {
         ...download,
         snapshot: download.snapshot ? snapshots.get(download.snapshot) : undefined,
@@ -175,6 +176,7 @@ export function evidenceSnapshot(r: Run, profile: Profile) {
         quality,
         order,
         downloadProof,
+        listProof,
         live,
       }) => ({
         check,
@@ -186,6 +188,7 @@ export function evidenceSnapshot(r: Run, profile: Profile) {
         status,
         proof,
         downloadProof,
+        listProof,
         live,
         order,
         source,

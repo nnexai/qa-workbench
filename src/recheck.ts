@@ -129,6 +129,7 @@ export function recheck(before: Run, after: Run, a: Map<string, Row>, b: Map<str
       prev.order?.kind !== next.order?.kind ||
       prev.live?.op !== next.live?.op ||
       prev.live?.against !== next.live?.against ||
+      prev.live?.order !== next.live?.order ||
       prev.live?.delta !== next.live?.delta ||
       ((prev.downloadProof || next.downloadProof) &&
         (!prev.downloadProof ||

@@ -75,6 +75,20 @@ export const keyboardKey = z.enum([
 ])
 export const clockTime = /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)/
 export const priceStates = ["price", "same-price", "lower-price", "higher-price"] as const
+export const listOrder = z
+  .enum(["same", "any"])
+  .describe("Use same when positions matter, any when only membership and duplicate counts matter.")
+export type ListOrder = z.infer<typeof listOrder>
+export const listProofSchema = z.strictObject({
+  order: listOrder,
+  initial: z.int().min(1),
+  observed: z.int().nonnegative(),
+  matched: z.int().nonnegative(),
+  firstMissing: z.int().min(1).optional(),
+  firstUnexpected: z.int().min(1).optional(),
+  firstMoved: z.int().min(1).optional(),
+})
+export type ListProof = z.infer<typeof listProofSchema>
 export const liveRuleSchema = z
   .strictObject({
     op: z.enum([
@@ -85,7 +99,10 @@ export const liveRuleSchema = z
       "integer-change",
       "read-count",
       "count-change",
+      "read-list",
+      "same-list",
     ]),
+    order: listOrder.optional(),
     against: key.optional().describe("For comparisons, the earlier read checkpoint id at this width."),
     delta: z
       .number()
@@ -96,6 +113,8 @@ export const liveRuleSchema = z
       .describe("For count-change or integer-change, the exact signed change. Zero means unchanged."),
   })
   .superRefine((rule, ctx) => {
+    if ((rule.op === "same-list") !== (rule.order !== undefined))
+      ctx.addIssue({ code: "custom", message: "Only same-list needs an explicit order of same or any." })
     if (rule.op.startsWith("read-") === !!rule.against)
       ctx.addIssue({
         code: "custom",
@@ -240,7 +259,7 @@ export function stepCost(a: Action) {
 export type Target = z.infer<typeof target>
 export type Assertion = Extract<Action, { op: "checkpoint" }>
 export const descriptions: Record<Action["op"], string> = {
-  live: "Measure a planned live checkpoint by id. Use a stable target independent of its value. For text or integer select one field. For a count use a selector or role for all the matching rows without nth or ref. The runner compares fresh values at this width.",
+  live: "Measure a planned live checkpoint by id. Use a stable target independent of its value. For text or integer select one field. For a count or list use a selector or role for all matching visible rows without name, nth or ref. For a list select one text label per entry. The runner compares fresh values at this width.",
   download:
     "Click the single export control for a planned download id. All comparisons for that file run together. Give one planned id and the triggering control. Do not first click or repeat that export.",
   overlap:

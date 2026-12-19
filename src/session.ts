@@ -11,7 +11,7 @@ import { LiveReadings } from "./live-values.ts"
 import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, stepCost, type Action, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
-import { captureFor, screenshotMasks, type Box } from "./regions.ts"
+import { captureFor, screenshotMasks, regions, type Box } from "./regions.ts"
 import { ReviewTargets } from "./review-targets.ts"
 import { probe, type Kit } from "./checks.ts"
 import { explore } from "./explore.ts"
@@ -238,9 +238,27 @@ export class BrowserSession {
     if (checks.some((c) => this.findings.some((f) => f.id === c.id)))
       throw new InputError("This file has already been checked. Use the existing measurements.")
     if (this.findings.length + checks.length > 60) throw new LimitReached("Evidence limit reached.")
+    // Validate all baselines before spending the single export action.
+    const baselines = new Map<string, string[]>()
+    for (const { download } of checks) {
+      if (!download?.against) continue
+      if (
+        !this.findings.some(
+          (f) => f.id === download.against && f.live?.op === "read-list" && f.status === "pass",
+        )
+      )
+        throw new InputError("Measure the planned list with qa_live before exporting.")
+      baselines.set(download.against, this.live.labels(download.against))
+    }
     const el = await visibleOne(this.view.locate(a))
     await guard(el, { download: true })
     await el.click({ ...actionTimeout, trial: true })
+    const positions = new Map<string, Box[]>()
+    if (kit.screenshots)
+      for (const key of baselines.keys()) {
+        const boxes = await this.live.positions(this.view, key)
+        if (boxes) positions.set(key, boxes)
+      }
     const capture = await captureFor(kit, el)
     const receipt = await receiveDownload(
       kit.page,
@@ -261,6 +279,7 @@ export class BrowserSession {
       const read = c.download!
       const { download: downloadProof, ...data } = measureDownload(receipt, read, {
         clean,
+        labels: read.against ? baselines.get(read.against) : undefined,
         resolveField: (name) => {
           this.options.reference?.(name)
           return kit.fixture[name]
@@ -271,10 +290,21 @@ export class BrowserSession {
         downloadProof,
         id: c.id,
         title: scratch.cleanBrief(c.title).slice(0, 240),
-        expected: clean(condition({ ...read, source: group })),
+        expected:
+          read.op === "same-list"
+            ? read.order === "same"
+              ? "The file must contain the same labels in the same order as the page."
+              : "The file must contain the same labels as the page, including duplicates, in any order."
+            : clean(condition({ ...read, op: read.op, source: group })),
         steps: this.steps,
         source: "browser",
         ...capture,
+      }
+      const position = finding.listProof?.firstMissing ?? finding.listProof?.firstMoved
+      const box = read.against && position ? positions.get(read.against)?.[position - 1] : undefined
+      if (box && finding.evidence) {
+        const highlighted = regions([box], kit.page.viewportSize())
+        if (highlighted) finding.regions = [...highlighted, ...(capture.regions ?? [])]
       }
       kit.record(finding)
       this.findings.push(finding)
@@ -313,7 +343,10 @@ export class BrowserSession {
     if (!title || !expected)
       throw new InputError("Supply both title and expected for additional checks, or use a planned id.")
     let boxes: Box[] | undefined
-    let data: Pick<Finding, "status" | "actual" | "advice" | "source" | "wording" | "order" | "live">
+    let data: Pick<
+      Finding,
+      "status" | "actual" | "advice" | "source" | "wording" | "order" | "live" | "listProof"
+    >
     if (a.op === "live") {
       const rule = planned!.live!
       if (rule.against && !this.findings.some((f) => f.id === rule.against && f.live && f.status === "pass"))
@@ -489,6 +522,7 @@ export class BrowserSession {
                 : "Observe " + title
     this.log(a.op, detail)
     const { plan } = this.options
+    const mismatch = data.listProof?.firstUnexpected ?? data.listProof?.firstMoved
     const capture = () =>
       a.op === "watch_reload"
         ? Promise.resolve({ evidence: undefined })
@@ -497,7 +531,9 @@ export class BrowserSession {
             a.op === "overlap"
               ? this.view.locate(a.result)
               : a.op !== "audit" && hasTarget(a)
-                ? this.view.locate(a)
+                ? mismatch
+                  ? this.view.locate(a).nth(mismatch - 1)
+                  : this.view.locate(a)
                 : boxes,
           )
     const indexTargets =
@@ -731,7 +767,7 @@ export class BrowserSession {
       const field = await this.view.priceField(await visibleOne(this.view.locate(a)))
       return field.item ? createHash("sha256").update(field.item).digest("hex").slice(0, 24) : null
     }
-    if (a.op === "live" && !this.required.find((c) => c.id === a.id)?.live?.op.includes("count")) {
+    if (a.op === "live" && !/count|list/.test(this.required.find((c) => c.id === a.id)?.live?.op ?? "")) {
       // Anchor the field, never the number or text that is meant to change.
       const el = await visibleOne(this.view.locate(a))
       const shape = await el.evaluate((e) => {

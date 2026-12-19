@@ -7,7 +7,8 @@ import { setTimeout as delay } from "node:timers/promises"
 import type { Traffic } from "./browser.ts"
 import type { DownloadCheck, DownloadProof } from "./evidence-spec.ts"
 import { decode, maxBytes, readBoundedFile } from "./source-registry.ts"
-import { compareDocument } from "./document-checks.ts"
+import { compareLabels } from "./list-comparison.ts"
+import { compareDocument, documentLabels } from "./document-checks.ts"
 import { InputError } from "./model.ts"
 
 type Outcome = DownloadProof["outcome"]
@@ -138,7 +139,11 @@ const reason: Record<Exclude<Outcome, "captured">, string> = {
 export function measureDownload(
   receipt: Receipt,
   check: DownloadCheck,
-  ctx: { clean: (s: string) => string; resolveField: (name: string) => string | undefined },
+  ctx: {
+    clean: (s: string) => string
+    resolveField: (name: string) => string | undefined
+    labels?: string[]
+  },
 ) {
   const download: DownloadProof = {
     group: downloadGroup(check),
@@ -146,12 +151,35 @@ export function measureDownload(
     outcome: receipt.outcome,
     op: check.op,
     path: check.path,
+    itemPath: check.itemPath,
+    against: check.against,
     ...("snapshot" in receipt ? { snapshot: receipt.snapshot, bytes: receipt.bytes } : {}),
   }
   if (receipt.outcome !== "captured")
     return { status: "inconclusive" as const, actual: reason[receipt.outcome], download }
   try {
-    const result = compareDocument(receipt.document, check, { ...ctx, table: check.format === "csv" })
+    if (check.op === "same-list") {
+      if (!ctx.labels || !check.order || !check.against)
+        throw new InputError("A verified list from this page is required.")
+      const compared = compareLabels(
+        ctx.labels,
+        documentLabels(receipt.document, check.path, check.itemPath),
+        check.order,
+        true,
+      )
+      download.hidden = true
+      return {
+        status: compared.ok ? ("pass" as const) : ("fail" as const),
+        actual: ctx.clean("Downloaded " + check.format.toUpperCase() + ". " + compared.actual),
+        download,
+        listProof: compared.listProof,
+      }
+    }
+    const result = compareDocument(
+      receipt.document,
+      { ...check, op: check.op },
+      { ...ctx, table: check.format === "csv" },
+    )
     if (result.hidden) download.hidden = true
     if (result.items) download.items = result.items
     const status =

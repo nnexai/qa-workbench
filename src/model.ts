@@ -1,7 +1,7 @@
 import { z } from "zod"
 import type { Span, usageTotals } from "./metrics.ts"
 import { regionLimit } from "./regions.ts"
-import { actionSchema, liveRuleSchema, type LiveRule, type OrderProof } from "./actions.ts"
+import { actionSchema, liveRuleSchema, type LiveRule, type ListProof, type OrderProof } from "./actions.ts"
 import { acceptanceItems, unmappedItems } from "./criteria.ts"
 
 import { key } from "./keys.ts"
@@ -250,19 +250,30 @@ const criterion = aimSchema.extend({ read: readSchema.optional() })
 function validateLive(checks: z.infer<typeof criterion>[], ctx: z.RefinementCtx) {
   const known = new Map<string, string>()
   for (const [i, c] of checks.entries()) {
+    if (c.download?.op === "same-list" && known.get(c.download.against!) !== "read-list")
+      ctx.addIssue({
+        code: "custom",
+        path: [i, "download", "against"],
+        message: "Choose a preceding read-list checkpoint as the export baseline.",
+      })
     const rule = c.live
     if (!rule) continue
     const issue = (message: string) => ctx.addIssue({ code: "custom", path: [i, "live"], message })
     if (c.read || c.download || c.condition) issue("Use one type of measurement per checkpoint.")
-    if (!rule.against && !checks.some((next) => next.live?.against === c.id))
+    if (
+      !rule.against &&
+      !checks.some((next) => next.live?.against === c.id || next.download?.against === c.id)
+    )
       issue("A live read needs a later comparison. Use an ordinary assertion for a fixed expectation.")
     if (rule.against) {
       const read =
-        rule.op === "count-change"
-          ? "read-count"
-          : rule.op === "integer-change"
-            ? "read-integer"
-            : "read-text"
+        rule.op === "same-list"
+          ? "read-list"
+          : rule.op === "count-change"
+            ? "read-count"
+            : rule.op === "integer-change"
+              ? "read-integer"
+              : "read-text"
       if (known.get(rule.against) !== read)
         issue("Choose a preceding " + read + " checkpoint as the baseline.")
     }
@@ -482,6 +493,7 @@ export type Finding = {
   source?: "browser" | "audit" | "observation" | "completion" | "source"
   proof?: SourceProof
   downloadProof?: DownloadProof
+  listProof?: ListProof
   live?: LiveRule
   order?: OrderProof
 }

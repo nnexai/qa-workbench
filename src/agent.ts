@@ -233,7 +233,7 @@ export async function executeAgent(
       executionInstructions +
         scope +
         (agent.checkpoints.some((c) => c.live)
-          ? " For every planned live check, call qa_live with its id and the relevant field. Measure the baseline first. Use a stable selector or ref independent of the value. Counts need a selector for all matching visible items. Integer checks need one unambiguous whole number. Never use a literal from the current page as the expectation. Wait until the action has settled before comparing."
+          ? " For every planned live check, call qa_live with its id and the relevant field. Measure the baseline first. Use a stable selector or ref independent of the value. Counts and lists need a selector for all matching visible items. For read-list and same-list select exactly one public text label per item with a stable repeating selector (no ref, nth or name). Capture read-list before any download using it. Integer checks need one unambiguous whole number. Never use a literal from the current page as the expectation. Wait until the action has settled before comparing."
           : "") +
         (agent.checkpoints.some((c) => c.download)
           ? " For a planned download, use qa_download ONCE with the first file checkpoint id and the triggering control. The runner clicks, downloads and verifies every comparison in its group from one file. Do not separately click the export or repeat it. Never substitute a page indication for the file."

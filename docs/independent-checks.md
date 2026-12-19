@@ -141,3 +141,38 @@ The runner enables [Chrome downloads](https://raw.githubusercontent.com/ChromeDe
 Every item is checked. `all` requires a match on each item, `any` requires at least one match, and `none` excludes matches. An empty list fails `any` and leaves `all` and `none` unverified. Use `count` to explicitly check that a list is empty.
 
 Missing fields or incompatible types can leave a result inconclusive. A counterexample still disproves an `all` check, and a match still settles `any` or `none`. Use `exists` or `missing` to test presence itself. `proof.items` includes totals and one-based positions for the first decisive item and the first unusable one. Positions exclude the CSV header. Actual field values follow the same privacy setting as a single reading.
+
+## Compare a file with the current page
+
+A row count misses a substitution. Ask for the column and the required relationship, for example “Download the CSV. The Label column must contain all the names in the visible list, with exactly as many occurrences of each name. Order can differ.”
+
+The planner can produce these checkpoints. In a saved recording the corresponding actions are a `live` measurement of one text label per entry and a `download` on the export control.
+
+```json
+[
+  {
+    "id": "names",
+    "title": "Displayed names",
+    "expected": "Read every displayed name.",
+    "live": { "op": "read-list" }
+  },
+  {
+    "id": "file",
+    "title": "Names in the CSV",
+    "expected": "Every name occurs as often as it does on the page.",
+    "download": {
+      "format": "csv",
+      "op": "same-list",
+      "against": "names",
+      "itemPath": "/Label",
+      "order": "any"
+    }
+  }
+]
+```
+
+For JSON, set `path` to the array and `itemPath` to the text field within each entry. Omit `itemPath` for an array of strings. Use `order: "same"` when positions also matter. Comparison is case sensitive and normalizes whitespace and Unicode composition.
+
+Only the selected, rendered labels are measured. A virtualized or paginated view can show a subset of a larger dataset. Empty, masked or ambiguous page selections cannot establish a match. Both lists are bounded to 500 labels, 500 characters per label and 64,000 characters in total. Over-limit or unreadable lists remain unverified.
+
+When a label is missing, the result can quote a short public label from the page. A value seen only in the file stays hidden. If the original list is still in view, a screenshot can highlight the affected label alongside the export control. The original list and the export receipt link to the same width.
