@@ -33,7 +33,8 @@ export async function measure(
   fixture: Record<string, string>,
   clean: (s: string) => string,
   prices: Prices,
-): Promise<{ status: Outcome; actual: string }> {
+  example?: string,
+): Promise<{ status: Outcome; actual: string; advice?: string }> {
   const state = s.state
   const price = priceStates.some((v) => state === v)
   if (!price && (s.against !== undefined || s.currency !== undefined))
@@ -46,6 +47,44 @@ export async function measure(
     actual: clean(label + " · " + actual),
   })
   const value = () => input(s, fixture)
+  const wording = async (text: string) => {
+    const name = state === "accessible-name"
+    const literal = s.from || s.text !== undefined ? value() : undefined
+    const subject = name ? "accessible name" : "visible text"
+    const quote = (v: string) => "“" + (v.length > 320 ? v.slice(0, 320) + "…" : v) + "”"
+    const hidden =
+      s.from || clean(text) !== text || (name && (/@|\d{5}/.test(text) || !(await o.canQuoteName(el))))
+    const actual = !text
+      ? "No " + subject + " was found."
+      : hidden
+        ? "The " + subject + " is hidden for privacy."
+        : "The " + subject + " was " + quote(text) + "."
+    if (!s.from && (example || literal === undefined)) {
+      if (!text) return { status: "fail" as const, actual }
+      if (text === example) return { status: "pass" as const, actual }
+      return {
+        status: "review" as const,
+        actual,
+        advice: hidden
+          ? "Review the wording in the application. This label is private."
+          : example
+            ? "Check whether the wording conveys the requested meaning. Other wording is allowed."
+            : "Check whether the wording conveys the requested meaning.",
+      }
+    }
+    const matches = text === literal
+    if (hidden)
+      return {
+        status: matches ? ("pass" as const) : ("fail" as const),
+        actual:
+          actual + (matches ? " It matched the expected value." : " It differed from the expected value."),
+      }
+    const expected = literal ? quote(clean(literal)) : "an empty name"
+    return {
+      status: matches ? ("pass" as const) : ("fail" as const),
+      actual: actual + (matches ? "" : " Expected " + expected + "."),
+    }
+  }
   const includes = (actual: string, part: string) => {
     const normalize = (text: string) =>
       s.caseSensitive ? text : text.toLowerCase().replace(/\s+/g, " ").trim()
@@ -256,24 +295,7 @@ export async function measure(
     // A snapshot's YAML rendering may quote the whole role, including the name.
     const nodes = await el.ariaSnapshotJSON({ timeout: 2000 })
     const name = nodes.length === 1 ? nodes[0]?.name : undefined
-    const current = typeof name === "string" ? name : ""
-    // A structural path is useful for reproduction, but it does not explain
-    // a label mismatch. Keep the actual private text masked on replay.
-    if (s.selector && !s.from) {
-      const expected = value()
-      const wanted = expected ? "“" + clean(expected).slice(0, 200) + "”" : "an empty name"
-      const matches = expected === current
-      const length = current.length + (current.length === 1 ? " character" : " characters")
-      return {
-        status: matches ? "pass" : "fail",
-        actual: matches
-          ? "The accessible name matched " + wanted + "."
-          : current
-            ? "The accessible name was " + length + " long and did not match " + wanted + "."
-            : "No accessible name was found. Expected " + wanted + ".",
-      }
-    }
-    return compare(current, true)
+    return wording(typeof name === "string" ? name : "")
   }
   if (["contains", "excludes"].includes(state) && !value().trim())
     throw new InputError("Use a nonempty comparison.")
@@ -285,6 +307,10 @@ export async function measure(
     return { status: ok ? "pass" : "fail", actual: clean((item || label) + " · " + detail) }
   }
   const { text: observed, truncated, contexts } = await o.comparisonText(el)
+  if (state === "text" && !s.from && (example || s.text === undefined)) {
+    if (truncated) throw new InputError("The text was truncated. Retry this id on a smaller target.")
+    return wording(observed)
+  }
   if (state === "clock-time" || state === "has-text") {
     if (s.text !== undefined || s.from)
       throw new InputError("Use contains or text for a fixed comparison. Dynamic checks take only a target.")

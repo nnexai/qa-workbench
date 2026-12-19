@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { createHash } from "node:crypto"
 import { watchReload } from "./watch-reload.ts"
+import { wordingExample } from "./criteria.ts"
 import { Prices } from "./prices.ts"
 import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, type Action, type Target } from "./actions.ts"
@@ -218,7 +219,17 @@ export class BrowserSession {
     if (this.findings.length >= 60) throw new LimitReached("Evidence limit reached.")
     const planned = this.required.find((c) => c.id === a.id)
     const title = planned?.title ?? a.title
-    const expected = planned?.expected ?? a.expected
+    const requirement = planned?.requirement
+    const wording =
+      a.op === "checkpoint" &&
+      !a.from &&
+      (a.state === "accessible-name" || (a.state === "text" && hasTarget(a)))
+    const example =
+      wording && requirement && this.options.plan.goal.includes(requirement)
+        ? wordingExample(requirement, a.text)
+        : undefined
+    const interpret = wording && (!!example || a.text === undefined)
+    const expected = (interpret && requirement) || planned?.expected || a.expected
     if (!title || !expected)
       throw new InputError("Supply both title and expected for additional checks, or use a planned id.")
     let boxes: Box[] | undefined
@@ -256,10 +267,11 @@ export class BrowserSession {
         advice: result.advice && clean(result.advice),
       }
     } else {
-      data = { source: "browser", ...(await measure(a, this.view, kit.fixture, clean, this.prices)) }
+      data = { source: "browser", ...(await measure(a, this.view, kit.fixture, clean, this.prices, example)) }
       // A redacted observation can hide a public word that was compared
       // successfully. Retain the authored operand, never the private value.
       if (
+        !interpret &&
         a.text &&
         ["contains", "excludes", "text", "value", "selected", "accessible-name"].includes(a.state) &&
         data.status !== "inconclusive" &&
@@ -280,7 +292,13 @@ export class BrowserSession {
           a.state +
           (a.against ? " against " + a.against : "") +
           (a.currency ? " in " + a.currency : "") +
-          (a.from ? " fixture " + a.from : a.text !== undefined ? " " + JSON.stringify(clean(a.text)) : "")
+          (interpret
+            ? " for meaning"
+            : a.from
+              ? " fixture " + a.from
+              : a.text !== undefined
+                ? " " + JSON.stringify(clean(a.text))
+                : "")
         : a.op === "watch_reload"
           ? "Reload and watch for " + JSON.stringify(a.text)
           : a.op === "audit"

@@ -53,3 +53,31 @@ export function unmappedItems(items: string[], checks: { requirement?: string }[
   }
   return items.filter((s) => !quoted.has(s))
 }
+
+// Older recordings may have frozen an illustrative label into a literal
+// assertion. Look at the cited clause, never the agent's paraphrase or any
+// other example elsewhere in the brief.
+export function wordingExample(clause: string, operand?: string) {
+  if (
+    /\b(?:exactly|verbatim|literal(?:ly)?|exact wording|word for word|wortwörtlich|mot pour mot)\b/iu.test(
+      clause,
+    )
+  )
+    return
+  const marker =
+    /\b(?:such as|for example|for instance|e\.g\.?|par exemple|comme|zum beispiel|z\.\s?b\.)[,:]?\s+/iu.exec(
+      clause,
+    )
+  if (!marker) return
+  const rest = clause.slice(marker.index + marker[0].length).trim()
+  const quoted = /^(?:«\s*([^»]+)»|“([^”]+)”|„([^“]+)“|"([^"]+)"|‘([^’]+)’|'([^']+)')/u.exec(rest)
+  const example = quoted?.slice(1).find(Boolean)?.trim()
+  if (example) {
+    // An example of a control elsewhere in this sentence does not alter a
+    // distinct label explicitly requested by the author.
+    if (operand && operand !== example && clause.includes(operand)) return
+    return example
+  }
+  if (!operand || !rest.startsWith(operand)) return
+  if (/^(?:$|[.,;:!?)\s])/u.test(rest.slice(operand.length))) return operand
+}

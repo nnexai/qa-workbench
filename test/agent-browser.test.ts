@@ -15,6 +15,7 @@ import { BrowserSession } from "../src/session.ts"
 import { QualityMonitor } from "../src/quality.ts"
 import { measure } from "../src/measure.ts"
 import { Observation } from "../src/observation.ts"
+import { wordingExample } from "../src/criteria.ts"
 import { Prices } from "../src/prices.ts"
 import { scrubber, LimitReached } from "../src/pi.ts"
 import { Scratch, runtimes } from "../src/scratch.ts"
@@ -67,11 +68,68 @@ test("accessible names preserve punctuation and use the label instead of the vis
   assert.equal((await check("#filter", expected)).status, "pass")
   const mismatch = await check("#filter", "Show")
   assert.equal(mismatch.status, "fail")
-  assert(!mismatch.actual.includes(expected))
-  assert.match(mismatch.actual, /did not match “Show”/)
+  assert(mismatch.actual.includes(expected))
+  assert.match(mismatch.actual, /Expected “Show”/)
   assert(!mismatch.actual.includes("#filter"))
   assert.equal((await check("#unnamed", "Show")).status, "fail")
   assert.equal((await check("#container", "First")).status, "fail")
+})
+
+test("wording evidence quotes public names and protects private controls, labels and fixtures", async (t) => {
+  const b = await launch()
+  t.after(() => b.close())
+  const page = await b.newPage()
+  await page.setContent(
+    '<button id="submit" aria-label="Send">→</button>' +
+      '<button id="private" class="mask">SilentCanary</button>' +
+      '<span class="mask" id="label" hidden>SecretCanary</span><button aria-labelledby="label" id="linked">→</button>' +
+      '<input id="pass" type="password" aria-label="PasswordCanary">' +
+      '<button id="fixture">FixtureCanary</button><button id="email">alex@example.invalid</button>' +
+      '<button id="unnamed"><span aria-hidden="true">→</span></button>',
+  )
+  const fixture = { data: "FixtureCanary" }
+  const clean = scrubber(fixture)
+  const res = resolve("sample")
+  res.profile.masks = [".mask"]
+  const view = new Observation(page, res, clean)
+  const check = (id: string, args: Partial<Assertion> = {}, example?: string) =>
+    measure(
+      { op: "checkpoint", id, selector: "#" + id, state: "accessible-name", ...args },
+      view,
+      fixture,
+      clean,
+      new Prices(),
+      example,
+    )
+  const same = await check("submit", { text: "Send" })
+  assert.equal(same.status, "pass")
+  assert.equal(same.actual, "The accessible name was “Send”.")
+  assert.equal((await check("submit")).status, "review")
+  assert.equal((await check("unnamed")).status, "fail")
+  for (const id of ["private", "linked", "pass", "fixture", "email"]) {
+    const row = await check(id, { text: "Send" })
+    assert.equal(row.status, "fail")
+    assert.match(row.actual, /privacy/)
+    assert.doesNotMatch(row.actual, /Canary|@|characters/)
+  }
+  const alias = await check("fixture", { from: "data" })
+  assert.equal(alias.status, "pass")
+  assert(!alias.actual.includes(fixture.data))
+  const example = wordingExample("A Spanish name such as « Enviar ».", "Enviar")
+  assert.equal(example, "Enviar")
+  assert.equal(wordingExample("Use exactly “Send”", "Send"), undefined)
+  assert.equal(wordingExample("For items such as “Posts” use exactly “Send”.", "Send"), undefined)
+  assert.equal(wordingExample("For items such as “Posts” use “Send”.", "Send"), undefined)
+  assert.equal(wordingExample("Use a verb, e.g. Send.", "Send"), "Send")
+  const different = await check("submit", { text: "Enviar" }, example)
+  assert.equal(different.status, "review")
+  assert.match(different.actual, /“Send”/)
+  assert.equal((await check("submit", { text: "Send" }, example)).status, "review")
+  await page.locator("#submit").evaluate((e) => e.setAttribute("aria-label", "Mandar"))
+  assert.equal((await check("submit", { text: "Enviar" }, example)).status, "review")
+  assert.equal((await check("submit", { text: "Enviar" })).status, "fail")
+  await page.locator("#submit").evaluate((e) => e.setAttribute("aria-label", "Enviar"))
+  assert.equal((await check("submit", {}, example)).status, "pass")
 })
 
 function workspace(url: string) {
@@ -730,6 +788,39 @@ test("recorded checks survive new dialog IDs and switch order, but still measure
   await assert.rejects(ambiguous.dispatch(recording.actions[0]), /Multiple visible/)
   const heading = (await session.inspect()).controls.find((c) => c.name === "Other")!
   assert.equal(await session.view.headingTarget(heading.ref), undefined)
+})
+
+test("a recording preserves the distinction between example wording and mandatory copy", async () => {
+  const clauses = ["A Spanish accessible name such as “Guardar”.", "The button must read exactly “Guardar”."]
+  const p = await plan({
+    target: "sample",
+    goal: clauses.join("\n"),
+    widths: [390],
+    usePi: false,
+    recording: {
+      actions: ["name", "copy"].map((id) => ({
+        op: "checkpoint",
+        id,
+        selector: "#save",
+        state: id === "name" ? "accessible-name" : "text",
+        text: "Guardar",
+      })),
+      checkpoints: ["name", "copy"].map((id, i) => ({
+        id,
+        title: id,
+        expected: "A generated explanation.",
+        requirement: clauses[i],
+      })),
+    },
+  })
+  const run = await start(p).done
+  assert.equal(run.coverage.reached, 2)
+  const name = run.rows.find((r) => r.id === "name")!
+  assert.equal(name.status, "review")
+  assert.equal(name.expected, clauses[0])
+  assert.equal(name.actual, "The accessible name was “Save”.")
+  assert.doesNotMatch(name.steps!.at(-1)!, /Guardar/)
+  assert.equal(run.rows.find((r) => r.id === "copy")!.status, "fail")
 })
 
 test("an interrupted replay identifies the step and the intended measurement in the summary", async () => {

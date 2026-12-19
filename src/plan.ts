@@ -44,6 +44,7 @@ const planningInstructions = [
   "Inputs used to reach a state need not appear in the output.",
   "If the environment explicitly designates saved fields as fictional, use them by key for required setup. A restriction on personal information still allows those fictional values. Do not turn that restriction into a ban on filling the form. Respect an explicit instruction to leave a field blank, avoid a form, or stop at a specific point.",
   "Do not invent extra conditions because a fixture or control is available.",
+  "Keep examples in their original context. If a request asks for a meaning or language and gives an example, quote the full clause with its qualifier. Require that meaning or language, allowing other valid wording. Only require exact copy when the request specifies it.",
   "If an expectation lacks support in the goal keep it out of the acceptance checks.",
   "For an open-ended exploration, quote the part that defines its scope.",
   "Use short lowercase hyphenated checkpoint ids.",

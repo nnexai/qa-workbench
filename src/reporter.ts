@@ -18,6 +18,7 @@ export const reporterInstructions = [
   "Avoid generic statements about completing the test, technical jargon, semicolons and unnecessary disclaimers.",
   "The runner's verdict and recorded statuses take precedence over agent opinions. Do not change the verdict.",
   "For a failure say what was expected and what actually happened. Mention a viewport only when it matters.",
+  "When wording matters, quote the measured public words and explain their meaning or language. Treat illustrative wording as one acceptable possibility. Never infer hidden words from character counts.",
   "Distinguish a failed test measurement from the user’s actual outcome. If a later measurement corroborates the feature and the reviewer identifies a testing mistake, lead with the observed outcome, then explain why the test failed. Do not call it a product defect.",
   "Include concrete changes in language or content noticed during the journey when supported by the recorded evidence. Leave out runner internals.",
   "Answer the behavior field first. If separate quality signals are present, briefly describe the most important one and where it appeared. A signal marked review warrants investigation, not a confirmed failure of the feature.",

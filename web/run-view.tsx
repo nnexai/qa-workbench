@@ -205,7 +205,7 @@ function Evidence({
           <div class={"facts " + (hasImage(row) ? "with-image" : "")}>
             <div>
               <div class="metric">
-                <label>Expected</label>
+                <label>{source === row.expected ? "Expected · From the request" : "Expected"}</label>
                 <p>{row.expected}</p>
               </div>
               <div class="metric">
@@ -214,7 +214,7 @@ function Evidence({
                 </label>
                 <p>{row.actual}</p>
               </div>
-              {source && (
+              {source && source !== row.expected && (
                 <div class="metric">
                   <label>From the request</label>
                   <p>“{source}”</p>

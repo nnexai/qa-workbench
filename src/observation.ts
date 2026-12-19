@@ -356,8 +356,8 @@ export class Observation {
   describe(t: Target) {
     const ref = t.ref && this.refs.get(t.ref)
     return this.clean(
-      (ref ? ref.name || ref.tag : t.label || t.name || t.role || t.selector || "the page").slice(0, 135),
-    )
+      ref ? ref.name || ref.tag : t.label || t.name || t.role || t.selector || "the page",
+    ).slice(0, 135)
   }
   locate(t: Target, visible = true): Locator {
     const p = this.page
@@ -402,7 +402,28 @@ export class Observation {
     if (!field) throw new InputError("Select one unmasked price field.")
     return { ...field, item: field.item && this.clean(field.item) }
   }
-  // Only for comparisons inside the browser host. Never expose the raw text to tools or scripts.
+  // An accessible name can come from another subtree, including a hidden
+  // label. Never copy a masked label or editable value into a finding.
+  async canQuoteName(el: Locator) {
+    return el
+      .evaluate((node, masks) => {
+        const mask = [
+          ...masks,
+          'input:is([type=password],[type=file],[type=email],[type=tel],[autocomplete*="cc-" i],[autocomplete="one-time-code" i])',
+          "textarea,[contenteditable]:not([contenteditable=false])",
+        ].join(",")
+        const privateNode = (e: Element) => !!(e.closest(mask) || e.querySelector(mask))
+        if (privateNode(node)) return false
+        const sources: Element[] = [...((node as HTMLInputElement).labels ?? [])]
+        for (const id of node.getAttribute("aria-labelledby")?.trim().split(/\s+/) ?? []) {
+          const label = (node.getRootNode() as Document | ShadowRoot).getElementById(id)
+          if (!label) return false
+          sources.push(label)
+        }
+        return !sources.some(privateNode)
+      }, this.res.profile.masks)
+      .catch(() => false)
+  }
   // Context for a sighted user is distinct from an accessible name. A
   // nearby caption can identify a control without making it accessible.
   async visibleCaption(el: Locator) {
@@ -455,6 +476,7 @@ export class Observation {
       .catch(() => undefined)
     if (caption) return this.clean(caption)
   }
+  // Only for comparisons inside the browser host. Never expose the raw text to tools or scripts.
   async comparisonText(el?: Locator): Promise<{ text: string; truncated: boolean; contexts?: TextPart[] }> {
     if (!el) {
       const { text, contexts } = await this.readPage(0, true)
