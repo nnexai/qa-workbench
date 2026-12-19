@@ -170,6 +170,7 @@ export function duration(ms: number) {
   const seconds = Math.round(ms / 1000)
   return Math.floor(seconds / 60) + "m " + (seconds % 60) + "s"
 }
+export const findingLink = (id: string, ref: string) => "#runs/" + id + "/" + encodeURIComponent(ref)
 export const targetLabel = (s: string) => {
   try {
     const url = new URL(s)

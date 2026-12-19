@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks"
 import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
 import { requirementTitle } from "../src/overview.ts"
+import { Trends } from "./trends.tsx"
 import { BatchProgress, StartBatch } from "./batch.tsx"
 import { count } from "./agent-work.tsx"
 import {
@@ -429,6 +430,7 @@ function Detail({ data, group, open, refresh }: Context & { group: Collection })
           </p>
         )}
       </section>
+      <Trends key={group.id} id={group.id} runs={runs} />
       <section class="group-panel">
         <div class="row wrap spread">
           <h2>

@@ -6,7 +6,15 @@ import { join } from "node:path"
 import { build } from "esbuild"
 import { withSummary } from "./reporter.ts"
 import { z } from "zod"
-import { collections, editCollection, selection, storeTest, forgetTest } from "./collections.ts"
+import { aggregate } from "./metrics.ts"
+import {
+  collections,
+  editCollection,
+  selection,
+  storeTest,
+  forgetTest,
+  getCollection,
+} from "./collections.ts"
 import { authDir, cases, config, getRun, init, loadCase, root, runPath, saveConfig } from "./local.ts"
 import {
   InputError,
@@ -257,6 +265,15 @@ export async function serve(port: number) {
       if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))
       const preparing = path.match(/^\/api\/preparations\/([0-9a-f-]+)$/)
       if (preparing) return json(res, preparations.get(preparing[1]!))
+      const stats = path.match(/^\/api\/collections\/([a-z0-9-]+)\/metrics\.json$/)
+      if (stats) {
+        const group = getCollection(stats[1]!)
+        const ids = new Set(group.runs)
+        const recent = history()
+          .filter((r) => r.ended && ids.has(r.id))
+          .slice(0, 30)
+        return json(res, aggregate(recent.map((r) => getRun(r.id))))
+      }
       if (path === "/api/catalog") {
         const c = config()
         const runs = history()

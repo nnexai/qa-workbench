@@ -3,7 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { launch } from "../src/browser.ts"
-import { root, init, saveConfig } from "../src/local.ts"
+import { root, init, saveConfig, getRun } from "../src/local.ts"
 import { plan, frozen } from "../src/plan.ts"
 import { configSchema } from "../src/model.ts"
 import { active, history } from "../src/run.ts"
@@ -109,6 +109,16 @@ test("collection UI lets a human select a local subset and follow the result", a
   await modal.getByRole("button", { name: "Start 1 test", exact: true }).click()
   await modal.waitFor({ state: "hidden" })
   await page.getByText("1 of 1 passed").waitFor()
+  await page.getByText("Run insights", { exact: true }).click()
+  await page.getByText("Complete coverage", { exact: true }).waitFor()
+  await page.getByText("Timing and usage", { exact: true }).waitFor()
+  const file = page.getByRole("link", { name: "Download metrics" })
+  const href = await file.getAttribute("href")
+  assert.equal(href, "/api/collections/" + id + "/metrics.json")
+  const metrics = await page.evaluate(async (path) => (await fetch(path)).json(), href)
+  assert.equal(metrics.samples, 4)
+  assert.equal(metrics.usage.calls, 0)
+  assert.equal(metrics.verdicts.cancelled, 1)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0)
   await page
     .locator(".batch-links")
@@ -117,4 +127,11 @@ test("collection UI lets a human select a local subset and follow the result", a
   await page.getByRole("button", { name: "Run again" }).waitFor()
   assert.equal(history().length, 4)
   assert.equal(getCollection(id).batch!.items[0]?.test, "control")
+  const failed = getRun(history().find((r) => r.verdict === "fail")!.id)
+  const row = failed.rows.find((r) => r.status === "fail")!
+  const ref = row.check + "/" + row.id + "@" + row.width
+  await page.goto(ui.url + "/#runs/" + failed.id + "/" + encodeURIComponent(ref))
+  await page.waitForFunction(() => document.activeElement?.classList.contains("finding-title"))
+  assert((await page.locator(".finding-title:focus").textContent())?.includes(row.title))
+  assert.equal(await page.locator(".finding-title:focus").getAttribute("aria-expanded"), "true")
 })

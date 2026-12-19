@@ -113,6 +113,30 @@ test("run metrics distinguish measurement failures, runner trouble, timing and m
   assert.equal(agg.recurring[0]?.issue, "tool_error")
   assert.equal(agg.recurring[0]?.count, 2)
   assert.equal(agg.verdicts.fail, 1)
+  assert.equal(agg.signals.length, 0)
+  const repeated: Run = {
+    ...run,
+    id: "second",
+    started: new Date(100000).toISOString(),
+    rows: [
+      { ...run.rows[0]!, id: "other", title: "LAYOUT" },
+      { ...run.rows[0]!, id: "other", width: 800 },
+    ],
+  }
+  const other: Run = { ...run, id: "newtarget", plan: { ...p, target: "control" } }
+  const totals = aggregate([priced, repeated, other, fixed, { ...run, id: "stopped", verdict: "cancelled" }])
+  assert.equal(totals.byMode[0]?.usage.total, 22)
+  assert.deepEqual(totals.signals, [
+    {
+      target: "sample",
+      title: "LAYOUT",
+      kind: "failure",
+      sources: [
+        { id: "second", started: repeated.started, refs: ["layout/other@320", "layout/other@800"] },
+        { id: run.id, started: run.started, refs: ["layout/layout@320"] },
+      ],
+    },
+  ])
 })
 
 test("agent plans are scoped, bounded and preserved without a fresh model call", async () => {

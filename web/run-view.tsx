@@ -5,6 +5,7 @@ import {
   api,
   Badge,
   displayDate,
+  findingLink,
   duration,
   Icon,
   Mark,
@@ -395,11 +396,11 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
   )
 }
 
-function Results({ r }: { r: Run }) {
+function Results({ r, initial }: { r: Run; initial?: Row }) {
   const [filter, setFilter] = useState<"all" | Outcome>("all")
   const [image, setImage] = useState<Row>()
-  const [chosen, selectWidth] = useState<number>()
-  const [jump, setJump] = useState<Row>()
+  const [chosen, selectWidth] = useState<number | undefined>(initial?.width)
+  const [jump, setJump] = useState<Row | undefined>(initial)
   const all = groups(r).filter(
     (g) => !g.rows.every((row) => row.source === "completion" && row.status === "pass"),
   )
@@ -759,6 +760,10 @@ function Detail({
   select: (id?: string) => void
 }) {
   const [tab, setTab] = useState("Checks")
+  const [initial, clearInitial] = useState(() =>
+    r.rows.find((row) => location.hash === findingLink(r.id, row.check + "/" + row.id + "@" + row.width)),
+  )
+  useEffect(() => clearInitial(undefined), [])
   const sections = useRef<HTMLDivElement>(null)
   function showWork(usage = false) {
     setTab("Agent work")
@@ -1030,7 +1035,7 @@ function Detail({
         )}
       </div>
       {tab === "Checks" ? (
-        <Results r={r} />
+        <Results r={r} initial={initial} />
       ) : tab === "Agent work" ? (
         <AgentWork run={r} />
       ) : tab === "Plan" ? (
@@ -1250,7 +1255,7 @@ export function Runs({
           </button>
         </div>
       ) : run && run.id === id ? (
-        <Detail key={id} r={run} data={data} open={open} refresh={refresh} select={select} />
+        <Detail key={id + location.hash} r={run} data={data} open={open} refresh={refresh} select={select} />
       ) : (
         <div class="detail placeholder">Loading report…</div>
       )}

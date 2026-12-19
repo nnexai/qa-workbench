@@ -2574,3 +2574,26 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
   .test-field label:nth-of-type(2) { grid-row: 2; grid-column: 1 / -1; }
   .test-field .icon { align-self: end; }
 }
+
+.trends { padding-bottom: 0; }
+.trends > summary { cursor: pointer; margin-bottom: 18px; color: var(--muted); }
+.trends > summary span { font-weight: 650; color: var(--text); font-size: 17px; }
+.trends small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.trends > summary small { margin-left: 14px; }
+.trend-body { padding: 6px 0 18px; display: grid; gap: 20px; font-size: 13px; }
+.trend-facts { background: var(--pale); padding: 14px 16px; border-radius: 10px; display: flex; flex-wrap: wrap; gap: 12px 40px; }
+.trend-facts strong, .trend-signal small, .trend-mode small { display: block; margin-top: 3px; }
+.trend-facts strong { font-size: 15px; }
+.trend-mode, .trend-signal { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.trend-signal { text-decoration: none; color: inherit; }
+.trend-signal:hover strong { text-decoration: underline; }
+.trend-signal .row { flex-shrink: 0; color: var(--purple); }
+.trend-body h3 { margin: 0 0 9px; font-size: 15px; }
+.trend-body p { margin: 6px 0 12px; }
+@media (max-width: 650px) {
+  .trends > summary small { display: block; margin: 8px 0 0 16px; }
+  .trend-mode { align-items: start; flex-direction: column; gap: 5px; }
+  .trend-body .row, .trend-body .trend-facts { gap: 9px 16px; }
+}
+
+.trend-body .link { min-height: 32px; }

@@ -67,6 +67,12 @@ node src/cli.ts export RUN_ID --json | jq '
 
 For a failed or incomplete test use `node src/cli.ts diagnose RUN_ID`. Compare two attempts with `node src/cli.ts compare BEFORE_ID AFTER_ID`. The separate `metrics RUN_ID` command includes timing and usage. Keep the timeline, scratch directory, model choices and operational metrics private unless you intend to share them. See [agent runs](agent-runs.md).
 
+## Compare a collection
+
+Run `node src/cli.ts metrics --collection ID --json` or open **Collections → Run insights → Download metrics**. Both default to the 30 most recent finished runs. Use `--last N` on the CLI to change the window. The report includes verdict counts, complete coverage, duration percentiles, token and cost totals, and usage by execution mode. Coverage counts fully measured runs even when a check failed.
+
+The `signals` array groups repeated titles by target and kind. Blocked requests are grouped by target and method/path. Each source carries a run ID and the observation references for that run, newest first. Each run counts once, even when both widths are affected. Running and cancelled tests are excluded from these groups. Check the linked evidence for a common cause and current status before opening an issue. Use `export RUN_ID --json` for the individual handoff.
+
 ## Privacy
 
 The export omits raw target URLs, selectors from the original request, account and fixture bindings, browser state, model notes and the event log. It retains the environment alias, test goal, measured text, steps and suggestions. It masks common URL, email and credential patterns in free text. Text filtering and image masks cannot remove all sensitive information. Review the files before giving them to another system. A submitting run must never be repeated just to obtain a missing screenshot.

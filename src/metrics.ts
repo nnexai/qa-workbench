@@ -1,3 +1,4 @@
+import { signals } from "./signals.ts"
 import type { Plan, Role, Run, Row, RunMode, Verdict } from "./model.ts"
 
 export type Usage = {
@@ -303,6 +304,7 @@ export function aggregate(runs: Run[]) {
   })
   return {
     ...metrics(stats),
+    signals: signals(done),
     usage: usageTotals(done.flatMap((r) => r.trace ?? [])),
     byVersion: [...new Set(stats.map((s) => s.version ?? "unknown"))].map((version) => ({
       version,
@@ -311,6 +313,7 @@ export function aggregate(runs: Run[]) {
     byMode: [...new Set(stats.map((s) => s.mode))].map((mode) => ({
       mode,
       ...metrics(stats.filter((s) => s.mode === mode)),
+      usage: usageTotals(done.flatMap((r, i) => (stats[i]!.mode === mode ? (r.trace ?? []) : []))),
     })),
     recurring: [...recurrences]
       .filter(([, ids]) => ids.size >= 2)

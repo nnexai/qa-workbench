@@ -318,6 +318,7 @@ function App() {
       setCompose(undefined)
     }
     addEventListener("hashchange", update)
+    if (location.hash !== hash) update()
     addEventListener("focus", refresh)
     void refresh()
     const timer = setInterval(() => {

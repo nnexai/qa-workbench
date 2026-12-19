@@ -75,6 +75,7 @@ Open **Collections** to group related work by requirement, feature or release. A
 - Start a test from the collection to file its result there. Use **Save as test** to make its plan reusable.
 - Running a saved test or repeating a run keeps its collections by default. You can change the selection before starting. Adding a saved test leaves its earlier runs where they were.
 - Filter **Runs** or **Saved tests** by a collection or by **Unassigned**. Removing a collection keeps the tests and evidence.
+- Expand **Run insights** to find repeated failures and quality findings, jump to the latest observation and compare time and model usage across execution modes.
 - Choose **Run saved tests** to review and start a batch. Select agent tests explicitly. The queue checks all selected plans before starting, then runs one at a time. A failed test leaves the remaining tests in the queue. Stopping a test stops the batch. Submissions always need an individual preview and approval.
 
 ```sh
