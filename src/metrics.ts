@@ -225,13 +225,14 @@ export function measures(r: Run, now = Date.now()) {
   }
 }
 
+export function checkpointKey(row: Row) {
+  return (["recording", "agent"].includes(row.check) ? "browser" : row.check) + "/" + row.id + "@" + row.width
+}
 export function compare(before: Run, after: Run) {
   const first = measures(before),
     last = measures(after)
-  const signature = (row: Row) =>
-    (["recording", "agent"].includes(row.check) ? "browser" : row.check) + "/" + row.id + "@" + row.width
   const index = (r: Run) =>
-    new Map(r.rows.filter((o) => o.source !== "completion").map((o) => [signature(o), o]))
+    new Map(r.rows.filter((o) => o.source !== "completion").map((o) => [checkpointKey(o), o]))
   const a = index(before),
     b = index(after)
   const changes = [...new Set([...a.keys(), ...b.keys()])]

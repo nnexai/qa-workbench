@@ -845,7 +845,7 @@ legend,
   position: absolute;
   right: 0;
   top: 42px;
-  width: 185px;
+  width: min(230px, 80vw);
   background: white;
   padding: 5px;
   border: 1px solid var(--line);
@@ -2499,3 +2499,43 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
 .batch-links > a:hover { border-color: #b6aae9; color: var(--purple); }
 .batch-progress .notice { margin-bottom: 12px; }
 .batch-progress > p { margin: 11px 0 0; }
+
+/* Screenshot comparison uses the unmodified bitmaps at the same scale. */
+.visual-modal { width: min(1050px, 94vw); padding-bottom: 20px; gap: 14px; }
+.visual-picker { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
+.visual-picker b { color: var(--text); font-size: 13px; }
+.visual-picker p { color: var(--muted); font-size: 13px; margin-top: 6px; }
+.visual-modal select { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.visual-modal summary { color: var(--purple); font-weight: 500; font-size: 13px; }
+.visual-view .segmented { max-width: 100%; }
+.visual-view .segmented button { font-size: 12px; }
+.visual-scroll {
+  background: var(--paper);
+  border-radius: 10px;
+  margin-block: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  display: grid;
+  justify-content: safe center;
+  grid-template-columns: minmax(0,1fr);
+  gap: 12px;
+  overflow: auto;
+  max-height: 65vh;
+}
+.visual-scroll.both { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.visual-scroll figure { margin: 0; text-align: center; }
+.visual-scroll figcaption { font-size: 12px; font-weight: 550; margin-bottom: 8px; }
+.visual-image { display: grid; place-items: center; grid-template-columns: minmax(0,1fr); }
+.visual-image img { grid-area: 1 / 1; width: 100%; height: auto; object-fit: contain; display: block; max-height: 50vh; }
+.visual-image img.muted-image { filter: grayscale(1); opacity: .52; }
+.visual-scroll.original { grid-template-columns: max-content; }
+.visual-scroll.original.both { grid-template-columns: repeat(2, max-content); }
+.original .visual-image { grid-template-columns:max-content; }
+.original .visual-image img { width: auto; max-width: none; max-height:none; }
+.visual-stats { font-size: 13px; margin-top: 9px; }
+@media (max-width: 610px) {
+  .visual-picker { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .visual-scroll.both:not(.original) { grid-template-columns: minmax(0,1fr); }
+  .visual-view .segmented button { padding: 6px 7px; }
+  .visual-modal { gap: 10px; }
+}

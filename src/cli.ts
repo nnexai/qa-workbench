@@ -50,7 +50,7 @@ const help = `QA Workbench
   qa diagnose ID                     Inspect failures, recovery, gaps and evidence
   qa metrics [ID|latest]             Inspect one trace, or summarize recent runs
   qa metrics --target ENV --last 20  Compare coverage, timings and repeated problems
-  qa compare ID ID                   Compare two runs by checkpoint and width
+  qa compare ID ID [--visual]        Compare checkpoints and optional screenshot changes
   qa usage [--days 30]               Token and cost receipts, including previews
   qa export ID|latest [--json]       Markdown brief or structured findings
   qa export ID --out PATH            New folder or .zip with brief, data and JSON Schema
@@ -88,6 +88,7 @@ async function cli() {
     options: {
       json: { type: "boolean" },
       jsonl: { type: "boolean" },
+      visual: { type: "boolean" },
       fresh: { type: "boolean" },
       schema: { type: "boolean" },
       out: { type: "string" },
@@ -125,6 +126,7 @@ async function cli() {
     },
   })
   const [cmd, ...args] = pos
+  if (v.visual && cmd !== "compare") throw new InputError("Use --visual with compare.")
   if (v.fresh && cmd !== "replay") throw new InputError("Use --fresh with replay.")
   if (v.jsonl && (v.json || !["run", "test", "replay", "smoke"].includes(cmd ?? "")))
     throw new InputError("Use --jsonl with run, test, smoke or replay, on its own.")
@@ -277,7 +279,12 @@ async function cli() {
   }
   if (cmd === "compare") {
     if (args.length !== 2) throw new InputError("Use compare ID ID.")
-    return print(compare(getRun(getId(args[0])), getRun(getId(args[1]))))
+    const before = getRun(getId(args[0])),
+      after = getRun(getId(args[1]))
+    const result = compare(before, after)
+    if (!v.visual) return print(result)
+    const { visualCompare } = await import("./visual.ts")
+    return print({ ...result, visual: visualCompare(before, after) })
   }
   if (cmd === "usage") return print(localUsage(Date.now() - limit(v.days, 30, 3650) * 86_400_000))
   if (cmd === "scratch") {

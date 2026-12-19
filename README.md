@@ -87,6 +87,18 @@ node src/cli.ts metrics --collection search-and-filters
 
 Use the ID returned by `collection create`. The CLI runs local tests by default. Add `--agent` to include tests with saved agent plans. The batch result lists each run ID, its verdict and any excluded tests. When some tests are skipped, a batch with no failures exits with code 2. Renaming a collection preserves this ID. `collection remove ID --run RUN_ID` and `collection remove ID --case NAME` remove a single membership. The local index contains names, notes and references to results. It stays outside exported evidence.
 
+## Compare screenshots
+
+Open **Run options → Compare screenshots** on a completed result with images. Choose a reference run or use **Previous run** on a repeat test. Switch between the two screenshots, a side-by-side view and an overlay of changed pixels. The comparison uses original screenshots, so the boxes drawn by the viewer never count as changes.
+
+```sh
+node src/cli.ts compare "$BEFORE" "$AFTER" --visual --json
+```
+
+`visual.pairs` groups matching checks with identical screenshot pairs and reports pixel counts, percentages, filenames and hashes. The unit of comparison is a checkpoint at the same width. Inspect `visual.skipped` for missing, ambiguous or differently sized captures. Time, dynamic content and font rendering can all change pixels. These observations leave the functional verdict alone.
+
+See [Tool evaluation](docs/tool-evaluation.md) for what the browser measures and why.
+
 ## Command line
 
 These examples use `node src/cli.ts` directly. Use `npm run qa --` followed by the same arguments if you prefer.

@@ -21,6 +21,7 @@ import { Organize, CollectionFilter, applies } from "./collections.tsx"
 import { browserTimings, measures } from "../src/metrics.ts"
 import { diagnostic, journeyOverview, overview, requirementTitle, smokeRun } from "../src/overview.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
+import { VisualCompare } from "./visual.tsx"
 import { Screenshot, Storyboard, Viewer } from "./storyboard.tsx"
 import { followUps, groups, rank, storyboard, type Group } from "../src/results.ts"
 
@@ -501,7 +502,17 @@ function Results({ r }: { r: Run }) {
     </div>
   )
 }
-function Menu({ run, open, remove }: { run: Run; open: Open; remove: () => void }) {
+function Menu({
+  run,
+  open,
+  remove,
+  visual,
+}: {
+  run: Run
+  open: Open
+  remove: () => void
+  visual?: () => void
+}) {
   const ref = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     const close = (e: Event) => {
@@ -540,6 +551,12 @@ function Menu({ run, open, remove }: { run: Run; open: Open; remove: () => void 
           <button onClick={() => open({ previous: run.id, name: "" })}>
             <Icon name="save" />
             Save as test
+          </button>
+        )}
+        {visual && (
+          <button onClick={visual}>
+            <Icon name="image" />
+            Compare screenshots
           </button>
         )}
         <a href={path + "report.html"} download>
@@ -657,7 +674,7 @@ export function Requirement({ goal, heading: Heading = "h1" }: { goal: string; h
     </>
   )
 }
-function Comparison({ r, select }: { r: Run; select: (id: string) => void }) {
+function Comparison({ r, select, visual }: { r: Run; select: (id: string) => void; visual?: () => void }) {
   const [comparison, set] = useState<ReturnType<typeof changeSummary>>()
   useEffect(() => {
     if (!r.ended || !r.baseline) return
@@ -704,9 +721,17 @@ function Comparison({ r, select }: { r: Run; select: (id: string) => void }) {
           {c.title} · {c.before} → {c.after}
         </p>
       ))}
-      <button class="link" onClick={() => select(id)}>
-        Open previous run <Icon name="arrow" size={14} />
-      </button>
+      <div class="row wrap">
+        {visual && (
+          <button class="link" onClick={visual}>
+            <Icon name="image" size={14} />
+            Compare screenshots
+          </button>
+        )}
+        <button class="link" onClick={() => select(id)}>
+          Open previous run <Icon name="arrow" size={14} />
+        </button>
+      </div>
     </details>
   )
 }
@@ -743,6 +768,8 @@ function Detail({
   const [origin, setOrigin] = useState("")
   const [remove, setRemove] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [comparing, setComparing] = useState(false)
+  const visual = r.ended && r.rows.some((row) => row.evidence) ? () => setComparing(true) : undefined
   const active = r.verdict === "running"
   const stats = measures(r)
   const journey = journeyOverview(r)
@@ -816,7 +843,7 @@ function Detail({
                 <span>Export</span>
               </button>
             )}
-            <Menu run={r} open={open} remove={() => setRemove(true)} />
+            <Menu run={r} open={open} visual={visual} remove={() => setRemove(true)} />
           </div>
         </div>
         <Requirement goal={r.plan.goal} />
@@ -901,7 +928,7 @@ function Detail({
             <Promote run={r} refresh={refresh} />
           </div>
         )}
-        {r.baseline && <Comparison r={r} select={select} />}
+        {r.baseline && <Comparison r={r} select={select} visual={visual} />}
         {r.previous && !r.baseline && (
           <button class="link previous" onClick={() => select(r.previous)}>
             View original run <Icon name="arrow" size={14} />
@@ -957,6 +984,7 @@ function Detail({
           ))}
         </ol>
       )}
+      {comparing && <VisualCompare run={r} runs={data.runs} close={() => setComparing(false)} />}
       {exporting && <ExportDialog run={r} close={() => setExporting(false)} />}
       {remove && (
         <Modal title="Delete this run?" onClose={() => setRemove(false)}>

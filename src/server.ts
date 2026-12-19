@@ -25,6 +25,7 @@ import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts
 import { hasPi, runnerDefault } from "./pi.ts"
 import { localUsage } from "./meter.ts"
 import { changeSummary } from "./insights.ts"
+import { visualJob } from "./visual-job.ts"
 import { beginBatch } from "./batch.ts"
 import { active, cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
@@ -236,6 +237,21 @@ export async function serve(port: number) {
       const run = getRun(id!)
       if (!asset) return json(res, withScreenshots(withSummary(run)))
       if (asset === "comparison") return json(res, changeSummary(run) ?? null)
+      if (asset === "visual" || asset === "differences.png") {
+        const params = new URL(req.url!, url).searchParams
+        const before = z.uuidv4().parse(params.get("before"))
+        const overlay =
+          asset === "differences.png" ? z.string().min(1).max(400).parse(params.get("check")) : undefined
+        const controller = new AbortController()
+        res.once("close", () => controller.abort())
+        const result = await visualJob(before, id!, controller.signal, overlay)
+        if (result instanceof Uint8Array) {
+          res.setHeader("Content-Type", "image/png")
+          res.end(result)
+          return
+        }
+        return json(res, result)
+      }
       if (asset === "scratch") {
         const name = new URL(req.url!, url).searchParams.get("name")
         return json(res, name ? { name, content: readScratch(id!, name) } : scratchFiles(id!))
