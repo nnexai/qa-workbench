@@ -2658,6 +2658,18 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
 .brief-results > .row details p { margin: 9px 0 0; white-space: pre-line; font-size: 14px; }
 .brief-results .run-entry { padding: 10px 12px; font-size: 13px; }
 .brief-results .site-results > .run-entry { background: #f7f8fc; }
+.brief-results .history-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  padding: 3px 12px 6px;
+  background: #f7f8fc;
+}
+.brief-results .history-links .link {
+  min-height: 28px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .brief-results > .brief-hint { color: var(--muted); font-size: 13px; margin: -4px 0 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .brief-results .earlier-results { margin: 0 0 8px; }
 .brief-results .earlier-results summary { font-size: 13px; color: var(--purple); padding: 9px 12px; font-weight: 550; }

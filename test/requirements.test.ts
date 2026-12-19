@@ -54,6 +54,19 @@ test("group full requirements and link only the latest finished evidence at each
     ],
   )
   assert.deepEqual(grouped[0]!.latest[1]!.earlier, ["1"])
+  assert.deepEqual(grouped[0]!.latest[1]!.otherResults, { pass: "1" })
+  const narrow = byRequirement([
+    ...results,
+    { ...listing("7", "a"), verdict: "fail", widths: [320, 1280] },
+    { ...listing("8", "a"), verdict: "inconclusive" },
+    listing("9", "a"),
+    { ...listing("a", "a"), verdict: "cancelled", widths: [720] },
+    { ...listing("b", "a"), verdict: "running", widths: [444] },
+  ])[0]!.latest
+  assert.deepEqual(narrow[0]!.otherResults, { fail: "7", inconclusive: "8" })
+  assert.deepEqual(narrow[0]!.earlierWidths, { id: "7", widths: [1280] })
+  assert.deepEqual(narrow[1]!.otherResults, {})
+  assert.equal(narrow[1]!.earlierWidths, undefined)
   assert.equal(results[0]!.id, "1")
 })
 
@@ -158,4 +171,34 @@ test("reuse the description and its collection from a run or saved test, with fr
   assert.equal(await earlier.getAttribute("href"), "#runs/" + older.id)
   await earlier.click()
   await page.waitForURL("**/#runs/" + older.id)
+  const wide = await start(
+    await plan({
+      target: "sample",
+      goal: base,
+      checks: ["validation"],
+      widths: [320, 1280],
+      screenshots: false,
+    }),
+    { collections: [group.id] },
+  ).done
+  assert.equal(wide.verdict, "fail")
+  const latest = await make(base)
+  assert.equal(latest.verdict, "pass")
+  const again = cli("collection", "show", group.id).requirements.find(
+    (g: { goal: string }) => g.goal === base,
+  ).latest[0]
+  assert.equal(again.id, latest.id)
+  assert.deepEqual(again.earlierWidths, { id: wide.id, widths: [1280] })
+  assert.deepEqual(again.otherResults, { fail: wide.id })
+  await page.goto(ui.url + "/#collections/" + group.id)
+  await page.reload()
+  const failure = section.getByRole("link", { name: /Earlier failure/ })
+  await failure.waitFor()
+  assert.equal(await failure.getAttribute("href"), "#runs/" + wide.id)
+  const widths = section.getByRole("link", { name: /1280 px only in earlier runs/ })
+  assert.equal(await widths.getAttribute("href"), "#runs/" + wide.id)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0)
+  assert.equal(await historyList.locator("a").first().isVisible(), false)
+  await widths.click()
+  await page.waitForURL("**/#runs/" + wide.id)
 })

@@ -463,7 +463,8 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
       </div>
       {byGoal && (
         <p>
-          The latest completed run sets the status for each requirement and environment.
+          The latest completed run sets the status for each requirement and environment. Earlier runs can use
+          different plans and test data.
           {attention && " Expand earlier runs to see the full history, including passes."}
         </p>
       )}
@@ -524,6 +525,36 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
                 return (
                   <div key={r.id} class="site-results">
                     {entry(r.id)}
+                    {(r.earlierWidths || Object.keys(r.otherResults).length > 0) && (
+                      <div class="history-links">
+                        {r.earlierWidths && (
+                          <a class="link" href={"#runs/" + r.earlierWidths.id}>
+                            {widthsLabel(r.earlierWidths.widths)} only in earlier runs
+                            <span class="sr-only"> on {targetLabel(r.target)}</span>
+                          </a>
+                        )}
+                        {(["fail", "review", "inconclusive", "pass"] as const).map((outcome) => {
+                          const earlier = r.otherResults[outcome]
+                          if (!earlier) return null
+                          return (
+                            <a class="link" key={earlier} href={"#runs/" + earlier}>
+                              {
+                                {
+                                  fail: "Earlier failure",
+                                  review: "Earlier review",
+                                  inconclusive: "Earlier inconclusive run",
+                                  pass: "Earlier pass",
+                                }[outcome]
+                              }
+                              <span class="sr-only">
+                                {" "}
+                                on {targetLabel(r.target)} · {displayDate(runById.get(earlier)!.started)}
+                              </span>
+                            </a>
+                          )
+                        })}
+                      </div>
+                    )}
                     {r.earlier.length > 0 && (
                       <details class="earlier-results">
                         <summary>
