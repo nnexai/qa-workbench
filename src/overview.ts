@@ -1,7 +1,7 @@
 import type { Row, Run } from "./model.ts"
 import { followUps, groups, rank } from "./results.ts"
 import { behaviorVerdict, qualityStats } from "./metrics.ts"
-import { plannedCriteria, scopeLabel } from "./scopes.ts"
+import { plannedCriteria } from "./scopes.ts"
 import { interruption } from "./interruption.ts"
 
 export function requirementTitle(goal: string) {
@@ -144,6 +144,37 @@ function smokeSummary(run: Run) {
   return lines.join(" ")
 }
 
+// Combine only identical observations at the same set of widths. A
+// failure on one device should never be attributed to another.
+function recordedFailures(failed: Row[]) {
+  const criteria = new Map<string, { row: Row; widths: Set<number> }>()
+  for (const row of failed) {
+    const key = JSON.stringify([row.id, row.title, row.actual])
+    const item = criteria.get(key) ?? { row, widths: new Set<number>() }
+    if (row.width !== undefined) item.widths.add(row.width)
+    criteria.set(key, item)
+  }
+  const causes = new Map<string, { actual: string; titles: string[]; sizes: string[] }>()
+  for (const { row, widths } of criteria.values()) {
+    const sizes = [...widths].sort((a, b) => a - b).map(String)
+    const key = JSON.stringify([sizes, row.actual])
+    const cause = causes.get(key) ?? { actual: row.actual, titles: [], sizes }
+    cause.titles.push(row.title)
+    causes.set(key, cause)
+  }
+  const list = new Intl.ListFormat("en")
+  const lines = [...causes.values()].slice(0, 2).map(({ actual, titles, sizes }) => {
+    const others = titles.length - 2
+    const names = others > 0 ? [...titles.slice(0, 2), others + " more"] : titles
+    const where = sizes.length ? " at " + list.format(sizes) + " px" : ""
+    const detail = actual.trim()
+    return list.format(names) + " failed" + where + ". " + detail + (/[.!?…”]$/u.test(detail) ? "" : ".")
+  })
+  if (causes.size > 2) lines.push("Other failures are listed below.")
+  const message = lines.join(" ")
+  return message.length > 520 ? message.slice(0, 515).replace(/\s+\S*$/, "") + "…" : message
+}
+
 export function overview(r: Run) {
   const { plan } = r
   const stop = interruption(r)
@@ -206,16 +237,7 @@ export function overview(r: Run) {
         const failed = r.rows.filter(
           (row) => row.check === "recording" && row.status === "fail" && !row.quality,
         )
-        if (failed.length)
-          fallback =
-            "The browser replay failed " +
-            failed.length +
-            (failed.length === 1 ? " check" : " checks") +
-            ". " +
-            failed
-              .slice(0, 2)
-              .map((row) => row.title + " (" + scopeLabel(row) + ")")
-              .join(" · ")
+        if (failed.length) fallback = recordedFailures(failed)
       }
     } else if (
       smokeRun(r) &&

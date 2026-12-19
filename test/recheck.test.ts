@@ -18,6 +18,64 @@ import { handoff, markdown } from "../src/handoff.ts"
 
 init()
 
+test("replay summaries group the same failure without claiming it happened at another width", async () => {
+  const criteria = ["East", "West"].map((title) => ({
+    id: title.toLowerCase(),
+    title,
+    expected: "A result is available.",
+  }))
+  const p = await plan({
+    target: "sample",
+    goal: "Check both results",
+    widths: [320, 1280],
+    recording: {
+      checkpoints: criteria,
+      actions: criteria.map((c) => ({
+        id: c.id,
+        op: "checkpoint" as const,
+        state: "visible" as const,
+        role: "button" as const,
+        name: c.title,
+      })),
+    },
+  })
+  const now = new Date().toISOString()
+  const run: Run = {
+    plan: p,
+    id: "example",
+    started: now,
+    ended: now,
+    verdict: "fail",
+    notes: {},
+    events: [],
+    coverage: { required: 4, reached: 4, missing: [] },
+    rows: [320, 1280].flatMap((width) =>
+      criteria.map((c) => ({
+        ...c,
+        width,
+        check: "recording",
+        actual: "The list was empty.",
+        status: "fail" as const,
+        time: 1,
+      })),
+    ),
+  }
+  assert.equal(overview(run).fallback, "East and West failed at 320 and 1280 px. The list was empty.")
+  run.rows[3]!.status = "pass"
+  assert.equal(
+    overview(run).fallback,
+    "East failed at 320 and 1280 px. The list was empty. West failed at 320 px. The list was empty.",
+  )
+  run.rows[2]!.actual = "The list was unavailable."
+  assert.equal(
+    overview(run).fallback,
+    "East and West failed at 320 px. The list was empty. East failed at 1280 px. The list was unavailable.",
+  )
+  run.notes.reporter = "A short, reviewed summary."
+  assert.equal(overview(run).lead, run.notes.reporter)
+  assert.equal(overview(run).fallback, "")
+})
+
 test("rechecks require matching evidence, the same test data, and the same expectation at each width", async () => {
   const p = await plan({
     target: "sample",
