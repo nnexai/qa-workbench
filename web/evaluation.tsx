@@ -3,7 +3,9 @@ import type { Run } from "../src/model.ts"
 import type { EvidencePacket } from "../src/lab-evidence.ts"
 import type { evaluationHint, labSummary } from "../src/lab-summary.ts"
 import {
+  applicable,
   conclusions,
+  latestOpinions,
   resultRatings,
   reviewRatings,
   type LabReview,
@@ -42,8 +44,8 @@ export function EvaluationNotice({ id, open }: { id: string; open: () => void })
   }, [id])
   return hint ? (
     <div class="evaluation-alert">
-      <Notice kind={hint.running ? "info" : "warn"}>
-        {hint.text}{" "}
+      <Notice kind={hint.running && !hint.detail ? "info" : "warn"}>
+        <strong>{hint.text}</strong> {hint.detail && <>{hint.detail} </>}
         <button class="link" onClick={open}>
           See evaluation
         </button>
@@ -269,9 +271,12 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
   const mutating = useRef(false)
   const container = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (location.hash === "#runs/" + run.id + "/evaluate")
-      container.current?.previousElementSibling?.scrollIntoView({ block: "start" })
-  }, [run.id])
+    if (!data || location.hash !== "#runs/" + run.id + "/evaluate") return
+    const handle = requestAnimationFrame(() =>
+      container.current?.previousElementSibling?.scrollIntoView({ block: "start" }),
+    )
+    return () => cancelAnimationFrame(handle)
+  }, [run.id, !!data])
   useEffect(() => {
     const c = new AbortController()
     let timer: number | undefined
@@ -341,21 +346,66 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
   )
   const candidate = choices.find((c) => c.via === via) ?? choices[0]
   const active = data.reviews.some((r) => r.status === "running")
-  const completed = data.reviews.filter(
-    (r) => r.answer && r.promptHash === data.promptHash && r.evidenceHash === data.evidence?.hash,
-  )
-  const last = new Map(completed.map((r) => [r.model + "/" + r.thinking, r.answer!.conclusion]))
-  const same = new Set(last.values()).size === 1
-  const advice = completed.findLast((r) => r.answer?.concerns.length)?.answer?.concerns[0]?.description
+  const last = latestOpinions(data.reviews, data.evidence?.hash, data.promptHash)
+  const same = new Set(last.map((r) => r.answer!.conclusion)).size === 1
+  const advice = last.find((r) => applicable(r) && r.answer!.concerns.length)?.answer?.concerns[0]
+    ?.description
+  const consensus =
+    last.length > 1
+      ? same
+        ? count(last.length, "review") + " agree · " + conclusions[last[0]!.answer!.conclusion]
+        : "Reviewers disagree on the same evidence"
+      : undefined
   return (
     <div class="tab-body evaluation" ref={container}>
+      {error && <Notice kind="error">{error}</Notice>}
+      {data.reviews.length > 0 && (
+        <section>
+          <div class="row wrap spread">
+            <h3>Independent reviews</h3>
+            <span class="row minor">
+              Original result <Badge value={run.verdict} />
+            </span>
+          </div>
+          {consensus && !advice && <p class="lab-match">{consensus}</p>}
+          {advice && (
+            <div class="lab-next">
+              <div>
+                <b>{consensus || "Review concern"}</b>
+                <p>{advice}</p>
+              </div>
+              <button
+                class="btn small"
+                type="button"
+                onClick={() =>
+                  open({
+                    input: {
+                      target: run.plan.target,
+                      goal: run.plan.goal,
+                      usePi: true,
+                      screenshots: run.plan.screenshots,
+                      scripts: run.plan.request.scripts,
+                      environmentData: run.plan.request.environmentData,
+                      maxSteps: run.plan.request.maxSteps,
+                      widths: run.plan.widths.length ? run.plan.widths : undefined,
+                    },
+                    describe: true,
+                    inputKeys: run.plan.inputKeys,
+                    reviewHint: advice,
+                  })
+                }
+              >
+                Replan from request
+              </button>
+            </div>
+          )}
+          {[...data.reviews].reverse().map((item) => (
+            <Opinion item={item} key={item.id} run={run} save={act} disabled={busy} current={data} />
+          ))}
+        </section>
+      )}
       <section>
-        <div class="row wrap spread">
-          <h3>Test feedback</h3>
-          <span class="row minor">
-            Original result <Badge value={run.verdict} />
-          </span>
-        </div>
+        <h3>Test feedback</h3>
         <p>Rate the quality of the test separately from the result. Ratings and notes stay local.</p>
         <Rate key={data.feedback?.at ?? "-"} feedback={data.feedback} disabled={busy} save={act} />
         {notice && (
@@ -364,10 +414,9 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
           </p>
         )}
       </section>
-      {error && <Notice kind="error">{error}</Notice>}
       <section>
         <div class="row wrap spread">
-          <h3>Second opinion</h3>
+          <h3>{data.reviews.length ? "Ask for another review" : "Second opinion"}</h3>
           {data.evidence && (
             <span class="minor">
               {count(data.evidence.count, "measurement")}
@@ -430,41 +479,6 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
             </>
           )
         )}
-        {last.size > 1 && (
-          <p class="lab-match">
-            {same ? "The latest opinions agree." : "The latest opinions disagree."} {last.size} model settings
-            reviewed identical evidence.
-          </p>
-        )}
-        {advice && (
-          <div class="lab-next">
-            <div>
-              <b>Check the requirement again</b>
-              <p>Start a fresh plan from the original request. You can edit it before running.</p>
-            </div>
-            <button
-              class="btn small"
-              type="button"
-              onClick={() =>
-                open({
-                  input: {
-                    target: run.plan.target,
-                    goal: run.plan.goal,
-                    usePi: true,
-                    widths: run.plan.widths.length ? run.plan.widths : undefined,
-                  },
-                  describe: true,
-                  reviewHint: advice,
-                })
-              }
-            >
-              Replan from request
-            </button>
-          </div>
-        )}
-        {[...data.reviews].reverse().map((item) => (
-          <Opinion item={item} key={item.id} run={run} save={act} disabled={busy} current={data} />
-        ))}
       </section>
       <a class="link" download="evaluation.json" href={"/api/" + base}>
         <Icon name="export" size={15} />

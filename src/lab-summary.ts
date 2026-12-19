@@ -1,32 +1,34 @@
 import { readEvaluation } from "./lab-store.ts"
 import type { Listing, Run } from "./model.ts"
 import { behaviorVerdict } from "./metrics.ts"
-import { resultRatings, reviewRatings, type LabReview } from "./lab-types.ts"
+import { applicable, latestOpinions, resultRatings, reviewRatings, type LabReview } from "./lab-types.ts"
 
 // Keep a gap visible next to a green result. Individual opinions are
 // advisory, and a human can explicitly reject an overreaching review.
-export function evaluationHint(run: Run) {
+export function evaluationHint(run: Run): { running: boolean; text: string; detail?: string } | null {
   if (!run.ended) return null
   const state = readEvaluation(run)
   const running = state.reviews.some((r) => r.status === "running")
   const rating = state.feedback?.rating
   if (rating && rating !== "useful") return { running, text: "Your feedback · " + resultRatings[rating] }
-  const latest = new Map<string, LabReview>()
-  for (const entry of state.reviews)
-    if (entry.answer && entry.status === "complete") latest.set(entry.model + "/" + entry.thinking, entry)
-  const answers = [...latest.values()].filter((r) => !r.feedback || r.feedback.rating === "helpful")
+  const last = state.reviews.findLast((r) => r.status === "complete" && r.answer)
+  const answers = latestOpinions(state.reviews, last?.evidenceHash, last?.promptHash).filter(applicable)
   const behavior = behaviorVerdict(run.rows, run.verdict)
   const outcome = behavior === "pass" ? "met" : behavior === "fail" ? "not-met" : "unclear"
-  const flagged = answers.find((r) => r.answer?.conclusion !== outcome || r.answer?.concerns.length)
-  if (flagged) {
-    const text =
-      flagged.answer!.conclusion === "unclear"
-        ? "A reviewer found missing evidence."
-        : flagged.answer!.conclusion !== outcome
-          ? "A reviewer reached a different conclusion."
-          : "A reviewer raised a concern about this test."
-    return { running, text }
+  const other = answers.find((r) => r.answer!.conclusion !== outcome)?.answer
+  if (other) {
+    const unanimous = answers.every((r) => r.answer!.conclusion === other.conclusion)
+    const subject = answers.length > 1 ? answers.length + " reviews" : "A reviewer"
+    const text = !unanimous
+      ? "Reviewers disagree about the result."
+      : other.conclusion === "unclear"
+        ? subject + " found missing evidence."
+        : subject + " reached a different conclusion."
+    return { running, text, detail: other.reason }
   }
+  const concern = answers.find((r) => r.answer!.concerns.length)?.answer?.concerns[0]
+  if (concern)
+    return { running, text: "A reviewer raised a concern about this test.", detail: concern.description }
   return running ? { running, text: "An independent review is in progress." } : null
 }
 

@@ -12,7 +12,8 @@ import { configSchema } from "../src/model.ts"
 import { editMarker } from "../src/marker.ts"
 import { labView, reviewPacket, startReview, cancelReview } from "../src/lab.ts"
 import { groundedOpinion, evidenceFile } from "../src/lab-evidence.ts"
-import { labSummary } from "../src/lab-summary.ts"
+import { evaluationHint, labSummary } from "../src/lab-summary.ts"
+import { latestOpinions } from "../src/lab-types.ts"
 import { rateLab } from "../src/lab-store.ts"
 import { localUsage } from "../src/meter.ts"
 import { serve } from "../src/server.ts"
@@ -196,6 +197,21 @@ test("blind reviews use identical evidence, keep private notes out of the model,
   assert.doesNotMatch(JSON.stringify(summary), /Canary/)
   rateLab({ id, revision: labView(id).revision, subject: "run", rating: null })
   assert.equal(labView(id).feedback, undefined)
+  const conflict = evaluationHint(getRun(id))
+  assert.match(conflict!.text, /disagree/)
+  assert.equal(conflict!.detail, one.answer!.reason)
+  assert.doesNotMatch(JSON.stringify(conflict), /Canary/)
+  const stale = { ...one, model: "test/old", evidenceHash: "old" }
+  const otherPrompt = { ...one, model: "test/earlier", promptHash: "old" }
+  const retry = { ...one, id: "retry" }
+  assert.deepEqual(latestOpinions([one, two, stale, otherPrompt, retry], one.evidenceHash, one.promptHash), [
+    retry,
+    two,
+  ])
+  rateLab({ id, revision: labView(id).revision, subject: "review", review: two.id, rating: "missed-issue" })
+  assert.match(evaluationHint(getRun(id))!.text, /A reviewer found missing evidence/)
+  rateLab({ id, revision: labView(id).revision, subject: "review", review: one.id, rating: "too-strict" })
+  assert.equal(evaluationHint(getRun(id)), null)
   const cfg = config()
   cfg.environments[target]!.allowModels = false
   saveConfig(cfg)
@@ -296,6 +312,15 @@ test(
     await page.goto(app.url + "/#runs/" + id + "/evaluate")
     const review = page.locator(".lab-opinion").first()
     await review.getByText("Needs more evidence", { exact: true }).waitFor()
+    assert(
+      await review.evaluate(
+        (n) =>
+          !!(
+            n.compareDocumentPosition(document.querySelector(".lab-picker")!) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+          ),
+      ),
+    )
     assert.equal(labView(id).reviews.length, 1)
     assert.equal(labView(id).feedback?.rating, "incomplete")
     await review.getByRole("button", { name: "Helpful", exact: true }).click()
@@ -308,6 +333,17 @@ test(
     await review.locator("a.lab-reference").first().click()
     await page.locator(".finding.expanded").first().waitFor()
     assert(locationFor(page.url()).includes("sources/count@run"))
+    rateLab({ id, revision: labView(id).revision, subject: "run", rating: null })
+    await page.reload()
+    await page
+      .locator(".evaluation-alert")
+      .getByText(/The count alone cannot show/)
+      .waitFor()
+    await button("See evaluation").click()
+    await review.getByText("Needs more evidence", { exact: true }).waitFor()
+    await review.getByRole("button", { name: "Too strict", exact: true }).click()
+    await review.getByRole("button", { name: "Save rating", exact: true }).click()
+    await button("Replan from request").waitFor({ state: "detached" })
     assert.deepEqual(errors, [])
   },
 )

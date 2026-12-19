@@ -60,3 +60,26 @@ export type LabView = Evaluation & {
   evidence?: { hash: string; count: number; omitted: number; frozen: boolean }
   promptHash: string
 }
+
+// A retry replaces a previous answer from the same model setting. Never
+// compare different evidence or instructions as though they were identical.
+export function latestOpinions(reviews: LabReview[], evidenceHash?: string, promptHash?: string) {
+  const seen = new Set<string>()
+  return [...reviews].reverse().filter((r) => {
+    if (
+      r.status !== "complete" ||
+      !r.answer ||
+      r.evidenceHash !== evidenceHash ||
+      r.promptHash !== promptHash
+    )
+      return false
+    const key = r.model + "/" + r.thinking
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+export function applicable(review: LabReview) {
+  return !review.feedback || review.feedback.rating === "helpful"
+}

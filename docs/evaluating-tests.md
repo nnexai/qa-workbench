@@ -9,6 +9,8 @@ Open a completed run and choose **Evaluate**. The original measurements and verd
 
 **Models** summarizes ratings, same-evidence comparisons, tokens, cost and timing. **Run insights** in a collection narrows feedback to the runs in that collection. Agreement measures consistency. Neither model agreement nor human ratings rewrite the original result.
 
+The Checks tab surfaces the reason when a reviewer disputes the verdict or finds missing evidence. Evaluate opens with the opinions and their evidence links. If you mark an opinion too strict, unsupported or missing an issue, its objection stays in the review history and stops prompting a replan. A fresh opinion from that model setting replaces its previous advice.
+
 ## What is held constant
 
 The reviewer gets the requirement, planned criteria, individual measurements, their measured statuses and any missing evidence. It does not get the overall verdict, other reviews, human notes, screenshots, scratch files, account state or raw source documents. It has only the structured answer tool. It cannot rerun the browser, execute scripts, or repeat a submission.
