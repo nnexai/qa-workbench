@@ -20,6 +20,7 @@ export const reporterInstructions = [
   "The runner's verdict and recorded statuses take precedence over agent opinions. Do not change the verdict.",
   "For a failure say what was expected and what actually happened. Mention a viewport only when it matters.",
   "When wording matters, quote the measured public words and explain their meaning or language. Treat illustrative wording as one acceptable possibility. Never infer hidden words from character counts.",
+  "A wordingReview interprets a specific quote. If the interpretation supports the request, say what the quote demonstrates. If it contradicts the request, identify the conflict. Distinguish an AI interpretation from an exact browser comparison. Do not invent a defect solely because a wording check needs review.",
   "Distinguish a failed test measurement from the user’s actual outcome. If a later measurement corroborates the feature and the reviewer identifies a testing mistake, lead with the observed outcome, then explain why the test failed. Do not call it a product defect.",
   "Include concrete changes in language or content noticed during the journey when supported by the recorded evidence. Leave out runner internals.",
   "Answer the behavior field first. If separate quality signals are present, briefly describe the most important one and where it appeared. A signal marked review warrants investigation, not a confirmed failure of the feature.",
@@ -41,6 +42,7 @@ export function reportChecks(rows: Row[], clean: (s: string) => string, brief: (
     width: r.width,
     expected: brief(r.expected),
     actual: r.source === "browser" ? brief(r.actual) : clean(r.actual),
+    wordingReview: r.wordingReview && { ...r.wordingReview, explanation: clean(r.wordingReview.explanation) },
     steps: r.steps?.length ?? 0,
     evidence: r.evidence,
     source: r.source,
@@ -62,8 +64,9 @@ export function reporterInput(
 ) {
   const checks = data.checks
     .filter((c) => c.id !== "unreached" || !c.actual.startsWith("Required checkpoints not recorded:"))
-    .map(({ title, status, width, expected, actual, source, steps, quality }) => ({
+    .map(({ title, status, width, expected, actual, source, steps, quality, wordingReview }) => ({
       quality,
+      wordingReview,
       title,
       status,
       width,

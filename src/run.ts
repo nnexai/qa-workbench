@@ -16,6 +16,7 @@ import { getMarker } from "./marker.ts"
 import { organize, storeTest } from "./collections.ts"
 import { cases, dataDir, getRun, read, root, runDir, runPath, write } from "./local.ts"
 import { InputError, type CollectionItem, type Listing, type Message, type Plan, type Run } from "./model.ts"
+import { attachWordingNote } from "./review.ts"
 import { baseline, reusableSteps } from "./insights.ts"
 import { measures } from "./metrics.ts"
 import { runtimeVersion } from "./meter.ts"
@@ -224,6 +225,7 @@ export function start(plan: Plan, opts: Options = {}) {
     if (m.type === "browser") r.browser = m.version
     if (m.type === "note") r.notes[m.role] = m.text
     if (m.type === "row") r.rows.push(m.row)
+    if (m.type === "wording") attachWordingNote(r.rows, m.note)
     appendFileSync(join(dir, "events.jsonl"), JSON.stringify(m) + "\n", { mode: 0o600 })
     persist(r)
     opts.onChange?.(r)

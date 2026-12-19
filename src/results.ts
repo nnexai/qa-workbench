@@ -1,6 +1,12 @@
 import { measures, runMode } from "./metrics.ts"
 import type { Coverage, Listing, Outcome, Row, Run, Verdict } from "./model.ts"
 
+export const wordingLabels = {
+  supports: "Supports the request",
+  contradicts: "Conflicts with the request",
+  unclear: "Meaning is unclear",
+}
+
 export function followUps(r: Pick<Run, "plan" | "activity">) {
   const planned = new Set(r.plan.agent?.checkpoints.map((c) => c.id))
   const seen = new Set<string>()
@@ -112,6 +118,12 @@ export function storyboard(run: Pick<Run, "rows" | "imageHashes">, width: number
 }
 
 export type Group = { name: string; status: Outcome; rows: Row[] }
+function wordingOrder(group: Group) {
+  if (group.status !== "review") return 0
+  const rows = group.rows.filter((row) => row.status === "review")
+  if (rows.some((row) => row.wordingReview?.conclusion === "contradicts")) return -1
+  return rows.every((row) => row.wordingReview?.conclusion === "supports") ? 1 : 0
+}
 export function groups(r: Run) {
   const all = new Map<string, Group>()
   for (const row of r.rows) {
@@ -131,5 +143,7 @@ export function groups(r: Run) {
     } else g.rows.push(row)
     all.set(k, g)
   }
-  return [...all.values()].sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status))
+  return [...all.values()].sort(
+    (a, b) => rank.indexOf(a.status) - rank.indexOf(b.status) || wordingOrder(a) - wordingOrder(b),
+  )
 }

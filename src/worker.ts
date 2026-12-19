@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url"
 import { selectedValues } from "./test-data.ts"
+import { attachWordingNote } from "./review.ts"
 import { join } from "node:path"
 import { writeFileSync } from "node:fs"
 import { z } from "zod"
@@ -20,6 +21,7 @@ import {
   type Check,
   type Finding,
   type Message,
+  type WordingNote,
   type Plan,
   type Progress,
   type Row,
@@ -39,6 +41,7 @@ const findingSchema = z.strictObject({
   expected: z.string().max(2500),
   actual: z.string().max(4000),
   advice: z.string().max(1500).optional(),
+  wording: z.string().min(1).max(320).optional(),
   steps: z.array(z.string().max(300)).max(200).optional(),
   source: z.enum(["browser", "audit", "observation", "completion"]).optional(),
   blockedDetails: z.array(z.string().max(800)).max(12).optional(),
@@ -97,6 +100,9 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
     signal,
     scratch,
     clean,
+    explainWording: (note: WordingNote) => {
+      if (attachWordingNote(rows, note)) send({ type: "wording", note })
+    },
     event: (message: string, warning = false) => event(message, warning ? "warning" : "agent"),
     note: (role: Role, text: string) => {
       notes[role] = [notes[role], text].filter(Boolean).join("\n\n")

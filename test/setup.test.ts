@@ -253,6 +253,11 @@ test("the guided account window verifies a new session, rejects a guest label an
   const run = await start(p).done
   assert.equal(run.verdict, "pass", JSON.stringify(run.rows.map((r) => [r.id, r.status, r.actual])))
   assert.equal(run.coverage.reached, 4)
+  assert.match(
+    run.rows.find((row) => row.id === "vehicle")!.actual,
+    /selected option matched the supplied vehicle id/i,
+  )
+  assert(!run.rows.some((row) => row.actual.includes(" characters")))
   assert.doesNotMatch(
     JSON.stringify([p, run, handoff(run)]),
     /DriverCanary|VehicleCanary|ChoiceCanary|private-canary/,

@@ -233,7 +233,7 @@ export class BrowserSession {
     if (!title || !expected)
       throw new InputError("Supply both title and expected for additional checks, or use a planned id.")
     let boxes: Box[] | undefined
-    let data: Pick<Finding, "status" | "actual" | "advice" | "source">
+    let data: Pick<Finding, "status" | "actual" | "advice" | "source" | "wording">
     if (a.op === "observe") {
       this.replayable = false
       data = {

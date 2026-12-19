@@ -361,6 +361,12 @@ export const regionsSchema = z
   .max(regionLimit)
   .describe("Visible element bounds as fractions of image width and height, measured from the top left.")
 
+export const wordingReview = z.strictObject({
+  conclusion: z.enum(["supports", "contradicts", "unclear"]),
+  explanation: z.string().trim().min(1).max(400),
+})
+export type WordingReview = z.infer<typeof wordingReview>
+export type WordingNote = { id: string; width: number; review: WordingReview }
 export type Finding = {
   id: string
   title: string
@@ -368,13 +374,20 @@ export type Finding = {
   expected: string
   actual: string
   advice?: string
+  wording?: string
   evidence?: string
   regions?: z.infer<typeof regionsSchema>
   steps?: string[]
   blockedDetails?: string[]
   source?: "browser" | "audit" | "observation" | "completion"
 }
-export type Row = Finding & { check: string; width: number; time: number; quality?: true }
+export type Row = Finding & {
+  check: string
+  width: number
+  time: number
+  quality?: true
+  wordingReview?: WordingReview
+}
 export type Progress = { at: number; text: string; kind: "step" | "agent" | "warning" | "system" }
 export type Coverage = { reached: number; required: number; missing: string[] }
 export type Activity = {
@@ -477,6 +490,7 @@ export type Message =
   | { type: "scratch"; files: NonNullable<Run["scratch"]> }
   | { type: "event"; event: Progress }
   | { type: "row"; row: Row }
+  | { type: "wording"; note: WordingNote }
   | { type: "browser"; version: string }
   | { type: "note"; role: Role; text: string }
   | { type: "finished" }

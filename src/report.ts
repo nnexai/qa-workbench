@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { runPath } from "./local.ts"
 import type { Run } from "./model.ts"
 import { regionStyle } from "./regions.ts"
-import { groups } from "./results.ts"
+import { groups, wordingLabels } from "./results.ts"
 import { diagnostic, journeyOverview, overview, requirementTitle } from "./overview.ts"
 import { measures, timingSummary } from "./metrics.ts"
 
@@ -65,9 +65,14 @@ export function report(r: Run) {
         !row.quality &&
         (p.agent ?? p.request.recording)?.checkpoints.find((c) => c.id === row.id)?.requirement
       const steps = row.steps ?? p.checks.find((c) => c.id === row.check)?.instructions ?? []
+      const explanation = row.wordingReview
+        ? `<dt>AI review · ${esc(wordingLabels[row.wordingReview.conclusion])}</dt><dd>${esc(row.wordingReview.explanation)}</dd>`
+        : row.advice
+          ? `<dt>Next step</dt><dd>${esc(row.advice)}</dd>`
+          : ""
       const card = `<article><div><b class="${esc(row.status)}">${esc(row.status)}</b> · ${row.width} px · ${esc(row.check)} / ${esc(row.id)}</div>
       <h2>${row.quality ? "Quality · " : ""}${esc(row.title)}</h2><dl><dt>Expected</dt><dd>${esc(row.expected)}</dd>
-      <dt>Observed</dt><dd>${esc(row.actual)}</dd>${clause ? `<dt>Request</dt><dd>“${esc(clause)}”</dd>` : ""}${row.advice ? `<dt>Next step</dt><dd>${esc(row.advice)}</dd>` : ""}</dl>
+      <dt>Observed</dt><dd>${esc(row.actual)}</dd>${clause && clause !== row.expected ? `<dt>Request</dt><dd>“${esc(clause)}”</dd>` : ""}${explanation}</dl>
       ${steps.length ? `<details><summary>Reproduce</summary><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>` : ""}${image}</article>`
       return diagnostic(row) ? details(row.title + " · " + row.width + " px", card) : card
     })

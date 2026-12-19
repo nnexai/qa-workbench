@@ -1,6 +1,14 @@
 import { z } from "zod"
 import { dataContext } from "./test-data.ts"
-import { canChallenge, challengeSchema, reviewRequests, repeatedIssue, type Challenge } from "./review.ts"
+import {
+  canChallenge,
+  challengeSchema,
+  reviewRequests,
+  repeatedIssue,
+  wordingAnswer,
+  wordingNotes,
+  type Challenge,
+} from "./review.ts"
 import {
   aimSchema,
   checkpointId,
@@ -10,6 +18,7 @@ import {
   type Plan,
   type Role,
   type Row,
+  type WordingNote,
 } from "./model.ts"
 import { askPiWithPrompt } from "./pi.ts"
 import { outcome } from "./results.ts"
@@ -24,6 +33,7 @@ type Context = {
   signal: AbortSignal
   clean: (s: string) => string
   note: (role: Role, text: string) => void
+  explainWording: (note: WordingNote) => void
   event: (text: string, warning?: boolean) => void
 }
 const gaps = z.array(z.string().trim().min(1).max(400)).max(12).default([])
@@ -31,6 +41,7 @@ const text = z.string().trim().min(1).max(2400)
 const completion = z.strictObject({ summary: text, gaps })
 const reviewSchema = z.strictObject({
   text,
+  wording: z.array(wordingAnswer).max(60).default([]),
   followUp: z.array(aimSchema).max(5).default([]),
   withdraw: z.array(checkpointId).max(5).default([]),
   gaps,
@@ -275,6 +286,9 @@ export async function executeAgent(
       "reviewer",
       plan.models,
       reviewInstructions +
+        (session.findings.some((f) => f.wording)
+          ? "For every check containing a wording field, also return one item in wording. Set checkpoint to the exact id, quote to the wording value verbatim without surrounding quotes, and conclusion to supports, contradicts or unclear. In explanation give a short, plain sentence that names the language or meaning and relates it to the request. Use the language of the request. The browser observation stays unchanged. "
+          : "") +
         (final
           ? "This is the final review. Return text, gaps and an empty followUp list. Consider executor challenges against the user request and cited evidence. Put the id of each valid challenge in withdraw. Leave other checks outstanding. Only include unresolved evidence gaps that prevent a decision."
           : "If a material requirement remains unproven, or the user requests independent verification, return up to five specific followUp browser checks with id, title and measurable expected, for one more live pass. Reuse only ids in missing for that exact criterion. For a stronger measurement of an already recorded check, choose a fresh id. Never request the same measurement under two ids. Each followUp must be one atomic assertion. Otherwise return followUp: []. Use gaps only for material issues that cannot be rechecked. Include a short text review."),
@@ -282,6 +296,8 @@ export async function executeAgent(
       reviewSchema,
       roleOptions(ctx, "reviewer", width),
     )
+    const wording = wordingNotes(result.wording, session.findings, width, clean)
+    for (const note of wording) ctx.explainWording(note)
     const quality = result.quality.flatMap((item) => {
       const row = session.findings.find((f) => f.id === item.checkpoint)
       if (!row || row.source === "observation" || reviewedIssues.has(row.id)) return []
@@ -325,6 +341,7 @@ export async function executeAgent(
     })
     const reviewed = {
       text: scratch.cleanBrief(result.text),
+      wording,
       withdraw: result.withdraw.filter((id) => challenges.some((c) => c.id === id)),
       quality,
       gaps: result.gaps.map(clean),

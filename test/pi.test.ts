@@ -18,7 +18,8 @@ import { localUsage } from "../src/meter.ts"
 import { summarize, withSummary } from "../src/reporter.ts"
 import { launch } from "../src/browser.ts"
 import { serve } from "../src/server.ts"
-import { handoff } from "../src/handoff.ts"
+import { handoff, markdown } from "../src/handoff.ts"
+import { report } from "../src/report.ts"
 
 test(
   "native role tools plan, drive, recover, review, recheck and report without choosing the verdict",
@@ -593,6 +594,66 @@ test(
       .findings.flatMap((g) => g.observations)
       .find((o) => o.ref === "reviewer/blank@320")
     assert.deepEqual(given?.evidence?.regions, observedHelp.regions)
+
+    const meaning = "The save action has a Spanish accessible name such as “Guardar”."
+    const translated = await plan({
+      target: "sample",
+      goal: meaning,
+      widths: [390],
+      usePi: true,
+      agentPlan: {
+        strategy: "Inspect the control.",
+        steps: ["Read the button name."],
+        checkpoints: [
+          { id: "button-name", title: "Spanish name", expected: "A Spanish action", requirement: meaning },
+        ],
+      },
+    })
+    const interpretation = "Save is English. The request allowed any Spanish wording for the action."
+    routes.executor!.push(
+      ["qa_checkpoint", { id: "button-name", selector: "#save", state: "accessible-name" }],
+      ["qa_finish", { summary: "I read the name." }],
+    )
+    routes.reviewer!.push([
+      "qa_finish",
+      {
+        text: "Checked the language.",
+        wording: [
+          {
+            checkpoint: "button-name",
+            quote: "Save",
+            conclusion: "contradicts",
+            explanation: interpretation,
+          },
+          {
+            checkpoint: "unrelated",
+            quote: "Save",
+            conclusion: "supports",
+            explanation: "No such observation.",
+          },
+        ],
+      },
+    ])
+    routes.reporter!.push(["qa_finish", { text: "The control had an English accessible name." }])
+    const readName = await start(translated).done
+    const checkedName = getRun(readName.id).rows.find((row) => row.id === "button-name")!
+    assert.equal(checkedName.status, "review")
+    assert.equal(readName.verdict, "review")
+    assert.equal(checkedName.wordingReview?.explanation, interpretation)
+    assert.equal(checkedName.actual, "The accessible name was “Save”.")
+    assert(calls.at(-1)?.includes(interpretation))
+    const reviewedBrief = handoff(readName)
+    const quoted = reviewedBrief.findings
+      .flatMap((g) => g.observations)
+      .find((o) => o.ref === "agent/button-name@390")
+    assert.equal(quoted?.wordingReview?.conclusion, "contradicts")
+    assert.equal(quoted?.advice, undefined)
+    assert(report(readName).includes(interpretation))
+    assert(markdown(reviewedBrief).includes(interpretation))
+    await page.goto(ui.url + "/#runs/" + readName.id + "/agent%2Fbutton-name%40390")
+    await page.getByText("AI review · Conflicts with the request", { exact: true }).waitFor()
+    await page.getByText(interpretation, { exact: true }).waitFor()
+    assert.equal(await page.getByText(/Check whether the wording/).count(), 0)
 
     const before = localUsage(0).usage.calls
     const saved = getRun(r.id)

@@ -165,7 +165,7 @@ Run a saved test with `node src/cli.ts run --case NAME --json`. Review a new pla
 
 Recordings favor a unique named control for state checks and a heading within its dialog or page region for text checks. If the replay stops because a required control is missing or ambiguous, the report identifies the step. Check that screen before recording a new path.
 
-When checking a translation, the report quotes the public wording the browser found. A request for an accessible name such as “Save” allows other wording. A different name goes to **Review** so a person or the reviewer can assess its meaning. A missing name fails. Ask for the exact label “Save” when the spelling itself is required. Private labels stay masked.
+When checking a translation, the report quotes the public wording the browser found. A request for an accessible name such as “Save” allows other wording. A different name goes to **Review**. In an agent run, the reviewer can explain which words support or conflict with the request beside the quoted evidence. A missing name fails. Ask for the exact label “Save” when the spelling itself is required. Private labels stay masked.
 
 ## Read the evidence
 

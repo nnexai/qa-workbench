@@ -4,9 +4,9 @@ import { join, resolve } from "node:path"
 import { zipSync } from "fflate"
 import { z } from "zod"
 import { runPath, write } from "./local.ts"
-import { InputError, regionsSchema, type Finding, type Run } from "./model.ts"
+import { InputError, regionsSchema, wordingReview, type Finding, type Run } from "./model.ts"
 import { redact } from "./pi.ts"
-import { groups, followUps } from "./results.ts"
+import { groups, followUps, wordingLabels } from "./results.ts"
 import { behaviorVerdict, qualityStats, browserTimings, timingSummary } from "./metrics.ts"
 
 const text = z.string()
@@ -29,6 +29,11 @@ const groupSchema = z.strictObject({
         source: z.enum(["browser", "audit", "observation", "completion"]).optional(),
         steps: z.array(text).optional().describe("Checkpoint-specific steps, otherwise see the journey."),
         advice: text.optional().describe("Suggestion for follow-up. Confirm it independently."),
+        wordingReview: wordingReview
+          .optional()
+          .describe(
+            "The independent model's interpretation of the quoted words. The measured status stays unchanged.",
+          ),
         evidence: z
           .strictObject({
             file: text.regex(imageName),
@@ -160,7 +165,16 @@ export function handoff(r: Run): Handoff {
       ...(o.source ? { source: o.source } : {}),
       ...(o.quality && o.check === "reviewer" ? { related: `agent/${o.id}@${o.width}` } : {}),
       ...(o.steps?.length ? { steps: o.steps.map(clean) } : {}),
-      ...(o.advice ? { advice: clean(o.advice) } : {}),
+      ...(o.wordingReview
+        ? {
+            wordingReview: {
+              ...o.wordingReview,
+              explanation: clean(o.wordingReview.explanation).slice(0, 400),
+            },
+          }
+        : o.advice
+          ? { advice: clean(o.advice) }
+          : {}),
       ...(o.evidence ? { evidence: evidence(r.id, o.evidence, o.regions) } : {}),
     })),
   }))
@@ -329,6 +343,13 @@ export function markdown(b: Handoff) {
         lines.push(...steps[index]!.map((s, i) => `${i + 1}. ${md(s)}`), "")
       lines.push("- **Expected** — " + md(o.expected), "- **Observed** — " + md(o.actual))
       if (o.related) lines.push("- **Related measurement** — `" + o.related + "`")
+      if (o.wordingReview)
+        lines.push(
+          "- **AI review · " +
+            wordingLabels[o.wordingReview.conclusion] +
+            "** — " +
+            md(o.wordingReview.explanation),
+        )
       if (o.advice) lines.push("- **Suggestion** — " + md(o.advice))
       if (o.evidence) lines.push("- **Local image** — `" + o.evidence.file + "`")
       lines.push("")

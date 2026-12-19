@@ -34,7 +34,7 @@ export async function measure(
   clean: (s: string) => string,
   prices: Prices,
   example?: string,
-): Promise<{ status: Outcome; actual: string; advice?: string }> {
+): Promise<{ status: Outcome; actual: string; advice?: string; wording?: string }> {
   const state = s.state
   const price = priceStates.some((v) => state === v)
   if (!price && (s.against !== undefined || s.currency !== undefined))
@@ -53,18 +53,22 @@ export async function measure(
     const subject = name ? "accessible name" : "visible text"
     const quote = (v: string) => "“" + (v.length > 320 ? v.slice(0, 320) + "…" : v) + "”"
     const hidden =
-      s.from || clean(text) !== text || (name && (/@|\d{5}/.test(text) || !(await o.canQuoteName(el))))
+      s.from ||
+      clean(text) !== text ||
+      Object.values(fixture).includes(text) ||
+      (name && (/@|\d{5}/.test(text) || !(await o.canQuoteName(el))))
     const actual = !text
       ? "No " + subject + " was found."
       : hidden
         ? "The " + subject + " is hidden for privacy."
-        : "The " + subject + " was " + quote(text) + "."
+        : "The " + subject + " was " + quote(text) + (/[.!?…]$/u.test(text) ? "" : ".")
     if (!s.from && (example || literal === undefined)) {
       if (!text) return { status: "fail" as const, actual }
       if (text === example) return { status: "pass" as const, actual }
       return {
         status: "review" as const,
         actual,
+        wording: !hidden && text.length <= 320 ? text : undefined,
         advice: hidden
           ? "Review the wording in the application. This label is private."
           : example
@@ -79,7 +83,7 @@ export async function measure(
         actual:
           actual + (matches ? " It matched the expected value." : " It differed from the expected value."),
       }
-    const expected = literal ? quote(clean(literal)) : "an empty name"
+    const expected = literal ? quote(clean(literal)) : name ? "an empty name" : "empty text"
     return {
       status: matches ? ("pass" as const) : ("fail" as const),
       actual: actual + (matches ? "" : " Expected " + expected + "."),
@@ -120,27 +124,28 @@ export async function measure(
         : state === "excludes"
           ? !includes(text, expected)
           : text === expected
-    const observed =
-      mask || s.from
-        ? (matches ? "match" : "mismatch") + " (" + text.length + " characters)"
-        : ["contains", "excludes"].includes(state)
-          ? excerpt(text, expected)
-          : JSON.stringify(clean(text).slice(0, 320))
+    if (mask || (s.from && state === "text")) {
+      const field = s.from ? "the supplied " + s.from.replaceAll("-", " ") : "the expected value"
+      const subject =
+        state === "selected"
+          ? "The selected option"
+          : state === "text"
+            ? "The visible text"
+            : "The field value"
+      return result(matches, subject + (matches ? " matched " : " differed from ") + field + ".")
+    }
     const sought = s.from
-      ? "fixture " + s.from
-      : mask
-        ? "the expected value"
-        : JSON.stringify(clean(expected).slice(0, 250))
+      ? "the supplied " + s.from.replaceAll("-", " ")
+      : JSON.stringify(clean(expected).slice(0, 250))
     if (["contains", "excludes"].includes(state))
       return result(
         matches,
         (includes(text, expected) ? "Contains " : "Does not contain ") +
           sought +
-          " · observed " +
-          observed +
+          (s.from ? "." : " · observed " + excerpt(text, expected)) +
           matchLocation(text, contexts),
       )
-    return result(matches, state + " · " + observed + (s.from ? " · fixture " + s.from : ""))
+    return result(matches, state + " · " + JSON.stringify(clean(text).slice(0, 320)))
   }
   if (!hasTarget(s)) {
     if (state === "contains" || state === "excludes") {
@@ -154,7 +159,7 @@ export async function measure(
       return result(
         present === (state === "contains"),
         (present ? "Found " : "Did not find ") +
-          (s.from ? "fixture " + s.from : JSON.stringify(clean(value()))) +
+          (s.from ? "the supplied " + s.from.replaceAll("-", " ") : JSON.stringify(clean(value()))) +
           " in visible text." +
           (present && !s.from ? " Observed " + excerpt(page.text, value()) : "") +
           (present ? matchLocation(page.text, page.contexts) : ""),
@@ -348,6 +353,7 @@ export async function measure(
     throw new InputError(
       "The phrase occurs elsewhere on this page. Choose the correct ref, omit the target to check all visible text, or set strictTarget=true to require this exact element. No result was recorded.",
     )
+  if (state === "text" && !s.from) return wording(observed)
   return compare(observed, false, contexts)
 }
 

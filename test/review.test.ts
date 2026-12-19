@@ -1,7 +1,50 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { canChallenge, repeatedIssue, reviewRequests, type Challenge } from "../src/review.ts"
-import type { Aim, Finding } from "../src/model.ts"
+import {
+  canChallenge,
+  repeatedIssue,
+  reviewRequests,
+  type Challenge,
+  wordingNotes,
+  attachWordingNote,
+} from "../src/review.ts"
+import type { Aim, Finding, Row } from "../src/model.ts"
+
+test("wording opinions only annotate a reviewable public quote at the same width", () => {
+  const row: Row = {
+    check: "agent",
+    id: "name",
+    title: "Submit button",
+    expected: "A Spanish name",
+    width: 390,
+    time: 123,
+    actual: "The accessible name was “Save”.",
+    source: "browser",
+    status: "review",
+    wording: "Save",
+  }
+  const rows: Row[] = [{ ...row, width: 1280 }, { ...row, check: "reviewer", quality: true }, row]
+  const note = {
+    checkpoint: "name",
+    quote: "Save",
+    conclusion: "contradicts" as const,
+    explanation: "English word. Canary",
+  }
+  const clean = (s: string) => s.replace("Canary", "[redacted]")
+  assert.deepEqual(wordingNotes([{ ...note, quote: "Safeguard" }], [row], 390, clean), [])
+  assert.deepEqual(wordingNotes([note, note], [row], 390, clean), [])
+  assert.deepEqual(wordingNotes([note], [{ ...row, wording: undefined }], 390, clean), [])
+  assert.deepEqual(wordingNotes([note], [{ ...row, status: "fail" }], 390, clean), [])
+  assert.deepEqual(wordingNotes([note], [{ ...row, source: "observation" }], 390, clean), [])
+  const annotations = wordingNotes([note], [row], 390, clean)
+  assert.equal(annotations.length, 1)
+  assert(!attachWordingNote(rows, { ...annotations[0]!, width: 800 }))
+  assert(attachWordingNote(rows, annotations[0]!))
+  assert(rows.slice(0, 2).every((r) => !r.wordingReview))
+  assert.deepEqual(row.wordingReview, { conclusion: "contradicts", explanation: "English word. [redacted]" })
+  assert.equal(row.status, "review")
+  assert.equal(row.actual, "The accessible name was “Save”.")
+})
 
 test("review proposals cannot erase a measured failure or widen a requirement by themselves", () => {
   const goal = "Keep the label after refresh."

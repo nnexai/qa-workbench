@@ -29,7 +29,7 @@ import { diagnostic, journeyOverview, overview, requirementTitle, smokeRun } fro
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
 import { VisualCompare } from "./visual.tsx"
 import { Screenshot, Storyboard, Viewer } from "./storyboard.tsx"
-import { followUps, groups, rank, storyboard, type Group } from "../src/results.ts"
+import { followUps, groups, rank, storyboard, wordingLabels, type Group } from "../src/results.ts"
 
 const modes: Record<RunMode, string> = {
   checks: "Checks",
@@ -181,6 +181,12 @@ function Evidence({
         <span class="finding-name">
           {primary.quality && <span class="quality-label">Quality · </span>}
           {primary.title}
+          {!expanded && row.wordingReview && (
+            <small class="wording-summary">
+              AI review · {wordingLabels[row.wordingReview.conclusion]}
+              {g.rows.length > 1 ? " at " + row.width + " px" : ""}
+            </small>
+          )}
         </span>
         <span class="finding-tail">
           {g.rows.some(hasImage) && <Icon name="image" size={16} />}
@@ -213,7 +219,8 @@ function Evidence({
               </div>
               <div class="metric">
                 <label>
-                  Observed <span class={`ink ${row.status}`}>· {statuses[row.status]}</span>
+                  Observed{" "}
+                  {!row.wordingReview && <span class={`ink ${row.status}`}>· {statuses[row.status]}</span>}
                 </label>
                 <p>{row.actual}</p>
               </div>
@@ -223,11 +230,18 @@ function Evidence({
                   <p>“{source}”</p>
                 </div>
               )}
-              {row.advice && (
+              {row.wordingReview ? (
                 <div class="metric">
-                  <label>Next step</label>
-                  <p>{row.advice}</p>
+                  <label>AI review · {wordingLabels[row.wordingReview.conclusion]}</label>
+                  <p>{row.wordingReview.explanation}</p>
                 </div>
+              ) : (
+                row.advice && (
+                  <div class="metric">
+                    <label>Next step</label>
+                    <p>{row.advice}</p>
+                  </div>
+                )
               )}
               {draft && (
                 <button

@@ -89,7 +89,7 @@ test("wording evidence quotes public names and protects private controls, labels
       '<button id="fixture">FixtureCanary</button><button id="email">alex@example.invalid</button>' +
       '<button id="unnamed"><span aria-hidden="true">→</span></button>',
   )
-  const fixture = { data: "FixtureCanary" }
+  const fixture = { data: "FixtureCanary", short: "Li" }
   const clean = scrubber(fixture)
   res.profile.masks = [".mask"]
   const view = new Observation(page, res, clean)
@@ -109,6 +109,7 @@ test("wording evidence quotes public names and protects private controls, labels
   assert.equal((await check("submit")).status, "review")
   assert.equal((await check("unnamed")).status, "fail")
   for (const id of ["private", "linked", "pass", "fixture", "email"]) {
+    assert.equal((await check(id)).wording, undefined)
     const row = await check(id, { text: "Send" })
     assert.equal(row.status, "fail")
     assert.match(row.actual, /privacy/)
@@ -125,6 +126,7 @@ test("wording evidence quotes public names and protects private controls, labels
   assert.equal(wordingExample("Use a verb, e.g. Send.", "Send"), "Send")
   const different = await check("submit", { text: "Enviar" }, example)
   assert.equal(different.status, "review")
+  assert.equal(different.wording, "Send")
   assert.match(different.actual, /“Send”/)
   assert.equal((await check("submit", { text: "Send" }, example)).status, "review")
   await page.locator("#submit").evaluate((e) => e.setAttribute("aria-label", "Mandar"))
@@ -132,6 +134,15 @@ test("wording evidence quotes public names and protects private controls, labels
   assert.equal((await check("submit", { text: "Enviar" })).status, "fail")
   await page.locator("#submit").evaluate((e) => e.setAttribute("aria-label", "Enviar"))
   assert.equal((await check("submit", {}, example)).status, "pass")
+  await page.locator("#submit").evaluate((e) => e.setAttribute("aria-label", "Li"))
+  assert.match((await check("submit")).actual, /privacy/)
+  assert.equal((await check("submit")).wording, undefined)
+  await page.locator("#submit").evaluate((e) => (e.textContent = "Saved."))
+  assert.equal((await check("submit", { state: "text" })).actual, "The visible text was “Saved.”")
+  assert.equal(
+    (await check("submit", { state: "text", text: "Done" })).actual,
+    "The visible text was “Saved.” Expected “Done”.",
+  )
 })
 
 function workspace(url: string) {
@@ -821,6 +832,8 @@ test("a recording preserves the distinction between example wording and mandator
   assert.equal(name.status, "review")
   assert.equal(name.expected, clauses[0])
   assert.equal(name.actual, "The accessible name was “Save”.")
+  assert.equal(name.wording, "Save")
+  assert.equal(name.wordingReview, undefined)
   assert.doesNotMatch(name.steps!.at(-1)!, /Guardar/)
   assert.equal(run.rows.find((r) => r.id === "copy")!.status, "fail")
 })

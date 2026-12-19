@@ -640,6 +640,7 @@ aside h2 {
 .finding-title:hover {
   background: #f9f9fc;
 }
+.wording-summary { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; color: var(--muted); }
 .finding-name {
   flex: 1;
   font-size: 14px;

@@ -1,5 +1,42 @@
 import { z } from "zod"
-import { checkpointId, type Aim, type Finding } from "./model.ts"
+import { checkpointId, wordingReview, type Aim, type Finding, type Row, type WordingNote } from "./model.ts"
+
+export const wordingAnswer = wordingReview.extend({
+  checkpoint: checkpointId,
+  quote: z.string().min(1).max(320),
+})
+
+// Reviewer opinions travel separately from measurements. Require the exact
+// public words from the same observation. Never bind to a hidden value,
+// partial quote, failed literal comparison or another screen width.
+export function wordingNotes(
+  answers: z.infer<typeof wordingAnswer>[],
+  findings: Finding[],
+  width: number,
+  clean: (s: string) => string,
+): WordingNote[] {
+  const pending = new Map(
+    findings
+      .filter((f) => f.source === "browser" && f.status === "review" && f.wording)
+      .map((f) => [f.id, f.wording]),
+  )
+  return answers.flatMap(({ checkpoint: id, quote, conclusion, explanation }) => {
+    if (pending.get(id) !== quote || answers.filter((a) => a.checkpoint === id).length !== 1) return []
+    const reason = clean(explanation).trim().slice(0, 400)
+    return reason ? [{ id, width, review: { conclusion, explanation: reason } }] : []
+  })
+}
+
+export function attachWordingNote(rows: Row[], note: WordingNote) {
+  const row = rows.find(
+    (r) => r.id === note.id && r.width === note.width && r.check === "agent" && !r.quality,
+  )
+  if (row?.wording && row.status === "review" && row.source === "browser") {
+    row.wordingReview = note.review
+    return true
+  }
+  return false
+}
 
 export const challengeSchema = z.strictObject({
   id: checkpointId,
