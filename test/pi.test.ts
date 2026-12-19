@@ -332,11 +332,32 @@ test(
       ],
       ["qa_finish", { summary: "The empty name blocked review.", gaps: [] }],
     )
-    routes.reviewer!.push(["qa_finish", { text: "Verified.", followUp: [], gaps: [] }])
+    routes.reviewer!.push([
+      "qa_finish",
+      {
+        text: "Verified.",
+        followUp: [],
+        gaps: [],
+        quality: [
+          {
+            checkpoint: "incomplete",
+            title: "No prompt for a missing name",
+            expected: "Explain why review is disabled.",
+            actual: "The next step is disabled with no explanation.",
+          },
+          {
+            checkpoint: "unknown",
+            title: "Unsupported observation",
+            expected: "Missing",
+            actual: "No evidence",
+          },
+        ],
+      },
+    ])
     routes.reporter!.push(["qa_finish", { text: "Review was disabled." }])
-    await page.getByText("Fixtures, account and viewport").click()
+    await page.getByText("Test data, account and viewport").click()
     await page.getByLabel("Widths in px").fill("390")
-    await page.getByLabel("Choose one-run fixture data").setInputFiles({
+    await page.getByLabel("Choose data for this run").setInputFiles({
       name: "example.json",
       mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify({ guest: oneRunValue })),
@@ -345,7 +366,22 @@ test(
     await page.getByRole("dialog").waitFor({ state: "hidden", timeout: 20000 })
     await button("New run").waitFor({ timeout: 30000 })
     const withData = getRun(history()[0]!.id)
-    assert.equal(withData.verdict, "pass", JSON.stringify(withData.events))
+    assert.equal(withData.verdict, "review", JSON.stringify(withData.events))
+    const b = handoff(withData)
+    assert.equal(b.quality?.behavior, "pass")
+    assert.deepEqual(b.quality?.refs, ["reviewer/incomplete@390"])
+    assert.equal(b.findings[0]?.observations[0]?.related, "agent/incomplete@390")
+    assert.equal(b.criteria?.[0]?.results[0]?.status, "pass")
+    assert(!withData.scratch?.some((f) => ["page.json", "entry.json"].includes(f.name)))
+    const reviewLink = page.getByRole("button", { name: "1 quality finding to review" })
+    await reviewLink.waitFor()
+    await page.getByRole("button", { name: "Passed 2", exact: true }).click()
+    await reviewLink.click()
+    const issue = page.getByRole("button", { name: /No prompt for a missing name/ })
+    await issue.waitFor()
+    assert.equal(await issue.getAttribute("aria-expanded"), "true")
+    await page.getByText("What was checked?", { exact: true }).click()
+    await page.getByText(/Checked for unexpected scrolling/).waitFor()
     assert.deepEqual(withData.plan.inputKeys, ["guest"])
     assert(withData.activity?.some((e) => e.tool === "survey"))
     assert(!withData.rows.some((o) => o.evidence))
@@ -355,7 +391,7 @@ test(
     assert.throws(() => replay(withData.id), /one-run/)
     await button("New run").click()
     await page.getByText(/Choose a fresh JSON file with fields guest/).waitFor()
-    await page.getByLabel("Choose one-run fixture data").waitFor({ state: "attached" })
+    await page.getByLabel("Choose data for this run").waitFor({ state: "attached" })
     await button("Plan and run").click()
     await page.getByText(/Choose fresh one-run data or/).waitFor()
     assert.equal(calls.length, 16)

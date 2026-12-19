@@ -27,12 +27,15 @@ Each assertion waits up to 2.5 seconds after the page readiness check. Configure
 
 Paste this into **New test → JSON**, or put a file outside the checkout and pass it with `run --file`. Explicit check IDs control scope. Each simple assertion inspects the initial rendered page. For multi-step work, choose an agent goal or a journey.
 
-## Fixtures and journeys
+## Test data, accounts and journeys
 
-For one autonomous run, choose **Fixtures, account and viewport → Choose one-run fixture data** or pass `--data FILE` with a flat JSON object. The runner merges those values over the named fixture. It keeps the file contents in memory and offers the field names to the agent. One-run data disables screenshots, saving and replay. Use synthetic values. An application can repeat or transform an input in visible content.
+An environment is a local profile for a site. It has a starting URL, browser defaults, permissions and optional data. A **fixture** is a named set of reusable values. A test can use a fixture to fill a draft title or a fictional name. A fixture does not create records on the server, sign you in or grant permission to write. An **account** selects a saved browser session. A **journey** describes a sequence of actions and checks. All three are optional for a free-form test.
 
+Choose **Test data, account and viewport** when composing a test. You can inspect the selected fixture's field names there. Use synthetic data and keep credentials out of the fixture and description.
 
-From **Add data**, register a fixture called `draft` with a few string values.
+For one autonomous run, choose **Test data, account and viewport → Choose data for this run** or pass `--data FILE` with a flat JSON object. The runner merges those values over the named fixture. It keeps the file contents in memory and offers the field names to the agent. One-run data disables screenshots, saving and replay. Use synthetic values. An application can repeat or transform an input in visible content.
+
+From **Environments → Add data → Test data**, register a fixture called `draft` with a few string values.
 
 ```json
 { "title": "Field notes" }
@@ -57,7 +60,7 @@ Create a journey named `edit-title`. The optional `instructions` array supplies 
 }
 ```
 
-Try `test staging for title validation`. Use `--fixture` or the fixture selector to substitute another data set. Alias names and fixture keys use lowercase letters, digits and hyphens, beginning with a letter. Keep secrets out of fixtures and descriptions.
+Try `test staging for title validation`. Use `--fixture` or the test data selector to substitute another data set. Alias names and fixture keys use lowercase letters, digits and hyphens, beginning with a letter. Keep secrets out of fixtures and descriptions.
 
 - `wait` waits for a visible selector. `click` activates one control. `fill` reads its value from a named fixture field. `press` supports Tab, Shift+Tab, Enter, Escape, Space, ArrowUp and ArrowDown.
 - `expect` checks `visible`, `disabled`, `enabled`, `checked`, `focused`, `contains` or `value`. For text and value checks provide `text` or `from`. Every expectation has a stable, unique ID.
@@ -77,6 +80,8 @@ The login helper saves target-origin web storage and cookies applicable to the t
 Alternatively, place a Playwright storage state file in `accounts/` next to `workspace.json` and register its filename in the UI. Protect the file as a credential. Use `accountReady` on the environment to check that the authenticated page really appeared. For an account inspection a missing marker leaves a coverage gap. Interacting and submitting require a signed-in marker before execution. Automatic screenshots are off for authenticated runs.
 
 ## Permissions
+
+In **Network permissions**, configure only the endpoints the test needs. The default blocks writes. A search form may need a read-only POST. An editor may need a draft save endpoint. Expand **Submissions that need approval** only for a final action such as submitting a sandbox form. **External submission origins** is for a handoff to another service. An ordinary test on one site can leave it blank.
 
 Open **Environments → Permissions** or edit the named entry inside `environments` in the local workspace.
 

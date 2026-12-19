@@ -33,8 +33,22 @@ The bundled workshop has a deliberate pricing defect. At 390 px the summary show
 ### Use your own app
 
 - **Paste a URL** into **New test** and describe the requirement. Select **Run autonomously with AI** to explore and interact. Without that selection, a URL starts with anonymous page checks.
-- **Name a target** in **Environments** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Add fixtures and signed-in accounts only when needed.
+- **Name a target** in **Environments** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Add reusable test data and signed-in accounts only when needed.
 - **Load a requirement** from text or Markdown or submit a [formal JSON request](examples/test.json). Quoted labels such as `test sample for heading "New entry" and button "Save"` also work as local visibility checks.
+
+Describe the outcome in your own words. You can also paste a user story with a list of acceptance criteria. For example, on a configured test site that has a draft editor you could ask for this check.
+
+```text
+test staging for
+As an editor, I want my draft to survive a reload.
+
+Acceptance criteria
+- After saving a title, reopening the draft shows the saved title.
+- Leaving the title blank shows an error.
+- Cancelling an edit leaves the last saved title unchanged.
+
+Use a sample draft. Stop before publishing.
+```
 
 **Preview plan** lets you inspect the proposed scope before visiting the site. **Plan and run** opens the entry page for planning and proceeds automatically when the plan has no declared gaps. A submitting journey always needs fresh approval. For an authorized test checkout, see [Sandbox submissions](docs/agent-runs.md#sandbox-submissions).
 
@@ -72,6 +86,8 @@ Run a saved test with `node src/cli.ts run --case NAME --json`. Review a new pla
 ## Read the evidence
 
 In **Runs → Checks**, the reporter answers the requirement first. Expand unverified observations to see individual checks grouped by screen width. The original measurements, reproduction steps and agent notes stay available. Follow the screenshots from left to right at the selected width. A count groups consecutive identical captures. Open a screen, use the left and right arrow keys to step through the journey, and choose a checkpoint to jump to its finding. Selecting a screenshot zooms to original size.
+
+For agent runs and browser recordings, read the requested behavior and additional quality findings separately. An editor can save a draft correctly while a control in the same flow has no accessible name. The behavior then passes and the overall run calls for review. Expand **What was checked?** for the scope of the automatic checks.
 
 | Result | Meaning |
 | --- | --- |

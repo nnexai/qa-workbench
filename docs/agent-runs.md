@@ -40,6 +40,12 @@ Here is a complete JSON request for `run --file FILE` or `run --file -`. The his
 }
 ```
 
+## User stories and acceptance criteria
+
+A sentence is enough. For a longer requirement, describe the starting state, the action and what should change or stay the same. Include boundaries such as “stop before publishing”. Click instructions and selectors are optional.
+
+The planner reads the entire story, including Given, When and Then. The runner also recognizes numbered lists, bullets and Markdown task lists under an **Acceptance criteria** heading, plus labelled lines such as `AC-1: Keep the title`. The planner must link each recognized outcome to a measurement with a distinct quotation or report a gap. Optional prompts and setup remain context for the model. The mapping checks which text was covered. The reviewer checks whether the measurements are meaningful. A long criterion can require several measurements.
+
 ## What the roles do
 
 | Stage | What happens |
@@ -56,6 +62,14 @@ Pass `--no-survey` to skip the first page inspection. Previewing a plan always s
 Use **Runs → Agent work** to inspect activity by role, open scripts and read the private scratch files. The timeline shows browser lifecycle, warnings and measured work. Use **Plan** to compare the original requirement with the intended checks.
 
 Record each checkpoint while its state is visible, including inside a batch or script. Conditional instructions such as “if prompted” belong in the plan as steps. An optional prompt can be absent when the requested outcome is verified. For a required challenge test, explicitly request the challenge itself and specify its expected behavior.
+
+### Quality checks during a journey
+
+On agent runs and recorded replays the browser samples the entry page and intermediate screens at the starting origin. It checks document overflow, small scrollbars on compact controls and accessible names on common interactive elements. The sampling budget is 30 attempts per check at each width. Consecutive observations can share a sample. The runner also counts HTTP error responses and uncaught exceptions throughout the session. A blocked permission is reported separately.
+
+Sampling adds no model calls or navigation. The runner keeps the first signal per category and width with the relevant steps and a screenshot when available. It discards the accessibility tree. These signals need review. A deliberately rejected request or a temporarily unnamed control can be expected. Use an explicit accessibility audit for broader coverage.
+
+The executor can record a separate observation while a problem is visible. The reviewer can flag an unexpected issue, such as a language change, by citing a measured checkpoint. A quality finding raises an otherwise successful run to **Review**. It cannot satisfy a missing requirement or erase a failure. The **Checks** tab shows both results. A check counts as passed there only when it passes at every planned width.
 
 ### Tools and scripts
 
@@ -95,11 +109,11 @@ The host probes the sandbox before advertising script support. Linux uses system
 
 ## Sandbox submissions
 
-Only use a disposable system where you are authorized to place a test order. Configure a named environment, turn on models and set the smallest necessary **Network permissions** in **Environments → Permissions**. Keep cart edits in `agentWritePaths`. Put final same-origin POSTs and return callbacks in `agentCommitPaths`. List the sandbox provider under `commitOrigins` as an exact HTTPS origin. Unfamiliar HTTPS navigations require separate approval when `pauseRedirects` is enabled. See [configuration](configuration.md#permissions).
+Only use a disposable system where you are authorized to submit test data. Configure a named environment, turn on models and set the smallest necessary **Network permissions** in **Environments → Permissions**. Keep reversible edits such as saving a draft in `agentWritePaths`. Put final same-origin POSTs and return callbacks in `agentCommitPaths`. List the sandbox provider under `commitOrigins` as an exact HTTPS origin. Unfamiliar HTTPS navigations require separate approval when `pauseRedirects` is enabled. See [configuration](configuration.md#permissions).
 
 Use synthetic fixtures and refer to keys in the goal. The executor should fill card and challenge fields with `from`. Keep private values out of the request. Common role words such as “guest” in a requirement remain readable even when a display-name fixture uses the same word. Comparisons run before the browser masks observed values. A bracketed fixture marker cannot be used as literal comparison text.
 
-In **New test**, choose **Plan one sandbox submission**. This option appears for enabled environments with checkout origins or submission paths. **Inspect and plan** reads the entry page and pauses for review. Check the destination, steps, width and any warnings, then authorize one submission for this run.
+In **New test**, choose **Plan one sandbox submission**. This option appears for enabled environments with external submission origins or submission paths. **Inspect and plan** reads the entry page and pauses for review. Check the destination, steps, width and any warnings, then authorize one submission for this run.
 
 For a CLI preview, use a requirement file and a named local fixture. Review the saved plan first. Replace the example names with local aliases.
 
@@ -158,5 +172,7 @@ Input, output, cache reads and cache writes are tracked separately. Reasoning to
 The monthly JSON Lines receipts in `data/usage` hold opaque IDs, timing, role, model, thinking, error categories, token counts and available costs. They exclude prompts and page data and survive run deletion. Remove the corresponding monthly file separately to clear that usage history.
 
 ## Trust boundaries
+
+The executor can inspect the current page. For signed-in runs, submissions and tests with one-run inputs, Workbench skips the automatic full-page scratch files (`entry.json` and `page.json`). Selected evidence, model inputs, scripts and notes can still include visible text. Use synthetic data and configure masks.
 
 Only the workbench extension supplies tools to each ephemeral Pi process. Built-in shell and host file tools, other extensions, repository context, MCP and saved sessions are disabled. The model may still receive sensitive text from the page. Secret filtering, field masks and risky-control detection are best effort. Use disposable environments, limit network access independently and review the allowed paths. Keep real payment systems and destructive actions outside agent permissions. Use explicit approval for each disposable sandbox transaction.

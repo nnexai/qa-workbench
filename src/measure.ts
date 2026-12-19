@@ -97,10 +97,18 @@ export async function measure(
   const count = await el.count()
   if (state === "count") return result(String(count) === value(), count + " visible matches")
   if (state === "visible" || state === "hidden") {
-    if (!s.strictTarget && !count && s.role && s.name && includes((await o.snapshot()).text, s.name))
-      throw new InputError(
-        "That role and accessible name did not match, but the phrase is visible. Use the actual ref or check visible text instead.",
-      )
+    if (!s.strictTarget && !count) {
+      // A guessed tag can miss a phrase shown by a different element. Let
+      // the agent inspect that discrepancy before consuming the checkpoint.
+      // Never silently substitute another target or turn a miss into a pass.
+      const phrase = s.role
+        ? s.name
+        : s.selector?.match(/:(?:text-is|text|has-text)\(\s*(["'])([^\\\r\n]+?)\1\s*\)\s*$/i)?.[2]
+      if (phrase?.trim() && includes((await o.comparisonText()).text, phrase))
+        throw new InputError(
+          "The target did not match, but the phrase is visible. Use the actual ref or check visible text. Use strictTarget=true if this exact element is required. No result was recorded.",
+        )
+    }
     if (
       !count &&
       s.selector &&

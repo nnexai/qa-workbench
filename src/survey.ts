@@ -12,6 +12,7 @@ export async function survey(
   scratch: Scratch,
   clean: (s: string) => string,
   signal?: AbortSignal,
+  retainSnapshot = true,
 ) {
   const at = Date.now()
   const traffic = newTraffic()
@@ -45,7 +46,7 @@ export async function survey(
       traffic,
     )
     const snapshot = await new Observation(page, res, clean).snapshot()
-    scratch.put("entry.json", snapshot)
+    if (retainSnapshot && !req.account) scratch.put("entry.json", snapshot)
     scratch.log({
       role: "planner",
       tool: "survey",

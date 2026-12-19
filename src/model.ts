@@ -1,6 +1,7 @@
 import { z } from "zod"
 import type { Span, usageTotals } from "./metrics.ts"
 import { actionSchema } from "./actions.ts"
+import { acceptanceItems, unmappedItems } from "./criteria.ts"
 
 export const key = z
   .string()
@@ -182,6 +183,7 @@ export type AgentPlan = z.infer<typeof agentPlanSchema>
 // User-authored plans can stand on their own. A generated criterion needs a
 // verifiable reference back to the text that the planner was actually given.
 export function groundedPlanSchema(goal: string) {
+  const items = acceptanceItems(goal)
   const quote = z
     .string()
     .trim()
@@ -189,13 +191,26 @@ export function groundedPlanSchema(goal: string) {
     .max(600)
     .refine((text) => goal.includes(text), "Copy an exact excerpt of the goal for this criterion.")
     .describe("The shortest verbatim clause in the goal that asks for this outcome.")
-  return agentPlanSchema.extend({
-    checkpoints: z
-      .array(aimSchema.extend({ requirement: quote }))
-      .min(1)
-      .max(20)
-      .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Give each checkpoint a unique id."),
-  })
+  return agentPlanSchema
+    .extend({
+      checkpoints: z
+        .array(aimSchema.extend({ requirement: quote }))
+        .min(1)
+        .max(20)
+        .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Give each checkpoint a unique id."),
+    })
+    .superRefine((plan, ctx) => {
+      if (plan.gaps.length) return
+      const missing = unmappedItems(items, plan.checkpoints)
+      if (missing.length)
+        ctx.addIssue({
+          code: "custom",
+          path: ["checkpoints"],
+          message:
+            "Cover each acceptance criterion with its own quote or declare a gap. Missing: " +
+            missing.join(" · ").slice(0, 480),
+        })
+    })
 }
 export const recordingSchema = z
   .strictObject({
@@ -259,6 +274,7 @@ export type Environment = {
   timezone: string
   widths: number[]
   fixtures: string[]
+  fixtureFields: Record<string, string[]>
   accounts: string[]
   journeys: string[]
   checks: Check[]
@@ -310,7 +326,7 @@ export type Finding = {
   blockedDetails?: string[]
   source?: "browser" | "audit" | "observation" | "completion"
 }
-export type Row = Finding & { check: string; width: number; time: number }
+export type Row = Finding & { check: string; width: number; time: number; quality?: true }
 export type Progress = { at: number; text: string; kind: "step" | "agent" | "warning" | "system" }
 export type Coverage = { reached: number; required: number; missing: string[] }
 export type Activity = {

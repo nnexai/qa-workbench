@@ -1,5 +1,6 @@
 import type { Row, Run } from "./model.ts"
-import { followUps } from "./results.ts"
+import { followUps, groups } from "./results.ts"
+import { behaviorVerdict, qualityStats } from "./metrics.ts"
 
 export function requirementTitle(goal: string) {
   if (goal.length <= 100) return goal
@@ -15,6 +16,42 @@ export function diagnostic(row: Row) {
     (row.id === "restricted" && row.title === "Network scope") ||
     (row.check === "agent" && row.id === "agent-outcome")
   )
+}
+
+// Count a planned check only once, and only if it passed at every selected width.
+// Completion markers are runner diagnostics, not user acceptance criteria.
+export function journeyOverview(r: Run) {
+  const quality = qualityStats(r)
+  if (!quality || !r.ended) return
+  const behavior = behaviorVerdict(r.rows, r.verdict)
+  const checks = (r.plan.agent ?? r.plan.request.recording)?.checkpoints ?? []
+  const check = r.plan.agent ? "agent" : "recording"
+  const passed = checks.filter((c) =>
+    r.plan.widths.every((w) =>
+      r.rows.some(
+        (row) => row.check === check && row.id === c.id && row.width === w && row.status === "pass",
+      ),
+    ),
+  ).length
+  const findings = groups(r).filter((g) => g.rows.some((row) => row.quality))
+  const n = findings.length
+  const { samples, missed } = quality
+  const headline = n
+    ? `${n} quality finding${n === 1 ? "" : "s"} to review`
+    : samples
+      ? "No quality issues flagged"
+      : "Quality checks unavailable"
+  const detail = samples
+    ? `Checked for unexpected scrolling and unnamed controls in ${samples} page sample${samples === 1 ? "" : "s"}. Also monitored browser errors and unsuccessful HTTP responses.`
+    : "No page samples were available for the layout and accessible name checks."
+  return {
+    behavior,
+    passed,
+    planned: checks.length,
+    headline,
+    first: findings[0]?.rows[0],
+    detail: detail + (missed ? ` ${missed} sample${missed === 1 ? " was" : "s were"} skipped.` : ""),
+  }
 }
 
 export function overview(r: Run) {

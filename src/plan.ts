@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { authDir, config, moduleDir } from "./local.ts"
 import { askPiWithPrompt, scrubber, requirementScrubber, runnerDefault } from "./pi.ts"
 import { survey } from "./survey.ts"
+import { acceptanceItems, unmappedItems } from "./criteria.ts"
 import { usageTotals } from "./metrics.ts"
 import { keepDraft, Scratch, runtimes } from "./scratch.ts"
 import {
@@ -31,7 +32,10 @@ const planningInstructions = [
   "An optional read-only entry snapshot is context, never evidence.",
   "Other states are unknown.",
   "Identify independently measurable acceptance criteria, risk-based variations and edge cases that are warranted by the request.",
+  "Treat a user story as a behavior to verify. Use Given as setup, When as the action, and Then as the expected outcome. Verify each mandatory acceptance criterion and the stated variations.",
   "Cite the exact text of the goal in each checkpoint requirement field.",
+  "For each acceptanceItems entry, quote the full entry or a distinctive clause in a matching checkpoint. If an outcome cannot be tested, list the reason in gaps.",
+  "Keep incidental quality issues out of the acceptance criteria. The browser will also check for issues during the journey.",
   "If the goal lists output fields, check only the listed fields.",
   "Inputs used to reach a state need not appear in the output.",
   "Do not invent extra conditions because a fixture or control is available.",
@@ -252,6 +256,9 @@ export function resolve(target: string, cfg = config()): Resolved {
     locale: profile.locale,
     timezone: profile.timezone,
     fixtures: Object.keys(profile.fixtures),
+    fixtureFields: Object.fromEntries(
+      Object.entries(profile.fixtures).map(([name, data]) => [name, Object.keys(data)]),
+    ),
     accounts: Object.keys(profile.accounts),
     defaultFixture: profile.fixture,
     journeys: recipes.map((c) => c.id),
@@ -498,6 +505,7 @@ export async function plan(
     const cleanPage = scrubber(fixture)
     const request = {
       goal: clean(req.goal),
+      acceptanceItems: acceptanceItems(clean(req.goal)),
       application: cleanPage(env.description),
       viewport: "One current viewport. The runner repeats the same ids at every selected width.",
       locale: env.locale,
@@ -524,13 +532,15 @@ export async function plan(
         tool: "plan",
         description: "Read the requirement and identify testable outcomes.",
       })
-      const entry = options.survey ? await survey(res, req, scratch, cleanPage, signal) : undefined
+      const entry = options.survey
+        ? await survey(res, req, scratch, cleanPage, signal, !submitting && !extraValues)
+        : undefined
       const draft = await askPiWithPrompt(
         "planner",
         models,
         planningInstructions +
           (submitting
-            ? " Plan only the requested sandbox order. Permit one payment through the approved checkout and return, with fixture keys for private data. Never plan a retry."
+            ? " Plan one explicitly requested sandbox submission only. A payment and approved checkout redirect are allowed only if requested. Use fixture keys for private data. Never plan a retry."
             : " Never perform transactions."),
         { ...request, entry },
         groundedPlanSchema(request.goal),
@@ -564,6 +574,10 @@ export async function plan(
         (source === "pi" ? "Planned " : "Loaded ") + agent.checkpoints.length + " acceptance checks.",
     })
     coverageGaps.push(...agent.gaps)
+    if (!agent.gaps.length && agent.checkpoints.some((c) => c.requirement)) {
+      for (const item of unmappedItems(request.acceptanceItems, agent.checkpoints))
+        coverageGaps.push("No planned check for “" + item.slice(0, 256) + "”.")
+    }
     env.checks.push({
       id: "agent",
       title: "Autonomous browser test",

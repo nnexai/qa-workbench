@@ -1,7 +1,16 @@
 import { z } from "zod"
-import { aimSchema, InputError, type Recording, type Plan, type Role, type Row } from "./model.ts"
+import {
+  aimSchema,
+  checkpointId,
+  InputError,
+  type Recording,
+  type Plan,
+  type Role,
+  type Row,
+} from "./model.ts"
 import { askPiWithPrompt } from "./pi.ts"
 import { outcome } from "./results.ts"
+import { behaviorVerdict } from "./metrics.ts"
 import { reportChecks, reporterAnswer, reporterInput, reporterInstructions } from "./reporter.ts"
 import { BrowserSession } from "./session.ts"
 import type { Scratch } from "./scratch.ts"
@@ -17,7 +26,22 @@ type Context = {
 const gaps = z.array(z.string().trim().min(1).max(400)).max(12).default([])
 const text = z.string().trim().min(1).max(2400)
 const completion = z.strictObject({ summary: text, gaps })
-const reviewSchema = z.strictObject({ text, followUp: z.array(aimSchema).max(5).default([]), gaps })
+const reviewSchema = z.strictObject({
+  text,
+  followUp: z.array(aimSchema).max(5).default([]),
+  gaps,
+  quality: z
+    .array(
+      z.strictObject({
+        checkpoint: checkpointId,
+        title: z.string().trim().min(1).max(160),
+        expected: z.string().trim().min(1).max(400),
+        actual: z.string().trim().min(1).max(600),
+      }),
+    )
+    .max(5)
+    .default([]),
+})
 const paragraph = z.strictObject({ text })
 const comparisonPolicy =
   "The browser compares live unmasked values before masking evidence. Literal fixture markers cannot be comparison operands. A masked result with the requested comparison is valid evidence."
@@ -29,7 +53,7 @@ const reviewInstructions =
     "Treat failed checks as evidence, not as gaps.",
     "Compare each expected outcome with the measured actual, the actions in actions.json and any script evidence.",
     comparisonPolicy,
-    "For an already submitted order, never ask to revisit checkout or use history. Only ask for checks still available without another submission.",
+    "After a submission, never ask to revisit the form or use history. Only ask for checks still available without another submission.",
     "Check every criterion against its quoted requirement.",
     "Flag any invented conditions, wrong targets, missing requested cases and unsupported passes.",
     "Distinguish application failures from assumptions about unspecified behavior.",
@@ -38,6 +62,8 @@ const reviewInstructions =
     "Use files and scripts for analysis as useful.",
     "Do not infer errors from a lack of screenshots or step details in this summary.",
     "Do not require broader coverage than requested.",
+    "Read the full user story and acceptance criteria. Identify any mandatory outcome omitted by the plan and use the follow-up to measure it. Keep incidental quality observations separate from unmet requirements.",
+    "List any separate observed usability issues in quality. For each, cite a measured checkpoint id from the affected screen and explain what the user saw. Include unexpected language changes or conflicting content when evident. Leave quality empty if none. Avoid speculative issues and duplicates of qa_observe or automatic layout, naming and browser error checks.",
     "Check only the current viewport.",
     "Do not invent extra requirements about other screens, hidden state or how a component is implemented.",
   ].join(" ") + " "
@@ -72,7 +98,10 @@ const executionInstructions =
     "For relative or restored prices, do not assert literals copied from the page. Capture each baseline via state price on its visible amount and currency, then use lower-price, higher-price or same-price with against set to the baseline id. Prefer the control marked price:true after the matching product heading. Reinspect refs when currency changes. Do not select by the amount itself. For example qa.checkpoint(id='sale',ref=8,state='lower-price',against='regular'). Check currency via currency='EUR' when required. Never compare across currencies.",
     "For lists and tables, use the ref of a visible row (li or tr) showing the requested fields together. A nested button may omit the rest of the row. Prefer observed refs over invented selectors. Use strictTarget only when the requirement specifically identifies the element. If text is truncated, narrow the target and retry the same unrecorded id.",
     "A single status element can change its text; checkpoint ids and control refs serve different purposes.",
+    "For visible wording, prefer the observed ref or a contains comparison. Never guess which HTML tag contains text.",
     "Prefer refs to role/name for status text.",
+    "While testing, notice other problems such as a misleading message, a broken control or lost input. Record specific observed problems via qa_observe with a separate id, title and expected behavior. Avoid speculative claims or extra detours.",
+    "Workbench automatically samples page overflow, unnamed controls and browser errors. Focus on the requirement and quality issues those checks cannot see.",
     "Finish once planned checks are covered.",
     "Report gaps only for untested requirements, not for incidental limits or recovered attempts.",
     "Additional checks require a fresh lowercase hyphenated id, title and expected.",
@@ -138,7 +167,7 @@ export async function executeAgent(
     const opts = roleOptions(ctx, "executor", width)
     const sandboxCommit = plan.effect === "commit" && !followUp
     const scope = sandboxCommit
-      ? "Complete only the requested sandbox checkout, including the approved payment redirect and return. Use from with fixture keys for payment data. Submit only once. If the result is uncertain, stop and report the gap. Never retry a payment or order."
+      ? "Complete only the requested sandbox submission. Only use a payment redirect and return if explicitly requested and approved. Use from with fixture keys for private data. Submit only once. If the result is uncertain, stop and report the gap. Never retry a submission."
       : "Never pay, submit an order or perform destructive actions."
     const result = await askPiWithPrompt(
       "executor",
@@ -172,6 +201,7 @@ export async function executeAgent(
     messages.push(message)
     return result.gaps.map(clean)
   }
+  const reviewedIssues = new Set<string>()
   async function review(final: boolean) {
     const summary = final
       ? "Verifying the follow-up evidence."
@@ -203,8 +233,35 @@ export async function executeAgent(
       reviewSchema,
       roleOptions(ctx, "reviewer", width),
     )
+    const quality = result.quality.flatMap((item) => {
+      const row = session.findings.find((f) => f.id === item.checkpoint)
+      if (!row || row.source === "observation" || reviewedIssues.has(row.id)) return []
+      reviewedIssues.add(row.id)
+      const issue = {
+        checkpoint: row.id,
+        title: clean(item.title).slice(0, 240),
+        expected: clean(item.expected).slice(0, 600),
+        actual: clean(item.actual).slice(0, 900),
+      }
+      kit.issue?.(
+        {
+          id: row.id,
+          title: issue.title,
+          expected: issue.expected,
+          actual: issue.actual,
+          evidence: row.evidence,
+          steps: row.steps,
+          source: "observation",
+          status: "review",
+          advice: "Review this observation against the measured check “" + row.title + "”.",
+        },
+        "reviewer",
+      )
+      return [issue]
+    })
     const reviewed = {
       text: scratch.cleanBrief(result.text),
+      quality,
       gaps: result.gaps.map(clean),
       followUp: result.followUp.map((f) => ({
         id: f.id,
@@ -312,8 +369,10 @@ export async function executeAgent(
 export async function reportRoles(ctx: Context, rows: Row[], notes: Partial<Record<Role, string>>) {
   const { plan, clean, signal, scratch, event, note } = ctx
   const checks = reportChecks(rows, clean, scratch.cleanBrief)
+  const verdict = outcome({ plan, rows, activity: scratch.activity })
   const result = {
-    verdict: outcome({ plan, rows, activity: scratch.activity }),
+    verdict,
+    behavior: behaviorVerdict(rows, verdict),
     goal: scratch.cleanBrief(plan.goal),
     checks,
     gaps: plan.coverageGaps.map(clean),

@@ -3,7 +3,8 @@ import { join } from "node:path"
 import { writeFileSync } from "node:fs"
 import { z } from "zod"
 import type { Browser } from "playwright-core"
-import { launch, openPage, settle, newTraffic, httpSummary } from "./browser.ts"
+import { entry, launch, openPage, settle, newTraffic, httpSummary } from "./browser.ts"
+import { QualityMonitor } from "./quality.ts"
 import { probe, runBuiltin, runSteps, type Kit } from "./checks.ts"
 import { waitForOrigin } from "./redirect.ts"
 import { explore } from "./explore.ts"
@@ -126,11 +127,20 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   async function checkOne(check: Check, width: number) {
     signal.throwIfAborted()
     const seen = new Set<string>()
-    const record = (finding: Finding) => {
+    let quality: QualityMonitor | undefined
+    const record = (finding: Finding, incidental?: "quality" | "reviewer" | "observed") => {
       const parsed = findingSchema.parse(finding)
-      if (seen.has(parsed.id)) throw new InputError("The recipe reused a checkpoint ID.")
-      seen.add(parsed.id)
-      const row = { ...parsed, check: check.id, width, time: Date.now() }
+      if (!incidental || incidental === "observed") {
+        if (seen.has(parsed.id)) throw new InputError("The recipe reused a checkpoint ID.")
+        seen.add(parsed.id)
+      }
+      const row: Row = {
+        ...parsed,
+        check: !incidental || incidental === "observed" ? check.id : incidental,
+        width,
+        time: Date.now(),
+      }
+      if (incidental) row.quality = true
       rows.push(row)
       send({ type: "row", row })
     }
@@ -162,7 +172,8 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
               lastStep = text
               event(text)
             },
-            record,
+            record: (finding) => record(finding),
+            issue: (finding, from) => record(finding, from ?? "observed"),
             settle: () => settle(page),
             capture: async (options = {}) => {
               if (!p.screenshots || shot >= 48) return undefined
@@ -203,8 +214,21 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
           }
           const recipe = profile.recipes[check.id]
           if (check.id === "agent" || check.id === "recording") {
+            quality = new QualityMonitor(
+              kit,
+              traffic,
+              () =>
+                !signal.aborted &&
+                !page.isClosed() &&
+                (resolved.fixtureApp
+                  ? page.url().split("#")[0] === entry(resolved)
+                  : new URL(page.url()).origin === new URL(profile.url).origin),
+              (finding) => record(finding, "quality"),
+            )
+            await quality.sample([])
             const session = new BrowserSession({
               kit,
+              quality,
               res: resolved,
               plan: p,
               traffic,
@@ -231,6 +255,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
           } else if (recipe?.steps) await runSteps(kit, recipe.steps)
           else await runBuiltin(kit, check.id, check.title, p)
         } finally {
+          if (!signal.aborted) quality?.finish()
           if (traffic.denied || traffic.exceptions || traffic.failures)
             event(
               `Browser observations · ${traffic.denied} requests blocked, ${httpSummary(traffic)}, ${traffic.exceptions} uncaught exceptions.`,
@@ -269,6 +294,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
           name: check.id,
           ok: completed && !traffic.denied,
           httpErrors: traffic.httpErrors,
+          quality: quality && { samples: quality.samples, missed: quality.missed },
           problem: signal.aborted
             ? "cancelled"
             : traffic.denied

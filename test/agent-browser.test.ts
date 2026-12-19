@@ -127,6 +127,28 @@ test("a typed browser session explores a custom picker, handles a form and recor
   const scratch = new Scratch(clean)
   const session = new BrowserSession({ kit, signal, scratch, plan: p, res, traffic, id: randomUUID(), clean })
   const view = await session.inspect()
+  assert(scratch.files["page.json"])
+  const status = {
+    op: "checkpoint",
+    id: "title-visible",
+    title: "Title",
+    expected: "Workshop is visible.",
+    state: "visible",
+    selector: 'div:text-is("Printmaking workshop")',
+  }
+  await assert.rejects(session.dispatch(status), /phrase is visible/)
+  assert.equal(rows.length, 0)
+  const checkText = (selector: string, strictTarget = false) =>
+    measure(
+      { op: "checkpoint", id: "title-visible", selector, state: "visible", strictTarget },
+      new Observation(page, res, clean),
+      fixture,
+      clean,
+      new Prices(),
+    )
+  assert.equal((await checkText(status.selector, true)).status, "fail")
+  assert.equal((await checkText(':text-is("Printmaking workshop")')).status, "pass")
+  assert.equal((await checkText('div:text-is("Nonexistent title")')).status, "fail")
   assert(!JSON.stringify(view).includes("masked-canary"))
   assert.equal(view.controls.filter((c) => c.name === "Dismiss").length, 1)
   assert(view.controls.some((c) => c.role === "spinbutton" && c.activeItem === "9"))

@@ -249,7 +249,7 @@ export function Composer({
   const autonomous = piAvailable && pi && !ids.length && !advanced
   // This choice lives outside both request formats. Loading a saved case
   // or replaying a plan still requires a separate confirmation at start.
-  function checkoutEnvironment() {
+  function submissionEnvironment() {
     try {
       const value = advanced ? JSON.parse(json) : undefined
       if (
@@ -273,7 +273,8 @@ export function Composer({
       // Show malformed JSON errors only when the author requests a preview.
     }
   }
-  const submissionEnv = checkoutEnvironment()
+  const submissionEnv = submissionEnvironment()
+  const dataFields = env?.fixtureFields[fixture || env.defaultFixture || ""]
   async function readRequirement(file?: File) {
     if (!file) return
     if (file.size > 48000) {
@@ -524,16 +525,26 @@ export function Composer({
                   </div>
                 )}
                 <details class="advanced" open={!!(account || fixture || widths || fresh?.length)}>
-                  <summary>Fixtures, account and viewport</summary>
+                  <summary>Test data, account and viewport</summary>
+                  <p class="helper">
+                    Test data is optional. A saved set of values (a fixture) can supply a draft title or a
+                    fictional name. An account supplies a signed-in session.
+                  </p>
                   <div class="grid3">
                     <label>
-                      Fixture
+                      Test data
                       <select
                         disabled={!env?.fixtures.length}
                         value={fixture}
                         onChange={(e) => setFixture(e.currentTarget.value)}
                       >
-                        <option value="">{env?.defaultFixture || "Default"}</option>
+                        <option value="">
+                          {env?.defaultFixture
+                            ? env.defaultFixture + " (default)"
+                            : env?.fixtures.length
+                              ? "From test"
+                              : "None"}
+                        </option>
                         {env?.fixtures.map((a) => (
                           <option key={a} value={a}>
                             {a}
@@ -563,6 +574,9 @@ export function Composer({
                       />
                     </label>
                   </div>
+                  {dataFields?.length ? (
+                    <p class="helper">Available fields · {dataFields.join(", ")}</p>
+                  ) : null}
                   {autonomous && (
                     <div class="extra-input">
                       {fresh?.length && (
@@ -588,7 +602,7 @@ export function Composer({
                           onChange={(e) => setDataFile(e.currentTarget.files?.[0])}
                         />
                         <Icon name="file" size={15} />
-                        {dataFile ? dataFile.name : "Choose one-run fixture data"}
+                        {dataFile ? dataFile.name : "Choose data for this run"}
                       </label>
                       {dataFile && (
                         <button class="link" onClick={() => setDataFile(undefined)}>
@@ -655,8 +669,8 @@ export function Composer({
                   Plan one sandbox submission
                 </label>
                 <p>
-                  Use a test account and sandbox payment data only. This uses one width and requires
-                  confirmation before running.
+                  Use disposable test data only. This uses one width and requires confirmation before running.
+                  Use sandbox credentials for any payment.
                 </p>
               </div>
             )}

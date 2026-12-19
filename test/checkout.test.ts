@@ -174,14 +174,14 @@ test("scripts and single actions share payment scope, measurements, and repeat g
         audit: async () => {},
       },
     })
-    return { page, context, traffic, rows, session }
+    return { page, context, traffic, rows, session, scratch }
   }
   const ordinary = await live(false)
   const pay = { op: "click", role: "link", name: "Go to payment" }
   await assert.rejects(ordinary.session.dispatch(pay), /sensitive/)
   await ordinary.context.close()
 
-  const { session, page, rows, context } = await live(true)
+  const { session, page, rows, context, scratch } = await live(true)
   await session.dispatch({
     op: "checkpoint",
     selector: "h1",
@@ -270,6 +270,7 @@ test("scripts and single actions share payment scope, measurements, and repeat g
   await assert.rejects(session.dispatch({ op: "reset" }), /restarted/)
   await session.dispatch({ op: "click_text", text: "Return to shop" })
   assert((await session.inspect()).headings.includes("Order confirmed"))
+  assert.equal(scratch.files["page.json"], undefined)
   await session.dispatch({
     op: "audit",
     probe: "same-document",

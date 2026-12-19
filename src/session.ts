@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { createHash } from "node:crypto"
 import { Prices } from "./prices.ts"
+import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, type Action, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
 import { probe, type Kit } from "./checks.ts"
@@ -23,6 +24,7 @@ import type { Scratch } from "./scratch.ts"
 
 type Options = {
   onAction?: (s: import("./metrics.ts").Span) => void
+  quality?: QualityMonitor
   kit: Kit
   res: Resolved
   plan: Plan
@@ -116,7 +118,12 @@ export class BrowserSession {
   }
   async inspect(offset = 0) {
     this.lastPage = await this.view.snapshot(offset)
-    this.options.scratch.put("page.json", this.lastPage)
+    // A submitted form can expose receipts, personal references or codes.
+    // Keep live observations available to the executor without automatically
+    // copying the whole page into the shared and persisted scratch directory.
+    const { plan, scratch } = this.options
+    if (plan.effect !== "commit" && !plan.inputKeys?.length && !plan.account)
+      scratch.put("page.json", this.lastPage)
     return this.lastPage
   }
   private log(tool: string, description: string, error = false) {
@@ -212,7 +219,8 @@ export class BrowserSession {
       steps: this.steps,
       evidence: await kit.capture(),
     }
-    kit.record(finding)
+    if (!planned && a.op === "observe" && kit.issue) kit.issue(finding)
+    else kit.record(finding)
     this.findings.push(finding)
     scratch.put("checks.json", this.evidence)
     return { id: a.id, status: finding.status, actual: finding.actual }
@@ -438,6 +446,10 @@ export class BrowserSession {
         )
       const result = await this.perform(a)
       this.view.assertScope()
+      if (this.options.quality && !signal.aborted) {
+        const image = "id" in a ? this.findings.find((f) => f.id === a.id)?.evidence : undefined
+        await this.options.quality.sample(this.steps, a, image)
+      }
       if (!canonical) this.replayable = false
       else if (a.op !== "look") {
         this.actions.push(canonical)

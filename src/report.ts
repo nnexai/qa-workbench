@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { runPath } from "./local.ts"
 import type { Run } from "./model.ts"
 import { groups } from "./results.ts"
-import { diagnostic, overview, requirementTitle } from "./overview.ts"
+import { diagnostic, journeyOverview, overview, requirementTitle } from "./overview.ts"
 import { measures } from "./metrics.ts"
 
 function esc(s: string | number) {
@@ -19,6 +19,7 @@ export function report(r: Run) {
   const { plan: p, coverage: c } = r
   const { lead, rest, fallback, gaps, count, byWidth } = overview(r)
   const title = requirementTitle(p.goal)
+  const journey = journeyOverview(r)
   const details = (summary: string, content: string) =>
     `<details><summary>${esc(summary)}</summary>${content}</details>`
   const unverified = Array.from(
@@ -54,10 +55,12 @@ export function report(r: Run) {
           image = "<p>Image unavailable</p>"
         }
       }
-      const clause = (p.agent ?? p.request.recording)?.checkpoints.find((c) => c.id === row.id)?.requirement
+      const clause =
+        !row.quality &&
+        (p.agent ?? p.request.recording)?.checkpoints.find((c) => c.id === row.id)?.requirement
       const steps = row.steps ?? p.checks.find((c) => c.id === row.check)?.instructions ?? []
       const card = `<article><div><b class="${esc(row.status)}">${esc(row.status)}</b> · ${row.width} px · ${esc(row.check)} / ${esc(row.id)}</div>
-      <h2>${esc(row.title)}</h2><dl><dt>Expected</dt><dd>${esc(row.expected)}</dd>
+      <h2>${row.quality ? "Quality · " : ""}${esc(row.title)}</h2><dl><dt>Expected</dt><dd>${esc(row.expected)}</dd>
       <dt>Observed</dt><dd>${esc(row.actual)}</dd>${clause ? `<dt>Request</dt><dd>“${esc(clause)}”</dd>` : ""}${row.advice ? `<dt>Next step</dt><dd>${esc(row.advice)}</dd>` : ""}</dl>
       ${steps.length ? `<details><summary>Reproduce</summary><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>` : ""}${image}</article>`
       return diagnostic(row) ? details(row.title + " · " + row.width + " px", card) : card
@@ -76,6 +79,7 @@ export function report(r: Run) {
   <b class="${esc(r.verdict)}">${esc(r.verdict)}</b> · ${c.reached} of ${c.required} required observations reached
   ${lead || fallback ? `<h2>${lead ? "Reporter summary" : "What happened"}</h2><p>${esc(lead || fallback)}</p>` : ""}
   ${rest ? details("More from the reporter", `<p>${esc(rest)}</p>`) : ""}
+  ${journey ? `<p>Requested behavior · <b class="${esc(journey.behavior)}">${esc(journey.behavior)}</b>${journey.planned ? ` · ${journey.passed} of ${journey.planned} planned checks passed` : ""}<br>${esc(journey.headline)}</p>${details("What was checked?", `<p>${esc(journey.detail)}</p>`)}` : ""}
   ${gaps.map((gap) => `<p>${esc(gap)}</p>`).join("")}
   ${count ? details(`${count} unverified observation${count === 1 ? "" : "s"}`, unverified) : ""}
   <p>${esc(p.target)} · ${esc(p.locale)} · ${esc(p.timezone)} · Chrome ${esc(r.browser || "—")}<br>${esc(r.started)} · ${esc(r.id)}</p>

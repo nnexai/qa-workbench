@@ -10,6 +10,7 @@ export type Kit = {
   fixture: Record<string, string>
   step: (text: string) => void
   record: (row: Finding) => void
+  issue?: (row: Finding, from?: "reviewer") => void
   capture: (options?: {
     mask?: string[]
     clip?: { x: number; y: number; width: number; height: number }

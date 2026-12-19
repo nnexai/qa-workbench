@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { getRun, runPath } from "./local.ts"
 import { MAX_STEPS, recordingSchema, type Listing, type Plan, type Run } from "./model.ts"
 import { clockTime } from "./actions.ts"
-import { measures, compare } from "./metrics.ts"
+import { behaviorVerdict, measures, compare } from "./metrics.ts"
 
 function sameScope(next: Plan, prior: Plan) {
   return (
@@ -25,9 +25,9 @@ function sameScope(next: Plan, prior: Plan) {
 export function reusableSteps(r: Run, p: Plan, writePaths?: string[]) {
   if (
     !r.ended ||
-    !["pass", "fail"].includes(r.verdict) ||
+    !["pass", "fail"].includes(behaviorVerdict(r.rows, r.verdict)) ||
     r.coverage.missing.length ||
-    r.rows.some((row) => row.status === "inconclusive" || row.status === "review") ||
+    r.rows.some((row) => row.status === "inconclusive" || (!row.quality && row.status === "review")) ||
     !p.agent ||
     !p.models.reviewer ||
     p.account ||

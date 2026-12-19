@@ -225,34 +225,40 @@ function accessFields(env?: Environment) {
           />
         </label>
         <p class="helper">
-          Also applies when replaying recorded actions. Keep payment and destructive endpoints out of this
-          list.
+          Allow routine edits such as saving a draft here. Recorded actions use these permissions too. Keep
+          final submissions and destructive actions out of this list.
         </p>
-        <label>
-          Sandbox submission POST paths
-          <textarea
-            name="agentCommitPaths"
-            class="path-list"
-            rows={2}
-            defaultValue={env?.agentCommitPaths?.join("\n") || ""}
-            placeholder="/sandbox/orders"
-          />
-        </label>
-        <label>
-          Sandbox checkout origins
-          <textarea
-            name="commitOrigins"
-            class="path-list"
-            rows={2}
-            defaultValue={env?.commitOrigins?.join("\n") || ""}
-            placeholder="https://checkout.example.invalid"
-          />
-        </label>
-        <p class="helper">
-          Use disposable test systems only. Enter one exact HTTPS origin per line, without a path or trailing
-          slash. Submitting journeys can visit these origins and send data there. Each run needs your
-          approval.
-        </p>
+        <details class="advanced" open={!!(env?.agentCommitPaths?.length || env?.commitOrigins?.length)}>
+          <summary>Submissions that need approval</summary>
+          <p class="helper">
+            Optional. For disposable test systems only. A final action such as submitting a form needs
+            approval for each run. Keep these paths separate from routine edits.
+          </p>
+          <label>
+            Submission POST paths
+            <textarea
+              name="agentCommitPaths"
+              class="path-list"
+              rows={2}
+              defaultValue={env?.agentCommitPaths?.join("\n") || ""}
+              placeholder="/sandbox/submit"
+            />
+          </label>
+          <label>
+            External submission origins
+            <textarea
+              name="commitOrigins"
+              class="path-list"
+              rows={2}
+              defaultValue={env?.commitOrigins?.join("\n") || ""}
+              placeholder="https://service.example.invalid"
+            />
+          </label>
+          <p class="helper">
+            Only for redirects to another service, such as a test payment provider. Use one exact HTTPS origin
+            per line, without a path or trailing slash. Approved tests can send data there.
+          </p>
+        </details>
       </details>
     </>
   )
@@ -294,7 +300,7 @@ function Environments({ data, open, refresh }: Shared) {
                 ["Host", env.host],
                 ["Checks", env.checks.length],
                 ["Agent tests", env.allowModels ? "Available" : "Off"],
-                ["Fixtures", env.fixtures.join(", ") || "None"],
+                ["Test data", env.fixtures.join(", ") || "None"],
                 ["Accounts", env.accounts.join(", ") || "Guest"],
                 ["Widths", env.widths.join(", ") + " px"],
               ].map((pair) => (
@@ -433,7 +439,7 @@ function Environments({ data, open, refresh }: Shared) {
                       class={t === binding ? "selected" : ""}
                       onClick={() => setBinding(t)}
                     >
-                      {t === "fixture" ? "Fixture" : t === "account" ? "Account" : "Journey"}
+                      {t === "fixture" ? "Test data" : t === "account" ? "Account" : "Journey"}
                     </button>
                   ))}
                 </div>
@@ -444,7 +450,7 @@ function Environments({ data, open, refresh }: Shared) {
                 {binding === "fixture" ? (
                   <>
                     <label>
-                      Fixture values
+                      Test data (JSON)
                       <textarea
                         class="code"
                         name="fixture"
@@ -454,8 +460,8 @@ function Environments({ data, open, refresh }: Shared) {
                       />
                     </label>
                     <Notice>
-                      Use a JSON object with lowercase keys and string values. Store credentials separately as
-                      account state.
+                      A fixture supplies reusable values such as a draft title or a fictional name. Give it an
+                      alias and use lowercase keys with string values. Use Account for sign-in.
                     </Notice>
                   </>
                 ) : binding === "journey" ? (
@@ -526,7 +532,13 @@ function Environments({ data, open, refresh }: Shared) {
                 Cancel
               </button>
               <button class="btn primary" disabled={busy}>
-                {permit ? "Save permissions" : show === "+" ? "Add environment" : "Add " + binding}
+                {permit
+                  ? "Save permissions"
+                  : show === "+"
+                    ? "Add environment"
+                    : binding === "fixture"
+                      ? "Add test data"
+                      : "Add " + binding}
               </button>
             </div>
           </form>

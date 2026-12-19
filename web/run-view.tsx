@@ -18,7 +18,7 @@ import {
 } from "./ui.tsx"
 
 import { measures } from "../src/metrics.ts"
-import { diagnostic, overview, requirementTitle } from "../src/overview.ts"
+import { diagnostic, journeyOverview, overview, requirementTitle } from "../src/overview.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
 import { Storyboard, Viewer } from "./storyboard.tsx"
 import { followUps, groups, rank, storyboard, type Group } from "../src/results.ts"
@@ -49,7 +49,7 @@ export function PlanInfo({ p }: { p: Plan }) {
           <strong>{p.account || "Guest"}</strong>
         </div>
         <div>
-          <small>Fixture</small>
+          <small>Test data</small>
           <strong>{p.inputKeys?.length ? "One-run data" : p.fixture || "None"}</strong>
         </div>
         <div>
@@ -151,9 +151,9 @@ function Evidence({
     return () => cancelAnimationFrame(frame)
   }, [jump])
   const row = g.rows.find((r) => r.width === width) ?? primary
-  const source = (run.plan.agent ?? run.plan.request.recording)?.checkpoints.find(
-    (c) => c.id === row.id,
-  )?.requirement
+  const source =
+    !row.quality &&
+    (run.plan.agent ?? run.plan.request.recording)?.checkpoints.find((c) => c.id === row.id)?.requirement
   const hasImage = (r: Row) => !!(r.evidence && (!run.imageHashes || run.imageHashes[r.evidence]))
   const how = row.steps ?? run.plan.checks.find((c) => c.id === row.check)?.instructions ?? []
   return (
@@ -165,7 +165,10 @@ function Evidence({
         onClick={() => setExpanded(!expanded)}
       >
         <Mark value={g.status} />
-        <span class="finding-name">{primary.title}</span>
+        <span class="finding-name">
+          {primary.quality && <span class="quality-label">Quality · </span>}
+          {primary.title}
+        </span>
         <span class="finding-tail">
           {g.rows.some(hasImage) && <Icon name="image" size={16} />}
           {g.rows.length > 1 ? g.rows.length + " widths" : row.width + " px"}
@@ -247,9 +250,10 @@ function Evidence({
     </article>
   )
 }
-function Summary({ run }: { run: Run }) {
+function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
+  const journey = journeyOverview(run)
   const { lead, rest, fallback, gaps, count: missing, byWidth } = overview(run)
-  if (!lead && !fallback && !gaps.length && !missing) return null
+  if (!journey && !lead && !fallback && !gaps.length && !missing) return null
   return (
     <section class="run-summary" aria-label="Run summary">
       {(lead || fallback) && (
@@ -263,6 +267,23 @@ function Summary({ run }: { run: Run }) {
             </details>
           )}
         </>
+      )}
+      {journey && (
+        <div class="quality-line">
+          {journey.first ? (
+            <button class="link" onClick={() => jump(journey.first!)}>
+              <Mark value="review" decorative />
+              {journey.headline}
+              <Icon name="down" size={14} />
+            </button>
+          ) : (
+            <span>{journey.headline}</span>
+          )}
+          <details>
+            <summary>What was checked?</summary>
+            <p>{journey.detail}</p>
+          </details>
+        </div>
       )}
       {gaps.map((gap) => (
         <p key={gap} class="plan-limit">
@@ -303,11 +324,17 @@ function Results({ r }: { r: Run }) {
     selectWidth(row.width)
     setImage(row)
   }
+  const reveal = (row: Row) => {
+    setImage(undefined)
+    setFilter("all")
+    selectWidth(row.width)
+    setJump({ ...row })
+  }
   const filtered = all.filter((g) => filter === "all" || g.status === filter)
   const diagnosticsOnly = all.length > 0 && r.rows.every(diagnostic)
   return (
     <div class="results">
-      <Summary run={r} />
+      <Summary run={r} jump={reveal} />
       {ready.length > 0 && (
         <Storyboard
           runId={r.id}
@@ -383,12 +410,7 @@ function Results({ r }: { r: Run }) {
           image={image}
           openImage={openImage}
           close={() => setImage(undefined)}
-          jump={(row) => {
-            setImage(undefined)
-            setFilter("all")
-            selectWidth(row.width)
-            setJump({ ...row })
-          }}
+          jump={reveal}
         />
       )}
     </div>
@@ -633,6 +655,7 @@ function Detail({
   const [exporting, setExporting] = useState(false)
   const active = r.verdict === "running"
   const stats = measures(r)
+  const journey = journeyOverview(r)
   const slices = groups(r)
   const extra = followUps(r)
   const problem = slices.filter((g) => g.status === "fail").length
@@ -733,14 +756,18 @@ function Detail({
         <div class="scoreline">
           <div class="row spread">
             <span class="score-title">
-              {problem > 0
-                ? `${problem} failed check${problem === 1 ? "" : "s"}`
-                : r.verdict === "pass"
-                  ? "All checks passed"
-                  : statuses[r.verdict]}
+              {journey?.behavior === "pass"
+                ? "Behavior passed"
+                : problem > 0
+                  ? `${problem} failed check${problem === 1 ? "" : "s"}`
+                  : r.verdict === "pass"
+                    ? "All checks passed"
+                    : statuses[r.verdict]}
             </span>
             <span>
-              {r.coverage.reached} / {r.coverage.required} observations
+              {journey?.planned
+                ? `${journey.passed} / ${journey.planned} planned checks passed`
+                : `${r.coverage.reached} / ${r.coverage.required} observations`}
             </span>
           </div>
           <div class="bar" aria-hidden="true">

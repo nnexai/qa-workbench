@@ -7,6 +7,7 @@ import { runPath, write } from "./local.ts"
 import { InputError, type Run } from "./model.ts"
 import { redact } from "./pi.ts"
 import { groups, followUps } from "./results.ts"
+import { behaviorVerdict, qualityStats } from "./metrics.ts"
 
 const text = z.string()
 const count = z.number().int().nonnegative()
@@ -22,6 +23,7 @@ const groupSchema = z.strictObject({
         ref: text.describe("Reference within the run. Cite together with the run ID."),
         width: count,
         status,
+        related: text.optional().describe("Measured observation cited by the reviewer."),
         expected: text,
         actual: text,
         source: z.enum(["browser", "audit", "observation", "completion"]).optional(),
@@ -40,6 +42,14 @@ const groupSchema = z.strictObject({
 })
 export const handoffSchema = z.strictObject({
   format: z.literal("qa-workbench/v1"),
+  quality: z
+    .strictObject({
+      behavior: z.enum(["pass", "fail", "review", "inconclusive", "cancelled"]),
+      samples: count,
+      missed: count,
+      refs: z.array(text).describe("Incidental observations for review. Resolve each ref in findings."),
+    })
+    .optional(),
   run: z.strictObject({
     id: z.uuid(),
     previous: z.uuid().optional(),
@@ -116,6 +126,7 @@ export function handoff(r: Run): Handoff {
   if (!r.ended || r.verdict === "running")
     throw new InputError("Wait for this run to finish before exporting a brief.")
   const p = r.plan
+  const quality = qualityStats(r)
   const observations = groups(r).map((g) => ({
     key: g.name,
     title: clean(g.rows.find((o) => o.status === g.status)!.title),
@@ -127,6 +138,7 @@ export function handoff(r: Run): Handoff {
       expected: clean(o.expected),
       actual: clean(o.actual),
       ...(o.source ? { source: o.source } : {}),
+      ...(o.quality && o.check === "reviewer" ? { related: `agent/${o.id}@${o.width}` } : {}),
       ...(o.steps?.length ? { steps: o.steps.map(clean) } : {}),
       ...(o.advice ? { advice: clean(o.advice) } : {}),
       ...(o.evidence ? { evidence: evidence(r.id, o.evidence) } : {}),
@@ -160,6 +172,7 @@ export function handoff(r: Run): Handoff {
   }
   return handoffSchema.parse({
     format: "qa-workbench/v1",
+    ...(quality ? { quality: { behavior: behaviorVerdict(r.rows, r.verdict), ...quality } } : {}),
     run: {
       id: r.id,
       ...(r.previous ? { previous: r.previous } : {}),
@@ -230,6 +243,18 @@ export function markdown(b: Handoff) {
     ...b.cautions.map((s) => "> " + s),
     "",
   ]
+  if (b.quality) {
+    const { behavior, samples, missed, refs } = b.quality
+    lines.push(
+      "## Behavior and quality",
+      "",
+      `Requested behavior · **${labels[behavior]}**`,
+      "",
+      `Additional checks · ${samples} page samples · ${missed} skipped · ${refs.length} observations to review`,
+      ...refs.map((ref) => "- " + md(ref)),
+      "",
+    )
+  }
   if (c.gaps.length || c.missing.length)
     lines.push("## Coverage gaps", "", ...[...c.gaps, ...c.missing].map((g) => "- " + md(g)), "")
   if (b.criteria?.length) {
@@ -275,6 +300,7 @@ export function markdown(b: Handoff) {
       if (!common && steps[index]?.length)
         lines.push(...steps[index]!.map((s, i) => `${i + 1}. ${md(s)}`), "")
       lines.push("- **Expected** — " + md(o.expected), "- **Observed** — " + md(o.actual))
+      if (o.related) lines.push("- **Related measurement** — `" + o.related + "`")
       if (o.advice) lines.push("- **Suggestion** — " + md(o.advice))
       if (o.evidence) lines.push("- **Local image** — `" + o.evidence.file + "`")
       lines.push("")

@@ -1962,6 +1962,30 @@ legend small {
   font-weight: 550;
   padding: 5px 0;
 }
+.quality-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 18px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.quality-line .link {
+  color: #804308;
+  font-weight: 600;
+  min-height: 28px;
+}
+.quality-line details[open] {
+  flex-basis: 100%;
+}
+.quality-line details p {
+  margin: 3px 0;
+  max-width: 70ch;
+}
+.quality-label {
+  color: #804308;
+}
 .report-more {
   margin-top: 5px;
 }

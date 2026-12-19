@@ -5,7 +5,8 @@ import { existsSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { authDir, init, configPath, saveConfig, write, getRun, runPath, saveCase } from "../src/local.ts"
 import { frozen, parse, plan, resolve, sampleRequest } from "../src/plan.ts"
-import { configSchema, type Row } from "../src/model.ts"
+import { configSchema, groundedPlanSchema, type Row } from "../src/model.ts"
+import { acceptanceItems, unmappedItems } from "../src/criteria.ts"
 import { permitted } from "../src/browser.ts"
 import { coverage, outcome } from "../src/results.ts"
 import { start } from "../src/run.ts"
@@ -48,6 +49,56 @@ const cfg = configSchema.parse({
 })
 saveConfig(cfg)
 
+test("stories stay free-form and explicit acceptance items must be accounted for", () => {
+  const title = "As an author, I want to save my work."
+  assert.deepEqual(acceptanceItems(title + "\n- Write a draft\n- Save"), [])
+  const goal = [
+    title,
+    "## **Acceptance criteria:**",
+    "- [ ] Save an empty draft.",
+    "2) Save an edited draft.",
+    "- If the title is absent, show a warning.",
+    "- Optional: vary the viewport.",
+    "- If prompted, dismiss the welcome message.",
+    "Setup",
+    "- Use test data.",
+    "AC-4: Show the saved title on reload.",
+  ].join("\n")
+  const items = acceptanceItems(goal)
+  assert.deepEqual(items, [
+    "Save an empty draft.",
+    "Save an edited draft.",
+    "If the title is absent, show a warning.",
+    "Show the saved title on reload.",
+  ])
+  assert.deepEqual(
+    acceptanceItems("Acceptance criteria:\n- Given a draft\n- When I save\n- Then it is visible"),
+    ["Then it is visible"],
+  )
+  assert.deepEqual(acceptanceItems("**AC1:** Given a draft, when I save, then it is visible"), [
+    "Given a draft, when I save, then it is visible",
+  ])
+  assert.deepEqual(unmappedItems(items, [{ requirement: "Save" }, { requirement: goal }]), items)
+  const schema = groundedPlanSchema(goal)
+  const checkpoints = items.map((item, index) => ({
+    id: "save-" + index,
+    title: item,
+    expected: item,
+    requirement: index ? item : "empty draft",
+  }))
+  const p = { strategy: "Test each case", steps: ["Save"], checkpoints }
+  assert(schema.safeParse(p).success)
+  const incomplete = { ...p, checkpoints: checkpoints.slice(1) }
+  assert.throws(() => schema.parse(incomplete), /Save an empty draft/)
+  assert(
+    schema.safeParse({ ...incomplete, gaps: ["Empty drafts require an unavailable permission."] }).success,
+  )
+  assert.throws(
+    () => schema.parse({ ...p, checkpoints: [{ ...checkpoints[0], requirement: "Invented" }] }),
+    /exact excerpt/,
+  )
+})
+
 test("environment aliases, URLs and structured requests use the same check contract", async () => {
   assert.equal(parse(sampleRequest).target, "sample")
   const p = await plan("test preview for draft validation")
@@ -56,6 +107,8 @@ test("environment aliases, URLs and structured requests use the same check contr
     ["edit"],
   )
   assert.equal(p.fixture, "draft")
+  assert.deepEqual(resolve("preview").env.fixtureFields, { draft: ["title"] })
+  assert(!JSON.stringify(resolve("preview").env).includes("Local canary data"))
   assert.equal(p.effect, "interact")
   assert(!JSON.stringify(p).includes("Local canary data"))
   assert.deepEqual(p.checks, (await plan(JSON.stringify(frozen(p)))).checks)

@@ -1,4 +1,4 @@
-import type { Plan, Role, Run, Row, RunMode } from "./model.ts"
+import type { Plan, Role, Run, Row, RunMode, Verdict } from "./model.ts"
 
 export type Usage = {
   input: number
@@ -35,6 +35,7 @@ export type Span = {
   usage?: Usage
   receipt?: string
   httpErrors?: Record<string, number>
+  quality?: { samples: number; missed: number }
 }
 export type RecordSpan = (span: Span) => void
 const tokens = (n: unknown) => (typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0)
@@ -126,6 +127,29 @@ export function runMode(plan: Plan): RunMode {
   if (plan.agent) return "agent"
   return plan.request?.recording ? "recording" : "checks"
 }
+// Incidental findings can raise a pass to review. They can never override
+// a missing, failed, cancelled or still-running requirement.
+export function behaviorVerdict(rows: Row[], verdict: Verdict): Verdict {
+  if (
+    verdict === "review" &&
+    rows.some((row) => row.quality) &&
+    !rows.some((row) => !row.quality && row.status === "review")
+  )
+    return "pass"
+  return verdict
+}
+
+export function qualityStats(r: Pick<Run, "rows" | "trace">) {
+  const scans = (r.trace ?? []).flatMap((s) => (s.kind === "check" && s.quality ? [s.quality] : []))
+  const refs = r.rows.filter((row) => row.quality).map((row) => `${row.check}/${row.id}@${row.width}`)
+  if (!scans.length && !refs.length) return undefined
+  return {
+    samples: scans.reduce((n, scan) => n + scan.samples, 0),
+    missed: scans.reduce((n, scan) => n + scan.missed, 0),
+    refs,
+  }
+}
+
 export function measures(r: Run, now = Date.now()) {
   const trace = r.trace ?? []
   const roles = breakdown(trace)
@@ -144,6 +168,8 @@ export function measures(r: Run, now = Date.now()) {
   return {
     id: r.id,
     verdict: r.verdict,
+    behavior: behaviorVerdict(r.rows, r.verdict),
+    quality: qualityStats(r),
     version: r.version,
     revision: r.plan.revision,
     mode: runMode(r.plan),

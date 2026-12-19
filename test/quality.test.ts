@@ -1,0 +1,123 @@
+import "./support.ts"
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { init, runPath, saveConfig } from "../src/local.ts"
+import { configSchema } from "../src/model.ts"
+import { plan } from "../src/plan.ts"
+import { start } from "../src/run.ts"
+import { measures } from "../src/metrics.ts"
+import { handoff, markdown, handoffSchema } from "../src/handoff.ts"
+import { report } from "../src/report.ts"
+import { journeyOverview } from "../src/overview.ts"
+init()
+
+test("a recording checks an intermediate screen independently of the requested outcome", async (t) => {
+  const app = createServer((req, res) => {
+    if (req.url?.startsWith("/unavailable")) {
+      res.writeHead(503).end("private-response")
+      return
+    }
+    res.setHeader("Content-type", "text/html")
+    res.end(`<!doctype html><html lang="en"><title>Editor</title>
+      <button id="open">Edit</button>
+      <section hidden id="edit">
+        <button id="finish">Save</button>
+        <div id="ready" hidden>Ready</div>
+        <div style="width: 900px"><button><span aria-hidden="true">×</span></button></div>
+      </section>
+      <p id="status">Ready</p>
+      <script>
+        const panel = document.getElementById("edit")
+        document.getElementById("open").onclick = async () => {
+          panel.hidden = false
+          await fetch("/unavailable?key=private-query")
+          document.getElementById("ready").hidden = false
+          throw new Error("private-exception")
+        }
+        document.getElementById("finish").onclick = () => {
+          panel.hidden = true
+          document.getElementById("status").innerText = "Saved"
+        }
+      </script>`)
+  })
+  app.listen(0, "127.0.0.1")
+  await once(app, "listening")
+  t.after(() => {
+    app.close()
+  })
+  const addr = app.address()
+  assert(addr && typeof addr !== "string")
+  const url = "http://127.0.0.1:" + addr.port
+  saveConfig(configSchema.parse({ environments: { editor: { url, screenshots: true, widths: [390] } } }))
+  async function check(text: string, edit: boolean) {
+    const p = await plan({
+      target: "editor",
+      goal: "Check editor status",
+      usePi: false,
+      recording: {
+        actions: [
+          ...(edit
+            ? [
+                { op: "click", selector: "#open" },
+                { op: "wait", selector: "#ready" },
+                { op: "click", selector: "#finish" },
+              ]
+            : []),
+          { op: "checkpoint", id: "names", state: "text", selector: "#status", text },
+        ],
+        checkpoints: [
+          { id: "names", title: "Editor status", expected: text, requirement: "Check editor status" },
+        ],
+      },
+    })
+    return start(p).done
+  }
+  const r = await check("Saved", true)
+  assert.deepEqual(r.coverage, { reached: 1, required: 1, missing: [] })
+  assert.equal(r.verdict, "review")
+  const stats = measures(r)
+  assert.equal(stats.behavior, "pass")
+  assert.equal(stats.usage.calls, 0)
+  assert.equal(stats.actions, 4)
+  assert(stats.quality && stats.quality.samples >= 2)
+  assert.equal(stats.quality.missed, 0)
+  assert.equal(journeyOverview(r)?.passed, 1)
+  assert.equal(journeyOverview(r)?.headline, "3 quality findings to review")
+  const issues = r.rows.filter((row) => row.quality)
+  assert.deepEqual(
+    issues.map((row) => row.id),
+    ["layout", "names", "health"],
+  )
+  assert(issues.every((row) => row.check === "quality" && row.status === "review"))
+  assert.match(issues[1]!.actual, /1 button/)
+  assert.match(issues[1]!.actual, /After “Click/)
+  assert(issues[0]?.evidence && issues[0]?.evidence === issues[1]?.evidence)
+  assert.notEqual(issues[0]?.evidence, r.rows.find((row) => row.check === "recording")?.evidence)
+  assert.match(issues[2]!.actual, /1 uncaught exception/)
+  assert.match(issues[2]!.actual, /503/)
+  assert.doesNotMatch(JSON.stringify(r), /private-(response|query|exception)/)
+  const b = handoffSchema.parse(JSON.parse(readFileSync(join(runPath(r.id), "findings.json"), "utf8")))
+  assert.deepEqual(b, handoff(r))
+  assert.equal(b.quality?.behavior, "pass")
+  assert.deepEqual(
+    b.quality?.refs,
+    b.findings.flatMap((f) => f.observations.map((o) => o.ref)),
+  )
+  assert.equal(b.criteria?.length, 1)
+  assert.match(markdown(b), /Requested behavior · \*\*Passed\*\*/)
+  assert.match(report(r), /3 quality findings to review/)
+  assert.equal(report(r).split("Check editor status”").length - 1, 1)
+  const failed = await check("Unexpected", true)
+  assert.equal(failed.verdict, "fail")
+  assert.equal(measures(failed).behavior, "fail")
+  assert.equal(journeyOverview(failed)?.passed, 0)
+  assert.equal(handoff(failed).quality?.refs.length, 3)
+  const clean = await check("Ready", false)
+  assert.equal(clean.verdict, "pass")
+  assert.equal(journeyOverview(clean)?.headline, "No quality issues flagged")
+  assert.deepEqual(handoff(clean).quality?.refs, [])
+})

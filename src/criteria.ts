@@ -1,0 +1,53 @@
+// A story can be completely free-form. Recognize explicit acceptance lists
+// conservatively so the planner cannot silently drop a numbered requirement.
+export function acceptanceItems(goal: string) {
+  const items = new Set<string>()
+  let list = false
+  for (const raw of goal.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line) continue
+    const heading = line
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/[*_:]/g, "")
+      .trim()
+    if (
+      /^(acceptance criteria|acceptance checks|akzeptanzkriterien|critères d.acceptation)$/i.test(heading)
+    ) {
+      list = true
+      continue
+    }
+    const bullet = line.match(/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$/)
+    const marked = (bullet?.[1] ?? line).match(/^(?:\*\*)?AC[ -]?\d+[.:)\-]\s*(?:\*\*)?\s*(.+)$/i)
+    if (!marked && !bullet) list = false
+    const clause = (marked?.[1] ?? (list && bullet?.[1])) || ""
+    // Conditions and setup are context for the model. The absence of an
+    // optional prompt must never become an automatic coverage failure.
+    if (
+      !clause ||
+      /^(?:optional\b|(?:if|when) (?:prompted|asked|needed|present|available)\b|facultatif\b|bei bedarf\b)/i.test(
+        clause,
+      )
+    )
+      continue
+    if (/^(given|when)\b/i.test(clause) && !/\bthen\b/i.test(clause)) continue
+    items.add(clause.trim())
+  }
+  return [...items]
+}
+
+export function unmappedItems(items: string[], checks: { requirement?: string }[]) {
+  // A repeated word shared by several bullets cannot cover them all.
+  const quoted = new Set<string>()
+  for (const { requirement: quote } of checks) {
+    if (!quote?.trim()) continue
+    if (items.includes(quote)) {
+      quoted.add(quote)
+      continue
+    }
+    if (!/[\p{L}\p{N}]/u.test(quote)) continue
+    // Quoting a whole list against one measurement also leaves the mapping ambiguous.
+    const matches = items.filter((s) => s.includes(quote) || quote.includes(s))
+    if (matches.length === 1) quoted.add(matches[0]!)
+  }
+  return items.filter((s) => !quoted.has(s))
+}

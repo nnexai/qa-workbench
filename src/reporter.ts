@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { z } from "zod"
 import { config, getRun, read, runPath, write } from "./local.ts"
 import { receipt } from "./meter.ts"
-import { usageTotals, type Span } from "./metrics.ts"
+import { behaviorVerdict, usageTotals, type Span } from "./metrics.ts"
 import { InputError, type Row, type Run } from "./model.ts"
 import { askPiWithPrompt, requirementScrubber, scrubber } from "./pi.ts"
 import { resolve } from "./plan.ts"
@@ -17,6 +17,9 @@ export const reporterInstructions = [
   "Avoid generic statements about completing the test, technical jargon, semicolons and unnecessary disclaimers.",
   "The runner's verdict and recorded statuses take precedence over agent opinions. Do not change the verdict.",
   "For a failure say what was expected and what actually happened. Mention a viewport only when it matters.",
+  "Distinguish a failed test measurement from the user’s actual outcome. If a later measurement corroborates the feature and the reviewer identifies a testing mistake, lead with the observed outcome, then explain why the test failed. Do not call it a product defect.",
+  "Include concrete changes in language or content noticed during the journey when supported by the recorded evidence. Leave out runner internals.",
+  "Answer the behavior field first. If separate quality signals are present, briefly describe the most important one and where it appeared. A signal marked review warrants investigation, not a confirmed failure of the feature.",
   "For an incomplete test, explain the blocker and its impact in everyday language. Group dependent unknowns into one statement.",
   "When Workbench blocked an action, name Workbench and describe the action in everyday language. Never attribute a test restriction to the app.",
   "Do not infer missing functionality from an unreached screen or suggest widening permissions.",
@@ -38,18 +41,26 @@ export function reportChecks(rows: Row[], clean: (s: string) => string, brief: (
     steps: r.steps?.length ?? 0,
     evidence: r.evidence,
     source: r.source,
+    quality: r.quality,
   }))
 }
 
 // Keep full logs and IDs in the evidence files. The reporter needs the
 // measurements and explanation of a blocker, not repeated inventory lists.
 export function reporterInput(
-  data: { goal: string; verdict: string; checks: ReturnType<typeof reportChecks>; gaps: string[] },
+  data: {
+    goal: string
+    verdict: string
+    behavior: string
+    checks: ReturnType<typeof reportChecks>
+    gaps: string[]
+  },
   review?: string,
 ) {
   const checks = data.checks
     .filter((c) => c.id !== "unreached" || !c.actual.startsWith("Required checkpoints not recorded:"))
-    .map(({ title, status, width, expected, actual, source, steps }) => ({
+    .map(({ title, status, width, expected, actual, source, steps, quality }) => ({
+      quality,
       title,
       status,
       width,
@@ -57,7 +68,7 @@ export function reporterInput(
       actual: source === "completion" ? actual.split("Missing evidence for ")[0] : actual,
       steps,
     }))
-  return { goal: data.goal, verdict: data.verdict, checks, gaps: data.gaps, review }
+  return { goal: data.goal, verdict: data.verdict, behavior: data.behavior, checks, gaps: data.gaps, review }
 }
 
 // Explicitly re-read a completed run. Do not open a browser, restore an account,
@@ -83,6 +94,7 @@ export async function summarize(id: string) {
       {
         goal: brief(r.plan.goal),
         verdict: r.verdict,
+        behavior: behaviorVerdict(r.rows, r.verdict),
         checks: reportChecks(r.rows, clean, brief),
         gaps: r.plan.coverageGaps.map(clean),
       },
