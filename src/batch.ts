@@ -5,7 +5,7 @@ import { explain, InputError, type Batch, type Plan, type SavedCase } from "./mo
 import { plan, resolve } from "./plan.ts"
 import { active, history, start } from "./run.ts"
 import { caseHistory } from "./case-history.ts"
-import { usageTotals, type Span } from "./metrics.ts"
+import { behaviorVerdict, usageTotals, type Span } from "./metrics.ts"
 import { interruption } from "./interruption.ts"
 
 export type BatchSelection = {
@@ -132,6 +132,7 @@ export async function beginBatch(selection: BatchSelection) {
         }
         const result = await current.done
         entry.verdict = result.verdict
+        entry.behavior = behaviorVerdict(result.rows, result.verdict)
         calls.push(...(result.trace ?? []).filter((span) => span.kind === "model"))
         state.usage = usageTotals(calls)
         if (interruption(result)?.usageMayBeIncomplete || (p.agent && result.verdict === "cancelled"))
@@ -141,6 +142,7 @@ export async function beginBatch(selection: BatchSelection) {
         state.error = explain(e)
         if (entry.run) {
           entry.verdict = "inconclusive"
+          entry.behavior = "inconclusive"
           state.usageIncomplete = true
         }
         break

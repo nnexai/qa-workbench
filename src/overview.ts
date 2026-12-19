@@ -1,9 +1,31 @@
-import type { Row, Run } from "./model.ts"
+import type { Row, Run, Verdict } from "./model.ts"
 import { followUps, groups, rank } from "./results.ts"
 import { behaviorVerdict, qualityStats } from "./metrics.ts"
 import { plannedCriteria } from "./scopes.ts"
 import { interruption } from "./interruption.ts"
 import { networkHighlight } from "./network-summary.ts"
+
+// Keep review status for triage. Distinguish a measured success with
+// incidental findings from required behavior that still needs a decision.
+export function testOutcomes(items: { verdict?: Verdict; behavior?: Verdict }[]) {
+  const counts = { pass: 0, quality: 0, fail: 0, review: 0, inconclusive: 0, cancelled: 0 }
+  for (const item of items) {
+    if (!item.verdict || item.verdict === "running") return
+    if (item.verdict === "review" && item.behavior === "pass") counts.quality++
+    else counts[item.verdict]++
+  }
+  if (!items.length) return
+  return [
+    counts.fail && counts.fail + " failed",
+    counts.review && counts.review + " need" + (counts.review === 1 ? "s" : "") + " review",
+    counts.inconclusive && counts.inconclusive + " inconclusive",
+    counts.cancelled && counts.cancelled + " cancelled",
+    counts.pass && counts.pass + " passed",
+    counts.quality && counts.quality + " passed with quality findings",
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
 
 export function requirementTitle(goal: string) {
   if (goal.length <= 100) return goal

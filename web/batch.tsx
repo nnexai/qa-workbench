@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import type { Catalog } from "../src/model.ts"
-import { requirementExcerpt } from "../src/overview.ts"
+import { requirementExcerpt, testOutcomes } from "../src/overview.ts"
 import { count, usageLabel } from "./agent-work.tsx"
 import {
   api,
@@ -122,7 +122,7 @@ export function StartBatch({
   )
 }
 
-export function BatchProgress({ group, refresh }: Props) {
+export function BatchProgress({ group, refresh, data }: Props) {
   const b = group.batch
   const [err, setErr] = useState("")
   const live = !!b && !b.ended && !b.error
@@ -136,13 +136,19 @@ export function BatchProgress({ group, refresh }: Props) {
   if (!b) return null
   const done = b.items.filter((t) => t.verdict && t.verdict !== "running").length
   const passed = b.items.filter((t) => t.verdict === "pass").length
+  const results = b.items.map((t) => ({
+    ...t,
+    behavior: t.behavior ?? data.runs.find((r) => r.id === t.run)?.behavior,
+  }))
   const summary = live
     ? `${done} of ${b.items.length} complete`
     : b.cancelled
       ? "Batch stopped"
       : b.error
         ? "Batch interrupted"
-        : `${passed} of ${b.items.length} passed`
+        : passed === b.items.length
+          ? `${passed} of ${b.items.length} passed`
+          : (testOutcomes(results) ?? `${done} of ${b.items.length} complete`)
   async function stop() {
     try {
       await api("stop-batch", { id: b!.id })
@@ -192,7 +198,7 @@ export function BatchProgress({ group, refresh }: Props) {
       >
         <summary>Results by test</summary>
         <div class="batch-links">
-          {b.items.map((t) => {
+          {results.map((t) => {
             const linked = !!t.run && group.runs.includes(t.run)
             const content = (
               <>
@@ -202,6 +208,7 @@ export function BatchProgress({ group, refresh }: Props) {
                   <span class="muted">{live ? "Waiting" : "Not run"}</span>
                 )}{" "}
                 {t.test}
+                {t.verdict === "review" && t.behavior === "pass" && " · Quality only"}
               </>
             )
             const now = linked ? (

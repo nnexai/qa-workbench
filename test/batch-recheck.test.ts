@@ -13,6 +13,7 @@ import { configSchema, type SavedCase } from "../src/model.ts"
 import { frozen, plan } from "../src/plan.ts"
 import { history, start } from "../src/run.ts"
 import { serve } from "../src/server.ts"
+import { testOutcomes } from "../src/overview.ts"
 
 init()
 const file = join(configDir, "snapshot.json")
@@ -163,7 +164,7 @@ test("phone UI rechecks only the open test, keeps untested work separate and lin
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(ui.url + "/#collections/" + id)
-  await page.getByText("1 passed · 1 needs attention · 1 untested").waitFor()
+  await page.getByText("1 failed · 1 passed · 1 untested").waitFor()
   const recheck = page.getByRole("button", { name: "Recheck 1 test", exact: true })
   await recheck.click()
   const dialog = page.getByRole("dialog")
@@ -211,4 +212,21 @@ test("two named copies of a saved test keep separate attempts even in a single b
   )
   assert.equal(batch.error, undefined)
   assert.equal(status().summary.passed, 3)
+})
+
+test("summaries distinguish requirements needing review from incidental quality findings", () => {
+  assert.equal(
+    testOutcomes([{ verdict: "fail" }, { verdict: "review", behavior: "pass" }]),
+    "1 failed · 1 passed with quality findings",
+  )
+  assert.equal(
+    testOutcomes([{ verdict: "review" }, { verdict: "inconclusive" }, { verdict: "pass" }]),
+    "1 needs review · 1 inconclusive · 1 passed",
+  )
+  assert.equal(
+    testOutcomes([{ verdict: "review" }, { verdict: "review", behavior: "review" }]),
+    "2 need review",
+  )
+  assert.equal(testOutcomes([{ verdict: "running" }, { verdict: "fail" }]), undefined)
+  assert.equal(testOutcomes([]), undefined)
 })

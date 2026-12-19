@@ -623,6 +623,7 @@ export type Listing = Pick<
   target: string
   mark?: import("./marker.ts").Marker
   counts: Record<Outcome, number>
+  behavior?: Verdict
   mode?: RunMode
   durationMs?: number
   effect: Effect
@@ -667,6 +668,7 @@ export const batchSchema = z.strictObject({
         .optional(),
       run: z.uuidv4().optional(),
       verdict: z.enum(["pass", "review", "fail", "inconclusive", "cancelled", "running"]).optional(),
+      behavior: z.enum(["pass", "review", "fail", "inconclusive", "cancelled", "running"]).optional(),
     }),
   ),
   skipped: z.array(z.strictObject({ name: key, reason: z.string() })),

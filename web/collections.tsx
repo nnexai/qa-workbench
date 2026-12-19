@@ -3,7 +3,7 @@ import { useState } from "preact/hooks"
 import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
 import { acceptanceItems } from "../src/criteria.ts"
 import { byRequirement } from "../src/requirements.ts"
-import { requirementTitle, requirementExcerpt } from "../src/overview.ts"
+import { requirementTitle, requirementExcerpt, testOutcomes } from "../src/overview.ts"
 import { RunMark } from "./run-mark.tsx"
 import { Trends } from "./trends.tsx"
 import { BatchProgress, StartBatch } from "./batch.tsx"
@@ -599,9 +599,10 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
 }
 
 type Group = Catalog["collections"][number]
-function savedSummary({ passed, attention, untested, unavailable }: Group["status"]["summary"]) {
-  const parts = [passed + " passed"]
-  if (attention) parts.push(attention + (attention === 1 ? " needs attention" : " need attention"))
+function savedSummary(status: Group["status"]) {
+  const { untested, unavailable } = status.summary
+  const breakdown = testOutcomes(status.tests.flatMap((t) => (t.latest ? [t.latest] : [])))
+  const parts = breakdown ? [breakdown] : []
   if (untested) parts.push(untested + " untested")
   if (unavailable) parts.push(unavailable + " unavailable")
   return parts.join(" · ")
@@ -652,7 +653,7 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
             <h2>
               Saved tests <span class="count">{group.tests.length}</span>
             </h2>
-            {group.tests.length > 0 && <p class="saved-status">{savedSummary(stats)}</p>}
+            {group.tests.length > 0 && <p class="saved-status">{savedSummary(group.status)}</p>}
           </div>
           {tests.length > 0 && (
             <div class="row wrap batch-actions">
@@ -681,7 +682,10 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
             {t.latest ? (
               <a href={"#runs/" + t.latest.id} class="row link">
                 <Badge value={t.latest.verdict} />
-                Latest result<span class="sr-only"> for {t.name}</span>
+                {t.latest.verdict === "review" && t.latest.behavior === "pass"
+                  ? "Quality findings"
+                  : "Latest result"}
+                <span class="sr-only"> for {t.name}</span>
               </a>
             ) : (
               <span class="muted">No result yet</span>
@@ -756,9 +760,7 @@ export function Collections(props: Context & { selected?: string }) {
                   {count(g.tests.length, "saved test")} · {count(g.runs.length, "run")}
                 </div>
                 {g.tests.length ? (
-                  <span class={g.status.summary.attention ? "has-open" : ""}>
-                    {savedSummary(g.status.summary)}
-                  </span>
+                  <span class={g.status.summary.attention ? "has-open" : ""}>{savedSummary(g.status)}</span>
                 ) : latest ? (
                   <div class="row wrap">
                     <Badge value={latest.verdict} />

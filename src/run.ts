@@ -135,10 +135,17 @@ export function history(): Listing[] {
         const mark = getMarker(id)
         if (mark) item.mark = mark
       }
-      // Older reports kept these two values only in their metrics. Reading
+      // Older reports kept these values only in their metrics. Reading
       // that compact file avoids loading full run transcripts or rewriting them.
-      if (item.ended && !item.mode) {
-        const { mode, durationMs } = read(join(runPath(id), "metrics.json"))
+      if (item.ended && (!item.mode || (item.verdict === "review" && !item.behavior))) {
+        const { mode, durationMs, behavior } = read(join(runPath(id), "metrics.json"))
+        if (
+          item.verdict === "review" &&
+          behavior === "pass" &&
+          item.coverage?.required &&
+          !item.coverage.missing.length
+        )
+          item.behavior = "pass"
         if (["agent", "recording", "retest", "checks"].includes(mode)) item.mode = mode
         if (Number.isFinite(durationMs) && durationMs >= 0) item.durationMs = durationMs
       }

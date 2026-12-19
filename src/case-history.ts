@@ -42,7 +42,7 @@ function recorded(r: Listing) {
 }
 
 function result(r?: Listing) {
-  if (r) return { id: r.id, started: r.started, verdict: r.verdict }
+  if (r) return { id: r.id, started: r.started, verdict: r.verdict, behavior: r.behavior ?? r.verdict }
 }
 
 export function caseHistory(runs: Listing[], selected?: SavedCase[]) {

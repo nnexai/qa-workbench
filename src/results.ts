@@ -1,4 +1,4 @@
-import { measures, runMode } from "./metrics.ts"
+import { behaviorVerdict, measures, runMode } from "./metrics.ts"
 import { coverageRef, scheduled } from "./scopes.ts"
 import { networkHighlight } from "./network-summary.ts"
 import type { Coverage, Listing, Outcome, Row, Run, Verdict } from "./model.ts"
@@ -149,6 +149,7 @@ export function summary(run: Run): Listing {
     started,
     ended,
     verdict,
+    behavior: behaviorVerdict(run.rows, verdict),
     coverage,
     target,
     goal,
