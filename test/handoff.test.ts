@@ -110,7 +110,16 @@ test("agent handoff separates observations from suggestions and preserves negati
     b.findings[0]!.observations[0]!.evidence!.sha256,
     createHash("sha256").update("example bytes").digest("hex"),
   )
-  assert.equal(schemaDocument().type, "object")
+  const schema = schemaDocument()
+  assert.equal(schema.type, "object")
+  // Strict JSON Schema consumers require a local type on constrained values.
+  const walk = (item: unknown) => {
+    if (!item || typeof item !== "object") return
+    if ("pattern" in item) assert.equal((item as { type?: string }).type, "string")
+    if ("exclusiveMinimum" in item) assert.equal((item as { type?: string }).type, "number")
+    Object.values(item).forEach(walk)
+  }
+  walk(schema)
   assert.throws(() => handoffSchema.parse({ ...b, format: "unknown" }))
   assert.throws(() => handoff({ ...r, verdict: "running" }), /finish/)
   saveHandoff(r)

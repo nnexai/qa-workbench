@@ -110,7 +110,9 @@ export const handoffSchema = z.strictObject({
 })
 export type Handoff = z.infer<typeof handoffSchema>
 export function schemaDocument() {
-  return z.toJSONSchema(handoffSchema, { reused: "ref" })
+  // Inline derived values so strict consumers see the type alongside each
+  // pattern and numeric bound, even for refinements of a shared schema.
+  return z.toJSONSchema(handoffSchema, { reused: "inline" })
 }
 const clean = (s: string) =>
   redact(s)
