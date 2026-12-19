@@ -916,3 +916,30 @@ test("an interrupted replay identifies the step and the intended measurement in 
   assert.match(overview(run).fallback, /390 px/)
   assert.doesNotMatch(overview(run).fallback, /Inspect the live controls/)
 })
+
+test("an unavailable action identifies the expected control and captures the last safe screen", async () => {
+  for (const screenshots of [true, false]) {
+    const p = await plan({
+      target: "sample",
+      goal: "Go to Settings",
+      widths: [390],
+      usePi: false,
+      screenshots,
+      recording: {
+        actions: [
+          { op: "wait", selector: "#title" },
+          { op: "wait", ms: 100, role: "button", name: "Export settings" },
+          { op: "checkpoint", id: "heading", state: "visible", role: "heading", name: "Settings" },
+        ],
+        checkpoints: [{ id: "heading", title: "Settings title", expected: "Settings" }],
+      },
+    })
+    const run = await start(p).done
+    assert.equal(run.verdict, "inconclusive")
+    const row = run.rows.find((r) => r.id === "unreached")!
+    assert.match(row.actual, /step 2 of 3 · Wait for “Export settings”/)
+    assert.equal(!!row.evidence, screenshots)
+    assert.equal(row.regions, undefined)
+    assert.equal(row.steps?.length, 1)
+  }
+})

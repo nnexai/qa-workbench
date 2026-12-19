@@ -4,6 +4,7 @@ import type { Finding, Plan, Profile } from "./model.ts"
 
 export type Box = { x: number; y: number; width: number; height: number }
 export const regionLimit = 8
+export const maskEdits = ["input:not([type=button],[type=submit]),textarea,select,[contenteditable=true]"]
 
 export function screenshotMasks(profile: Pick<Profile, "masks">, p: Pick<Plan, "agent" | "effect">) {
   return [
@@ -62,10 +63,11 @@ async function locate(target: Locator): Promise<Box[]> {
 export async function captureFor(
   kit: Kit,
   target?: Box[] | Locator,
+  mask?: string[],
 ): Promise<Pick<Finding, "evidence" | "regions">> {
   if (kit.screenshots === false) return {}
   const boxes = !target ? [] : Array.isArray(target) ? target : await locate(target)
-  const evidence = await kit.capture()
+  const evidence = await kit.capture(mask ? { mask } : undefined)
   return evidence && boxes.length
     ? { evidence, regions: regions(boxes, kit.page.viewportSize()) }
     : { evidence }

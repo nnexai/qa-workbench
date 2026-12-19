@@ -21,8 +21,14 @@ export function input(t: { from?: string; text?: string }, fixture: Record<strin
   if (value === undefined) throw new InputError("Supply text or a fixture key for this operation.")
   return value
 }
-export async function visibleOne(el: Locator) {
-  await el.first().waitFor({ state: "visible", timeout: 2500 })
+export async function visibleOne(el: Locator, timeout = 2500) {
+  try {
+    await el.first().waitFor({ state: "visible", timeout })
+  } catch (e) {
+    if (e instanceof Error && e.name === "TimeoutError")
+      throw new InputError("The target did not appear within " + timeout / 1000 + " seconds.")
+    throw e
+  }
   if ((await el.count()) !== 1)
     throw new InputError("Multiple visible matches. Use a ref or a zero-based nth.")
   return el

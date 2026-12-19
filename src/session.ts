@@ -12,7 +12,7 @@ import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, stepCost, type Action, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
 import type { NetworkContext } from "./http-observations.ts"
-import { captureFor, screenshotMasks, regions, type Box } from "./regions.ts"
+import { captureFor, maskEdits, screenshotMasks, regions, type Box } from "./regions.ts"
 import { ReviewTargets } from "./review-targets.ts"
 import { probe, type Kit } from "./checks.ts"
 import { explore } from "./explore.ts"
@@ -89,6 +89,40 @@ export class BrowserSession {
   }
   get steps() {
     return [...this.history]
+  }
+  // An executor can inspect and adapt. Give a fixed replay time for a slow
+  // screen to appear without retrying the interaction or extending a submit.
+  private get appearanceTimeout() {
+    return this.options.plan.request.recording ? 6000 : 2500
+  }
+  async stoppedReplay(a: Action) {
+    const { plan, kit, signal, clean } = this.options
+    const detail = "name" in a ? a.name || a.label : "label" in a ? a.label : undefined
+    const safe =
+      typeof detail === "string" && clean(detail) === detail && !/\d{5,}|@|\[fixture\b/i.test(detail)
+    const verb = a.op === "wait" && safe ? "wait for" : a.op.replaceAll("_", " ")
+    const description =
+      verb.charAt(0).toUpperCase() + verb.slice(1) + (safe ? " “" + detail.slice(0, 90) + "”" : "")
+    const steps = this.steps
+    const info = { description, steps }
+    if (
+      signal.aborted ||
+      !kit.screenshots ||
+      !plan.request.recording ||
+      plan.effect === "commit" ||
+      plan.account ||
+      plan.inputKeys?.length
+    )
+      return info
+    try {
+      this.view.assertScope()
+      const el =
+        "selector" in a || "role" in a || "label" in a || "name" in a ? this.view.locate(a) : undefined
+      return { ...info, ...(await captureFor(kit, el, maskEdits)) }
+    } catch {
+      // A closed page or an out-of-scope redirect cannot provide evidence.
+      return info
+    }
   }
   get missing() {
     return this.required.filter(
@@ -657,13 +691,15 @@ export class BrowserSession {
     const matches = this.options.kit.page
       .getByText(text, { exact: a.exact ?? true })
       .filter({ visible: true })
-    return textControl(await visibleOne(a.nth === undefined ? matches : matches.nth(a.nth)))
+    return textControl(
+      await visibleOne(a.nth === undefined ? matches : matches.nth(a.nth), this.appearanceTimeout),
+    )
   }
   private async perform(a: Action): Promise<unknown> {
     const { kit, res, clean } = this.options
     const { page, fixture } = kit
     const view = this.view
-    const target = (t: Target) => visibleOne(view.locate(t))
+    const target = (t: Target) => visibleOne(view.locate(t), this.appearanceTimeout)
     // A top-level payment redirect may need up to a minute of human review.
     const activation = this.submissions && res.profile.pauseRedirects ? { timeout: 75000 } : actionTimeout
     const describe = (t: Target) => view.describe(t)
@@ -907,7 +943,7 @@ export class BrowserSession {
       a.op === "click_text"
         ? await this.clickText(a)
         : hasTarget(t)
-          ? await visibleOne(this.view.locate(t))
+          ? await visibleOne(this.view.locate(t), this.appearanceTimeout)
           : this.options.kit.page.locator(":focus").last()
     if (!(await el.count())) return null
     const shape = await el.evaluate((e) => [

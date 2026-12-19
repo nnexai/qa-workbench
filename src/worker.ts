@@ -195,6 +195,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
     }
     event(`${check.title} · ${width} px`)
     let lastStep = ""
+    let stopped: Pick<Finding, "steps" | "regions" | "evidence"> | undefined
     const traffic = newTraffic()
     const at = Date.now()
     let completed = false
@@ -313,7 +314,9 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
                   await session.dispatch(a, recording.anchors?.[index])
                 } catch (e) {
                   const checkpoint = "id" in a && recording.checkpoints.find((c) => c.id === a.id)
-                  const label = checkpoint ? clean(checkpoint.title).slice(0, 120) : a.op.replaceAll("_", " ")
+                  const { description, ...capture } = await session.stoppedReplay(a)
+                  stopped = capture
+                  const label = checkpoint ? clean(checkpoint.title).slice(0, 120) : description
                   lastStep =
                     "Recording stopped at step " +
                     (index + 1) +
@@ -351,6 +354,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
       if (!seen.has("unreached"))
         record({
           id: "unreached",
+          ...stopped,
           title: (lastStep || check.title).slice(0, 240),
           status: "inconclusive",
           expected: "Complete all planned observations in the expected state.",

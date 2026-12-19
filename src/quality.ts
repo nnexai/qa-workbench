@@ -4,7 +4,7 @@ import { httpSummary, type Traffic } from "./browser.ts"
 import { httpDetail, httpEvidence } from "./http-observations.ts"
 import { hits, pointerControls, probe, type Kit } from "./checks.ts"
 import { tabIssue } from "./focus.ts"
-import { regions, type Box } from "./regions.ts"
+import { maskEdits, regions, type Box } from "./regions.ts"
 import type { BrowserTiming } from "./metrics.ts"
 import type { Finding } from "./model.ts"
 
@@ -244,10 +244,7 @@ export class QualityMonitor {
     if (!issues.length && !error) return
     // Reuse a checkpoint image. On other screens mask editable fields too.
     const image =
-      (action?.op === "download" ? undefined : evidence) ??
-      (await this.kit.capture({
-        mask: ["input:not([type=button],[type=submit]),textarea,[contenteditable=true]"],
-      }))
+      (action?.op === "download" ? undefined : evidence) ?? (await this.kit.capture({ mask: maskEdits }))
     const at = { steps: steps.slice(-200), evidence: image }
     if (error) {
       this.lastError = at
