@@ -27,6 +27,7 @@ import {
   type Plan,
 } from "./model.ts"
 import { Observation } from "./observation.ts"
+import { clickPoint, textControl } from "./pointer.ts"
 import { LimitReached, tool, type RoleTool } from "./pi.ts"
 import type { Resolved } from "./plan.ts"
 import type { Scratch } from "./scratch.ts"
@@ -66,6 +67,7 @@ export class BrowserSession {
   private count = 0
   private visits = 0
   private changedGuest = false
+  private initialVisit = true
   private submissions?: Set<string>
   private prices = new Prices()
   private live = new LiveReadings()
@@ -126,10 +128,14 @@ export class BrowserSession {
     })
     if (parsed.success) return parsed.data
   }
+  private get initialGuest() {
+    return this.initialVisit && !this.options.plan.account && !this.options.traffic.postNavigation
+  }
   private get canStartFresh() {
     const { plan, traffic, freshGuest } = this.options
     return (
       !!freshGuest &&
+      !this.initialGuest &&
       !this.changedGuest &&
       plan.effect === "interact" &&
       !plan.account &&
@@ -139,6 +145,13 @@ export class BrowserSession {
   get state() {
     return {
       page: this.lastPage,
+      guestSession: this.options.plan.account
+        ? undefined
+        : this.changedGuest
+          ? "read-only revisit"
+          : this.initialGuest
+            ? "fresh on entry"
+            : "in progress",
       freshGuestAvailable: this.canStartFresh,
       qualityAlreadyReported: this.options.quality?.reported,
       remaining: this.remaining,
@@ -252,7 +265,7 @@ export class BrowserSession {
     }
     const el = await visibleOne(this.view.locate(a))
     await guard(el, { download: true })
-    await el.click({ ...actionTimeout, trial: true })
+    await el.click({ ...actionTimeout, trial: true, position: await clickPoint(el, actionTimeout.timeout) })
     const positions = new Map<string, Box[]>()
     if (kit.screenshots)
       for (const key of baselines.keys()) {
@@ -267,7 +280,7 @@ export class BrowserSession {
       async () => {
         this.view.assertScope()
         await guard(el, { download: true })
-        await el.click(actionTimeout)
+        await el.click({ ...actionTimeout, position: await clickPoint(el, actionTimeout.timeout) })
       },
       signal,
     )
@@ -574,13 +587,13 @@ export class BrowserSession {
     scratch.put("checks.json", this.evidence)
     return { id: a.id, status: finding.status, actual: finding.actual }
   }
-  private clickText(a: Extract<Action, { op: "click_text" }>) {
+  private async clickText(a: Extract<Action, { op: "click_text" }>) {
     const text = input(a, this.options.kit.fixture)
     if (!text.trim()) throw new InputError("Choose nonempty text to click.")
     const matches = this.options.kit.page
       .getByText(text, { exact: a.exact ?? true })
       .filter({ visible: true })
-    return visibleOne(a.nth === undefined ? matches : matches.nth(a.nth))
+    return textControl(await visibleOne(a.nth === undefined ? matches : matches.nth(a.nth)))
   }
   private async perform(a: Action): Promise<unknown> {
     const { kit, res, clean } = this.options
@@ -616,8 +629,13 @@ export class BrowserSession {
           el = await target(a)
           detail = "Click " + describe(a)
         }
+        const position = await clickPoint(el, actionTimeout.timeout)
+        // The extra time is for the redirect approval, never for a hidden
+        // or disabled control. A trial does not activate the target.
+        if (activation.timeout > actionTimeout.timeout)
+          await el.click({ ...actionTimeout, position, trial: true })
         await guard(el, { submissions: this.submissions })
-        await el.click(activation)
+        await el.click({ ...activation, position })
         break
       }
       case "focus":
@@ -661,7 +679,8 @@ export class BrowserSession {
           if (!(await el.count())) throw new InputError("Focus a known control before activating it.")
           await guard(el, { submissions: this.submissions, enter: a.key === "Enter" })
         }
-        if (hasTarget(a) || a.key === "Enter" || a.key === "Space") await el.press(a.key, activation)
+        if (hasTarget(a) || a.key === "Enter" || a.key === "Space")
+          await el.press(a.key, a.key === "Enter" || a.key === "Space" ? activation : actionTimeout)
         else await page.keyboard.press(a.key)
         detail = "Press " + a.key + (hasTarget(a) ? " on " + describe(a) : "")
         break
@@ -725,6 +744,10 @@ export class BrowserSession {
         detail = "Navigate back"
         break
       case "fresh_guest": {
+        if (this.initialGuest && this.options.plan.effect === "interact")
+          throw new InputError(
+            "This test already started with a fresh guest. Continue on the current page. A second session would disable writes.",
+          )
         if (!this.canStartFresh)
           throw new InputError(
             "A fresh guest is available only once on a guest interaction, before any form POST.",
@@ -862,6 +885,7 @@ export class BrowserSession {
           "The recorded control changed. Stopped before interacting with a different target.",
         )
       const result = await this.perform(a)
+      if (a.op !== "look" && a.op !== "wait") this.initialVisit = false
       if (!["look", "live", "checkpoint", "audit", "observe"].includes(a.op)) this.live.advanced()
       this.view.assertScope()
       if (this.options.quality && !signal.aborted) {

@@ -287,7 +287,7 @@ export const descriptions: Record<Action["op"], string> = {
   reload:
     "Refresh the current URL in the same browser session. Preserves the route, cookies and storage. Unavailable for submitting tests or after a form POST.",
   fresh_guest:
-    "Open the entry page once in a new guest browser with empty cookies and storage. Discards this browser session and its refs. Network writes stay disabled. For first-visit checks only. Never use to test persistence, retry a submission, or repeat a write.",
+    "Revisit first-visit state once, after all same-session checks. The current guest already starts fresh. This discards the session and refs, reopens the entry page with empty storage and disables writes. Never use for setup, persistence, retrying a submission or repeating a write.",
   watch_reload:
     "Reload once and measure that a single short phrase stays off screen throughout the load. This is a checkpoint. Pass an id and exact public text from one visible text node. Samples main-document animation frames from startup through ms after settling (100–3000, default 600). Verify the destination separately. No submissions or form POSTs.",
   checkpoint:

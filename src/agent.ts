@@ -108,7 +108,7 @@ const executionInstructions =
     "The runner handles other widths and separate reviewers.",
     "Do not impersonate review, repeat work requested of another role, or flag those as gaps.",
     "Explore as needed, then execute the plan, observe, adapt and verify.",
-    "You are already on the entry page.",
+    "You are already on the entry page in a new browser. For guest journeys this is the fresh session, even if the request says to start fresh. Never call qa_fresh_guest as setup.",
     "Minimize model round trips.",
     "For a multi-step flow write and run a compact qa_browser_script up front, reading qa.look() at transitions.",
     "If scripts are unavailable or the sequence is short, use qa_batch.",

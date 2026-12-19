@@ -406,6 +406,8 @@ export async function guard(
           .toLowerCase()
       const activator = "a,button,[role=button],input[type=submit],input[type=button],input[type=image]"
       const control = node.closest(activator) ?? node
+      // A label can activate a different control, including one outside its subtree.
+      const linked = !control.matches(activator) && node.closest("label")?.control
       const form = node.closest("form")
       const candidates =
         enter && form && !control.matches(activator)
@@ -416,13 +418,16 @@ export async function guard(
               ),
             ]
           : [control]
+      if (linked && !candidates.includes(linked)) candidates.push(linked)
       const blocked = candidates.some(
         (e) =>
           e.matches("input[type=file],input[type=password]") ||
           (!download && e.matches("a[download]")) ||
           unsafe.test(label(e)),
       )
-      const card = control.matches("input[autocomplete*='cc-' i],input[autocomplete='one-time-code' i]")
+      const card = candidates.some((e) =>
+        e.matches("input[autocomplete*='cc-' i],input[autocomplete='one-time-code' i]"),
+      )
       // A field labelled "Payment card" is still sensitive. Editing or
       // focusing it does not consume the attempt on the actual Pay button.
       const sensitive = candidates.some((e) => payment.test(label(e)))

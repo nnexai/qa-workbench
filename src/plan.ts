@@ -72,6 +72,7 @@ const planningInstructions = [
   "If required input blocks progress, that is sufficient unless explicit invalid styling is requested.",
   "Check a price once in the requested summary; do not require totals or quantity controls at other stages without a requirement.",
   "Never assume a particular widget exists.",
+  "Every width already starts in an independent browser, with empty storage for a guest. Do not prescribe opening a new session to begin a guest test. A second guest session is for revisiting first-visit state only and disables writes.",
   "Treat conditional instructions like 'if challenged' or 'in case prompted' as steps, not mandatory checkpoints. Verify the requested outcome. Require a branch only if the user asks to test that branch specifically.",
   "Plan each checkpoint at its target screen before leaving that state.",
   "For relative or restored prices, plan a baseline checkpoint with the amount and its currency together, then a later price comparison against that checkpoint. Use one checkpoint per price. Do not prescribe an exchange rate.",

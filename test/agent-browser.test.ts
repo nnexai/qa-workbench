@@ -536,6 +536,7 @@ qa.checkpoint(id="script",title="Scripted field",expected="Filled",label="First 
   assert.equal(freshCalls, 0)
   const guest = new BrowserSession({ ...opts, freshGuest: newGuest })
   const oldRef = (await guest.inspect()).controls[0]!.ref
+  await guest.dispatch({ op: "focus", ref: oldRef })
   await guest.dispatch({ op: "fresh_guest" })
   assert(!guest.state.page?.controls.some((c) => c.ref === oldRef))
   await assert.rejects(guest.dispatch({ op: "focus", ref: oldRef }), /Unknown ref/)
