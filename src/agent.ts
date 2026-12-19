@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { dataContext } from "./test-data.ts"
 import { canChallenge, challengeSchema, reviewRequests, type Challenge } from "./review.ts"
 import {
   aimSchema,
@@ -54,6 +55,7 @@ const reviewInstructions =
   [
     "Review only this viewport; the host handles any other widths separately.",
     "Independently review evidence against the user's actual requirement.",
+    "If the executor stopped for missing information, check the environment instructions and available test data before accepting that blocker. Request a follow-up when explicitly approved fictional data can unblock the original task.",
     "An optional step (e.g. a challenge only if prompted) is not a gap when evidence shows the app skipped it and reached the requested outcome. Require it if explicitly under test or if the prompt appeared.",
     "Treat failed checks as evidence, not as gaps.",
     "Compare each expected outcome with the measured actual, the actions in actions.json and any script evidence.",
@@ -88,6 +90,8 @@ const executionInstructions =
     "The page snapshot has stable numeric refs.",
     "Every browser tool is available to scripts without the qa_ prefix using Python keyword args or a JS object.",
     "Open shared files prepared by the planner.",
+    "The user requirement and environment permissions take priority over a planner assumption about setup. Adapt the route when a proposed step unnecessarily prevents the test, while retaining every required measurement.",
+    "Use the environment instructions and selected test data to handle prerequisites. If the environment or request explicitly identifies saved data as fictional, use those fields through from when necessary and allowed. A prohibition on real personal data still permits fictional test values. Never invent identities or use real details, and obey any prohibition on entering fields, submitting, or proceeding past a named step.",
     "When history.json is present use previous runner problems as troubleshooting hints only.",
     "Verify everything afresh.",
     "Use qa_reload for refresh or persistence after reload. qa_reset only goes to the entry address and may keep the same document. Never count that as a refresh.",
@@ -148,6 +152,8 @@ export async function executeAgent(
     scratch.log({ role, tool, description, width })
   const request = {
     goal: scratch.cleanBrief(plan.goal),
+    application: clean(res.env.description),
+    ...dataContext(res.profile, plan.fixture, plan.inputKeys, clean),
     width,
     locale: plan.locale,
     plan: agent,

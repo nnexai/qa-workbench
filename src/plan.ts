@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { dataContext } from "./test-data.ts"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -41,6 +42,7 @@ const planningInstructions = [
   "Keep incidental quality issues out of the acceptance criteria. The browser will also check for issues during the journey.",
   "If the goal lists output fields, check only the listed fields.",
   "Inputs used to reach a state need not appear in the output.",
+  "If the environment explicitly designates saved fields as fictional, use them by key for required setup. A restriction on personal information still allows those fictional values. Do not turn that restriction into a ban on filling the form. Respect an explicit instruction to leave a field blank, avoid a form, or stop at a specific point.",
   "Do not invent extra conditions because a fixture or control is available.",
   "If an expectation lacks support in the goal keep it out of the acceptance checks.",
   "For an open-ended exploration, quote the part that defines its scope.",
@@ -549,6 +551,12 @@ export async function plan(
       viewport: "One current viewport. The runner repeats the same ids at every selected width.",
       locale: env.locale,
       fixtureKeys: Object.keys(fixture),
+      ...dataContext(
+        profile,
+        req.fixture ?? profile.fixture,
+        extraValues ? Object.keys(extraValues) : undefined,
+        cleanPage,
+      ),
       signedIn: !!req.account,
       stepLimit: req.maxSteps ?? MAX_STEPS,
       capabilities: {

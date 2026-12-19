@@ -37,7 +37,7 @@ Paste this into **New test → JSON**, or put a file outside the checkout and pa
 
 An environment is a local profile for a site. It has a starting URL, browser defaults, permissions and optional data. A **fixture** is a named set of reusable values. A test can use a fixture to fill a draft title or a fictional name. A fixture does not create records on the server, sign you in or grant permission to write. An **account** selects a saved browser session. A **journey** describes a sequence of actions and checks. All three are optional for a free-form test.
 
-Choose **Test data, account and viewport** when composing a test. You can inspect the selected fixture's field names there. Use synthetic data and keep credentials out of the fixture and description.
+Choose **Test data, account and viewport** when composing a test. You can inspect the selected fixture's field names there. Use synthetic data and keep credentials out of the fixture and description. If the values are fictional, say so in the environment description. For example, “The visitor fields are fictional and may be used for registration. Stop before publishing.” The planner, executor and reviewer receive that guidance and the chosen set's name and field names. They use field references for data entry. One-run overrides are identified separately.
 
 For one autonomous run, choose **Test data, account and viewport → Choose data for this run** or pass `--data FILE` with a flat JSON object. The runner merges those values over the named fixture. It keeps the file contents in memory and offers the field names to the agent. One-run data disables screenshots, saving and replay. Use synthetic values. An application can repeat or transform an input in visible content.
 

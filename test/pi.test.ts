@@ -252,6 +252,12 @@ test(
       assert(!allowed.includes("qa_script"))
       assert(!allowed.includes("qa_browser_script"))
       assert.equal(allowed.includes("qa_click"), call.model === "executor")
+      if (["planner", "executor", "reviewer"].includes(call.model)) {
+        assert.match(payload, /Editor with planted defects/)
+        assert.match(payload, /testData/)
+        assert.match(payload, /draft/)
+        assert(!payload.includes("Field notes"))
+      }
       if (call.model === "planner") assert.match(payload, /conditional instructions/i)
       if (call.model === "executor") {
         assert.match(payload, /Record each qa_checkpoint immediately/)

@@ -271,3 +271,16 @@ test("pending origin approval is exact and one-use", async () => {
   assert(!existsSync(join(runPath(id), "approval.json")))
   assert.throws(() => allowOrigin(id, origin))
 })
+
+test("test data context distinguishes temporary overrides and never serializes their values", async () => {
+  const { dataContext } = await import("../src/test-data.ts")
+  const profile = cfg.environments.preview!
+  const hints = dataContext(profile, "draft", ["title", "temporary"], (s) => s)
+  assert.deepEqual(hints, {
+    testData: { selected: "draft", fields: [] },
+    temporaryFields: ["title", "temporary"],
+  })
+  const normal = dataContext(profile, "draft", undefined, (s) => s)
+  assert.deepEqual(normal.testData?.fields, ["title"])
+  assert(!JSON.stringify(normal).includes("Local canary data"))
+})
