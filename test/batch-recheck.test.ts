@@ -189,3 +189,26 @@ test("phone UI rechecks only the open test, keeps untested work separate and lin
   await page.locator(".comparison").waitFor()
   assert.deepEqual(errors, [])
 })
+
+test("two named copies of a saved test keep separate attempts even in a single batch", async () => {
+  const id = "copies"
+  const { exact, before } = await setup(id)
+  const copy = storeTest(["second-copy", exact.request, exact.revision], [id])
+  const status = () => caseHistory(history()).status(getCollection(id))
+  assert.equal(status().tests.find((t) => t.name === copy.name)?.latest, undefined)
+  const failedCopy = (await (await beginBatch({ id, tests: [copy] })).done).items[0]!.run!
+  assert.equal(getRun(failedCopy).saved, copy.name)
+  assert.equal(getRun(failedCopy).baseline, undefined)
+  assert.equal(status().summary.attention, 2)
+  snapshot(3)
+  const batch = await (await beginBatch({ id, recheck: true })).done
+  assert.deepEqual(
+    batch.items.map((x) => [x.before?.run, x.verdict]),
+    [
+      [before, "pass"],
+      [failedCopy, "pass"],
+    ],
+  )
+  assert.equal(batch.error, undefined)
+  assert.equal(status().summary.passed, 3)
+})

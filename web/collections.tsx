@@ -28,6 +28,21 @@ type Shared = { data: Catalog; refresh: Refresh }
 type Context = Shared & { open: Open }
 type Closing = { close: () => void }
 
+export function UnavailableTests({ names }: { names: string[] }) {
+  if (!names.length) return null
+  return (
+    <Notice kind="warn">
+      <strong>
+        {names.length === 1 ? "One saved test is unavailable" : names.length + " saved tests are unavailable"}
+      </strong>
+      <br />
+      {names.join(", ")}
+      <br />
+      All files are untouched. If another runner saved these tests, update and restart this app. Otherwise
+      check the local test files.
+    </Notice>
+  )
+}
 export function belongs(g: Collection, item: CollectionItem) {
   return "run" in item ? g.runs.includes(item.run) : g.tests.includes(item.test)
 }
@@ -241,24 +256,35 @@ function Info({ group, refresh, close }: Closing & { group?: Collection; refresh
   )
 }
 
-function Members({ data, group, refresh, close }: Shared & Closing & { group: Collection }) {
+function Members({ data, group, refresh, close }: Shared & Closing & { group: Group }) {
   const [original] = useState(group)
   const [runs, setRuns] = useState(group.runs)
   const [tests, setTests] = useState(group.tests)
-  const [saved, tab] = useState(!!data.cases.length)
+  const [saved, tab] = useState(!!data.cases.length || !!group.tests.length)
   const [query, search] = useState("")
   const { busy, notice, submit } = useEdit(refresh, close)
   const terms = query.toLowerCase().trim().split(/\s+/)
   const ids = saved ? tests : runs
   const set = saved ? setTests : setRuns
   const items = saved
-    ? data.cases.map((t) => ({
-        key: t.name,
-        head: t.name,
-        target: t.request.target,
-        goal: t.request.goal,
-        verdict: t.latest?.verdict,
-      }))
+    ? [
+        ...original.status.tests
+          .filter((t) => t.unavailable)
+          .map((t) => ({
+            key: t.name,
+            head: t.name,
+            target: "",
+            goal: "Unavailable. Uncheck to remove it from this collection.",
+            verdict: undefined,
+          })),
+        ...data.cases.map((t) => ({
+          key: t.name,
+          head: t.name,
+          target: t.request.target,
+          goal: t.request.goal,
+          verdict: t.latest?.verdict,
+        })),
+      ]
     : data.runs.map((r) => ({
         key: r.id,
         head: displayDate(r.started),
@@ -326,7 +352,8 @@ function Members({ data, group, refresh, close }: Shared & Closing & { group: Co
                   onChange={() => set(toggle(ids, t.key))}
                 />
                 <span>
-                  {t.head} · {targetLabel(t.target)}
+                  {t.head}
+                  {t.target && " · " + targetLabel(t.target)}
                   <small>{requirementTitle(t.goal)}</small>
                 </span>
                 {t.verdict && <Mark value={t.verdict} />}
@@ -541,10 +568,11 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
 }
 
 type Group = Catalog["collections"][number]
-function savedSummary({ passed, attention, untested }: Group["status"]["summary"]) {
+function savedSummary({ passed, attention, untested, unavailable }: Group["status"]["summary"]) {
   const parts = [passed + " passed"]
   if (attention) parts.push(attention + (attention === 1 ? " needs attention" : " need attention"))
   if (untested) parts.push(untested + " untested")
+  if (unavailable) parts.push(unavailable + " unavailable")
   return parts.join(" · ")
 }
 function Detail({ data, group, open, refresh }: Context & { group: Group }) {
@@ -591,9 +619,9 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
         <div class="row spread wrap">
           <div>
             <h2>
-              Saved tests <span class="count">{tests.length}</span>
+              Saved tests <span class="count">{group.tests.length}</span>
             </h2>
-            {tests.length > 0 && <p class="saved-status">{savedSummary(stats)}</p>}
+            {group.tests.length > 0 && <p class="saved-status">{savedSummary(stats)}</p>}
           </div>
           {tests.length > 0 && (
             <div class="row wrap batch-actions">
@@ -609,6 +637,7 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
             </div>
           )}
         </div>
+        <UnavailableTests names={group.status.tests.filter((t) => t.unavailable).map((t) => t.name)} />
         <BatchProgress data={data} group={group} refresh={refresh} />
         {tests.map((t) => (
           <article key={t.name} class="group-entry">
@@ -631,7 +660,7 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
             </button>
           </article>
         ))}
-        {!tests.length && (
+        {!group.tests.length && (
           <p>
             <button class="link" onClick={() => edit("members")}>
               Add saved tests

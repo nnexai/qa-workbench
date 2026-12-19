@@ -138,6 +138,7 @@ export function summary(run: Run): Listing {
     widths,
     effect,
     previous,
+    saved: run.saved,
     mode: runMode(run.plan),
     durationMs: ended ? measures(run).durationMs : undefined,
   }

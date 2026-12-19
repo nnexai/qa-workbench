@@ -15,7 +15,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import { getMarker } from "./marker.ts"
 import { collections, organize, storeTest } from "./collections.ts"
 import {
-  cases,
+  hasCase,
   dataDir,
   getRun,
   read,
@@ -196,7 +196,7 @@ export async function promote(id: string, name: string, width?: number) {
   const widthKey = width ?? Number(Object.keys(run.recordings ?? {})[0])
   const recording = sourceOnly ? undefined : run.recordings?.[widthKey]
   if (!sourceOnly && !recording) throw new InputError("No complete recording at this width.")
-  if (cases().some((c) => c.name === name)) throw new InputError("That test name is already in use.")
+  if (hasCase(name)) throw new InputError("That test name is already in use.")
   const p = run.plan
   inputsFor(p)
   if (p.revision !== revision(resolve(p.target), p.checks, p))
@@ -302,9 +302,16 @@ export function start(plan: Plan, opts: Options = {}) {
               .flatMap((group) => group.runs),
           )
         : undefined
+    const recent = history()
+    r.saved =
+      opts.saved ?? (opts.previous ? recent.find((item) => item.id === opts.previous)?.saved : undefined)
     r.baseline = baseline(
       plan,
-      history().filter((item) => !scope || scope.has(item.id)),
+      recent.filter(
+        (item) =>
+          (!scope || scope.has(item.id)) &&
+          (!r.saved || !item.saved || r.saved === item.saved || item.id === opts.previous),
+      ),
       opts.previous,
     )
     const source: CollectionItem | undefined = opts.previous

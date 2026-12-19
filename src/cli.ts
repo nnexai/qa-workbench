@@ -18,7 +18,7 @@ import { listData, removeEntry, saveData } from "./setup.ts"
 import { sourceCommand } from "./source-cli.ts"
 import { labCommand } from "./lab-cli.ts"
 import { selection } from "./data-selection.ts"
-import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath } from "./local.ts"
+import { caseInventory, config, configPath, dataDir, getRun, init, loadCase, runPath } from "./local.ts"
 import { observationRef, scopeLabel } from "./scopes.ts"
 import { explain, InputError, type Plan } from "./model.ts"
 import { address, responseGoal, smokeGoal, splitRequest } from "./request.ts"
@@ -279,7 +279,8 @@ async function cli() {
       if (v.recheck) {
         const status = caseHistory(history()).status(getCollection(id))
         if (!status.summary.attention) {
-          if (status.summary.untested) process.exitCode = 2
+          if (status.summary.untested || status.summary.unavailable || !status.tests.length)
+            process.exitCode = 2
           return print({
             recheck: true,
             items: [],
@@ -352,7 +353,10 @@ async function cli() {
       process.exitCode = 2
     }
     const envs = environments()
+    const { unavailable: unavailableCases } = caseInventory()
+    if (unavailableCases.length) process.exitCode = 2
     return print({
+      unavailableCases,
       node: process.version,
       browser: path || "Missing. Set CHROME to the executable.",
       pi: hasPi(),
@@ -371,7 +375,17 @@ async function cli() {
   }
   if (cmd === "list") {
     if (args[0] === "environments") return print(environments())
-    if (args[0] === "cases") return print(cases().filter((t) => !group || group.tests.includes(t.name)))
+    if (args[0] === "cases") {
+      const { available, unavailable } = caseInventory()
+      const hidden = unavailable.filter((name) => !group || group.tests.includes(name))
+      if (hidden.length) {
+        process.exitCode = 2
+        console.error("Unavailable saved tests: " + hidden.join(", ") + ". Run qa doctor for details.")
+      }
+      return print(
+        available.filter((t) => !group || group.tests.includes(t.name)).map(({ prepared, ...item }) => item),
+      )
+    }
     if (args[0] === "collections") return print(collections())
     const all = filterHistory()
     if (v.json) return print(all)
@@ -490,7 +504,7 @@ async function cli() {
     const task = start(p, {
       previous,
       collections: selectedGroups,
-      saved: cmd === "run" || cmd === "test" ? v.case : undefined,
+      saved: cmd === "run" || cmd === "test" || cmd === "smoke" ? (v.save ?? v.case) : undefined,
       allowCommit: v["allow-commit"],
       onEvent: v.jsonl ? (id, m) => console.log(JSON.stringify({ id, ...m })) : undefined,
       onChange: (r) => {

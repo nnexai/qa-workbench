@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { getRun, localCases, read, runPath } from "./local.ts"
+import { getRun, caseInventory, read, runPath } from "./local.ts"
 import type { Collection, Listing, SavedCase } from "./model.ts"
 import { frozen } from "./plan.ts"
 
@@ -45,7 +45,10 @@ function result(r?: Listing) {
   if (r) return { id: r.id, started: r.started, verdict: r.verdict }
 }
 
-export function caseHistory(runs: Listing[], tests = localCases()) {
+export function caseHistory(runs: Listing[], selected?: SavedCase[]) {
+  const { available: tests, unavailable } = selected
+    ? { available: selected, unavailable: [] }
+    : caseInventory()
   const relevant = new Set(tests.map((t) => JSON.stringify([t.request.target, t.request.goal])))
   const matches = new Map<string, Listing[]>()
   for (const r of runs.slice().sort((a, b) => b.started.localeCompare(a.started))) {
@@ -55,7 +58,10 @@ export function caseHistory(runs: Listing[], tests = localCases()) {
     if (!matches.has(key)) matches.set(key, [])
     matches.get(key)!.push(r)
   }
-  const entries = tests.map((test) => ({ test, results: matches.get(signature(test)) ?? [] }))
+  const entries = tests.map((test) => ({
+    test,
+    results: (matches.get(signature(test)) ?? []).filter((r) => !r.saved || r.saved === test.name),
+  }))
   function status(group: Collection) {
     const members = new Set(group.runs)
     const rows = group.tests.map((name) => {
@@ -67,11 +73,13 @@ export function caseHistory(runs: Listing[], tests = localCases()) {
       return {
         name,
         updated: entry?.test.updated,
+        unavailable: !entry || undefined,
         latest,
         previous: result(finished?.[1]),
         needsAttention: !!latest && latest.verdict !== "pass",
       }
     })
+    const unreadable = rows.filter((t) => t.unavailable).length
     return {
       format: "qa.collection.status/v1" as const,
       collection: group.id,
@@ -79,12 +87,14 @@ export function caseHistory(runs: Listing[], tests = localCases()) {
       summary: {
         passed: rows.filter((r) => r.latest?.verdict === "pass").length,
         attention: rows.filter((r) => r.needsAttention).length,
-        untested: rows.filter((r) => !r.latest).length,
+        untested: rows.filter((r) => !r.latest && !r.unavailable).length,
+        ...(unreadable ? { unavailable: unreadable } : {}),
       },
       tests: rows,
     }
   }
   return {
+    unavailable,
     cases: entries.map(({ test: { prepared, ...test }, results }) => ({
       ...test,
       latest: result(results[0]),

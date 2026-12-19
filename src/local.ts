@@ -10,6 +10,7 @@ import {
   unlinkSync,
 } from "node:fs"
 import { homedir } from "node:os"
+import { z } from "zod"
 import { dirname, join, resolve } from "node:path"
 import { randomUUID } from "node:crypto"
 import {
@@ -84,6 +85,17 @@ export function config(): Config {
 export function saveConfig(next: Config) {
   write(configPath, configSchema.parse(next))
 }
+const savedSchema = z.strictObject({
+  name: key,
+  request: requestSchema,
+  revision: z.string().min(1),
+  updated: z.iso.datetime(),
+  prepared: z.record(z.string(), z.string()).optional(),
+  requiresCommit: z.literal(true).optional(),
+})
+export function hasCase(name: string) {
+  return existsSync(join(caseDir, key.parse(name) + ".json"))
+}
 export function saveCase(
   name: string,
   request: unknown,
@@ -92,38 +104,60 @@ export function saveCase(
   requiresCommit?: boolean,
 ) {
   const file = join(caseDir, key.parse(name) + ".json")
-  const entry: SavedCase = {
+  // Never overwrite an unreadable test with a plan from an older runner.
+  if (existsSync(file)) loadCase(name)
+  const entry: SavedCase = savedSchema.parse({
     name,
-    request: requestSchema.parse(request),
+    request,
     revision,
     requiresCommit: requiresCommit || undefined,
     prepared,
     updated: new Date().toISOString(),
-  }
+  })
   write(file, entry)
   return entry
 }
 export function loadCase(name: string): SavedCase {
   const file = join(caseDir, key.parse(name) + ".json")
   if (!existsSync(file)) throw new InputError("No saved test with that name.")
-  const data = read(file)
-  return {
-    name,
-    request: requestSchema.parse(data.request),
-    revision: String(data.revision),
-    requiresCommit: data.requiresCommit === true ? true : undefined,
-    prepared: data.prepared,
-    updated: String(data.updated),
+  try {
+    const entry = savedSchema.parse(read(file))
+    if (entry.name === name) return entry
+  } catch {
+    // Never echo malformed file contents or stored scripts in the UI.
   }
+  throw new InputError(
+    "The saved test “" + name + "” could not be read. Check the local file or update the runner.",
+  )
 }
-export function localCases(): SavedCase[] {
-  return readdirSync(caseDir)
-    .filter((f) => /^[a-z][a-z0-9-]*\.json$/.test(f))
-    .map((f) => loadCase(f.slice(0, -5)))
-    .sort((a, b) => b.updated.localeCompare(a.updated))
+
+// Browsing should survive a partially written or newer saved plan. Operations
+// that need a complete index (e.g. finding uses of test data) stay strict.
+export function caseInventory() {
+  const available: SavedCase[] = [],
+    unavailable: string[] = []
+  for (const file of readdirSync(caseDir)
+    .filter((f) => /^[a-z][a-z0-9-]{0,47}\.json$/.test(f))
+    .sort()) {
+    const name = file.slice(0, -5)
+    try {
+      available.push(loadCase(name))
+    } catch {
+      unavailable.push(name)
+    }
+  }
+  available.sort((a, b) => b.updated.localeCompare(a.updated))
+  return { available, unavailable }
 }
 export function cases(): SavedCase[] {
-  return localCases().map(({ prepared, ...item }) => item)
+  const { available, unavailable } = caseInventory()
+  if (unavailable.length)
+    throw new InputError(
+      "Could not check the saved tests that use this setup. Inspect " +
+        unavailable.join(", ") +
+        " in Saved tests.",
+    )
+  return available.map(({ prepared, ...item }) => item)
 }
 export function removeCase(name: string) {
   loadCase(name)

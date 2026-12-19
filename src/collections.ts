@@ -196,7 +196,9 @@ export function editCollection(raw: unknown) {
     } else if (op.op === "edit") {
       Object.assign(group, { title: op.title, description: op.description }, touch())
     } else {
-      ensure(op)
+      // Keep unknown members intact when editing other parts of a collection.
+      // A test that cannot be read can still be removed, never newly added.
+      ensure({ runs: op.runs, tests: op.tests.filter((name) => !group.tests.includes(name)) })
       Object.assign(group, { runs: [...new Set(op.runs)], tests: [...new Set(op.tests)] }, touch())
     }
     return group

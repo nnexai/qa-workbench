@@ -169,6 +169,10 @@ test("web journey from a description through save, progress, evidence, replay, a
   await modal.getByRole("button", { name: "Run test" }).click()
   await page.getByRole("button", { name: "Run again" }).waitFor({ timeout: 20000 })
   assert.equal(history()[0]?.verdict, "fail")
+  const attempt = history()[0]!
+  assert(attempt.saved)
+  assert.equal(loadCase(attempt.saved).request.goal, attempt.goal)
+  assert.equal(getRun(attempt.id).saved, attempt.saved)
   const runs = page.getByLabel("Search runs")
   await runs.fill("CHECKS sample validation")
   await page

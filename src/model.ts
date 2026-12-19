@@ -542,9 +542,14 @@ export type Run = {
   dataUsed?: string[]
   dataRevision?: string
   previous?: string
+  /** Saved test selected for this run, retained locally across replays. */
+  saved?: string
 }
 export type RunMode = "agent" | "recording" | "retest" | "checks"
-export type Listing = Pick<Run, "id" | "started" | "ended" | "verdict" | "coverage" | "previous"> & {
+export type Listing = Pick<
+  Run,
+  "id" | "started" | "ended" | "verdict" | "coverage" | "previous" | "saved"
+> & {
   goal: string
   target: string
   mark?: import("./marker.ts").Marker
@@ -614,6 +619,7 @@ export type Catalog = {
   planning?: { id: string; stage: string }
   collections: (Collection & { status: import("./case-history.ts").CollectionStatus })[]
   environments: Environment[]
+  unavailableCases: string[]
   cases: (SavedCase & { latest?: Pick<Listing, "id" | "started" | "verdict"> })[]
   runs: Listing[]
   models: Models

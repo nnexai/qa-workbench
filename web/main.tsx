@@ -6,7 +6,7 @@ import { ReviewStats } from "./evaluation.tsx"
 import { Environments } from "./environment.tsx"
 import { Planning } from "./planning.tsx"
 import { Composer } from "./composer.tsx"
-import { Collections, Organize, CollectionFilter, applies } from "./collections.tsx"
+import { Collections, Organize, CollectionFilter, applies, UnavailableTests } from "./collections.tsx"
 import { Requirement, Runs } from "./run-view.tsx"
 import {
   api,
@@ -46,6 +46,7 @@ function Saved({ data, open, refresh }: Shared) {
     <section class="page">
       <h1>Saved tests</h1>
       <p class="lede">Rerun the same checks and widths without asking a model to plan again.</p>
+      <UnavailableTests names={data.unavailableCases} />
       {data.cases.length > 0 && (
         <div class="row wrap saved-filters">
           <label class="search">
@@ -145,7 +146,7 @@ function Saved({ data, open, refresh }: Shared) {
           </article>
         ))}
       </div>
-      {!data.cases.length && (
+      {!data.cases.length && !data.unavailableCases.length && (
         <div class="empty">
           <Icon name="save" size={30} />
           <h2>No saved tests yet</h2>

@@ -21,7 +21,7 @@ import {
   forgetTest,
   getCollection,
 } from "./collections.ts"
-import { cases, config, getRun, init, loadCase, root, runPath, saveConfig } from "./local.ts"
+import { hasCase, config, getRun, init, loadCase, root, runPath, saveConfig } from "./local.ts"
 import {
   InputError,
   explain,
@@ -249,6 +249,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         const data: Catalog = {
           environments: environments(c),
           cases: saved.cases,
+          unavailableCases: saved.unavailable,
           collections: collections().map((group) => ({ ...group, status: saved.status(group) })),
           planning: preparations.planning,
           runs,
@@ -473,26 +474,21 @@ export async function serve(port: number, signIn = new SignIn()) {
         throw new InputError("The plan expired or was already used. Preview it again.")
       if (path === "/api/save") {
         if (!name) throw new InputError("Name your saved test.")
-        if (!overwrite && cases().some((c) => c.name === name))
+        if (!overwrite && hasCase(name))
           throw new InputError("That test name already exists. Choose another.")
-        return json(
-          res,
-          storeTest(
-            [
-              name,
-              frozen(preview.plan),
-              preview.plan.revision,
-              preparedFiles(preview.plan),
-              preview.plan.effect === "commit",
-            ],
-            ids,
-            preview.previous
-              ? { run: preview.previous }
-              : preview.saved
-                ? { test: preview.saved }
-                : undefined,
-          ),
+        const saved = storeTest(
+          [
+            name,
+            frozen(preview.plan),
+            preview.plan.revision,
+            preparedFiles(preview.plan),
+            preview.plan.effect === "commit",
+          ],
+          ids,
+          preview.previous ? { run: preview.previous } : preview.saved ? { test: preview.saved } : undefined,
         )
+        preview.saved = saved.name
+        return json(res, { name: saved.name })
       }
       const plannedRetest = preview.plan.retestFrom
       if (fresh) delete preview.plan.retestFrom

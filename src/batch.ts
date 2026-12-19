@@ -41,7 +41,12 @@ export async function beginBatch(selection: BatchSelection) {
   if (selection.revision && group.revision !== selection.revision)
     throw new InputError("The collection changed. Reopen it and choose the tests again.")
   if (active()) throw new InputError("A run is already in progress.")
-  const open = selection.recheck ? outstanding(group) : undefined
+  const open = selection.recheck
+    ? outstanding(
+        group,
+        selection.tests?.map(({ name }) => loadCase(name)),
+      )
+    : undefined
   const choices =
     selection.tests ??
     group.tests
@@ -115,7 +120,7 @@ export async function beginBatch(selection: BatchSelection) {
         if (entry.before && outstanding(latest, [test]).get(test.name)?.run !== entry.before.run)
           throw new InputError("The previous result changed during this batch. Reopen the collection.")
         // A shared test can have separate results for different releases.
-        current = start(p, { previous: entry.before?.run, collections: [group.id] })
+        current = start(p, { previous: entry.before?.run, saved: test.name, collections: [group.id] })
         entry.run = current.id
         entry.verdict = "running"
         try {
