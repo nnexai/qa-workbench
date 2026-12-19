@@ -401,7 +401,24 @@ export type SavedCase = {
   prepared?: Record<string, string>
 }
 export type CollectionItem = { run: string } | { test: string }
+export const batchSchema = z.strictObject({
+  id: z.uuidv4(),
+  started: z.iso.datetime(),
+  ended: z.iso.datetime().optional(),
+  items: z.array(
+    z.strictObject({
+      test: key,
+      run: z.uuidv4().optional(),
+      verdict: z.enum(["pass", "review", "fail", "inconclusive", "cancelled", "running"]).optional(),
+    }),
+  ),
+  skipped: z.array(z.strictObject({ name: key, reason: z.string() })),
+  cancelled: z.boolean().optional(),
+  error: z.string().optional(),
+})
+export type Batch = z.infer<typeof batchSchema>
 export type Collection = {
+  batch?: Batch
   id: string
   title: string
   description: string

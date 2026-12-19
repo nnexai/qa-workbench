@@ -3,7 +3,7 @@ import { existsSync, linkSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { z } from "zod"
 import { dataDir, loadCase, read, runPath, write, saveCase, removeCase } from "./local.ts"
-import { InputError, key, type Collection, type CollectionItem } from "./model.ts"
+import { batchSchema, type Batch, InputError, key, type Collection, type CollectionItem } from "./model.ts"
 
 const file = join(dataDir, "collections.json")
 const title = z
@@ -19,6 +19,7 @@ const members = {
 }
 const metadata = { title, description }
 const collection = z.strictObject({
+  batch: batchSchema.optional(),
   id: key,
   ...metadata,
   ...members,
@@ -53,7 +54,35 @@ const operation = z.discriminatedUnion("op", [
 ])
 
 export function collections(): Collection[] {
-  return existsSync(file) ? index.parse(read(file)) : []
+  if (!existsSync(file)) return []
+  const all = index.parse(read(file))
+  for (const g of all) {
+    const b = g.batch
+    if (!b || b.ended) continue
+    // Interrupted queues never resume on their own. An in-progress snapshot
+    // belongs to a single browser worker identified by the workspace lock.
+    const current = b.items.find((entry) => entry.verdict === "running")
+    try {
+      const lock = read(join(dataDir, "active.json"))
+      if (current?.run && lock.id === current.run && lock.pid > 0) {
+        process.kill(lock.pid, 0)
+        continue
+      }
+    } catch {
+      /* The worker or lock disappeared. */
+    }
+    if (current) current.verdict = "inconclusive"
+    b.error = "The batch was interrupted. Remaining tests were not started."
+  }
+  return all
+}
+export function saveBatch(id: string, batch: Batch) {
+  change((all) => {
+    const group = find(all, id)
+    if (group.batch && !group.batch.ended && !group.batch.error && group.batch.id !== batch.id)
+      throw new InputError("A different batch is already active.")
+    group.batch = batch
+  })
 }
 function find(all: Collection[], id: string) {
   const found = all.find((g) => g.id === id)
@@ -179,6 +208,8 @@ export function editCollection(raw: unknown) {
     if ("revision" in op && op.revision && group.revision !== op.revision)
       throw new InputError("This collection changed. Reopen it before making more changes.")
     if (op.op === "delete") {
+      if (group.batch && !group.batch.ended && !group.batch.error)
+        throw new InputError("Stop the batch before removing the collection.")
       all.splice(all.indexOf(group), 1)
       return { deleted: op.id }
     }

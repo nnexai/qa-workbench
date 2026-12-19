@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks"
 import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
 import { requirementTitle } from "../src/overview.ts"
+import { BatchProgress, StartBatch } from "./batch.tsx"
 import { count } from "./agent-work.tsx"
 import {
   api,
@@ -347,7 +348,7 @@ function Members({ data, group, refresh, close }: Shared & Closing & { group: Co
   )
 }
 function Detail({ data, group, open, refresh }: Context & { group: Collection }) {
-  const [editing, edit] = useState<"info" | "members">()
+  const [editing, edit] = useState<"info" | "members" | "batch">()
   const close = () => edit(undefined)
   const tests = data.cases.filter((c) => group.tests.includes(c.name))
   const runs = data.runs.filter((r) => group.runs.includes(r.id))
@@ -385,11 +386,18 @@ function Detail({ data, group, open, refresh }: Context & { group: Collection })
           </button>
         </div>
       </div>
+      <BatchProgress data={data} group={group} refresh={refresh} />
       <section class="group-panel">
         <div class="row spread wrap">
           <h2>
             Saved tests <span class="count">{tests.length}</span>
           </h2>
+          {tests.length > 0 && (
+            <button class="btn" disabled={!!data.active} onClick={() => edit("batch")}>
+              <Icon name="play" size={15} />
+              Run saved tests
+            </button>
+          )}
         </div>
         {tests.map((t) => (
           <article key={t.name} class="group-entry">
@@ -459,6 +467,7 @@ function Detail({ data, group, open, refresh }: Context & { group: Collection })
           </button>
         )}
       </section>
+      {editing === "batch" && <StartBatch group={group} data={data} refresh={refresh} close={close} />}
       {editing === "info" && <Info group={group} close={close} refresh={refresh} />}
       {editing === "members" && <Members group={group} data={data} close={close} refresh={refresh} />}
     </section>

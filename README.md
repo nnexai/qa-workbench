@@ -73,17 +73,19 @@ Open **Collections** to group related work by requirement, feature or release. A
 - Start a test from the collection to file its result there. Use **Save as test** to make its plan reusable.
 - Running a saved test or repeating a run keeps its collections by default. You can change the selection before starting. Adding a saved test leaves its earlier runs where they were.
 - Filter **Runs** or **Saved tests** by a collection or by **Unassigned**. Removing a collection keeps the tests and evidence.
+- Choose **Run saved tests** to review and start a batch. Select agent tests explicitly. The queue checks all selected plans before starting, then runs one at a time. A failed test leaves the remaining tests in the queue. Stopping a test stops the batch. Submissions always need an individual preview and approval.
 
 ```sh
 node src/cli.ts collection create "Search and filters"
 node src/cli.ts smoke control --save opening --collection search-and-filters
 node src/cli.ts collection add search-and-filters --run latest
+node src/cli.ts collection run search-and-filters --json
 node src/cli.ts collection show search-and-filters --json
 node src/cli.ts list cases --collection search-and-filters --json
 node src/cli.ts metrics --collection search-and-filters
 ```
 
-Use the ID returned by `collection create`. Renaming a collection preserves this ID. `collection remove ID --run RUN_ID` and `collection remove ID --case NAME` remove a single membership. The local index contains names, notes and references to results. It stays outside exported evidence.
+Use the ID returned by `collection create`. The CLI runs local tests by default. Add `--agent` to include tests with saved agent plans. The batch result lists each run ID, its verdict and any excluded tests. When some tests are skipped, a batch with no failures exits with code 2. Renaming a collection preserves this ID. `collection remove ID --run RUN_ID` and `collection remove ID --case NAME` remove a single membership. The local index contains names, notes and references to results. It stays outside exported evidence.
 
 ## Command line
 

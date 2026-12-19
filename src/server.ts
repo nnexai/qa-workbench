@@ -25,6 +25,7 @@ import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts
 import { hasPi, runnerDefault } from "./pi.ts"
 import { localUsage } from "./meter.ts"
 import { changeSummary } from "./insights.ts"
+import { beginBatch } from "./batch.ts"
 import { active, cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
 import { report } from "./report.ts"
@@ -181,6 +182,7 @@ export async function serve(port: number) {
   const previews = new Map<string, Pending>()
   let url = ""
   let current: ReturnType<typeof start> | undefined
+  let batch: Awaited<ReturnType<typeof beginBatch>> | undefined
   const server = createServer((req, res) => {
     res.setHeader("Cache-Control", "no-store")
     res.setHeader("X-Content-Type-Options", "nosniff")
@@ -299,6 +301,36 @@ export async function serve(port: number) {
       return json(res, { error: "Invalid local request." }, 403)
     const raw = await body(req)
     if (path === "/api/collections") return json(res, editCollection(raw))
+    if (path === "/api/batch") {
+      const input = z
+        .strictObject({
+          id: key,
+          revision: z.uuidv4(),
+          tests: z.array(z.strictObject({ name: key, updated: z.iso.datetime() })).min(1),
+          allowModels: z.boolean(),
+        })
+        .parse(raw)
+      const task = await beginBatch(input)
+      batch = task
+      void task.done
+        .catch(() => console.error("Could not finalize the batch. Check disk access."))
+        .finally(() => {
+          if (batch === task) batch = undefined
+        })
+      return json(res, { id: task.id }, 202)
+    }
+    if (path === "/api/stop-batch") {
+      const { id } = z.strictObject({ id: z.uuidv4() }).parse(raw)
+      if (batch?.id === id) batch.stop()
+      else {
+        const item = collections()
+          .find((g) => g.batch?.id === id && !g.batch.ended && !g.batch.error)
+          ?.batch?.items.find((i) => i.verdict === "running")
+        if (!item?.run) throw new InputError("That batch is no longer active.")
+        cancel(item.run)
+      }
+      return json(res, { ok: true })
+    }
     if (path === "/api/plan") {
       const input = z
         .strictObject({
@@ -385,7 +417,7 @@ export async function serve(port: number) {
               frozen(preview.plan),
               preview.plan.revision,
               preparedFiles(preview.plan),
-              !!preview.plan.agent && preview.plan.effect === "commit",
+              preview.plan.effect === "commit",
             ],
             ids,
             preview.previous
@@ -461,8 +493,13 @@ export async function serve(port: number) {
     url,
     async close() {
       const task = current
+      const group = batch
       server.close()
       server.closeAllConnections()
+      if (group) {
+        group.stop()
+        await group.done.catch(() => {})
+      }
       if (task) {
         task.stop()
         await task.done.catch(() => {})

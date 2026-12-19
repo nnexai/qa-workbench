@@ -32,6 +32,7 @@ const help = `QA Workbench
   qa collection create "Search"      Start a collection and get its ID
   qa collection list                 Show collections
   qa collection show ID              Read a collection and its run summaries
+  qa collection run ID [--agent]     Run saved tests in order. Add --agent for model calls
   qa collection add ID --case NAME   Group a saved test
   qa collection add ID --run latest  Group a past run (use remove to ungroup)
   qa run ENV --requirement FILE --agent   Test a requirement from local text or Markdown
@@ -144,6 +145,36 @@ async function cli() {
     if (!action || action === "list") return print(collections())
     if (action === "create" && id && args.length === 2)
       return print(editCollection({ op: "create", title: id, description: v.description }))
+    if (action === "run" && id && args.length === 2) {
+      if (Object.keys(v).some((k) => !["json", "agent"].includes(k)))
+        throw new InputError(
+          "Use collection run ID with --json or --agent. Authorize submissions individually.",
+        )
+      const { beginBatch } = await import("./batch.ts")
+      const batch = await beginBatch({ id, allowModels: v.agent })
+      const stop = () => batch.stop()
+      process.once("SIGINT", stop)
+      process.once("SIGTERM", stop)
+      try {
+        const state = await batch.done
+        print(state)
+        process.exitCode = state.cancelled
+          ? 130
+          : state.items.some((x) => x.verdict === "fail")
+            ? 1
+            : state.error ||
+                state.skipped.length ||
+                state.items.some((x) => !x.verdict || x.verdict === "inconclusive")
+              ? 2
+              : state.items.some((x) => x.verdict === "review")
+                ? 3
+                : 0
+      } finally {
+        process.off("SIGINT", stop)
+        process.off("SIGTERM", stop)
+      }
+      return
+    }
     if (action === "show" && id && args.length === 2) {
       const selection = getCollection(id)
       return print({ ...selection, results: history().filter((r) => selection.runs.includes(r.id)) })
@@ -430,7 +461,7 @@ async function cli() {
     throw new InputError("The saved test or environment has changed. Review the plan before saving again.")
   if (v.save)
     storeTest(
-      [v.save, frozen(p), p.revision, preparedFiles(p), !!p.agent && p.effect === "commit"],
+      [v.save, frozen(p), p.revision, preparedFiles(p), p.effect === "commit"],
       group ? [group.id] : undefined,
       saved ? { test: saved.name } : undefined,
     )
