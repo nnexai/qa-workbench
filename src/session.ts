@@ -11,6 +11,7 @@ import { LiveReadings } from "./live-values.ts"
 import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, stepCost, type Action, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
+import type { GuestTab } from "./guest-tabs.ts"
 import type { NetworkContext } from "./http-observations.ts"
 import { captureFor, maskEdits, screenshotMasks, regions, type Box } from "./regions.ts"
 import { ReviewTargets } from "./review-targets.ts"
@@ -39,6 +40,7 @@ type Options = {
   onAction?: (s: import("./metrics.ts").Span) => void
   quality?: QualityMonitor
   freshGuest?: () => Promise<void>
+  guestTab?: (tab: GuestTab) => Promise<void>
   kit: Kit
   res: Resolved
   plan: Plan
@@ -70,6 +72,7 @@ export class BrowserSession {
   private visits = 0
   private changedGuest = false
   private initialVisit = true
+  private tab?: GuestTab
   private digitEntry?: DigitEntry
   private submissions?: Set<string>
   private prices = new Prices()
@@ -184,6 +187,18 @@ export class BrowserSession {
   private get initialGuest() {
     return this.initialVisit && !this.options.plan.account && !this.options.traffic.postNavigation
   }
+  private get canUseTabs() {
+    const { plan, traffic, guestTab } = this.options
+    return (
+      !!guestTab &&
+      plan.effect === "interact" &&
+      !plan.account &&
+      !plan.inputKeys?.length &&
+      !this.changedGuest &&
+      !traffic.postNavigation &&
+      !traffic.submissionClosed
+    )
+  }
   private get canStartFresh() {
     const { plan, traffic, freshGuest } = this.options
     return (
@@ -206,6 +221,7 @@ export class BrowserSession {
             ? "fresh on entry"
             : "in progress",
       freshGuestAvailable: this.canStartFresh,
+      guestTab: this.canUseTabs ? (this.tab ?? "original") : undefined,
       qualityAlreadyReported: this.options.quality?.reported,
       remaining: this.remaining,
       missing: this.missing.map((a) => a.id),
@@ -225,6 +241,8 @@ export class BrowserSession {
   private log(tool: string, description: string, error = false) {
     const { scratch, kit, clean } = this.options
     description = clean(description).slice(0, 296)
+    if (this.tab && tool !== "guest_tab")
+      description += this.tab === "second" ? " · Second tab" : " · Original tab"
     if (this.options.plan.request.recording) kit.step(description)
     else scratch.log({ role: "executor", tool, description, step: this.count, width: kit.width, error })
     if (tool !== "look" && !error) {
@@ -855,12 +873,36 @@ export class BrowserSession {
             "A fresh guest is available only once on a guest interaction, before any form POST.",
           )
         this.changedGuest = true
+        this.tab = undefined
         await this.options.freshGuest!()
         this.lastPage = undefined
         this.prices = new Prices()
         this.live = new LiveReadings()
         this.view.replacePage(kit.page)
         this.log(a.op, "Open the entry page in a fresh guest session with network writes disabled")
+        return this.inspect()
+      }
+      case "guest_tab": {
+        if (!this.canUseTabs)
+          throw new InputError(
+            "Switch tabs only during a guest interaction, before a form POST, without temporary data or a submission.",
+          )
+        if (a.tab === "original" && !this.tab)
+          throw new InputError("The original tab is already open. Choose second first.")
+        const opening = !this.tab
+        await this.options.guestTab!(a.tab)
+        this.tab = a.tab
+        this.lastPage = undefined
+        this.view.replacePage(kit.page)
+        await kit.settle()
+        this.log(
+          a.op,
+          opening
+            ? "Open this page in a second guest tab"
+            : a.tab === "second"
+              ? "Switch to the second tab"
+              : "Switch to the original tab",
+        )
         return this.inspect()
       }
       case "reload": {
@@ -1056,7 +1098,7 @@ export class BrowserSession {
     for (const action of actions) {
       try {
         const r = await this.dispatch(action, anchors?.[results.length])
-        results.push(["look", "fresh_guest"].includes(action.op) ? { inspected: true } : r)
+        results.push(["look", "fresh_guest", "guest_tab"].includes(action.op) ? { inspected: true } : r)
       } catch (e) {
         if (e instanceof LimitReached || this.options.signal.aborted) throw e
         return { results, stoppedAt: results.length, error: safeError(e) }
@@ -1069,13 +1111,14 @@ export class BrowserSession {
     for (const schema of actionSchema.options) {
       const op = schema.shape.op.value
       if (op === "live" && !this.required.some((c) => c.live)) continue
+      if (op === "guest_tab" && !this.canUseTabs) continue
       if (op === "download" && !browserAims(this.options.plan).some((c) => c.download)) continue
       if (op === "overlap" && !this.required.some((c) => c.condition === "reversed-responses")) continue
       const { op: _, ...shape } = schema.shape
       tools.push(
         tool(op, descriptions[op], z.strictObject(shape), async (args) => {
           const result = await this.dispatch({ op, ...args })
-          if (op === "look" || op === "fresh_guest") return this.state
+          if (op === "look" || op === "fresh_guest" || op === "guest_tab") return this.state
           await this.inspect()
           return { result, ...this.state }
         }),

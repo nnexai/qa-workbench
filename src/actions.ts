@@ -181,6 +181,7 @@ export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("reset") }),
   z.strictObject({ op: z.literal("reload") }),
   z.strictObject({ op: z.literal("fresh_guest") }),
+  z.strictObject({ op: z.literal("guest_tab"), tab: z.enum(["original", "second"]) }),
   target.extend({
     op: z.literal("overlap"),
     ...point,
@@ -312,6 +313,8 @@ export const descriptions: Record<Action["op"], string> = {
     "Refresh the current URL in the same browser session. Preserves the route, cookies and storage. Unavailable for submitting tests or after a form POST.",
   fresh_guest:
     "Revisit first-visit state once, after all same-session checks. The current guest already starts fresh. This discards the session and refs, reopens the entry page with empty storage and disables writes. Never use for setup, persistence, retrying a submission or repeating a write.",
+  guest_tab:
+    "Switch to original or second in one guest session. First use of second opens the current site address in one new tab. They share cookies and local storage, with separate page state and session storage. Later switches neither reload nor repeat actions. Inspect fresh refs after switching.",
   watch_reload:
     "Reload once and measure that a single short phrase stays off screen throughout the load. This is a checkpoint. Pass an id and exact public text from one visible text node. Samples main-document animation frames from startup through ms after settling (100–3000, default 600). Verify the destination separately. No submissions or form POSTs.",
   checkpoint:

@@ -123,6 +123,7 @@ export class QualityMonitor {
         "reload",
         "watch_reload",
         "fresh_guest",
+        "guest_tab",
         "press",
         "scroll",
         "drag",

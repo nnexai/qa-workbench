@@ -95,6 +95,10 @@ A layout shift score above 0.1, largest paint above four seconds or interaction 
 
 ### Tools and scripts
 
+For a cross-tab check, ask the agent to open the current page in another tab, change something there, and inspect the original before reloading. For example, “Discard a draft in a second tab. The first tab should show an empty editor within five seconds. Verify it again after reload.”
+
+The first `qa_guest_tab` with `tab: "second"` loads the current site address in one new tab. `tab: "original"` switches back without reloading. Further switches reuse the tabs. They share cookies and local storage. Each keeps its own document and session storage. Control references expire on every switch. Both tabs use the same permissions, action limits and evidence budget. This works in guest browser interactions and recordings without temporary inputs, a saved account, a form POST or a submission.
+
 The executor receives numbered controls, headings, focus state and a bounded visible-text snapshot. It can act by reference, role and accessible name, label or CSS selector. It can click visible text, fill or type, fill several fields with Tab, press keys, use a select, hover, scroll, drag, wait, go back, reload or reset. Use `qa_reload` for a true refresh of the current route. It preserves the browser session and cannot run in submission mode or after a form POST. `qa_reset` returns to the entry address, which can retain the current document. Each viewport has up to 200 actions including browser calls from scripts and batches. Set `--steps N` to reduce this budget.
 
 The host validates each command against [the action schema](../src/actions.ts). A checkpoint compares the live state with the expected value. An audit runs a browser probe such as layout, focus, hit testing, health or axe. The layout probe also flags small scroll ranges of one to three pixels in compact groups of controls. Check those locations with always-visible scrollbars. A qualitative observation always goes to review. Bombadil property exploration is available on the two bundled editors, via the `explore` probe. Its separate browser checks a known local invariant.

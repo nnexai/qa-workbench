@@ -45,12 +45,16 @@ function resource(request: Request): Observation["resource"] {
 // Associate responses with the interaction at request start, even if a different
 // control has focus when they finish. Pair requests within one guest context only.
 // Neither the address nor its transient comparison key leaves this listener.
-export function trackResponses(page: Page, entry: string, traffic: Traffic) {
+export function trackResponses(page: Page, entry: string, traffic: Traffic, foreground = () => true) {
   const starts = new WeakMap<Request, { sequence: number; context?: NetworkContext }>()
   const pending = new WeakMap<ResponseIssue, { key: string; after: number }>()
   let sequence = 0
   const origin = new URL(entry).origin
-  page.on("request", (request) => starts.set(request, { sequence: ++sequence, context: traffic.interaction }))
+  // Requests started by a background tab do not belong to the action
+  // currently being performed in the foreground tab.
+  page.on("request", (request) =>
+    starts.set(request, { sequence: ++sequence, context: foreground() ? traffic.interaction : {} }),
+  )
   page.on("response", (response) => {
     const code = response.status()
     if (code < 400 && (!traffic.issues?.length || code < 200 || code >= 300)) return

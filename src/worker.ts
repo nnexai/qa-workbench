@@ -204,7 +204,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
         record(await explore(resolved, id, width, signal))
       } else {
         if (!browser) throw new InputError("The browser could not start. Browser checks remain unverified.")
-        let { page, context } = await openPage(
+        let { page, context, tabs } = await openPage(
           browser!,
           p,
           resolved,
@@ -270,6 +270,12 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             const session = new BrowserSession({
               kit,
               quality,
+              guestTab: tabs
+                ? async (tab) => {
+                    if (!tabs) throw new InputError("The original guest session has ended.")
+                    page = kit.page = await tabs.select(tab)
+                  }
+                : undefined,
               reference: (key) => {
                 const value = resolveField(key)
                 if (value !== undefined) kit.fixture[key] = value
@@ -289,6 +295,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
                 )
                 const previous = context
                 page = kit.page = next.page
+                tabs = undefined
                 context = next.context
                 await previous.close().catch(() => {})
               },

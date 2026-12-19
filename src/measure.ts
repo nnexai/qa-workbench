@@ -240,7 +240,14 @@ export async function measure(
     }
   }
   const count = await el.count()
-  if (state === "count") return result(String(count) === value(), count + " visible matches")
+  if (state === "count") {
+    const expected = value()
+    if (!/^(?:0|[1-9]\d*)$/.test(expected)) throw new InputError("Use a nonnegative whole number for count.")
+    const matches = String(count) === expected
+    const seen =
+      count === 1 ? "1 matching item was visible." : (count || "No") + " matching items were visible."
+    return result(matches, seen + (matches || s.from ? "" : " Expected " + expected + "."))
+  }
   if (state === "visible" || state === "hidden") {
     if (!s.strictTarget && !count) {
       // A guessed tag can miss a phrase shown by a different element. Let

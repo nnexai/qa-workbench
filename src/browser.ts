@@ -5,6 +5,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import { authDir, root } from "./local.ts"
 import { InputError, type Check, type Plan } from "./model.ts"
 import type { BrowserTiming } from "./metrics.ts"
+import { GuestTabs } from "./guest-tabs.ts"
 import { watchTiming } from "./timing.ts"
 import { trackResponses, type NetworkContext, type ResponseIssue } from "./http-observations.ts"
 import type { Resolved } from "./plan.ts"
@@ -184,47 +185,86 @@ export async function openPage(
       deny(method, url)
       return false
     }
+    const useTabs =
+      !r.fixtureApp &&
+      !plan.account &&
+      !plan.verifying &&
+      check.effect === "interact" &&
+      ["agent", "recording"].includes(check.id)
+    const tabs = useTabs
+      ? new GuestTabs(page, entry(r), async (other) => {
+          const session = await instrument(other)
+          await countReplacements(session, true)
+        })
+      : undefined
+    if (!tabs)
+      context.on("page", (popup) => {
+        if (popup !== page) void popup.close().catch(() => {})
+      })
     await context.route("**/*", async (route) => {
       const req = route.request()
       const nav = req.isNavigationRequest()
-      const ok = await authorize(req.url(), req.method(), nav, nav && req.frame() === page.mainFrame())
+      // Only a runner-created page may navigate, including while another
+      // tab is opening. The same origin and write policy applies in both.
+      let main = false
+      if (nav) {
+        // An app-created popup can request navigation before Playwright has
+        // a frame for it. It cannot be the original or our prepared second tab.
+        try {
+          const frame = req.frame()
+          if (tabs && !tabs.owns(frame.page())) return route.abort("blockedbyclient")
+          main = frame === page.mainFrame()
+        } catch {
+          return route.abort("blockedbyclient")
+        }
+      }
+      const ok = await authorize(req.url(), req.method(), nav, main)
       return ok ? route.continue() : route.abort("blockedbyclient")
     })
-    const client = await context.newCDPSession(page)
-    if (["agent", "recording", "smoke"].includes(check.id))
-      traffic.timing = await watchTiming(client, traffic.timing).catch(() => traffic.timing)
-    if (!r.fixtureApp) {
-      // Playwright routes see only the first URL in an HTTP redirect chain.
-      // Check each subsequent hop before Chrome can forward a form body.
-      const { frameTree } = await client.send("Page.getFrameTree")
-      client.on(
-        "Fetch.requestPaused",
-        async ({ requestId, request, resourceType, frameId, redirectedRequestId }) => {
-          const ok =
-            !redirectedRequestId ||
-            (await authorize(
-              request.url,
-              request.method,
-              resourceType === "Document",
-              frameId === frameTree.frame.id,
-            ).catch(() => false))
-          const result = ok
-            ? client.send("Fetch.continueRequest", { requestId })
-            : client.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })
-          await result.catch(() => {}) // The context may have been closed during approval.
-        },
-      )
-      await client.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] })
+    async function instrument(page: Page) {
+      const client = await context.newCDPSession(page)
+      if (["agent", "recording", "smoke"].includes(check.id))
+        traffic.timing = await watchTiming(client, traffic.timing).catch(() => traffic.timing)
+      if (!r.fixtureApp) {
+        // Playwright routes see only the first URL in an HTTP redirect chain.
+        // Check each subsequent hop before Chrome can forward a form body.
+        const { frameTree } = await client.send("Page.getFrameTree")
+        client.on(
+          "Fetch.requestPaused",
+          async ({ requestId, request, resourceType, frameId, redirectedRequestId }) => {
+            const ok =
+              !redirectedRequestId ||
+              (await authorize(
+                request.url,
+                request.method,
+                resourceType === "Document",
+                frameId === frameTree.frame.id,
+              ).catch(() => false))
+            const result = ok
+              ? client.send("Fetch.continueRequest", { requestId })
+              : client.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })
+            await result.catch(() => {}) // The context may have been closed during approval.
+          },
+        )
+        await client.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] })
+      }
+      page.setDefaultTimeout(7500)
+      page.setDefaultNavigationTimeout(check.effect === "commit" && profile.pauseRedirects ? 75000 : 20000)
+      page.on("pageerror", () => {
+        traffic.exceptions++
+      })
+      trackResponses(page, entry(r), traffic, () => !tabs || tabs.isActive(page))
+      return client
     }
-    context.on("page", (popup) => {
-      if (popup !== page) void popup.close().catch(() => {})
-    })
-    page.setDefaultTimeout(7500)
-    page.setDefaultNavigationTimeout(check.effect === "commit" && profile.pauseRedirects ? 75000 : 20000)
-    page.on("pageerror", () => {
-      traffic.exceptions++
-    })
-    trackResponses(page, entry(r), traffic)
+    async function countReplacements(client: Awaited<ReturnType<typeof instrument>>, initialLoad = false) {
+      await client.send("Page.enable")
+      client.on("Page.frameNavigated", ({ frame }) => {
+        if (frame.parentId) return
+        if (initialLoad) initialLoad = false
+        else traffic.documentChanges!++
+      })
+    }
+    const client = await instrument(page)
     const response = await page.goto(entry(r), { waitUntil: "domcontentloaded" })
     traffic.response = response?.status()
     if (!r.fixtureApp && new URL(page.url()).origin !== new URL(profile.url).origin)
@@ -268,14 +308,11 @@ export async function openPage(
     if (check.id === "agent" || check.id === "recording") {
       // Unlike framenavigated in Playwright, CDP splits pushState/hash
       // changes from document replacements. Count only the top frame.
-      await client.send("Page.enable")
       // A new guest context is a document boundary, too. Keep the whole journey count.
       traffic.documentChanges = traffic.documentChanges === undefined ? 0 : traffic.documentChanges + 1
-      client.on("Page.frameNavigated", ({ frame }) => {
-        if (!frame.parentId) traffic.documentChanges!++
-      })
+      await countReplacements(client)
     }
-    return { page, context, traffic }
+    return { page, context, traffic, tabs }
   } catch (e) {
     await context.close().catch(() => {})
     throw e

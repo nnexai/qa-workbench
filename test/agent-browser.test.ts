@@ -373,7 +373,19 @@ test("a typed browser session explores a custom picker, handles a form and recor
     /public phrase/,
   )
   const after = traffic.documentChanges
+  const switchTab = { op: "guest_tab", tab: "second" }
+  const guestTab = async () => assert.fail("The blocked tab action was attempted.")
+  for (const plan of [
+    { ...p, effect: "commit" as const },
+    { ...p, inputKeys: ["temporary"] },
+    { ...p, account: "signed-in" },
+  ]) {
+    const restricted = new BrowserSession({ ...opts, plan, guestTab })
+    assert.equal(restricted.state.guestTab, undefined)
+    await assert.rejects(restricted.dispatch(switchTab), /guest interaction/)
+  }
   traffic.postNavigation = true
+  await assert.rejects(new BrowserSession({ ...opts, guestTab }).dispatch(switchTab), /form POST/)
   await assert.rejects(session.dispatch({ ...watched, id: "again" }), /form POST/)
   traffic.postNavigation = false
   const submitting = new BrowserSession({ ...opts, plan: { ...p, effect: "commit" } })

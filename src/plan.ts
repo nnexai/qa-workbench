@@ -83,6 +83,7 @@ const planningInstructions = [
   'When the user explicitly requests downloading a CSV, JSON or text file from a control and capabilities.downloads is true, put a download object on each file comparison, never read. Example download: {"format":"csv","items":{"mode":"all","path":"/state"},"op":"equals","value":"ready"}. Use count for row count, exists at the root for a readable file. One export click runs every comparison on the file at each width. For distinct files assign a separate group per file. A toast, visible link or separate endpoint cannot prove what was downloaded.',
   "When a requirement explicitly asks for an older response to arrive after a newer one, use condition reversed-responses on the final UI checkpoint if capabilities.reversedResponses is true. The runner changes one input twice, holds the first matching guest GET reply, then verifies the final result. Do not prescribe sleeps as proof of order. An ordinary search or filter does not request this condition.",
   "Do not prescribe invented selectors or assume site behavior.",
+  "For an explicit cross-tab requirement, capabilities.guestTabs allows the executor to open the current page in a second tab of the same guest session. Compare the two views before refreshing. A fresh guest is a different session.",
   "The executor can run browser scripts, actions, keyboard, layout, health, hit-test and axe audits. Use a true browser reload when testing refresh. Do not prescribe returning to the entry page as a substitute. An ordinary after-reload state does not imply continuous monitoring. When explicitly asked about text flashing during loading, the executor can use watch_reload to sample visible text through a reload.",
   "Use gaps only for explicitly required behavior known to be impossible, never for out-of-scope steps or assumed limits.",
   "Include small examples directly in the steps. Use shared files for data only when they materially simplify repeated work.",
@@ -607,6 +608,8 @@ export async function plan(
     throw new InputError("One-run input files are for autonomous tests. Enable agent execution.")
   if (req.recording) {
     const actions = req.recording.actions
+    if (actions.some((a) => a.op === "guest_tab") && (req.account || res.fixtureApp))
+      throw new InputError("Guest tabs need a web address without a saved account.")
     const refs = dataReferences(profile, { fixture: chosen, availableData })
     for (const step of actions)
       if ("from" in step && step.from && !refs.has(step.from))
@@ -775,6 +778,7 @@ export async function plan(
           note: s.note && cleanPage(s.note),
         })),
         scripts,
+        guestTabs: !noPage && !res.fixtureApp && !req.account && !submitting && !extraValues,
         probes: noPage ? [] : [...genericIds, "same-document"],
         propertyExploration: isEditor(res),
         approvedWritePaths:
