@@ -71,7 +71,7 @@ export function ConfirmRemoval({
                 ]
                   .filter(Boolean)
                   .join(" and ")}{" "}
-                will need a replacement before running again.
+                may need an updated setup before running again.
               </Notice>
             )}
           </>

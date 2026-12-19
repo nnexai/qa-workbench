@@ -35,50 +35,50 @@ Paste this into **New test → JSON**, or put a file outside the checkout and pa
 
 ## Test data, accounts and journeys
 
-Open **Environments → Test setup** or select a saved environment in **New test** and choose **Test setup** there. Your draft stays open while you add details. An account defines who uses the site. Test data supplies values for the test. A journey is an optional sequence of browser actions and checks.
+Start with a URL or an environment and describe the behavior you want to test. No test data is required. An environment gives a site a short name and holds its permissions, optional information and saved sign-ins. A journey is an optional sequence of browser actions and checks.
 
-| Choose | What you provide |
+### Give tests useful context
+
+Choose **Test setup → Add data** in **Environments** or while writing a test. Your draft stays open. Use the same form for any site.
+
+| Field | What it does |
 | --- | --- |
-| **Account** | A name like “Returning driver” and a sign-in on the site. See [Sign in](#sign-in-with-an-isolated-account). |
-| **Test person** | Fictional contact details, date of birth or a customer reference to fill in a form. |
-| **Vehicle** | A vehicle available on the site, its ID or plate and any location or time constraints. |
-| **Bookable item** | A room, product or slot, with an optional quantity, location and time range. |
-| **Test payment** | A payment method offered by the sandbox or a [test Visa](https://docs.stripe.com/testing) for compatible checkouts. |
-| **Other data** | Custom fields such as a discount code. Paste JSON here if you already have it. |
+| **Name** | Describes the entry, such as “Known search term”. |
+| **Value** | Supplies text the browser can enter, choose or check by reference. Leave it empty to save just a note. |
+| **Note for agents** | Explains when the information helps, such as “This term has results in both languages.” Agents can read this text. |
+| **Only for tests I choose** | Keeps the entry out of other tests. Select it in **Test setup** to include it. Including it turns off screenshots. |
 
-**Use sample details** fills empty fields with an example. Adapt it to what the site offers. Saving a person or vehicle supplies data for forms and selections. It creates no record on the site. Choosing a payment method leaves the site’s network permissions and submission approval unchanged.
+Agent tests can use ordinary entries when relevant. An entry does not add a requirement or grant permission. Turn off **Allow optional data for this test** to leave ordinary entries out. A result lists the saved values the browser referenced by name. Reading a note alone does not count as a browser reference.
 
-Give entries short, descriptive names. Names and field names may appear in plans, model requests and exports. Keep passwords, real payment details and personal data out of them. Workbench stores reusable values locally in `workspace.json`. The test Visa stores a preset name. The browser runner looks up the test number, expiry and test code when needed. Providers may receive visible page content, including text the site generates from your inputs. Use only disposable test data.
+Names and notes can appear in model requests. Workbench stores reusable values locally in `workspace.json`. Use fictional data. Keep passwords, real payment details and personal information out of names, notes, descriptions and values. The runner resolves values locally, but the site can repeat inputs in visible page content, model observations or screenshots. Use **Add account** to [sign in on the site](#sign-in-with-an-isolated-account).
 
-Under **Use in this test**, select an account or stay a guest. Check the entries you need, for example a driver, a vehicle and a payment method. Choose **Use in test** or **New test with setup**. If two selections supply the same field, choose one or edit it. When editing saved data, a blank field keeps its prior value. Choose the remove button to clear that field. You can set one default entry per site. Always choose a payment explicitly.
-
-For a single agent test on a saved site or a pasted URL, open **Test data for this run**. Add a person, vehicle or bookable item with the same forms. Only fill the fields you need. Combine the details with custom fields using **Enter values**, or use **Choose data for this run** for a flat JSON file. Changing sites clears the draft data. From the CLI use `--data FILE`. One-run values override saved fields for that test. The runner keeps the inputs in memory and disables screenshots, saving and replay.
+For a single agent test, open **Test data for this run → Enter values**. Or use **Choose data for this run** for a flat JSON file. This also works with a pasted URL. Changing sites clears the draft data. The CLI equivalent is `--data FILE`. One-run values override matching saved fields. The runner keeps the inputs in memory and disables screenshots, saving and automatic replay.
 
 ### Change or remove saved details
 
-In **Test setup**, choose **Edit** beside a saved person, vehicle, item or payment. Choose **Remove saved data** to see how many saved tests and journeys use it. Confirm to remove the entry and clear its default, or cancel to keep editing. Previous results and saved tests stay in place. Update any affected tests before running them again.
+In **Test setup**, choose **Edit** beside a saved entry. Leave a saved value blank to keep it. Use the remove button beside a value to clear it. **Remove saved data** shows how many saved tests and journeys may be affected before you confirm. Previous results and saved tests stay in place. Update any affected tests before running them again.
 
 To update an account, choose it under **Sign in as**, then open **Manage sign-in**. Choose **Refresh sign-in** to sign in again, or **Forget sign-in** to disconnect it from this environment. Workbench deletes its own local browser session unless another account uses it. Shared and separately managed files stay on disk. Your account on the site is unchanged.
 
 ### Manage data from the CLI
 
-The API and CLI call a reusable entry a `fixture`. This example sets up three entries for a saved environment named `staging`. Use test IDs that exist in your sandbox.
+Pass a JSON string or a flat object of text fields via `--file`. A note can stand alone. Use `--restricted` to require explicit selection.
 
 ```sh
-printf '%s\n' '{"first-name":"Sam","last-name":"River"}' | node src/cli.ts data add staging driver --kind person --label "Adult driver" --file -
-printf '%s\n' '{"vehicle-id":"CAR-07"}' | node src/cli.ts data add staging car --kind vehicle --label "Station car" --file -
-node src/cli.ts data add staging card --test-visa
+printf '%s\n' '"Field notes"' | node src/cli.ts data add staging search --label "Known search term" --file -
+node src/cli.ts data add staging languages --note "Some pages are available in two languages."
+printf '%s\n' '{"title":"Field notes"}' | node src/cli.ts data add staging draft --file - --restricted
 node src/cli.ts data list staging
-node src/cli.ts plan "test staging for availability of the selected car. Stop before booking." --agent --fixture driver,car --account reader
+node src/cli.ts plan "test staging for search by title and clearing the search" --agent
 ```
 
-Omit `--account reader` for a guest. Use `--fixture driver,car,card` for a compatible sandbox checkout. A JSON request can use `"fixture": ["driver", "car", "card"]` or `"fixture": []` to use no saved data. Field and entry IDs use lowercase letters, digits and hyphens and start with a letter. Use `--kind item` for a bookable item, `--kind payment` with `payment-method` or `payment-reference` for an existing sandbox method, or `--kind custom` for other fields. Use `--default` to set a non-payment entry as the default. Use `--replace` to replace all the fields in an entry. The CLI lists names and field IDs without values.
+The API and CLI call a reusable entry a `fixture`. Pass `--fixture draft` to offer a restricted entry explicitly, or `--fixture first,second` for a group. Selected entries need distinct field names. Use `--no-environment-data` to omit optional entries. The equivalent JSON fields are `"fixture": ["draft"]` and `"environmentData": false`. Field and entry IDs use lowercase letters, digits and hyphens and start with a letter. Use `--replace` to replace an entry. The CLI lists names, notes and field IDs without values.
 
-Preview removal with `node src/cli.ts data remove staging driver` or `node src/cli.ts account forget staging reader`. Check the impact, then repeat the command with `--confirm REVISION` using the revision from the preview. If the setup changes, preview it again.
+Preview removal with `node src/cli.ts data remove staging draft` or `node src/cli.ts account forget staging reader`. Check the impact, then repeat the command with `--confirm REVISION` using the revision from the preview. If the setup changes, preview it again.
 
 ### Import a journey
 
-For this example add **Other data** named `draft` with a field named `title` containing “Field notes”. Under **Test setup → Advanced tools → Import a journey from JSON**, create `edit-title`. The optional `instructions` array supplies plain-language reproduction steps for reports and external agents. Adapt selectors and expectations to your test application. This example checks the initial disabled control, fills a title, moves focus and checks the resulting value and action. The configured title is compared in memory.
+This example uses the `draft` entry with its `title` field from the commands above. Under **Test setup → Advanced tools → Import a journey from JSON**, create `edit-title`. The optional `instructions` array supplies plain-language reproduction steps for reports and external agents. Adapt selectors and expectations to your test application. This example checks the initial disabled control, fills a title, moves focus and checks the resulting value and action. The configured title is compared in memory.
 
 ```json
 {
@@ -105,7 +105,7 @@ Try `test staging for title validation`. Use `--fixture` or **Test setup** to su
 
 ### Sign in with an isolated account
 
-Choose **Test setup → Account**, give the account a name and choose **Open sign-in window**. Chrome opens on the computer running Workbench, even when you start from a phone. Sign in directly on the site with a test identity. Return to Workbench with the window open and choose **Verify and save** within five minutes.
+Choose **Test setup → Add account**, give the account a name and choose **Open sign-in window**. Chrome opens on the computer running Workbench, even when you start from a phone. Sign in directly on the site with a test identity. Return to Workbench with the window open and choose **Verify and save** within five minutes.
 
 Workbench reopens the starting page in a fresh browser. It looks for a sign-out link or text such as “My bookings” that you supply. The same text must be absent in a new guest session. Use text visible at the test widths. If the site requires a menu to reveal its sign-out link, choose another visible label. When the session expires, select the account and choose **Refresh sign-in**.
 
@@ -132,7 +132,7 @@ Saving changes leaves the prior evidence intact. Choose **Test with these settin
 | --- | --- |
 | `ready`, `accountReady` | Selectors for the ready page and the signed-in state. |
 | `locale`, `timezone`, `widths` | Browser environment. Defaults are English (UK), UTC and 390 / 1280 CSS pixels. |
-| `fixture`, `fixtures`, `dataInfo` | Default data ID, reusable field values and display metadata. |
+| `fixture`, `fixtures`, `dataInfo` | Journey default, reusable field values, names, notes and access settings. |
 | `accounts`, `accountInfo` | Local session filenames, display names and signed-in verification text. |
 | `recipes` | Named browser journeys. Use a step list or a trusted module. |
 | `resources` | Extra permitted origins for non-navigation GET and HEAD resources. Enter each trusted origin without a path. |

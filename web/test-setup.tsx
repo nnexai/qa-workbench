@@ -1,20 +1,24 @@
 import { useState } from "preact/hooks"
 import type { DataSelection, Environment } from "../src/model.ts"
-import { selectedNames, selectedTitle, selection, conflict } from "../src/data-selection.ts"
+import { availableNames, selectedNames, selectedTitle, selection, conflict } from "../src/data-selection.ts"
 import { AccountEntry } from "./setup-account.tsx"
 import { ConfirmRemoval, type RemovedEntry } from "./setup-remove.tsx"
 import { DataEntry, type EntryProps } from "./setup-values.tsx"
-import { templates, type Kind } from "./setup-template.tsx"
 import { api, Icon, Modal, Notice, message, type Refresh } from "./ui.tsx"
 
-type Step = { kind: Kind | "account" | "journey"; id?: string }
-export type ChosenSetup = { fixture?: DataSelection; account?: string }
+type Step = { kind: "data" | "account" | "journey"; id?: string }
+export type ChosenSetup = { fixture?: DataSelection; account?: string; environmentData?: boolean }
 
-export function selectionSummary(env: Environment, { fixture, account }: ChosenSetup) {
+export function selectionSummary(env: Environment, { fixture, account, environmentData }: ChosenSetup) {
+  const selected = selectedNames(fixture)
+  const n = availableNames(env).filter((k) => !selected.includes(k)).length
   return [
     account ? env.accountNames?.[account] || account : "Guest",
-    ...selectedNames(fixture ?? env.defaultFixture).map((name) => selectedTitle(env, name)),
-  ].join(" · ")
+    ...selected.map((name) => selectedTitle(env, name)),
+    n > 0 ? (environmentData === false ? "Optional data off" : n + " available if needed") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ")
 }
 
 export function TestSetup({
@@ -33,7 +37,8 @@ export function TestSetup({
   removed?: (entry: RemovedEntry) => void
 }) {
   const [step, edit] = useState<Step>()
-  const [chosen, setChosen] = useState(selectedNames(initial?.fixture ?? env.defaultFixture))
+  const [chosen, setChosen] = useState(selectedNames(initial?.fixture))
+  const [allow, setAllow] = useState(initial?.environmentData !== false)
   const [account, setAccount] = useState(initial?.account || "")
   const [notice, setNotice] = useState("")
   const [removing, setRemoving] = useState(false)
@@ -45,13 +50,12 @@ export function TestSetup({
     saved: async (name: string) => {
       await refresh()
       if (step?.kind === "account") setAccount(name)
-      else if (!step?.id && step?.kind !== "journey" && !chosen.includes(name)) setChosen([...chosen, name])
       setNotice(
         step?.kind === "account"
           ? "Sign-in verified and saved."
           : step?.kind === "journey"
             ? "Journey added."
-            : "Saved on this computer.",
+            : "Data saved for " + env.name + ".",
       )
       edit(undefined)
     },
@@ -60,7 +64,7 @@ export function TestSetup({
   if (step)
     return (
       <>
-        {step.kind === "account" ? <AccountEntry {...shared} /> : <DataEntry {...shared} kind={step.kind} />}
+        {step.kind === "account" ? <AccountEntry {...shared} /> : <DataEntry {...shared} />}
         {removing && step.id && (
           <ConfirmRemoval
             entry={{ target: env.name, name: step.id, kind: step.kind === "account" ? "account" : "data" }}
@@ -81,45 +85,95 @@ export function TestSetup({
       </>
     )
   const clash = conflict(chosen, env.fixtureFields)
-  const selections = {
-    fixture: chosen.length || initial?.fixture || env.defaultFixture ? selection(chosen) : undefined,
+  const optional = availableNames(env)
+  const selections: ChosenSetup = {
+    fixture: chosen.length ? selection(chosen) : undefined,
+    environmentData: allow ? undefined : false,
     account: account || undefined,
   }
   return (
     <Modal title={"Test setup · " + env.name} onClose={close}>
       <div class="modal-body setup-body">
         <section>
-          <h3>Add to this environment</h3>
-          <div class="setup-choices">
-            <button type="button" onClick={() => edit({ kind: "account" })}>
-              <Icon name="lock" size={19} />
-              <span>
-                <b>Account</b>
-                <small>Sign in on the test site</small>
-              </span>
+          <div class="row spread wrap setup-section">
+            <h3>Environment data</h3>
+            <button type="button" class="btn small" onClick={() => edit({ kind: "data" })}>
+              <Icon name="plus" size={15} /> Add data
             </button>
-            {(Object.keys(templates) as Kind[]).map((kind) => {
-              const item = templates[kind]
-              return (
-                <button type="button" key={kind} onClick={() => edit({ kind })}>
-                  <Icon name={item.icon} size={19} />
-                  <span>
-                    <b>{item.title}</b>
-                    <small>{item.hint}</small>
-                  </span>
-                </button>
-              )
-            })}
           </div>
-        </section>
-        {notice && (
-          <p class="setup-saved" role="status">
-            <Icon name="ok" size={16} />
-            {notice}
-          </p>
-        )}
-        <section class="setup-saved-items">
-          <h3>Use in this test</h3>
+          <p class="setup-hint">Save values or notes for this site. Tests use them only when relevant.</p>
+          {notice && (
+            <p class="setup-saved" role="status">
+              <Icon name="ok" size={16} />
+              {notice}
+            </p>
+          )}
+          {env.fixtures.length > 0 && (
+            <div class="saved-choices">
+              {env.fixtures.map((name) => {
+                const title = selectedTitle(env, name)
+                const info = env.dataInfo?.[name]
+                const included = chosen.includes(name)
+                const choose = !optional.includes(name) || included
+                const fields = env.fixtureFields[name]?.length ?? 0
+                const body = (
+                  <span class="entry-text">
+                    <b>{title}</b>
+                    {info?.note && <span class="entry-hint">{info.note}</span>}
+                    <small>
+                      {fields > 1 ? fields + " values · " : ""}
+                      {!optional.includes(name)
+                        ? included
+                          ? "Included for this test"
+                          : "Select to include for this test"
+                        : included
+                          ? "Selected for this test"
+                          : allow
+                            ? "Available when useful"
+                            : "Off for this test"}
+                    </small>
+                  </span>
+                )
+                return (
+                  <div key={name} class={"saved-choice" + (included ? " selected" : "")}>
+                    {choose ? (
+                      <label class="checkbox">
+                        <input
+                          type="checkbox"
+                          checked={included}
+                          onChange={(e) =>
+                            setChosen(
+                              e.currentTarget.checked ? [...chosen, name] : chosen.filter((k) => k !== name),
+                            )
+                          }
+                        />
+                        {body}
+                      </label>
+                    ) : (
+                      <div class="entry-label">
+                        <Icon name={fields ? "list" : "file"} size={16} />
+                        {body}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      class="icon"
+                      aria-label={"Edit " + title}
+                      onClick={() => edit({ kind: "data", id: name })}
+                    >
+                      <Icon name="edit" size={16} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          {optional.length > 0 && (
+            <label class="checkbox setup-allow">
+              <input type="checkbox" checked={allow} onChange={(e) => setAllow(e.currentTarget.checked)} />
+              Allow optional data for this test
+            </label>
+          )}
           {clash && (
             <Notice>
               “{selectedTitle(env, clash.first)}” and “{selectedTitle(env, clash.second)}” both supply{" "}
@@ -144,6 +198,15 @@ export function TestSetup({
               </span>
             </Notice>
           )}
+          {chosen.length > 12 && <Notice kind="error">Choose up to 12 entries for this test.</Notice>}
+        </section>
+        <section class="setup-saved-items">
+          <div class="row spread wrap setup-section">
+            <h3>Sign-in</h3>
+            <button type="button" class="btn small" onClick={() => edit({ kind: "account" })}>
+              <Icon name="plus" size={15} /> Add account
+            </button>
+          </div>
           {env.accounts.length ? (
             <div class="row setup-account">
               <label>
@@ -159,55 +222,15 @@ export function TestSetup({
               </label>
               {account && (
                 <button class="link" onClick={() => edit({ kind: "account", id: account })}>
-                  <Icon name="refresh" size={15} />
-                  Manage sign-in
+                  <Icon name="refresh" size={15} /> Manage sign-in
                 </button>
               )}
             </div>
           ) : (
-            <p class="setup-hint">Tests start as a guest until you choose a saved account.</p>
+            <p class="setup-hint">
+              Tests start as a guest. Sign in on the site to reuse a session without entering passwords here.
+            </p>
           )}
-          {env.fixtures.length > 0 && (
-            <div class="saved-choices">
-              {env.fixtures.map((name) => {
-                const kind = env.dataInfo?.[name]?.kind || "custom"
-                const title = selectedTitle(env, name)
-                return (
-                  <div key={name} class={"saved-choice" + (chosen.includes(name) ? " selected" : "")}>
-                    <label class="checkbox">
-                      <input
-                        type="checkbox"
-                        checked={chosen.includes(name)}
-                        onChange={(e) =>
-                          setChosen(
-                            e.currentTarget.checked ? [...chosen, name] : chosen.filter((k) => k !== name),
-                          )
-                        }
-                      />
-                      <span>
-                        <b>{title}</b>
-                        <small>
-                          {env.dataInfo?.[name] ? templates[kind].title : "Test data"} ·{" "}
-                          {env.fixtureFields[name]?.length}{" "}
-                          {env.fixtureFields[name]?.length === 1 ? "field" : "fields"}
-                          {env.defaultFixture === name ? " · Default" : ""}
-                        </small>
-                      </span>
-                    </label>
-                    <button
-                      type="button"
-                      class="icon"
-                      aria-label={"Edit " + title}
-                      onClick={() => edit({ kind, id: name })}
-                    >
-                      <Icon name="edit" size={16} />
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-          {chosen.length > 12 && <Notice kind="error">Choose up to 12 entries for this test.</Notice>}
         </section>
         <details class="setup-advanced">
           <summary>Advanced tools</summary>
@@ -217,14 +240,14 @@ export function TestSetup({
         </details>
         <div class="footer">
           <button class="btn ghost" onClick={close}>
-            Close
+            {initial ? "Cancel" : "Close"}
           </button>
           <button
             class="btn primary"
             disabled={!!clash || chosen.length > 12}
             onClick={() => use(selections)}
           >
-            {initial ? "Use in test" : "New test with setup"}
+            {initial ? "Done" : "New test"}
             <Icon name="arrow" size={15} />
           </button>
         </div>

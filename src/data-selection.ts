@@ -1,4 +1,4 @@
-import type { DataSelection, Environment } from "./model.ts"
+import type { DataSelection, Environment, DataDetails } from "./model.ts"
 
 export function selectedNames(value?: DataSelection) {
   return typeof value === "string" ? [value] : (value ?? [])
@@ -10,6 +10,15 @@ export function selection(value: string[]): DataSelection {
 
 export function selectedTitle(env: Environment, name: string) {
   return env.dataInfo?.[name]?.title || name
+}
+
+// Only data intentionally shared with agent tests is offered. Existing
+// non-default entries remain opt-in.
+export function available(info: DataDetails | undefined, previousDefault: boolean) {
+  return info?.access === "available" || (!info?.access && previousDefault)
+}
+export function availableNames(env: Environment) {
+  return env.fixtures.filter((id) => available(env.dataInfo?.[id], id === env.defaultFixture))
 }
 
 export function sameSelection(a?: DataSelection, b?: DataSelection) {

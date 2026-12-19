@@ -3,24 +3,9 @@ import { join } from "node:path"
 import { getRun, runPath } from "./local.ts"
 import { MAX_STEPS, recordingSchema, type Listing, type Plan, type Run } from "./model.ts"
 import { clockTime } from "./actions.ts"
-import { sameSelection } from "./data-selection.ts"
+import { observationRef, sameScope } from "./recheck.ts"
 import { behaviorVerdict, measures, compare } from "./metrics.ts"
 
-function sameScope(next: Plan, prior: Plan) {
-  return (
-    !next.inputKeys?.length &&
-    !prior.inputKeys?.length &&
-    next.contextRevision !== undefined &&
-    next.contextRevision === prior.contextRevision &&
-    next.target === prior.target &&
-    next.goal === prior.goal &&
-    next.account === prior.account &&
-    sameSelection(next.fixture, prior.fixture) &&
-    next.widths.join() === prior.widths.join() &&
-    next.effect === prior.effect &&
-    JSON.stringify(next.request.readPaths) === JSON.stringify(prior.request.readPaths)
-  )
-}
 // Only a requested replay can reuse an earlier action sequence. Similar
 // requirements and automatic history matches never authorize more actions.
 export function reusableSteps(r: Run, p: Plan, writePaths?: string[]) {
@@ -65,7 +50,8 @@ export function baseline(p: Plan, recent: Listing[], requested?: string) {
   // A deliberate replay should compare with the selected source even if the
   // same goal ran more recently through a different execution path.
   const source = requested ? recent.find((r) => r.id === requested) : undefined
-  for (const item of source ? [source, ...recent.filter((r) => r !== source)] : recent) {
+  if (requested && !source) return
+  for (const item of source ? [source] : recent) {
     if (item.target !== p.target || item.goal !== p.goal || !item.ended || item.verdict === "cancelled")
       continue
     try {
@@ -79,14 +65,23 @@ export function baseline(p: Plan, recent: Listing[], requested?: string) {
 function previous(r: Run) {
   const id = r.baseline ?? r.previous
   if (!id || !existsSync(join(runPath(id), "run.json"))) return
-  const prior = getRun(id)
-  if (sameScope(r.plan, prior.plan)) return prior
+  try {
+    const prior = getRun(id)
+    if (sameScope(r.plan, prior.plan)) return prior
+  } catch {
+    // A removed or unreadable earlier result must not break the current report.
+  }
 }
 export function changeSummary(r: Run) {
   if (!r.ended) return
   const prior = previous(r)
   if (!prior) return
   const result = compare(prior, r)
+  const index = (run: Run) => new Map(run.rows.map((row) => [observationRef(row), row]))
+  const before = index(prior),
+    after = index(r)
+  const observation = (row?: Run["rows"][number]) =>
+    row && { actual: row.actual, status: row.status, review: row.wordingReview?.conclusion }
   return {
     id: prior.id,
     previous: prior.verdict,
@@ -95,6 +90,11 @@ export function changeSummary(r: Run) {
     usdDelta: result.usdDelta,
     estimated: result.estimated,
     changes: result.changes,
+    recheck: result.recheck,
+    evidence: result.recheck?.items.map((item) => ({
+      before: observation(before.get(item.beforeRef ?? "")),
+      after: observation(after.get(item.afterRef ?? "")),
+    })),
   }
 }
 // Historical observations never count as current measurements. Provide only

@@ -1,6 +1,15 @@
 import { z } from "zod"
-import { dataContext, dataFields, fieldsFor, selectedValues } from "./test-data.ts"
-import { selectedNames } from "./data-selection.ts"
+import {
+  availableEntries,
+  checkTestData,
+  dataContext,
+  dataFields,
+  dataReferences,
+  fieldsFor,
+  selectedValues,
+  optionalDataInstructions,
+} from "./test-data.ts"
+import { available, selectedNames } from "./data-selection.ts"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -44,7 +53,7 @@ const planningInstructions = [
   "If the goal lists output fields, check only the listed fields.",
   "Inputs used to reach a state need not appear in the output.",
   "If the environment explicitly designates saved fields as fictional, use them by key for required setup. A restriction on personal information still allows those fictional values. Do not turn that restriction into a ban on filling the form. Respect an explicit instruction to leave a field blank, avoid a form, or stop at a specific point.",
-  "Do not invent extra conditions because a fixture or control is available.",
+  optionalDataInstructions,
   "Keep examples in their original context. If a request asks for a meaning or language and gives an example, quote the full clause with its qualifier. Require that meaning or language, allowing other valid wording. Only require exact copy when the request specifies it.",
   "If an expectation lacks support in the goal keep it out of the acceptance checks.",
   "For an open-ended exploration, quote the part that defines its scope.",
@@ -297,9 +306,13 @@ export function parse(input: unknown): Request {
   if (!target) throw new InputError("Describe a test or paste a URL.")
   return requestSchema.parse({ target, goal: goal || smokeGoal })
 }
-export function revision(resolved: Resolved, checks: Check[], using: Pick<Plan, "account" | "fixture">) {
+export function revision(
+  resolved: Resolved,
+  checks: Check[],
+  using: Pick<Plan, "account" | "fixture" | "availableData">,
+) {
   const { profile, fixtureApp } = resolved
-  // A new person or saved sign-in must not invalidate unrelated tests.
+  // Adding a data entry or sign-in must not invalidate unrelated tests.
   // Keep the entire permission scope and all selected data in the revision.
   const names = selectedNames(using.fixture)
   const users = using.account ? [using.account] : []
@@ -311,7 +324,7 @@ export function revision(resolved: Resolved, checks: Check[], using: Pick<Plan, 
   const scope = {
     ...profile,
     fixture: typeof using.fixture === "string" ? using.fixture : undefined,
-    // Hash the effective values (including any card preset), not display labels.
+    // Hash the effective values. Display-only changes do not affect selected fields.
     fixtures: Object.fromEntries([...names].sort().map((name) => [name, fieldsFor(profile, name)])),
     dataInfo: undefined,
     accounts: subset(profile.accounts, users) ?? {},
@@ -321,6 +334,14 @@ export function revision(resolved: Resolved, checks: Check[], using: Pick<Plan, 
   const hash = createHash("sha256").update(
     JSON.stringify([1, fixtureApp, profileSchema.parse(scope), checks]),
   )
+  // Bind the preview to the actual data offered at planning time. Never
+  // silently grant access to data added after the preview.
+  for (const id of using.availableData ?? [])
+    hash.update(JSON.stringify([id, profile.fixtures[id], profile.dataInfo?.[id], profile.fixture === id]))
+  for (const id of [...names].sort()) {
+    const info = profile.dataInfo?.[id]
+    if (info?.access || info?.note) hash.update(JSON.stringify([id, info.access, info.note]))
+  }
   for (const c of checks) {
     const file = profile.recipes[c.id]?.module
     if (file) {
@@ -432,6 +453,7 @@ export async function plan(
 ): Promise<Plan> {
   const req = parse(input)
   const extraValues = options.values === undefined ? undefined : fixtureValues.parse(options.values)
+  if (extraValues) checkTestData(extraValues)
   const res = resolve(req.target, cfg)
   const { profile, env } = res
   const adHoc = httpUrl.safeParse(req.target).success
@@ -487,6 +509,13 @@ export async function plan(
     req.checks?.includes("agent") ||
     !!req.agentPlan ||
     (!!req.usePi && !req.checks && !req.assertions?.length)
+  const chosen = req.fixture ?? (env.builtin ? profile.fixture : undefined)
+  const allowed = req.availableData && new Set(req.availableData)
+  const offered =
+    (wantsAgent || req.recording) && req.environmentData !== false && !env.builtin
+      ? availableEntries(profile, chosen).filter((name) => !allowed || allowed.has(name))
+      : []
+  const availableData = offered.length ? offered : undefined
   const submitting = !!(wantsAgent && options.allowCommit)
   if (submitting) {
     if (adHoc || env.builtin)
@@ -498,6 +527,12 @@ export async function plan(
     throw new InputError("One-run input files are for autonomous tests. Enable agent execution.")
   if (req.recording) {
     const actions = req.recording.actions
+    const refs = dataReferences(profile, { fixture: chosen, availableData })
+    for (const step of actions)
+      if ("from" in step && step.from && !refs.has(step.from))
+        throw new InputError(
+          "The recording needs “" + step.from + "”. Check the data available to this test.",
+        )
     const ids = actions.flatMap((a) => ("id" in a ? [a.id] : []))
     if (
       req.usePi ||
@@ -569,7 +604,7 @@ export async function plan(
     ids = ["agent"]
     models.planner ??= preferred!
     models.executor ??= preferred!
-    const fixture = { ...selectedValues(profile, req.fixture ?? profile.fixture), ...extraValues }
+    const fixture = { ...selectedValues(profile, chosen), ...extraValues }
     const clean = requirementScrubber(fixture, req.goal)
     const cleanPage = scrubber(fixture)
     const request = {
@@ -581,9 +616,10 @@ export async function plan(
       fixtureKeys: Object.keys(fixture),
       ...dataContext(
         profile,
-        req.fixture ?? profile.fixture,
+        chosen,
         extraValues ? Object.keys(extraValues) : undefined,
         cleanPage,
+        availableData,
       ),
       signedIn: !!req.account,
       stepLimit: req.maxSteps ?? MAX_STEPS,
@@ -692,8 +728,11 @@ export async function plan(
     throw new InputError(
       "These journeys use different test data. Choose shared data in Test setup or run them separately.",
     )
-  const fixture = req.fixture ?? defaults[0] ?? profile.fixture
+  const fixture = req.fixture ?? defaults[0] ?? (env.builtin || recipes.length ? profile.fixture : undefined)
   const values = selectedValues(profile, fixture)
+  const restricted =
+    !env.builtin &&
+    selectedNames(fixture).some((name) => !available(profile.dataInfo?.[name], name === profile.fixture))
   for (const recipe of recipes)
     for (const step of recipe.steps ?? []) {
       if ("from" in step && step.from && !Object.hasOwn(values, step.from))
@@ -737,6 +776,7 @@ export async function plan(
   if (req.readPaths?.length)
     warnings.push("Read-only POST paths on this URL: " + req.readPaths.join(", ") + ".")
   if (req.account) warnings.push("Uses your saved sign-in. Screenshots are off for signed-in tests.")
+  if (restricted && !req.account) warnings.push("Screenshots are off because you included restricted data.")
   const result: Plan = {
     version: 1,
     agent,
@@ -753,16 +793,18 @@ export async function plan(
     timezone: env.timezone,
     screenshots:
       !req.account &&
+      !restricted &&
       !extraValues &&
       (adHoc ? !!req.screenshots : env.screenshots && req.screenshots !== false),
     inputKeys: extraValues && Object.keys(extraValues),
+    availableData,
     warnings,
     coverageGaps,
     source,
     fixture,
     account: req.account,
     models,
-    revision: revision(res, checks, { fixture, account: req.account }),
+    revision: revision(res, checks, { fixture, account: req.account, availableData }),
     contextRevision: revision(res, [], { fixture, account: req.account }),
   }
   if (extraValues) privateValues.set(result, extraValues)
@@ -785,6 +827,7 @@ export function frozen(p: Plan): Request {
     checks: ids.length ? ids : undefined,
     widths: p.widths,
     fixture: p.fixture,
+    availableData: p.agent || p.request.recording ? (p.availableData ?? []) : undefined,
     usePi: !!p.agent,
     agentPlan: p.agent,
     scripts: p.scripts,

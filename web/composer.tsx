@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import type { Catalog, Plan, Request } from "../src/model.ts"
 import { address, isAddress, smokeDescription, smokeGoal, splitRequest } from "../src/request.ts"
 import { TestSetup, selectionSummary } from "./test-setup.tsx"
-import { selectedNames, selection } from "../src/data-selection.ts"
+import { available, selectedNames, selection } from "../src/data-selection.ts"
 import { belongs } from "./collections.tsx"
 import { PlanInfo } from "./run-view.tsx"
 import { hasOneRun, OneRunDetails, oneRunValues, type OneRun } from "./one-run.tsx"
@@ -52,6 +52,7 @@ export function Composer({
   const [widths, setWidths] = useState(req?.widths?.join(", ") || "")
   const [setupOpen, setSetupOpen] = useState(false)
   const [fixture, setFixture] = useState(req?.fixture || "")
+  const [environmentData, setEnvironmentData] = useState(req?.environmentData)
   const [account, setAccount] = useState(req?.account || "")
   const configured = !!(
     data.pi &&
@@ -82,7 +83,13 @@ export function Composer({
   const quick = !advanced && !ids.length && (!text.trim() || smokeDescription(text))
   const pi = piAvailable && !quick && (modelChoice ?? (!env?.builtin || current === "workshop"))
   const autonomous = pi && !ids.length && !advanced
-  const shotAllowed = !!(isAddress(current) || env?.screenshots) && !account && !temporary
+  const restricted =
+    env &&
+    !env.builtin &&
+    selectedNames(fixture || undefined).some(
+      (name) => !available(env.dataInfo?.[name], name === env.defaultFixture),
+    )
+  const shotAllowed = !!(isAddress(current) || env?.screenshots) && !account && !temporary && !restricted
   const textBox = useRef<HTMLTextAreaElement>(null)
   const head = useRef<HTMLDivElement>(null)
   function clean() {
@@ -99,6 +106,7 @@ export function Composer({
       setIds([])
       setAccount("")
       setFixture("")
+      setEnvironmentData(undefined)
       setPi((value) => (value === false ? false : undefined))
       setScripts(true)
       setPaths("")
@@ -133,6 +141,7 @@ export function Composer({
       screenshots: shotAllowed && screenshots,
       account: account || undefined,
       fixture: fixture || undefined,
+      environmentData,
       usePi: pi && !ids.length,
       scripts: pi && !ids.length ? scripts : undefined,
       readPaths: !env && paths.trim() ? paths.trim().split(/\s+/) : undefined,
@@ -181,6 +190,7 @@ export function Composer({
         setWidths(value.widths?.join(", ") || "")
         setAccount(value.account || "")
         setFixture(value.fixture || "")
+        setEnvironmentData(value.environmentData)
         setPi(value.usePi)
         setScripts(value.scripts !== false)
         setStepLimit(value.maxSteps?.toString() || "")
@@ -284,6 +294,7 @@ export function Composer({
     setIds(p.request.checks?.[0] === "smoke" ? [] : p.request.checks || [])
     setAccount(p.request.account || "")
     setFixture(p.request.fixture || "")
+    setEnvironmentData(p.request.environmentData)
     setAdvanced(!!(p.request.assertions?.length || p.request.recording || p.request.agentPlan))
     setScripts(p.request.scripts !== false)
     setPaths(p.request.readPaths?.join("\n") || "")
@@ -376,6 +387,12 @@ export function Composer({
         {p ? (
           <>
             <h3 class="plan-goal">{p.goal}</h3>
+            {opts.previous && (
+              <p class="setup-hint">
+                Repeat the same checks against the current site. Workbench keeps the original result and
+                compares matching observations when this run finishes.
+              </p>
+            )}
             <PlanInfo p={p} env={data.environments.find((e) => e.name === p.target)} />
             {p.retestFrom && (
               <div class="agent-choice">
@@ -694,13 +711,16 @@ export function Composer({
                     <Icon name="controls" size={19} />
                     <span>
                       <b>Test setup</b>
-                      <small>{selectionSummary(env, { account, fixture: fixture || undefined })}</small>
+                      <small>
+                        {selectionSummary(env, { account, fixture: fixture || undefined, environmentData })}
+                      </small>
                     </span>
                     <strong>{env.fixtures.length || env.accounts.length ? "Change" : "Add"}</strong>
                     <Icon name="right" size={15} />
                   </button>
                 )}
                 {account && <p class="setup-hint">Screenshots are off for signed-in tests.</p>}
+                {restricted && !account && <p class="setup-hint">Screenshots are off for restricted data.</p>}
                 {(autonomous || temporary) && (
                   <OneRunDetails
                     key={current}
@@ -948,7 +968,7 @@ export function Composer({
       {setupOpen && env && (
         <TestSetup
           env={env}
-          initial={{ fixture: fixture || undefined, account }}
+          initial={{ fixture: fixture || undefined, account, environmentData }}
           refresh={refresh}
           close={() => setSetupOpen(false)}
           removed={({ kind, name }) => {
@@ -959,6 +979,7 @@ export function Composer({
           }}
           use={(selected) => {
             setFixture(selected.fixture ?? "")
+            setEnvironmentData(selected.environmentData)
             setAccount(selected.account ?? "")
             setSubmission(false)
             setAllow(false)

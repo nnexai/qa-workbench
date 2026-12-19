@@ -2161,6 +2161,19 @@ legend small {
 .comparison .link {
   margin-top: 6px;
 }
+.comparison.recheck { border-radius: 9px; border: 1px solid var(--line); padding: 9px 12px; color: var(--muted); line-height: 1.45; }
+.comparison.recheck summary { color: var(--ink); font-weight: 600; padding: 3px 0; overflow-wrap: anywhere; }
+.comparison.recheck[open] summary { margin-bottom: 10px; }
+.recheck-items { list-style: none; padding: 0; margin: 0 0 12px; border-bottom: 1px solid var(--line); }
+.recheck-items li { border-top: 1px solid var(--line); padding: 12px 0; overflow-wrap: anywhere; }
+.recheck-items li > b { display: block; color: var(--ink); margin: 4px 0 6px; font-size: 14px; }
+.recheck-readings { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)); gap: 8px; }
+.recheck-readings > div { background:var(--paper); padding: 8px 10px; border-radius: 8px; min-width: 0; }
+.recheck-readings p { margin: 5px 0 0; }
+.recheck-readings .link { font-size: 13px; font-weight: 550; margin: 0; text-decoration: underline; text-underline-offset: 3px; }
+.delta { color: #93420c; }
+.delta.nowPassing { color: #106949; }
+.delta.stillFailing, .delta.newFailure, .delta.firstFailure { color: #b51c35; }
 .result-line {
   display: flex;
   flex-wrap: wrap;
@@ -2648,13 +2661,20 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
 .finding-detail .add-criterion { display: inline-flex; gap: 5px; align-items: center; min-height: 32px; font-size: 13px; margin: 0 0 4px; }
 
 /* Human setup and the selection carried into a test. */
-.setup-body h3 { margin-bottom: 10px; }
-.setup-choices, .setup-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.setup-choices button, .setup-band, .saved-choice {
+.setup-section { align-items: center; gap: 8px; margin-bottom: 10px; }
+.setup-section h3 { margin: 0; }
+.setup-section .btn { flex: 0 0 auto; min-height: 38px; }
+.entry-label { display: flex; padding: 11px 12px; gap: 10px; align-items: center; flex: 1; min-width: 0; }
+.entry-label svg { color: var(--purple); flex: none; }
+.entry-text { min-width: 0; overflow-wrap: anywhere; }
+.entry-hint { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--muted); margin-top: 3px; white-space: pre-line; }
+.setup-allow { margin: 12px 0 0; font-size: 13px; }
+.restrict-data { padding: 12px; border: 1px solid var(--line); border-radius: 10px; align-items: start; }
+.restrict-data small { display: block; font-size: 13px; margin-top: 4px; font-weight: 400; color: var(--muted); line-height: 1.4; }
+.setup-editor textarea { min-height: 42px; resize: vertical; }
+.setup-field textarea { width: 100%; }
+.data-used { color: var(--muted); font-size: 13px; margin: 8px 0; overflow-wrap: anywhere; }
+.setup-band, .saved-choice {
   display: flex;
   gap: 11px;
   min-width: 0;
@@ -2663,16 +2683,16 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
   border-radius: 11px;
   background: white;
 }
-.setup-choices button, .setup-band { padding: 13px 12px; }
-.setup-choices button:hover, .setup-band:hover { background: #f9f8ff; border-color: #b6ace7; }
-.setup-choices svg, .setup-band svg, .setup-steps svg { color: var(--purple); }
-.setup-choices b, .saved-choice b, .setup-band b, .setup-steps strong {
+.setup-band { padding: 13px 12px; }
+.setup-band:hover { background: #f9f8ff; border-color: #b6ace7; }
+.setup-band svg, .setup-steps svg { color: var(--purple); }
+.saved-choice b, .setup-band b, .setup-steps strong {
   display: block;
   line-height: 1.35;
   font-size: 13px;
   font-weight: 650;
 }
-.setup-choices small, .saved-choice small, .setup-band small {
+.saved-choice small, .setup-band small {
   display: block;
   margin-top: 3px;
   line-height: 1.4;
@@ -2714,7 +2734,6 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
 .saved-choice .icon, .setup-field .icon { width: 38px; height: 38px; flex: none; }
 .setup-advanced summary { font-weight: 550; }
 .setup-advanced .link { padding-top: 10px; }
-.setup-fields { row-gap: 14px; column-gap: 16px; }
 .setup-field { display: flex; align-items: flex-start; min-width: 0; }
 .setup-field label { flex: 1; min-width: 0; }
 .setup-field input { min-width: 0; }
@@ -2728,25 +2747,8 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
 .setup-editor .test-field { min-width: 0; }
 .setup-editor .test-field label { min-width: 0; }
 .setup-editor .checkbox { margin: 0; }
-.one-run-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 8px 14px 14px;
-}
-.one-run-entry h3 { margin: 0 auto 0 0; font-size: 14px; }
-.one-run-entry .row, .one-run-choices { gap: 8px; }
-.one-run-entry .row .icon { width: 36px; height: 36px; }
-.one-run-entry .setup-fields { margin: 0; }
-.one-run-choices .btn { flex: 1 1 auto; min-height: 42px; }
 .one-run .extra-input > .row .link, .one-run .file-picker { min-height: 38px; }
 @media (max-width: 550px) {
-  .setup-choices { gap: 8px; }
-  .setup-choices button { align-items: flex-start; flex-direction: column; gap: 7px; padding: 11px 10px; }
-  .setup-choices small { font-size: 11.5px; }
-  .setup-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .setup-editor input:not([type="checkbox"]), .setup-editor select, .setup-editor textarea { font-size: 16px; }
   .setup-editor .link, .setup-advanced .link, .setup-advanced summary { min-height: 38px; }
   .setup-advanced summary { padding-top: 8px; }

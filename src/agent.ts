@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { dataContext } from "./test-data.ts"
+import { dataContext, optionalDataInstructions } from "./test-data.ts"
 import {
   canChallenge,
   challengeSchema,
@@ -112,6 +112,7 @@ const executionInstructions =
     "The page snapshot has stable numeric refs.",
     "Every browser tool is available to scripts without the qa_ prefix using Python keyword args or a JS object.",
     "Open shared files prepared by the planner.",
+    optionalDataInstructions,
     "The user requirement and environment permissions take priority over a planner assumption about setup. Adapt the route when a proposed step unnecessarily prevents the test, while retaining every required measurement.",
     "Use the environment instructions and selected test data to handle prerequisites. If the environment or request explicitly identifies saved data as fictional, use those fields through from when necessary and allowed. A prohibition on real personal data still permits fictional test values. Never invent identities or use real details, and obey any prohibition on entering fields, submitting, or proceeding past a named step.",
     "When history.json is present use previous runner problems as troubleshooting hints only.",
@@ -182,7 +183,7 @@ export async function executeAgent(
   const request = {
     goal: scratch.cleanBrief(plan.goal),
     application: clean(res.env.description),
-    ...dataContext(res.profile, plan.fixture, plan.inputKeys, clean),
+    ...dataContext(res.profile, plan.fixture, plan.inputKeys, clean, plan.availableData),
     width,
     locale: plan.locale,
     plan: agent,

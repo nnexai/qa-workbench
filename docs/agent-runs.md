@@ -27,6 +27,8 @@ node src/cli.ts run "$TARGET_URL" --agent --requirement "$HOME/requirement.md" -
 
 For the last command, set `TARGET_URL` to an authorized HTTP(S) URL. It needs no saved environment. The CLI uses a guest browser for a new URL. Add `--screenshots` to `run` for local images. In the web app, use the screenshot checkbox. Use `--read-paths /bootstrap,/search` only if those specific same-origin POSTs are known to be read-only. Configure other network permissions on a named environment.
 
+On a named environment, planner and executor can see `optionalData` with labels, notes and field keys. The browser resolves `from` references locally. Use only what helps test the requirement. Optional data supplies context and grants no permissions. The result's `dataUsed` lists saved entries referenced by the browser. Pass `--no-environment-data` to omit optional entries, and `--fixture NAME` to select restricted data. See [data setup](configuration.md#give-tests-useful-context).
+
 Use **Enter values** in the web app to add temporary fields. An optional one-run input file can supply the same data as a flat JSON object, for example `{"first":"Test A","second":"Test B"}`. Agents receive the field names. The browser resolves the values locally when an action asks for a field. Screenshots, automatic replay and saving are disabled for this input mode. Keep credentials out of descriptions and data files. See [configuration](configuration.md) for aliases and signed-in testing.
 
 Here is a complete JSON request for `run --file FILE` or `run --file -`. The historical field name `usePi` corresponds to `--agent` and its alias `--pi`.
@@ -154,6 +156,8 @@ node src/cli.ts replay RUN_ID --fresh --jsonl
 ```
 
 Uncheck **Use the previous browser steps first** or pass `--fresh` to let the executor choose its actions from the beginning. Both modes reuse the approved plan. Start a new request to plan the requirement again.
+
+The result compares the rerun with the run you chose. `compare BEFORE_ID AFTER_ID --json` returns `recheck` for comparable runs. Its `items` identify changed or unresolved checks by width, with `beforeRef` and `afterRef` pointing into the corresponding results. The JSON and Markdown handoffs include the comparison when available. `nowPassing` requires a fresh pass of the same expectation with matching inputs. A failure that disappears from coverage stays `unverified`. `stillFailing` and `newFailure` distinguish persistent failures from regressions.
 
 For a fixed regression with zero model calls, save the measured actions.
 

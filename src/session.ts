@@ -27,6 +27,7 @@ import type { Resolved } from "./plan.ts"
 import type { Scratch } from "./scratch.ts"
 
 type Options = {
+  reference?: (field: string) => void
   onAction?: (s: import("./metrics.ts").Span) => void
   quality?: QualityMonitor
   freshGuest?: () => Promise<void>
@@ -295,7 +296,7 @@ export class BrowserSession {
           (interpret
             ? " for meaning"
             : a.from
-              ? " fixture " + a.from
+              ? " using " + a.from.replaceAll("-", " ")
               : a.text !== undefined
                 ? " " + JSON.stringify(clean(a.text))
                 : "")
@@ -403,7 +404,7 @@ export class BrowserSession {
           value.length <= 80 &&
           !(await el.evaluate((e) => e.matches("input[type=email],input[type=tel]")))
         const name = a.from
-          ? "fixture “" + a.from + "”"
+          ? "saved value “" + a.from.replaceAll("-", " ") + "”"
           : !value
             ? "an empty value"
             : explicit
@@ -571,6 +572,7 @@ export class BrowserSession {
       // Back or a denied navigation may land on a browser error page.
       // Only a reset to the configured entry can recover without reading it.
       if (a.op !== "reset" || this.options.plan.effect === "commit") this.view.assertScope()
+      if ("from" in a && a.from) this.options.reference?.(a.from)
       const canonical = await this.canonical(a)
       const anchor = await this.anchor(a)
       if (expectedAnchor !== undefined && expectedAnchor !== anchor)

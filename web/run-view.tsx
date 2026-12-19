@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { findingDraft } from "../src/draft.ts"
 import { selectedNames, selectedTitle } from "../src/data-selection.ts"
-import type { changeSummary } from "../src/insights.ts"
+import { Comparison } from "./comparison.tsx"
 import type { Catalog, Listing, Outcome, Plan, Row, Run, RunMode } from "../src/model.ts"
 import {
   api,
@@ -69,7 +69,13 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
         </div>
         <div>
           <small>Test data</small>
-          <strong>{data.join(", ") || "None"}</strong>
+          <strong>
+            {data.join(", ") ||
+              (p.availableData?.length ? p.availableData.length + " available if needed" : "None")}
+          </strong>
+          {!!data.length && !!p.availableData?.length && (
+            <small>{p.availableData.length} available if needed</small>
+          )}
         </div>
         <div>
           <small>Language / time</small>
@@ -794,67 +800,6 @@ export function Requirement({
     </>
   )
 }
-function Comparison({ r, select, visual }: { r: Run; select: (id: string) => void; visual?: () => void }) {
-  const [comparison, set] = useState<ReturnType<typeof changeSummary>>()
-  useEffect(() => {
-    if (!r.ended || !r.baseline) return
-    let stale = false
-    api("runs/" + r.id + "/comparison")
-      .then((result) => {
-        if (!stale) set(result)
-      })
-      .catch(() => {})
-    return () => {
-      stale = true
-    }
-  }, [r.id, r.ended])
-  if (!comparison) return null
-  const { changes, previous, id, durationDeltaMs, tokenDelta, usdDelta, estimated } = comparison
-  const changed = changes.filter((c) => c.after !== "missing" && c.before !== "missing")
-  const moved = changes.length - changed.length
-  return (
-    <details class="comparison">
-      <summary>
-        Previous run · {statuses[previous]} ·{" "}
-        {changed.length ? changed.length + " outcome changes" : moved ? "Different checks" : "Same outcomes"}
-      </summary>
-      <div>
-        {Math.abs(durationDeltaMs) < 50
-          ? "Same duration"
-          : (Math.abs(durationDeltaMs) / 1000).toFixed(1) +
-            " seconds " +
-            (durationDeltaMs < 0 ? "faster" : "slower")}
-        {!!tokenDelta &&
-          " · " +
-            Math.abs(tokenDelta).toLocaleString("en-US") +
-            (tokenDelta < 0 ? " fewer tokens" : " more tokens")}
-        {!!usdDelta &&
-          " · " +
-            (estimated ? "Est. " : "") +
-            "$" +
-            Math.abs(usdDelta).toFixed(3) +
-            (usdDelta < 0 ? " less" : " more")}
-        {moved > 0 && <p>{moved} observations have no matching checkpoint at this width.</p>}
-      </div>
-      {changed.map((c) => (
-        <p key={c.key}>
-          {c.title} · {c.before} → {c.after}
-        </p>
-      ))}
-      <div class="row wrap">
-        {visual && (
-          <button class="link" onClick={visual}>
-            <Icon name="image" size={14} />
-            Compare screenshots
-          </button>
-        )}
-        <button class="link" onClick={() => select(id)}>
-          Open previous run <Icon name="arrow" size={14} />
-        </button>
-      </div>
-    </details>
-  )
-}
 function Detail({
   r,
   data,
@@ -984,6 +929,11 @@ function Detail({
           </div>
         </div>
         <Requirement goal={r.plan.goal} label={mark?.title} />
+        {!!r.dataUsed?.length && (
+          <p class="data-used">
+            Data referenced · {r.dataUsed.map((name) => (env ? selectedTitle(env, name) : name)).join(", ")}
+          </p>
+        )}
         <Organize data={data} item={{ run: r.id }} refresh={refresh} />
         {mark?.note && (
           <div class="run-note">
@@ -1073,9 +1023,12 @@ function Detail({
         )}
         {r.baseline && <Comparison r={r} select={select} visual={visual} />}
         {r.previous && !r.baseline && (
-          <button class="link previous" onClick={() => select(r.previous)}>
-            View original run <Icon name="arrow" size={14} />
-          </button>
+          <div class="comparison">
+            This run has no comparable baseline. Review the original setup and results.{" "}
+            <button class="link previous" onClick={() => select(r.previous)}>
+              View original run <Icon name="arrow" size={14} />
+            </button>
+          </div>
         )}
         {active && (
           <div role="status" class="live">

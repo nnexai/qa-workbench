@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url"
-import { selectedValues } from "./test-data.ts"
+import { dataReferences, fieldsFor, selectedValues } from "./test-data.ts"
+import { createHash } from "node:crypto"
 import { attachWordingNote } from "./review.ts"
 import { join } from "node:path"
 import { writeFileSync } from "node:fs"
@@ -90,8 +91,14 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
     profile.readPaths = p.request.readPaths
   const rows: Row[] = []
   const values = { ...selectedValues(profile, p.fixture), ...inputs }
-  const clean = scrubber(values)
-  const scratch = new Scratch(clean, requirementScrubber(values, p.goal))
+  const refs = dataReferences(profile, p)
+  const accessed = new Set<string>()
+  // Resolve optional values only when the agent or recording actually
+  // references them. Unused data must not mask unrelated page evidence.
+  let scrub = scrubber(values)
+  let brief = requirementScrubber(values, p.goal)
+  const clean = (s: string) => scrub(s)
+  const scratch = new Scratch(clean, (s) => brief(s))
   const notes: Partial<Record<Role, string>> = {}
   let warm: Recording | undefined
   let priorSteps: Record<number, Recording> | undefined
@@ -230,6 +237,25 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             const session = new BrowserSession({
               kit,
               quality,
+              reference: (key) => {
+                const ref = refs.get(key)
+                if (!ref) return
+                if (!Object.hasOwn(values, key)) {
+                  values[key] = fieldsFor(profile, ref.name)[ref.field]!
+                  scrub = scrubber(values)
+                  brief = requirementScrubber(values, p.goal)
+                }
+                kit.fixture[key] = values[key]!
+                if (!accessed.has(key)) {
+                  accessed.add(key)
+                  const referenced = [...accessed].sort().map((k) => [k, refs.get(k)?.name, values[k]])
+                  const revision = createHash("sha256")
+                    .update(JSON.stringify(referenced))
+                    .digest("hex")
+                    .slice(0, 20)
+                  send({ type: "data", name: ref.name, revision })
+                }
+              },
               freshGuest: async () => {
                 // Prepare the replacement before giving up the old page. Keep
                 // the same target, traffic ledger, surface and evidence budget.

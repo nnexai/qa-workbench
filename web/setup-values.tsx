@@ -1,9 +1,7 @@
 import { useState } from "preact/hooks"
 import type { Environment } from "../src/model.ts"
-import { selectedTitle, setupKey } from "../src/data-selection.ts"
-import { blankField, collectFields, readFields, TestFields } from "./test-fields.tsx"
+import { available, selectedTitle } from "../src/data-selection.ts"
 import { api, Icon, message, Modal, Notice } from "./ui.tsx"
-import { TemplateFields, templates, withExample, type Field, type Kind } from "./setup-template.tsx"
 
 export type EntryProps = {
   env: Environment
@@ -13,74 +11,42 @@ export type EntryProps = {
   remove: () => void
 }
 
-export function DataEntry({ env, kind, id, back, saved, remove }: EntryProps & { kind: Kind }) {
-  const template = templates[kind]
+export function DataEntry({ env, id, back, saved, remove }: EntryProps) {
+  const info = id ? env.dataInfo?.[id] : undefined
   const [title, setTitle] = useState(id ? selectedTitle(env, id) : "")
-  const [card, setCard] = useState(!!id && env.dataInfo?.[id]?.preset === "test-visa")
+  const [note, setNote] = useState(info?.note ?? "")
+  const [restricted, restrict] = useState(!!id && !available(info, env.defaultFixture === id))
   const [values, setValues] = useState<Record<string, string>>({})
-  const [extra, setExtra] = useState(kind === "custom" && !id ? [blankField()] : [])
-  const [raw, setRaw] = useState<string>()
   const [discard, setDiscard] = useState<string[]>([])
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState(false)
-  const [makeDefault, setDefault] = useState(!!id && id === env.defaultFixture)
-  const existing = (id ? (env.fixtureFields[id] ?? []) : []).filter(
-    (k) => !(kind === "payment" && k.startsWith("card-")),
-  )
-  const inputs: Field[] = [...template.fields]
-  for (const key of existing)
-    if (!inputs.some((f) => f[0] === key)) inputs.push([key, key.replaceAll("-", " ")])
-  const sample = kind !== "custom" && kind !== "payment"
-  const base = card ? "Test Visa" : template.title
-  const taken = new Set(env.fixtures.flatMap((name) => [name, selectedTitle(env, name).toLowerCase()]))
-  function available(label: string) {
-    let name = label
-    for (let n = 2; taken.has(name.toLowerCase()) || taken.has(setupKey(name, kind)); n++)
-      name = label + " " + n
-    return name
-  }
-  const suggested = id ? selectedTitle(env, id) : available(base)
-  function toggle() {
-    try {
-      if (raw === undefined)
-        setRaw(extra.some((e) => e.name || e.value) ? JSON.stringify(collectFields(extra), null, 2) : "")
-      else {
-        setExtra(raw.trim() ? readFields(raw) : [blankField()])
-        setRaw(undefined)
-      }
-      setErr("")
-    } catch (e) {
-      setErr(message(e))
-    }
-  }
+  const existing = (id && env.fixtureFields[id]) || []
+  const fields = existing.length ? existing : [""]
   async function submit() {
     if (busy) return
     setErr("")
+    const changed = Object.fromEntries(
+      existing.filter((k) => values[k]?.trim() && !discard.includes(k)).map((k) => [k, values[k]]),
+    )
+    const keep = existing.filter((k) => !Object.hasOwn(changed, k) && !discard.includes(k))
+    const value = values[""]?.trim() ? values[""] : undefined
+    if (!value && !Object.keys(changed).length && !keep.length && !note.trim()) {
+      setErr("Add a value or a note so the test has something to work with.")
+      return
+    }
     setBusy(true)
     try {
-      const changed = Object.fromEntries(
-        Object.entries(values).filter(([k, v]) => v.trim() && !discard.includes(k)),
-      )
-      const retained = existing.filter((k) => !Object.hasOwn(changed, k) && !discard.includes(k))
-      const add = raw === undefined ? extra.filter((f) => f.name.trim() || f.value) : readFields(raw)
-      const additional = add.map(({ name, value }) => {
-        if (!name.trim() || !value.trim())
-          throw new Error("Complete the field name and value or remove the empty field.")
-        const key = setupKey(name, "")
-        if (!/^[a-z]/.test(key)) throw new Error("Give each field a name that begins with a letter.")
-        if (inputs.some((f) => f[0] === key))
-          throw new Error("That field is already on the form. Use the existing field.")
-        return { name: key, value }
-      })
-      const data = card ? {} : { ...changed, ...(additional.length ? collectFields(additional) : {}) }
       const item = await api<{ name: string }>("test-data", {
         target: env.name,
         name: id,
         replace: !!id,
-        info: { kind, title: title.trim() || suggested, preset: card ? "test-visa" : undefined },
-        values: data,
-        keep: card ? [] : retained,
-        makeDefault,
+        info: {
+          title,
+          note: note.trim() || undefined,
+          access: restricted ? "restricted" : "available",
+        },
+        ...(value !== undefined ? { value } : { values: changed }),
+        keep,
       })
       await saved(item.name)
     } catch (e) {
@@ -90,127 +56,102 @@ export function DataEntry({ env, kind, id, back, saved, remove }: EntryProps & {
     }
   }
   return (
-    <Modal title={(id ? "Edit " : "Add ") + template.title.toLowerCase()} onClose={back}>
+    <Modal title={id ? "Edit data" : "Add data"} onClose={back}>
       <form
         class="modal-body setup-editor"
-        autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
       >
-        <div class="setup-intro">
-          <span>{env.name}</span>
-          {!!sample && !id && (
-            <button
-              type="button"
-              class="link"
-              onClick={() => {
-                setValues(withExample(kind, values))
-                if (!title.trim()) setTitle(available(template.example))
-              }}
-            >
-              Use sample details
-            </button>
-          )}
-        </div>
         <label>
-          Name in Workbench
+          Name
           <input
+            required
             value={title}
             onInput={(e) => setTitle(e.currentTarget.value)}
             maxLength={80}
-            placeholder={suggested}
+            autoComplete="off"
+            placeholder="What is this useful for?"
           />
         </label>
-        {kind === "payment" ? (
-          <>
-            <label>
-              Payment option
-              <select
-                value={card ? "card" : "method"}
-                onChange={(e) => setCard(e.currentTarget.value === "card")}
-              >
-                <option value="method">Existing sandbox method</option>
-                <option value="card">Test Visa ending in 4242</option>
-              </select>
-            </label>
-            <Notice>
-              {card
-                ? "Use only in a compatible test checkout. Workbench supplies the simulation number, expiry and test code. "
-                : "Use the name of a method available in your test checkout. Keep real payment details out of this form. "}
-              Submitting a payment still needs approval for that run.
-            </Notice>
-          </>
-        ) : (
-          <p class="setup-hint">
-            {id
-              ? "Leave a saved field blank to keep its value. Use the remove button to clear it."
-              : kind === "person"
-                ? "Use fictional details. Add only the fields this test needs. Sign-in is separate."
-                : "Fill in only the details the test needs. Use data available on the test site."}
-          </p>
-        )}
-        {!card && inputs.length > 0 && (
-          <TemplateFields
-            inputs={inputs}
-            values={values}
-            setValues={setValues}
-            existing={existing}
-            discard={discard}
-            setDiscard={setDiscard}
-          />
-        )}
-        {kind !== "payment" && (
-          <>
-            {kind === "custom" && (
-              <div class="row spread">
-                <strong>Fields</strong>
-                <button class="link" type="button" onClick={toggle}>
-                  {raw === undefined ? "Paste JSON" : "Edit fields"}
-                </button>
-              </div>
-            )}
-            {raw === undefined ? (
-              <TestFields fields={extra} change={setExtra} />
-            ) : (
+        {fields.map((field) => {
+          const removed = discard.includes(field)
+          const label = !field || field === id ? "Value" : field.replaceAll("-", " ")
+          return (
+            <div key={field} class="setup-field">
               <label>
-                Test data (JSON)
+                {label}
                 <textarea
-                  required
-                  class="code"
-                  rows={6}
-                  value={raw}
-                  onInput={(e) => setRaw(e.currentTarget.value)}
+                  autoComplete="off"
+                  spellcheck={false}
+                  rows={fields.length === 1 ? 2 : 1}
+                  maxLength={4096}
+                  value={values[field] ?? ""}
+                  disabled={removed}
+                  aria-label={label}
+                  placeholder={
+                    removed
+                      ? "Will be removed"
+                      : field
+                        ? "Saved · leave blank to keep"
+                        : "Text the browser can enter, choose or check"
+                  }
+                  onInput={(e) => setValues({ ...values, [field]: e.currentTarget.value })}
                 />
               </label>
-            )}
-            <label class="checkbox">
-              <input
-                type="checkbox"
-                checked={makeDefault}
-                onChange={(e) => setDefault(e.currentTarget.checked)}
-              />
-              Use by default in {env.name}
-              {makeDefault && env.defaultFixture && env.defaultFixture !== id
-                ? " (replaces " + selectedTitle(env, env.defaultFixture) + ")"
-                : ""}
-            </label>
-          </>
-        )}
+              {field && (
+                <button
+                  class="icon"
+                  type="button"
+                  aria-label={(removed ? "Keep " : "Remove ") + label}
+                  onClick={() =>
+                    setDiscard(removed ? discard.filter((k) => k !== field) : [...discard, field])
+                  }
+                >
+                  <Icon name={removed ? "refresh" : "trash"} size={16} />
+                </button>
+              )}
+            </div>
+          )
+        })}
+        <label>
+          Note for agents
+          <textarea
+            value={note}
+            rows={2}
+            maxLength={1200}
+            onInput={(e) => setNote(e.currentTarget.value)}
+            placeholder="Optional context, or when to use this value"
+          />
+        </label>
+        <p class="setup-hint">
+          Agents read the name and note. The browser uses the value. You can save just a note. Use Sign-in for
+          passwords.
+        </p>
+        <label class="checkbox restrict-data">
+          <input type="checkbox" checked={restricted} onChange={(e) => restrict(e.currentTarget.checked)} />
+          <span>
+            <b>Only for tests I choose</b>
+            <small>
+              {restricted
+                ? "Hidden from other tests. Screenshots are off when included."
+                : "Otherwise, tests on " + env.name + " can use it when relevant."}
+            </small>
+          </span>
+        </label>
+        {err && <Notice kind="error">{err}</Notice>}
         {id && (
-          <button class="link remove-group" type="button" onClick={remove} disabled={busy}>
-            <Icon name="trash" size={16} />
-            Remove saved data
+          <button type="button" class="link danger" onClick={remove} disabled={busy}>
+            <Icon name="trash" size={15} /> Remove saved data
           </button>
         )}
-        {err && <Notice kind="error">{err}</Notice>}
         <div class="footer">
-          <button type="button" class="btn ghost" onClick={back}>
+          <button type="button" class="btn ghost" onClick={back} disabled={busy}>
             Cancel
           </button>
-          <button disabled={busy} class="btn primary">
-            {busy ? "Saving…" : id ? "Save changes" : "Save " + template.title.toLowerCase()}
+          <button type="submit" class="btn primary" disabled={busy}>
+            {id ? "Save changes" : "Save data"}
           </button>
         </div>
       </form>

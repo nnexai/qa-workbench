@@ -17,8 +17,8 @@ const setupName = z
   .regex(/^[^\p{Cc}]+$/u)
 export const dataDetails = z.strictObject({
   title: setupName,
-  kind: z.enum(["person", "vehicle", "item", "payment", "custom"]),
-  preset: z.literal("test-visa").optional(),
+  note: z.string().trim().min(1).max(1200).optional(),
+  access: z.enum(["available", "restricted"]).optional(),
 })
 export type DataDetails = z.infer<typeof dataDetails>
 export const accountDetails = z.strictObject({
@@ -148,7 +148,14 @@ export const profileSchema = z.strictObject({
   widths: widths.default([390, 1280]),
   fixture: key.optional(),
   fixtures: z.record(key, z.record(key, z.string().max(4096))).default({}),
-  dataInfo: z.record(key, dataDetails).optional(),
+  // Older workspaces stored a template name. It has no bearing on the
+  // meaning, visibility or use of a value.
+  dataInfo: z
+    .record(
+      key,
+      dataDetails.extend({ kind: z.string().optional() }).transform(({ kind, ...entry }) => entry),
+    )
+    .optional(),
   accounts: z.record(key, z.string().regex(/^[a-z0-9_-]+\.json$/)).default({}),
   accountInfo: z.record(key, accountDetails).optional(),
   recipes: z.record(key, recipeSchema).default({}),
@@ -265,6 +272,10 @@ export const requestSchema = z.strictObject({
   widths: widths.optional(),
   account: key.optional(),
   fixture: dataSelection.optional(),
+  environmentData: z.boolean().optional(),
+  // Saved tests retain the original set of optional entries. This list can
+  // only narrow what the environment currently allows.
+  availableData: z.array(key).optional(),
   usePi: z.boolean().optional(),
   maxSteps: z.number().int().min(1).max(MAX_STEPS).optional(),
   scripts: z.boolean().optional(),
@@ -339,6 +350,8 @@ export type Plan = {
   maxSteps?: number
   scripts?: boolean
   inputKeys?: string[]
+  /** Names only. Offered to the agent, never required to pass a test. */
+  availableData?: string[]
   previewUsage?: ReturnType<typeof usageTotals>
   retestFrom?: string
   source: "rules" | "explicit" | "pi"
@@ -421,6 +434,9 @@ export type Run = {
   scratch?: { name: string; bytes: number }[]
   baseline?: string
   recordings?: Record<number, Recording>
+  /** Only entries actually referenced by browser actions. */
+  dataUsed?: string[]
+  dataRevision?: string
   previous?: string
 }
 export type RunMode = "agent" | "recording" | "retest" | "checks"
@@ -485,6 +501,7 @@ export type Catalog = {
 }
 export type Message =
   | { type: "span"; span: Span }
+  | { type: "data"; name: string; revision: string }
   | { type: "recording"; width: number; recording: Recording }
   | { type: "activity"; activity: Activity }
   | { type: "scratch"; files: NonNullable<Run["scratch"]> }

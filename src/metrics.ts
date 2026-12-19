@@ -1,4 +1,5 @@
 import { signals } from "./signals.ts"
+import { recheck } from "./recheck.ts"
 import type { Plan, Role, Run, Row, RunMode, Verdict } from "./model.ts"
 
 export type Usage = {
@@ -247,6 +248,7 @@ export function compare(before: Run, after: Run) {
   return {
     before: first,
     after: last,
+    recheck: recheck(before, after, a, b),
     sameGoal: before.plan.goal === after.plan.goal,
     sameTarget: before.plan.target === after.plan.target,
     sameEnvironmentRevision:

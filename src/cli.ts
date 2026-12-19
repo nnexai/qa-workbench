@@ -53,9 +53,8 @@ const help = `QA Workbench
                                       Save a local test sign-in
   qa list [environments|cases]       List recent runs, environments or tests
   qa data list ENV                   Show reusable test data and field names, without values
-  qa data add ENV NAME --kind person|vehicle|item|payment|custom --file FILE
-                                      Use - for stdin. Add --label, --default or --replace as needed.
-  qa data add ENV NAME --test-visa   Add a simulation card for a compatible sandbox
+  qa data add ENV NAME [--file FILE] [--note TEXT] [--label TITLE] [--restricted] [--replace]
+                                      JSON string or object. Use - for stdin. Optional --label or --replace.
   qa data remove ENV NAME            Preview removal, then repeat with --confirm REVISION
   qa account forget ENV NAME         Preview forgetting a local sign-in, then use --confirm REVISION
   qa mark ID [--title TEXT] [--note TEXT] [--pin|--unpin]   Read or edit local run details
@@ -81,7 +80,8 @@ const help = `QA Workbench
   --screenshots           Save local captures for a pasted URL
   --no-screenshots        Disable screenshots for this test
   --widths 390,1280       One to five viewport widths
-  --fixture NAME[,NAME]   Combine reusable test data by name
+  --fixture NAME[,NAME]   Include specific saved entries, including restricted data
+  --no-environment-data   Do not offer optional data for this test
   --data FILE             One-run JSON fixture values for an agent test
   --read-paths /a,/b      Allow known read-only POSTs for this pasted URL
   --account NAME          Use the saved account state for this environment
@@ -128,9 +128,8 @@ async function cli() {
       account: { type: "string" },
       fixture: { type: "string" },
       label: { type: "string" },
-      kind: { type: "string" },
-      default: { type: "boolean" },
-      "test-visa": { type: "boolean" },
+      restricted: { type: "boolean" },
+      "no-environment-data": { type: "boolean" },
       data: { type: "string" },
       "read-paths": { type: "string" },
       pi: { type: "boolean" },
@@ -154,10 +153,18 @@ async function cli() {
   })
   const [cmd, ...args] = pos
   if (v.finding !== undefined && cmd !== "draft") throw new InputError("Use --finding with draft.")
-  if (cmd !== "mark" && [v.title, v.note, v.pin, v.unpin].some((a) => a !== undefined))
+  if (
+    cmd !== "mark" &&
+    !(cmd === "data" && args[0] === "add") &&
+    [v.title, v.note, v.pin, v.unpin].some((a) => a !== undefined)
+  )
     throw new InputError("Use title, note and pin options only with mark.")
   if (v.visual && cmd !== "compare") throw new InputError("Use --visual with compare.")
   if (v.fresh && cmd !== "replay") throw new InputError("Use --fresh with replay.")
+  if (v["no-environment-data"] && !["plan", "test", "run"].includes(cmd ?? ""))
+    throw new InputError(
+      "Use --no-environment-data with plan or run. Replay keeps the original data settings.",
+    )
   if (v.jsonl && (v.json || !["run", "test", "replay", "smoke"].includes(cmd ?? "")))
     throw new InputError("Use --jsonl with run, test, smoke or replay, on its own.")
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2))
@@ -178,29 +185,26 @@ async function cli() {
       !target ||
       !name ||
       args.length !== 3 ||
-      !!v.file === !!v["test-visa"] ||
-      Object.keys(v).some(
-        (k) => !["kind", "file", "label", "default", "replace", "test-visa", "json"].includes(k),
-      )
+      (!v.file && !v.note) ||
+      Object.keys(v).some((k) => !["note", "file", "label", "restricted", "replace", "json"].includes(k))
     )
-      throw new InputError("Use data list ENV or data add ENV NAME with --file FILE or --test-visa.")
-    if (v["test-visa"] && v.kind && v.kind !== "payment")
-      throw new InputError("The test card is a sandbox payment.")
-    const kind = v["test-visa"] ? "payment" : v.kind || "custom"
+      throw new InputError("Use data list ENV or data add ENV NAME with --file FILE or --note TEXT.")
     const values = v.file ? JSON.parse(readFileSync(v.file === "-" ? 0 : v.file, "utf8")) : {}
     return print(
       saveData({
         target,
         name,
-        values,
-        info: { kind, title: v.label || name, preset: v["test-visa"] ? "test-visa" : undefined },
-        makeDefault: v.default,
+        ...(typeof values === "string" ? { value: values } : { values }),
+        info: {
+          title: v.label || name,
+          note: v.note,
+          access: v.restricted ? "restricted" : undefined,
+        },
         replace: v.replace,
       }),
     )
   }
-  if (v.label || v.kind || v.default || v["test-visa"])
-    throw new InputError("Use data add to save test data.")
+  if (v.label || v.restricted) throw new InputError("Use data add to save test data.")
   if (
     v.collection !== undefined &&
     !["run", "replay", "smoke", "test", "list", "metrics", "plan"].includes(cmd)
@@ -566,6 +570,7 @@ async function cli() {
   if (v.checks) req.checks = v.checks.split(",")
   if (v.widths) req.widths = v.widths.split(",").map(Number)
   if (v.account) req.account = v.account
+  if (v["no-environment-data"]) req.environmentData = false
   if (v.fixture) req.fixture = selection(v.fixture.split(",").map((s) => s.trim()))
   if ((v.agent || v.pi) && v["no-agent"]) throw new InputError("Choose one execution mode.")
   if (v.pi || v.agent) req.usePi = true

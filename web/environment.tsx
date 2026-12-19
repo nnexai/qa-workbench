@@ -297,7 +297,7 @@ export function Environments({
                 ["Host", env.host],
                 ["Checks", env.checks.length],
                 ["Agent tests", env.allowModels ? "Available" : "Off"],
-                ["Test data", env.fixtures.map((name) => selectedTitle(env, name)).join(", ") || "None"],
+                ["Data", env.fixtures.map((name) => selectedTitle(env, name)).join(", ") || "None"],
                 [
                   "Accounts",
                   env.accounts.map((name) => env.accountNames?.[name] || name).join(", ") || "Guest",
@@ -332,8 +332,8 @@ export function Environments({
       <div class="helperbox">
         <Icon name="lock" />
         <span>
-          Each environment keeps its own sign-ins and test data on this computer. Choose Test setup to add a
-          person, a bookable item or a sandbox payment.
+          You can start with just a description. In Test setup, save notes, values or a sign-in for this site
+          if they help future tests.
         </span>
       </div>
       {selected && (

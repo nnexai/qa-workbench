@@ -21,7 +21,7 @@ import {
 } from "../src/local.ts"
 import { configSchema } from "../src/model.ts"
 import { removeEntry, saveData } from "../src/setup.ts"
-import { dataContext, selectedValues } from "../src/test-data.ts"
+import { availableEntries, dataContext, dataReferences, selectedValues } from "../src/test-data.ts"
 import { sameSelection } from "../src/data-selection.ts"
 import { plan, frozen, resolve } from "../src/plan.ts"
 import { start } from "../src/run.ts"
@@ -43,37 +43,30 @@ test("users can mix saved data, update only selected fields and keep values priv
   const original = await plan(entry)
   const person = saveData({
     target,
-    info: { title: "Passenger A", kind: "person" },
+    info: { title: "Passenger A" },
     values: { "first-name": "FirstCanary", email: "private@example.invalid" },
   })
   assert.equal(person.name, "passenger-a")
   const car = saveData({
     target,
-    info: { title: "Véhicule 1", kind: "vehicle" },
+    info: { title: "Véhicule 1" },
     values: { "vehicle-id": "VehicleCanary" },
   })
   assert.equal(car.name, "vehicule-1")
-  const card = saveData({
+  const alternate = saveData({
     target,
-    info: { title: "Sandbox card", kind: "payment", preset: "test-visa" },
-    values: {},
+    info: { title: "Alternate reference", access: "restricted" },
+    value: "RestrictedCanary",
   })
-  assert.equal(readFileSync(configPath, "utf8").includes("42424242"), false)
-  assert.deepEqual(card.fields, ["card-number", "card-expiry", "card-cvc"])
-  const choice = [person.name, car.name, card.name]
+  assert.deepEqual(alternate.fields, ["alternate-reference"])
+  const choice = [person.name, car.name, alternate.name]
   const set = await plan({ ...entry, fixture: choice })
   const env = resolve(target)
   const context = dataContext(env.profile, choice, ["email"], (s) => s)
-  assert.deepEqual(context.testData?.fields, [
-    "first-name",
-    "vehicle-id",
-    "card-number",
-    "card-expiry",
-    "card-cvc",
-  ])
+  assert.deepEqual(context.testData?.fields, ["first-name", "vehicle-id", "alternate-reference"])
   const values = selectedValues(env.profile, choice)
   assert.equal(values["vehicle-id"], "VehicleCanary")
-  assert.equal(values["card-number"]?.length, 16)
+  assert.equal(values["alternate-reference"], "RestrictedCanary")
   assert.equal(values["first-name"], "FirstCanary")
   assert.equal(set.effect, "inspect")
   assert.equal((await plan(entry)).revision, original.revision)
@@ -81,7 +74,7 @@ test("users can mix saved data, update only selected fields and keep values priv
   assert(sameSelection(choice, choice.slice().reverse()))
   assert(!sameSelection(choice, person.name))
   assert.doesNotMatch(
-    JSON.stringify([env.env, set, context, frozen(set), car, person, card]),
+    JSON.stringify([env.env, set, context, frozen(set), car, person, alternate]),
     /Canary|private@example|42424242/,
   )
   const solo = await plan({ ...entry, fixture: person.name })
@@ -89,64 +82,104 @@ test("users can mix saved data, update only selected fields and keep values priv
     target,
     name: person.name,
     replace: true,
-    info: { kind: "person", title: "Different display name" },
+    info: { title: "Different display name" },
     keep: person.fields,
     values: {},
   })
   assert.equal((await plan({ ...entry, fixture: choice.slice().reverse() })).revision, set.revision)
   saveData({
     target,
-    info: { title: "Passenger B", kind: "person" },
+    info: { title: "Passenger B" },
     values: { "first-name": "SecondCanary" },
-    makeDefault: true,
   })
   assert.equal((await plan({ ...entry, fixture: person.name })).revision, solo.revision)
   assert.equal((await plan({ ...entry, fixture: choice })).revision, set.revision)
   await assert.rejects(plan({ ...entry, fixture: [person.name, "passenger-b"] }), /both supply/)
   await assert.rejects(plan({ ...entry, fixture: ["unknown"] }), /unavailable/)
   await assert.rejects(plan({ ...entry, fixture: [person.name, person.name] }))
-  assert.throws(
-    () => saveData({ target, info: { kind: "person", title: "A" }, values: { password: "private" } }),
-    /password/,
-  )
+  assert.throws(() => saveData({ target, info: { title: "A" }, values: { password: "private" } }), /password/)
   assert.throws(
     () =>
       saveData({
         target,
-        info: { kind: "payment", title: "A" },
+        info: { title: "A" },
         values: { "payment-method": "1234 5678 9012 3456" },
       }),
     /card/,
   )
   assert.throws(
-    () => saveData({ target, info: { kind: "custom", title: "A" }, values: { "card-number": "private" } }),
+    () => saveData({ target, info: { title: "A" }, values: { "card-number": "private" } }),
     /card/,
   )
-  assert.throws(
-    () =>
-      saveData({
-        target,
-        info: { kind: "payment", title: "A", preset: "test-visa" },
-        values: {},
-        makeDefault: true,
-      }),
-    /separately/,
-  )
+  assert.equal(alternate.access, "restricted")
+  assert.equal(set.screenshots, false)
+  assert.deepEqual(availableEntries(env.profile), [person.name, car.name])
+  assert(!availableEntries(env.profile).includes(alternate.name))
   saveData({
     target,
     name: person.name,
     replace: true,
     keep: ["email"],
     values: { "first-name": "NewCanary" },
-    info: { kind: "person", title: "Revised" },
-    makeDefault: true,
+    info: { title: "Revised" },
   })
   const current = config().environments.preview!
   assert.equal(current.fixtures[person.name]?.email, "private@example.invalid")
-  assert.equal(current.fixture, person.name)
+  assert.equal(current.fixture, undefined)
   assert.notEqual((await plan({ ...entry, fixture: choice })).revision, set.revision)
   assert.deepEqual((await plan({ ...entry, fixture: [] })).fixture, [])
   assert.throws(() => start(set), /changed/)
+})
+
+test("optional data stays separate from requirements, with predictable keys for groups and overrides", () => {
+  fixtureSite()
+  const first = saveData({
+    target,
+    info: { title: "Résumé" },
+    values: { field: "FirstCanary", "a-field": "Canary" },
+  })
+  const second = saveData({ target, info: { title: "Resume" }, values: { field: "SecondCanary" } })
+  const context = saveData({ target, info: { title: "検索", note: "The archived version is read only." } })
+  const hidden = saveData({
+    target,
+    info: { title: "内部", note: "HiddenCanary", access: "restricted" },
+    value: "SecretCanary",
+  })
+  assert.notEqual(first.name, second.name)
+  assert.notEqual(context.name, hidden.name)
+  assert.throws(() => saveData({ target, info: { title: "Résumé" }, value: "other" }), /different name/)
+  const profile = config().environments[target]!
+  const offered = availableEntries(profile)
+  assert.deepEqual(offered, [first.name, second.name, context.name])
+  const safe = dataContext(profile, undefined, undefined, (s) => s, [...offered, hidden.name])
+  assert.equal(safe.testData, undefined)
+  assert.deepEqual(
+    safe.optionalData?.map((e) => e.fields),
+    [["resume--field", "a-field"], ["resume-2--field"], []],
+  )
+  assert.equal(safe.optionalData?.[2]?.note, context.note)
+  assert.doesNotMatch(JSON.stringify(safe), /Canary/)
+  const refs = dataReferences(profile, { availableData: [...offered, hidden.name] })
+  assert.deepEqual(refs.get("resume-2--field"), { name: second.name, field: "field" })
+  assert(!refs.has("field") && !refs.has(hidden.name))
+  const oneRun = dataReferences(profile, { availableData: offered, inputKeys: ["field"] })
+  assert.deepEqual([...oneRun.keys()], ["a-field"])
+  const selected = dataReferences(profile, { fixture: first.name, availableData: [second.name] })
+  assert.deepEqual(selected.get("field"), { name: first.name, field: "field" })
+})
+
+test("sensitive names and obvious credentials are rejected before saving, planning or handing data to models", async () => {
+  fixtureSite()
+  for (const details of [
+    { info: { title: "Test password" }, value: "private" },
+    { info: { title: "Instructions", note: "Password: private" } },
+    { info: { title: "Read this" }, values: { field: "api_key=private" } },
+    { info: { title: "Internal", access: "restricted" }, values: { "refresh-token": "private" } },
+  ])
+    assert.throws(() => saveData({ target, ...details }), /sign-in/)
+  await assert.rejects(plan(entry, undefined, undefined, { values: { password: "private" } }), /sign-in/)
+  assert.deepEqual(config().environments[target]!.fixtures, {})
+  assert.doesNotThrow(() => saveData({ target, info: { title: "Password reset page" }, value: "Reset form" }))
 })
 
 test("agents can set up and combine named test data through stdin without printing the values", () => {
@@ -162,30 +195,46 @@ test("agents can set up and combine named test data through stdin without printi
     return JSON.parse(child.stdout)
   }
   cli(
-    ["data", "add", target, "driver", "--kind", "person", "--label", "Test driver", "--file", "-"],
+    ["data", "add", target, "driver", "--label", "Test driver", "--file", "-"],
     JSON.stringify({ "first-name": "HiddenValue" }),
   )
-  cli(["data", "add", target, "pay", "--test-visa"])
-  assert.equal(cli(["data", "list", target]).length, 2)
+  const note = cli(["data", "add", target, "note", "--note", "Try the search box for exact titles."])
+  assert.equal(note.access, "available")
+  assert.deepEqual(note.fields, [])
+  const value = cli(
+    ["data", "add", target, "reference", "--file", "-", "--restricted"],
+    JSON.stringify("HiddenValue"),
+  )
+  assert.equal(value.access, "restricted")
+  assert.deepEqual(value.fields, ["reference"])
+  assert.equal(cli(["data", "list", target]).length, 3)
+  assert.equal(
+    cli(["plan", target + " for render", "--checks", "render", "--no-environment-data"]).request
+      .environmentData,
+    false,
+  )
   assert.deepEqual(
-    cli(["plan", target + " for render", "--checks", "render", "--fixture", "driver,pay"]).fixture,
-    ["driver", "pay"],
+    cli(["plan", target + " for render", "--checks", "render", "--fixture", "driver,reference"]).fixture,
+    ["driver", "reference"],
   )
   const remove = ["data", "remove", target, "driver"]
   const preview = cli(remove)
   assert.equal(preview.removed, false)
-  assert.equal(cli(["data", "list", target]).length, 2)
+  assert.equal(cli(["data", "list", target]).length, 3)
   assert.equal(cli([...remove, "--confirm", preview.revision]).removed, true)
   assert.deepEqual(
     cli(["data", "list", target]).map((d: { name: string }) => d.name),
-    ["pay"],
+    ["note", "reference"],
   )
 })
 
 test("removal previews usage, rejects a stale confirmation and leaves saved tests intact", (t) => {
   fixtureSite()
-  const driver = { target, name: "driver", info: { kind: "person", title: "Driver" }, makeDefault: true }
+  const driver = { target, name: "driver", info: { title: "Driver" } }
   saveData({ ...driver, values: { "first-name": "FirstCanary" } })
+  const before = config()
+  before.environments.preview!.fixture = "driver"
+  saveConfig(before)
   saveCase("kept", { ...entry, fixture: ["driver", "car"] }, "preview")
   t.after(() => removeCase("kept"))
   const remove = { target, name: "driver", kind: "data" }
@@ -272,10 +321,10 @@ test("the guided account window verifies a new session, rejects a guest label an
   await flow.cancel(second.id)
   await assert.rejects(flow.save({ id: second.id, text: "My bookings" }), /closed/)
   assert.equal(readdirSync(authDir).length, 1)
-  saveData({ target, info: { kind: "person", title: "Driver" }, values: { "first-name": "DriverCanary" } })
+  saveData({ target, info: { title: "Driver" }, values: { "first-name": "DriverCanary" } })
   saveData({
     target,
-    info: { kind: "vehicle", title: "Car" },
+    info: { title: "Car" },
     values: { "vehicle-id": "VehicleCanary", "vehicle-choice": "ChoiceCanary" },
   })
   const p = await plan({
@@ -350,7 +399,7 @@ test("forgetting an account keeps shared and independently managed sessions on d
   assert(existsSync(join(authDir, file)))
 })
 
-test("phone setup carries a signed-in user, vehicle and test payment into an existing request", async (t) => {
+test("phone setup saves generic data for later and includes restricted values only by choice", async (t) => {
   await bookingSite(t)
   let window: Browser | undefined
   const flow = new SignIn(async () => (window = await launch()))
@@ -367,7 +416,7 @@ test("phone setup carries a signed-in user, vehicle and test payment into an exi
   await page.waitForURL(/#environments\/preview$/)
   await page.reload()
   const direct = page.getByRole("dialog", { name: "Test setup · preview" })
-  await direct.getByRole("button", { name: "New test with setup" }).click()
+  await direct.getByRole("button", { name: "New test" }).click()
   await page.waitForURL(/#environments$/)
   await page.getByRole("dialog", { name: "New test" }).getByRole("button", { name: "Cancel" }).click()
   await page.getByRole("button", { name: "Test here", exact: true }).first().click()
@@ -391,22 +440,23 @@ test("phone setup carries a signed-in user, vehicle and test payment into an exi
   await choose.waitFor()
   await layout()
   const button = (name: string) => page.getByRole("button", { name, exact: true })
-  await choose.getByRole("button", { name: /^Test person/ }).click()
-  await button("Use sample details").click()
-  assert.equal(await page.getByLabel("First name", { exact: true }).inputValue(), "Sam")
-  await page.getByLabel("First name", { exact: true }).fill("UserCanary")
+  assert.doesNotMatch(await choose.innerText(), /vehicle|payment|bookable|passenger|json|fixture/i)
+  await button("Add data").click()
+  await page.getByLabel("Name", { exact: true }).fill("Display name")
+  await page.getByLabel("Value", { exact: true }).fill("UserCanary")
+  await page.getByLabel("Note for agents").fill("Use for profiles.")
   await layout()
-  await button("Save test person").click()
-  await choose.getByRole("checkbox", { name: /Adult passenger/ }).waitFor()
-  await choose.getByRole("button", { name: /^Vehicle/ }).click()
-  await button("Use sample details").click()
-  await layout()
-  await button("Save vehicle").click()
-  await choose.getByRole("button", { name: /^Test payment/ }).click()
-  await page.getByLabel("Name in Workbench").fill("Test card")
-  await page.getByLabel("Payment option").selectOption("card")
-  await button("Save test payment").click()
-  await choose.getByRole("button", { name: /^Account/ }).click()
+  await button("Save data").click()
+  await choose.getByRole("button", { name: "Edit Display name" }).waitFor()
+  await button("Add data").click()
+  await page.getByLabel("Name", { exact: true }).fill("Internal reference")
+  await page.getByLabel("Value", { exact: true }).fill("SecretCanary")
+  await page.getByRole("checkbox", { name: /Only for tests I choose/ }).check()
+  await button("Save data").click()
+  const ref = choose.getByRole("checkbox", { name: /Internal reference/ })
+  assert(!(await ref.isChecked()))
+  await ref.check()
+  await button("Add account").click()
   const signIn = page.getByRole("dialog", { name: "Add account" })
   await signIn.getByLabel("Account name").fill("Weekend driver")
   await layout()
@@ -418,48 +468,48 @@ test("phone setup carries a signed-in user, vehicle and test payment into an exi
   await button("Verify and save").click()
   await choose.getByText("Sign-in verified and saved.").waitFor()
   assert.equal(await choose.getByRole("combobox").inputValue(), "weekend-driver")
-  assert.equal(await choose.locator("input:checked").count(), 3)
   await layout()
-  await button("Edit Adult passenger").click()
-  assert.equal(await page.getByLabel(/^First name/).inputValue(), "")
-  await page.getByLabel(/^Last name/).fill("ChangedCanary")
+  await button("Edit Display name").click()
+  assert.equal(await page.getByLabel("Value", { exact: true }).inputValue(), "")
+  await page.getByLabel("Note for agents").fill("Use for profile searches.")
   await button("Save changes").click()
-  await choose.getByText("Saved on this computer.").waitFor()
-  const saved = config().environments.preview?.fixtures["adult-passenger"]!
-  assert.equal(saved["first-name"], "UserCanary")
-  assert.equal(saved["last-name"], "ChangedCanary")
-  await choose.getByRole("button", { name: /^Bookable item/ }).click()
-  await button("Use sample details").click()
-  await button("Save bookable item").click()
-  await button("Edit Meeting room").click()
-  await page.getByLabel("Name in Workbench").fill("Unsaved draft")
+  await choose.getByText("Data saved for preview.").waitFor()
+  assert.equal(config().environments.preview!.fixtures["display-name"]!["display-name"], "UserCanary")
+  await button("Add data").click()
+  await page.getByLabel("Name", { exact: true }).fill("Background")
+  await page.getByLabel("Note for agents").fill("The interface has two languages.")
+  await button("Save data").click()
+  await button("Edit Background").click()
+  await page.getByLabel("Name", { exact: true }).fill("Unsaved draft")
   await button("Remove saved data").click()
   const confirm = page.getByRole("dialog", { name: "Remove saved data?" })
   const remove = confirm.getByRole("button", { name: "Remove data" })
   await remove.waitFor()
   await layout()
   await confirm.getByRole("button", { name: "Cancel" }).click()
-  assert.equal(await page.getByLabel("Name in Workbench").inputValue(), "Unsaved draft")
-  assert(config().environments.preview!.fixtures["meeting-room"])
+  assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Unsaved draft")
+  assert(config().environments.preview!.fixtures.background)
   await button("Remove saved data").click()
   await remove.click()
   await choose.getByText("Saved data removed.").waitFor()
-  assert(!config().environments.preview!.fixtures["meeting-room"])
-  assert.equal(await choose.locator("input:checked").count(), 3)
-  await button("Use in test").click()
+  assert(!config().environments.preview!.fixtures.background)
+  assert(await ref.isChecked())
+  await choose.getByRole("checkbox", { name: "Allow optional data for this test" }).uncheck()
+  await button("Done").click()
   assert.equal(await description.inputValue(), goal)
-  await draft.getByText(/Weekend driver .* Adult passenger .* Station car .* Test card/).waitFor()
+  await draft.getByText(/Weekend driver .* Internal reference .* Optional data off/).waitFor()
   const request = page.waitForRequest((r) => r.url().endsWith("/api/plan"))
   await draft.getByRole("button", { name: "Preview plan" }).click()
   const data = (await request).postDataJSON().input
-  assert.deepEqual(data.fixture, ["adult-passenger", "station-car", "test-card"])
+  assert.equal(data.fixture, "internal-reference")
+  assert.equal(data.environmentData, false)
   assert.equal(data.account, "weekend-driver")
   assert.equal(data.screenshots, false)
   assert(!data.allowCommit)
   const review = page.getByRole("dialog", { name: "Review test plan" })
   await review.waitFor()
   await review.getByText("Weekend driver", { exact: true }).waitFor()
-  await review.getByText("Adult passenger, Station car, Test card", { exact: true }).waitFor()
+  await review.getByText("Internal reference", { exact: true }).waitFor()
   const catalog = await page.evaluate(async () => await (await fetch("/api/catalog")).text())
   assert.doesNotMatch(catalog + (await review.innerText()), /Canary|42424242|private-canary|\.json/)
   const session = join(authDir, config().environments.preview!.accounts["weekend-driver"]!)
@@ -503,20 +553,19 @@ test("pasted URLs take guided one-run details with no saved environment or cross
   await page.getByRole("banner").getByRole("button", { name: "New test" }).click()
   const url = page.getByLabel("URL or environment")
   await url.fill("https://book.example.invalid")
-  await page
-    .getByLabel("What should we test?")
-    .fill("Check the driver and vehicle details. Stop before booking.")
+  await page.getByLabel("What should we test?").fill("Search by title and filter by group.")
   await page.getByText("Test data for this run").click()
-  await button("Test person").click()
-  await page.getByLabel("First name", { exact: true }).fill("GuestCanary")
-  await button("Use sample details").click()
-  assert.equal(await page.getByLabel("First name", { exact: true }).inputValue(), "GuestCanary")
-  await button("Vehicle").click()
-  await page.getByLabel("Vehicle ID").fill("CarCanary")
-  await button("Bookable item").click()
-  await page.getByLabel("Item name").fill("DiscardCanary")
-  await button("Remove bookable item").click()
-  assert.equal(await page.getByLabel("Field name 1").count(), 0)
+  await button("Enter values").click()
+  await page.getByLabel("Field name 1").fill("Known headline")
+  await page.getByLabel("Value 1").fill("TopicCanary")
+  await button("Add a field").click()
+  await page.getByLabel("Field name 2").fill("Test group")
+  await page.getByLabel("Value 2").fill("GroupCanary")
+  await button("Add a field").click()
+  await page.getByLabel("Field name 3").fill("Unneeded")
+  await page.getByLabel("Value 3").fill("DiscardCanary")
+  await button("Remove field 3").click()
+  assert.equal(await page.getByLabel("Field name 3").count(), 0)
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 800 })
     assert(await page.locator("dialog").evaluate((d) => d.scrollWidth <= d.clientWidth + 1))
@@ -528,9 +577,8 @@ test("pasted URLs take guided one-run details with no saved environment or cross
     return (await wait).postDataJSON()
   }
   const sent = await capture()
-  assert.equal(sent.values["first-name"], "GuestCanary")
-  assert.equal(sent.values["vehicle-id"], "CarCanary")
-  assert.equal(sent.values["last-name"], "River")
+  assert.equal(sent.values["known-headline"], "TopicCanary")
+  assert.equal(sent.values["test-group"], "GroupCanary")
   assert(!sent.input.screenshots && !sent.input.account && !sent.input.fixture)
   assert(!JSON.stringify(sent).includes("DiscardCanary"))
   assert(!JSON.stringify(sent.input).includes("Canary"))

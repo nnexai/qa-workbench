@@ -167,6 +167,8 @@ export async function promote(id: string, name: string, width?: number) {
     screenshots: p.screenshots,
     account: p.account,
     fixture: p.fixture,
+    environmentData: p.request.environmentData,
+    availableData: p.availableData ?? [],
     usePi: false,
   })
   return storeTest([name, frozen(next), next.revision], undefined, { run: id })
@@ -218,6 +220,10 @@ export function start(plan: Plan, opts: Options = {}) {
   }
   const update = (m: Message) => {
     if (m.type === "span") (r.trace ??= []).push(m.span)
+    if (m.type === "data") {
+      if (!r.dataUsed?.includes(m.name)) (r.dataUsed ??= []).push(m.name)
+      r.dataRevision = m.revision
+    }
     if (m.type === "recording") (r.recordings ??= {})[m.width] = m.recording
     if (m.type === "activity") (r.activity ??= []).push(m.activity)
     if (m.type === "scratch") r.scratch = m.files

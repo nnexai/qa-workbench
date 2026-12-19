@@ -37,6 +37,8 @@ The optional `browserTimings` list carries the peak lab readings at each width. 
 
 ## Reading the record
 
+For a comparable rerun, `recheck.against` identifies the earlier result. Each item lists a change, title, screen width and the available observation references. Resolve `beforeRef` in the earlier report and `afterRef` in the new report. A missing measurement, changed expectation or different saved input cannot establish that a previous failure is fixed. `run.dataUsed` records the names of saved entries referenced by the browser. A note or unused value adds no coverage obligation.
+
 - Require `format` to equal `qa-workbench/v1`. Check `run.verdict`, `coverage.gaps` and `coverage.missing` before summarizing. A cancelled or incomplete run can contain passing observations.
 - If `criteria` is present, match each acceptance check with its per-width `results`. The optional `requirement` field quotes the relevant words from the request. Follow `ref` to the observation. An inconclusive result without a reference means the measurement was never recorded. Additional exploratory findings can appear outside this list.
 - When `quality` exists, `quality.behavior` reports the outcome of the requested behavior. `quality.refs` points to incidental findings at each width. Group these by finding key when drafting tickets. A reviewer observation can include a `related` reference to the supporting measurement. `samples` counts successful page samples and `missed` counts unsuccessful attempts. Absence of `quality` means there is no separate quality record for this run.
@@ -80,4 +82,4 @@ The `signals` array groups repeated titles by target and kind. Blocked requests 
 
 ## Privacy
 
-The export omits raw target URLs, selectors from the original request, account and fixture bindings, browser state, model notes and the event log. It retains the environment alias, test goal, measured text, steps and suggestions. It masks common URL, email and credential patterns in free text. Text filtering and image masks cannot remove all sensitive information. Review the files before giving them to another system. A submitting run must never be repeated just to obtain a missing screenshot.
+The export omits raw target URLs, selectors from the original request, account names, stored values, browser state, model notes and the event log. It retains the environment alias, referenced data names, test goal, measured text, steps and suggestions. It masks common URL, email and credential patterns in free text. Text filtering and image masks cannot remove all sensitive information. Review the files before giving them to another system. A submitting run must never be repeated just to obtain a missing screenshot.

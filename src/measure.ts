@@ -42,10 +42,14 @@ export async function measure(
   if (price && (s.text !== undefined || s.from))
     throw new InputError("Prices are measured live. Omit text and from.")
   const label = o.describe(s)
-  const result = (ok: boolean, actual: string) => ({
+  const reading = (ok: boolean, actual: string) => ({
     status: ok ? ("pass" as const) : ("fail" as const),
-    actual: clean(label + " · " + actual),
+    actual: clean(actual),
   })
+  // Recorded selectors and redacted labels identify the action. They do
+  // not explain what a person saw and can obscure the actual measurement.
+  const result = (ok: boolean, actual: string) =>
+    reading(ok, (s.selector || label.includes("[fixture ") ? "" : label + " · ") + actual)
   const value = () => input(s, fixture)
   const wording = async (text: string) => {
     const name = state === "accessible-name"
@@ -132,19 +136,29 @@ export async function measure(
           : state === "text"
             ? "The visible text"
             : "The field value"
-      return result(matches, subject + (matches ? " matched " : " differed from ") + field + ".")
+      return reading(matches, subject + (matches ? " matched " : " differed from ") + field + ".")
     }
     const sought = s.from
       ? "the supplied " + s.from.replaceAll("-", " ")
       : JSON.stringify(clean(expected).slice(0, 250))
-    if (["contains", "excludes"].includes(state))
-      return result(
-        matches,
-        (includes(text, expected) ? "Contains " : "Does not contain ") +
-          sought +
-          (s.from ? "." : " · observed " + excerpt(text, expected)) +
-          matchLocation(text, contexts),
-      )
+    if (["contains", "excludes"].includes(state)) {
+      if (s.from)
+        return reading(
+          matches,
+          "The text " +
+            (includes(text, expected) ? "included " : "did not include ") +
+            sought +
+            "." +
+            matchLocation(text, contexts),
+        )
+      const observed = text
+        ? "The visible text was " + excerpt(text, expected) + "."
+        : "The element had no visible text."
+      const difference = matches
+        ? ""
+        : (state === "contains" ? " Expected it to include " : " Expected it to exclude ") + sought + "."
+      return reading(matches, observed + difference + matchLocation(text, contexts))
+    }
     return result(matches, state + " · " + JSON.stringify(clean(text).slice(0, 320)))
   }
   if (!hasTarget(s)) {
@@ -284,7 +298,10 @@ export async function measure(
       throw new InputError("Private fields cannot be inspected.")
     const current = await el.inputValue()
     if (state === "value") return compare(current, true)
-    return result((current.length === 0) === (state === "empty"), current.length ? "nonempty" : "empty")
+    return reading(
+      (current.length === 0) === (state === "empty"),
+      current.length ? "The field contained a value." : "The field was empty.",
+    )
   }
   if (state === "selected") {
     const current = await el.evaluate((e) =>

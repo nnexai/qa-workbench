@@ -7,6 +7,8 @@ import { runPath, write } from "./local.ts"
 import { InputError, regionsSchema, wordingReview, type Finding, type Run } from "./model.ts"
 import { redact } from "./pi.ts"
 import { groups, followUps, wordingLabels } from "./results.ts"
+import { changeSummary } from "./insights.ts"
+import { recheckLabels, recheckSummary } from "./recheck.ts"
 import { behaviorVerdict, qualityStats, browserTimings, timingSummary } from "./metrics.ts"
 
 const text = z.string()
@@ -72,6 +74,7 @@ export const handoffSchema = z.strictObject({
   run: z.strictObject({
     id: z.uuid(),
     previous: z.uuid().optional(),
+    dataUsed: z.array(text).optional().describe("Saved data referenced by browser actions. Names only."),
     started: z.iso.datetime(),
     ended: z.iso.datetime(),
     verdict: z.enum(["pass", "fail", "review", "inconclusive", "cancelled"]),
@@ -84,6 +87,26 @@ export const handoffSchema = z.strictObject({
     timezone: text,
     browser: text.optional(),
   }),
+  recheck: z
+    .strictObject({
+      against: z.uuid(),
+      matched: count,
+      unmatched: count,
+      dataChanged: z.boolean(),
+      items: z.array(
+        z.strictObject({
+          change: z.enum(Object.keys(recheckLabels) as (keyof typeof recheckLabels)[]),
+          title: text,
+          width: count,
+          beforeRef: text.optional(),
+          afterRef: text.optional(),
+        }),
+      ),
+    })
+    .optional()
+    .describe(
+      "Follow-up of measured failures and wording reviews. Resolve beforeRef in against and afterRef in this run. Unverified issues have not been cleared.",
+    ),
   coverage: z.strictObject({
     reached: count,
     required: count,
@@ -146,12 +169,13 @@ export function withScreenshots(run: Run, hashes: Record<string, string> = {}) {
   return { ...run, imageHashes: hashes }
 }
 
-// Explicitly select fields. Do not copy the raw plan, fixture and account aliases, model notes or timeline.
+// Explicitly select fields. Leave out raw inputs, account aliases, model notes and the timeline.
 export function handoff(r: Run): Handoff {
   if (!r.ended || r.verdict === "running")
     throw new InputError("Wait for this run to finish before exporting a brief.")
   const p = r.plan
   const quality = qualityStats(r)
+  const delta = r.baseline && changeSummary(r)?.recheck
   const observations = groups(r).map((g) => ({
     key: g.name,
     title: clean(g.rows.find((o) => o.status === g.status)!.title),
@@ -206,11 +230,15 @@ export function handoff(r: Run): Handoff {
   }
   return handoffSchema.parse({
     format: "qa-workbench/v1",
+    ...(delta
+      ? { recheck: { ...delta, items: delta.items.map((item) => ({ ...item, title: clean(item.title) })) } }
+      : {}),
     ...(browserTimings(r).length ? { browserTimings: browserTimings(r) } : {}),
     ...(quality ? { quality: { behavior: behaviorVerdict(r.rows, r.verdict), ...quality } } : {}),
     run: {
       id: r.id,
       ...(r.previous ? { previous: r.previous } : {}),
+      ...(r.dataUsed?.length ? { dataUsed: r.dataUsed.map(clean) } : {}),
       started: r.started,
       ended: r.ended,
       verdict: r.verdict,
@@ -278,6 +306,38 @@ export function markdown(b: Handoff) {
     ...b.cautions.map((s) => "> " + s),
     "",
   ]
+  if (r.dataUsed?.length) lines.push("Data referenced · " + r.dataUsed.map(md).join(", "), "")
+  if (b.recheck) {
+    lines.push(
+      "## Recheck against `" + b.recheck.against + "`",
+      "",
+      "Matched " + b.recheck.matched + " observations · " + b.recheck.unmatched + " unmatched",
+      "",
+    )
+    if (b.recheck.dataChanged)
+      lines.push(
+        "The browser used different saved data. Earlier failures still need verification with the original inputs.",
+        "",
+      )
+    if (b.recheck.items.length)
+      lines.push(
+        recheckSummary(b.recheck.items),
+        "",
+        ...b.recheck.items.map(
+          (i) =>
+            "- **" +
+            recheckLabels[i.change] +
+            "** · " +
+            md(i.title) +
+            " · " +
+            i.width +
+            " px" +
+            (i.beforeRef ? " · Before `" + i.beforeRef + "`" : "") +
+            (i.afterRef ? " · Now `" + i.afterRef + "`" : ""),
+        ),
+        "",
+      )
+  }
   if (b.browserTimings?.length)
     lines.push(
       "## Browser timings in this test",

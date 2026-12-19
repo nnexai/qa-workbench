@@ -51,11 +51,10 @@ export function TestFields({
             Field name
             <input
               aria-label={"Field name " + (index + 1)}
-              placeholder="title"
+              placeholder="Search term"
               autoComplete="off"
               spellcheck={false}
-              autoCapitalize="none"
-              maxLength={48}
+              maxLength={80}
               value={f.name}
               onInput={(e) => edit(index, { name: e.currentTarget.value })}
             />
@@ -64,7 +63,7 @@ export function TestFields({
             Value
             <textarea
               aria-label={"Value " + (index + 1)}
-              placeholder="Field notes"
+              placeholder="Text to use"
               autoComplete="off"
               spellcheck={false}
               rows={1}

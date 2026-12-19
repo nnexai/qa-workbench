@@ -149,11 +149,15 @@ node src/cli.ts usage --days 30
 
 ## Set up a test
 
-For a pasted URL, describe the feature and open **Test data for this run** to add fictional details without creating an environment. For reusable data, open **Test setup** in a named environment or directly from **New test**. For a booking test, choose **Account** to sign in on the test site, **Test person** for the driver’s details and **Vehicle** for a car the site offers. Combine them in one request. **Bookable item** works for rooms, products and appointments. **Test payment** can use a method already in the sandbox or a compatible test Visa. Each submission needs separate approval.
+Paste a URL or choose an environment, describe the behavior and run the test. A requirement, user story or a few sentences are enough. Review the checks and any additional quality findings in the result. Follow a finding to its evidence.
 
-Sign-in opens Chrome on the computer running Workbench. You enter credentials on the test site. Workbench checks the saved session in a fresh browser. Keep sign-ins and test data private and use fictional details. The [setup guide](docs/configuration.md#test-data-accounts-and-journeys) also covers one-run values and the CLI.
+**Test setup → Add data** saves a named value, a note for agents or both. The agent can use relevant information on that site without adding checks to the request. Choose **Only for tests I choose** for entries that need explicit selection. **Test data for this run** works without a saved environment.
+
+**Add account** opens Chrome on the computer running Workbench. Enter credentials on the test site itself. Keep secrets out of test data and use fictional values. See the [setup guide](docs/configuration.md#test-data-accounts-and-journeys) for details and CLI examples.
 
 ## Repeat a useful test
+
+After a fix, open the earlier result and choose **Run again**. Expand **Recheck** to see which failures now pass, which persist and what started failing. **Before** and **Now** link to the original observations. A missing measurement or a different expectation leaves the old failure unverified.
 
 | Action | What runs again |
 | --- | --- |
