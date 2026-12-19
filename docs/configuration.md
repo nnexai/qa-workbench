@@ -54,6 +54,12 @@ Under **Use in this test**, select an account or stay a guest. Check the entries
 
 For a single agent test on a saved site or a pasted URL, open **Test data for this run**. Add a person, vehicle or bookable item with the same forms. Only fill the fields you need. Combine the details with custom fields using **Enter values**, or use **Choose data for this run** for a flat JSON file. Changing sites clears the draft data. From the CLI use `--data FILE`. One-run values override saved fields for that test. The runner keeps the inputs in memory and disables screenshots, saving and replay.
 
+### Change or remove saved details
+
+In **Test setup**, choose **Edit** beside a saved person, vehicle, item or payment. Choose **Remove saved data** to see how many saved tests and journeys use it. Confirm to remove the entry and clear its default, or cancel to keep editing. Previous results and saved tests stay in place. Update any affected tests before running them again.
+
+To update an account, choose it under **Sign in as**, then open **Manage sign-in**. Choose **Refresh sign-in** to sign in again, or **Forget sign-in** to disconnect it from this environment. Workbench deletes its own local browser session unless another account uses it. Shared and separately managed files stay on disk. Your account on the site is unchanged.
+
 ### Manage data from the CLI
 
 The API and CLI call a reusable entry a `fixture`. This example sets up three entries for a saved environment named `staging`. Use test IDs that exist in your sandbox.
@@ -67,6 +73,8 @@ node src/cli.ts plan "test staging for availability of the selected car. Stop be
 ```
 
 Omit `--account reader` for a guest. Use `--fixture driver,car,card` for a compatible sandbox checkout. A JSON request can use `"fixture": ["driver", "car", "card"]` or `"fixture": []` to use no saved data. Field and entry IDs use lowercase letters, digits and hyphens and start with a letter. Use `--kind item` for a bookable item, `--kind payment` with `payment-method` or `payment-reference` for an existing sandbox method, or `--kind custom` for other fields. Use `--default` to set a non-payment entry as the default. Use `--replace` to replace all the fields in an entry. The CLI lists names and field IDs without values.
+
+Preview removal with `node src/cli.ts data remove staging driver` or `node src/cli.ts account forget staging reader`. Check the impact, then repeat the command with `--confirm REVISION` using the revision from the preview. If the setup changes, preview it again.
 
 ### Import a journey
 

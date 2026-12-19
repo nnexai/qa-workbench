@@ -3,13 +3,24 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { once } from "node:events"
 import { createServer } from "node:http"
-import { readFileSync, readdirSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
 import type { Browser } from "playwright-core"
-import { authDir, init, root, config, configPath, saveConfig } from "../src/local.ts"
+import {
+  authDir,
+  init,
+  root,
+  config,
+  configPath,
+  saveConfig,
+  loadCase,
+  saveCase,
+  removeCase,
+  write,
+} from "../src/local.ts"
 import { configSchema } from "../src/model.ts"
-import { saveData } from "../src/setup.ts"
+import { removeEntry, saveData } from "../src/setup.ts"
 import { dataContext, selectedValues } from "../src/test-data.ts"
 import { sameSelection } from "../src/data-selection.ts"
 import { plan, frozen, resolve } from "../src/plan.ts"
@@ -17,6 +28,7 @@ import { start } from "../src/run.ts"
 import { handoff } from "../src/handoff.ts"
 import { launch } from "../src/browser.ts"
 import { SignIn } from "../src/sign-in.ts"
+import { accountStorage } from "../src/accounts.ts"
 import { serve } from "../src/server.ts"
 
 init()
@@ -159,6 +171,47 @@ test("agents can set up and combine named test data through stdin without printi
     cli(["plan", target + " for render", "--checks", "render", "--fixture", "driver,pay"]).fixture,
     ["driver", "pay"],
   )
+  const remove = ["data", "remove", target, "driver"]
+  const preview = cli(remove)
+  assert.equal(preview.removed, false)
+  assert.equal(cli(["data", "list", target]).length, 2)
+  assert.equal(cli([...remove, "--confirm", preview.revision]).removed, true)
+  assert.deepEqual(
+    cli(["data", "list", target]).map((d: { name: string }) => d.name),
+    ["pay"],
+  )
+})
+
+test("removal previews usage, rejects a stale confirmation and leaves saved tests intact", (t) => {
+  fixtureSite()
+  const driver = { target, name: "driver", info: { kind: "person", title: "Driver" }, makeDefault: true }
+  saveData({ ...driver, values: { "first-name": "FirstCanary" } })
+  saveCase("kept", { ...entry, fixture: ["driver", "car"] }, "preview")
+  t.after(() => removeCase("kept"))
+  const remove = { target, name: "driver", kind: "data" }
+  const first = removeEntry(remove)
+  assert.equal(first.uses, 1)
+  assert.equal(first.removed, false)
+  assert.doesNotMatch(JSON.stringify(first), /FirstCanary/)
+  assert(!first.removed && first.revision)
+  saveData({ ...driver, replace: true, values: { "first-name": "OtherCanary" } })
+  assert.throws(() => removeEntry({ ...remove, revision: first.revision }), /changed/)
+  assert.equal(config().environments.preview!.fixtures.driver!["first-name"], "OtherCanary")
+  const updated = removeEntry(remove)
+  assert(!updated.removed)
+  saveCase("also-kept", { ...entry, fixture: "driver" }, "preview")
+  t.after(() => removeCase("also-kept"))
+  assert.throws(() => removeEntry({ ...remove, revision: updated.revision }), /changed/)
+  const second = removeEntry(remove)
+  assert.equal(second.uses, 2)
+  assert(!second.removed && second.revision)
+  assert.equal(removeEntry({ ...remove, revision: second.revision }).removed, true)
+  const site = config().environments.preview!
+  assert.deepEqual(site.fixtures, {})
+  assert.equal(site.fixture, undefined)
+  assert.equal(site.dataInfo, undefined)
+  assert.deepEqual(loadCase("kept").request.fixture, ["driver", "car"])
+  assert.throws(() => removeEntry(remove), /no longer available/)
 })
 
 async function bookingSite(t: import("node:test").TestContext) {
@@ -262,6 +315,39 @@ test("the guided account window verifies a new session, rejects a guest label an
     JSON.stringify([p, run, handoff(run)]),
     /DriverCanary|VehicleCanary|ChoiceCanary|private-canary/,
   )
+  const removal = { target, kind: "account", name: result.name }
+  const preview = removeEntry(removal)
+  assert(!preview.removed && preview.removeFile && existsSync(file))
+  assert.equal(removeEntry({ ...removal, revision: preview.revision }).removed, true)
+  assert(!existsSync(file))
+  assert.deepEqual(config().environments.preview!.accounts, {})
+  assert.equal(config().environments.preview!.accountInfo, undefined)
+  await assert.rejects(plan({ ...entry, account: result.name }), /saved sign-in/)
+})
+
+test("forgetting an account keeps shared and independently managed sessions on disk", () => {
+  const file = "preview_reader.json"
+  saveConfig(
+    configSchema.parse({
+      environments: {
+        preview: { url: "https://preview.invalid", accounts: { reader: file } },
+        second: { url: "https://second.invalid", accounts: { archive: file } },
+      },
+    }),
+  )
+  write(join(authDir, file), { cookies: [], origins: [] })
+  const remove = { target, kind: "account", name: "reader" }
+  assert.throws(() => accountStorage(target, "reader", true), /Another account/)
+  const first = removeEntry(remove)
+  assert(!first.removed && !first.removeFile)
+  assert.equal(removeEntry({ ...remove, revision: first.revision }).removed, true)
+  assert.equal(config().environments.second!.accounts.archive, file)
+  assert(existsSync(join(authDir, file)))
+  const archive = { target: "second", kind: "account", name: "archive" }
+  const second = removeEntry(archive)
+  assert(!second.removed && !second.removeFile)
+  assert.equal(removeEntry({ ...archive, revision: second.revision }).removed, true)
+  assert(existsSync(join(authDir, file)))
 })
 
 test("phone setup carries a signed-in user, vehicle and test payment into an existing request", async (t) => {
@@ -342,6 +428,24 @@ test("phone setup carries a signed-in user, vehicle and test payment into an exi
   const saved = config().environments.preview?.fixtures["adult-passenger"]!
   assert.equal(saved["first-name"], "UserCanary")
   assert.equal(saved["last-name"], "ChangedCanary")
+  await choose.getByRole("button", { name: /^Bookable item/ }).click()
+  await button("Use sample details").click()
+  await button("Save bookable item").click()
+  await button("Edit Meeting room").click()
+  await page.getByLabel("Name in Workbench").fill("Unsaved draft")
+  await button("Remove saved data").click()
+  const confirm = page.getByRole("dialog", { name: "Remove saved data?" })
+  const remove = confirm.getByRole("button", { name: "Remove data" })
+  await remove.waitFor()
+  await layout()
+  await confirm.getByRole("button", { name: "Cancel" }).click()
+  assert.equal(await page.getByLabel("Name in Workbench").inputValue(), "Unsaved draft")
+  assert(config().environments.preview!.fixtures["meeting-room"])
+  await button("Remove saved data").click()
+  await remove.click()
+  await choose.getByText("Saved data removed.").waitFor()
+  assert(!config().environments.preview!.fixtures["meeting-room"])
+  assert.equal(await choose.locator("input:checked").count(), 3)
   await button("Use in test").click()
   assert.equal(await description.inputValue(), goal)
   await draft.getByText(/Weekend driver .* Adult passenger .* Station car .* Test card/).waitFor()
@@ -358,6 +462,18 @@ test("phone setup carries a signed-in user, vehicle and test payment into an exi
   await review.getByText("Adult passenger, Station car, Test card", { exact: true }).waitFor()
   const catalog = await page.evaluate(async () => await (await fetch("/api/catalog")).text())
   assert.doesNotMatch(catalog + (await review.innerText()), /Canary|42424242|private-canary|\.json/)
+  const session = join(authDir, config().environments.preview!.accounts["weekend-driver"]!)
+  await page.goto(ui.url + "/#environments/preview")
+  await choose.getByLabel("Sign in as").selectOption("weekend-driver")
+  await choose.getByRole("button", { name: "Manage sign-in" }).click()
+  const manage = page.getByRole("dialog", { name: "Manage sign-in" })
+  await manage.getByRole("button", { name: "Forget sign-in" }).click()
+  const forget = page.getByRole("dialog", { name: "Forget this sign-in?" })
+  await forget.getByRole("button", { name: "Forget sign-in" }).click()
+  await choose.getByText("Sign-in forgotten on this computer.").waitFor()
+  assert(!existsSync(session))
+  await choose.getByText(/Tests start as a guest/).waitFor()
+  assert.equal(await choose.getByRole("combobox").count(), 0)
   assert.deepEqual(errors, [])
 })
 

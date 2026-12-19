@@ -2,7 +2,7 @@ import { useState } from "preact/hooks"
 import type { Environment } from "../src/model.ts"
 import { selectedTitle, setupKey } from "../src/data-selection.ts"
 import { blankField, collectFields, readFields, TestFields } from "./test-fields.tsx"
-import { api, message, Modal, Notice } from "./ui.tsx"
+import { api, Icon, message, Modal, Notice } from "./ui.tsx"
 import { TemplateFields, templates, withExample, type Field, type Kind } from "./setup-template.tsx"
 
 export type EntryProps = {
@@ -10,9 +10,10 @@ export type EntryProps = {
   id?: string
   back: () => void
   saved: (id: string) => Promise<void>
+  remove: () => void
 }
 
-export function DataEntry({ env, kind, id, back, saved }: EntryProps & { kind: Kind }) {
+export function DataEntry({ env, kind, id, back, saved, remove }: EntryProps & { kind: Kind }) {
   const template = templates[kind]
   const [title, setTitle] = useState(id ? selectedTitle(env, id) : "")
   const [card, setCard] = useState(!!id && env.dataInfo?.[id]?.preset === "test-visa")
@@ -196,6 +197,12 @@ export function DataEntry({ env, kind, id, back, saved }: EntryProps & { kind: K
                 : ""}
             </label>
           </>
+        )}
+        {id && (
+          <button class="link remove-group" type="button" onClick={remove} disabled={busy}>
+            <Icon name="trash" size={16} />
+            Remove saved data
+          </button>
         )}
         {err && <Notice kind="error">{err}</Notice>}
         <div class="footer">

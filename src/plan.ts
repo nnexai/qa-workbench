@@ -221,7 +221,7 @@ function fromRecipe(id: string, r: Recipe): Check {
             case "wait":
               return "Wait for the next control to appear."
             case "fill":
-              return "Enter the configured fixture value."
+              return "Enter the saved test value."
           }
         }),
     required: r.required ?? r.steps!.flatMap((step) => ("id" in step ? [step.id] : [])),
@@ -688,13 +688,15 @@ export async function plan(
   const recipes = checks.map((c) => profile.recipes[c.id]).filter((r): r is Recipe => !!r)
   const defaults = recipes.flatMap((r) => (r.fixture ? [r.fixture] : []))
   if (!req.fixture && new Set(defaults).size > 1)
-    throw new InputError("Select one fixture or split the request into two tests.")
+    throw new InputError(
+      "These journeys use different test data. Choose shared data in Test setup or run them separately.",
+    )
   const fixture = req.fixture ?? defaults[0] ?? profile.fixture
   const values = selectedValues(profile, fixture)
   for (const recipe of recipes)
     for (const step of recipe.steps ?? []) {
       if ("from" in step && step.from && !Object.hasOwn(values, step.from))
-        throw new InputError(`The chosen fixture needs a value for “${step.from}”.`)
+        throw new InputError(`Add a value for “${step.from}” to the selected test data.`)
     }
   const widths =
     req.widths ??
@@ -730,7 +732,7 @@ export async function plan(
   if (req.account && !verifiedAccount)
     coverageGaps.push("Workbench cannot verify this sign-in yet. Refresh the account in Test setup.")
   if (extraValues)
-    warnings.push("Uses one-run fixture data. Screenshots, saving and automatic replay are disabled.")
+    warnings.push("This test uses temporary data. Screenshots, saving and automatic replay are disabled.")
   if (req.readPaths?.length)
     warnings.push("Read-only POST paths on this URL: " + req.readPaths.join(", ") + ".")
   if (req.account) warnings.push("Uses your saved sign-in. Screenshots are off for signed-in tests.")
@@ -771,7 +773,9 @@ export async function plan(
 }
 export function frozen(p: Plan): Request {
   if (p.inputKeys?.length)
-    throw new InputError("Use a named fixture to save this test. One-run data is never saved as a case.")
+    throw new InputError(
+      "Use saved data from Test setup to save this test. Temporary data stays with this run.",
+    )
   if (p.coverageGaps.length)
     throw new InputError("Resolve the coverage gaps before saving this plan as a regression.")
   const ids = p.checks.filter((c) => c.id !== "assertions").map((c) => c.id)

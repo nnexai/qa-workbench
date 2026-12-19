@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import type { Catalog, Plan, Request } from "../src/model.ts"
 import { address, isAddress, smokeDescription, smokeGoal, splitRequest } from "../src/request.ts"
 import { TestSetup, selectionSummary } from "./test-setup.tsx"
+import { selectedNames, selection } from "../src/data-selection.ts"
 import { belongs } from "./collections.tsx"
 import { PlanInfo } from "./run-view.tsx"
 import { hasOneRun, OneRunDetails, oneRunValues, type OneRun } from "./one-run.tsx"
@@ -950,6 +951,12 @@ export function Composer({
           initial={{ fixture: fixture || undefined, account }}
           refresh={refresh}
           close={() => setSetupOpen(false)}
+          removed={({ kind, name }) => {
+            if (kind === "account" && account === name) setAccount("")
+            if (kind === "data" && fixture && selectedNames(fixture).includes(name))
+              setFixture(selection(selectedNames(fixture).filter((id) => id !== name)))
+            clean()
+          }}
           use={(selected) => {
             setFixture(selected.fixture ?? "")
             setAccount(selected.account ?? "")

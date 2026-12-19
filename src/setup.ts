@@ -1,8 +1,10 @@
+import { rmSync, statSync } from "node:fs"
+import { join } from "node:path"
 import { z } from "zod"
-import { config, configPath, saveConfig, withLocalEdit } from "./local.ts"
+import { authDir, cases, config, configPath, saveConfig, withLocalEdit } from "./local.ts"
 import { dataDetails, InputError, key, type DataDetails, type Profile } from "./model.ts"
 import { fieldsFor } from "./test-data.ts"
-import { setupKey } from "./data-selection.ts"
+import { selectedNames, setupKey } from "./data-selection.ts"
 
 const fields = z.record(key, z.string().max(4096))
 const schema = z.strictObject({
@@ -29,6 +31,68 @@ export function listData(target: string) {
   const profile = config().environments[key.parse(target)]
   if (!profile) throw new InputError("Choose a saved environment.")
   return Object.keys(profile.fixtures).map((name) => summary(profile, name))
+}
+
+const removal = z.strictObject({
+  target: key,
+  name: key,
+  kind: z.enum(["data", "account"]),
+  revision: z.string().min(1).max(200).optional(),
+})
+
+// Preview and commit use the same local lock. A new workspace file between
+// the two steps invalidates confirmation, including a same-name replacement.
+export function removeEntry(raw: unknown) {
+  const { target, name, kind, revision } = removal.parse(raw)
+  return withLocalEdit(configPath, "test setup", () => {
+    const cfg = config()
+    const profile = cfg.environments[target]
+    const account = kind === "account"
+    if (!profile || !(account ? profile.accounts[name] : profile.fixtures[name]))
+      throw new InputError("That entry is no longer available. Open Test setup again.")
+    const stamp = statSync(configPath, { bigint: true })
+    const title = (account ? profile.accountInfo?.[name]?.title : profile.dataInfo?.[name]?.title) ?? name
+    const file = account ? profile.accounts[name] : undefined
+    const uses = cases().filter(
+      ({ request: r }) =>
+        r.target === target &&
+        (account ? r.account === name : selectedNames(r.fixture ?? profile.fixture).includes(name)),
+    ).length
+    const journeys = account
+      ? 0
+      : Object.values(profile.recipes).filter((recipe) => recipe.fixture === name).length
+    // Saving a new test does not write workspace.json. Include its impact
+    // in the confirmation so that a newly affected test is never a surprise.
+    const version = [kind, target, name, stamp.ino, stamp.mtimeNs, stamp.size, uses].join(":")
+    const path = file && file === target + "_" + name + ".json" ? join(authDir, file) : undefined
+    const original = file ? structuredClone(cfg) : undefined
+    if (account) {
+      delete profile.accounts[name]
+      delete profile.accountInfo?.[name]
+      if (!Object.keys(profile.accountInfo ?? {}).length) delete profile.accountInfo
+    } else {
+      delete profile.fixtures[name]
+      delete profile.dataInfo?.[name]
+      if (!Object.keys(profile.dataInfo ?? {}).length) delete profile.dataInfo
+      if (profile.fixture === name) delete profile.fixture
+    }
+    const shared =
+      file && Object.values(cfg.environments).some((env) => Object.values(env.accounts).includes(file))
+    const removeFile = !!path && !shared
+    const info = { target, name, title, kind, uses, journeys, removeFile }
+    if (revision === undefined) return { ...info, revision: version, removed: false } as const
+    if (revision !== version) throw new InputError("Test setup changed. Cancel and review the entry again.")
+    saveConfig(cfg)
+    if (path && removeFile && original) {
+      try {
+        rmSync(path, { force: true })
+      } catch {
+        saveConfig(original)
+        throw new InputError("The session file could not be removed. The sign-in was kept.")
+      }
+    }
+    return { ...info, removed: true } as const
+  })
 }
 
 function validate(info: DataDetails, values: Record<string, string>) {

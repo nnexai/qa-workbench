@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import type { EntryProps } from "./setup-values.tsx"
 import { api, Icon, message, Modal, Notice } from "./ui.tsx"
 
-export function AccountEntry({ env, id, back, saved }: EntryProps) {
+export function AccountEntry({ env, id, back, saved, remove }: EntryProps) {
   const [title, setTitle] = useState(id ? env.accountNames?.[id] || id : "")
   const [proof, setProof] = useState("")
   const [session, setSession] = useState("")
@@ -50,7 +50,7 @@ export function AccountEntry({ env, id, back, saved }: EntryProps) {
     }
   }
   return (
-    <Modal title={id ? "Refresh sign-in" : "Add account"} onClose={back}>
+    <Modal title={id ? "Manage sign-in" : "Add account"} onClose={back}>
       <form
         class="modal-body setup-editor"
         onSubmit={(e) => {
@@ -131,13 +131,27 @@ export function AccountEntry({ env, id, back, saved }: EntryProps) {
             </div>
           </>
         )}
+        {id && !session && (
+          <button class="link remove-group" type="button" onClick={remove} disabled={busy}>
+            <Icon name="trash" size={16} />
+            Forget sign-in
+          </button>
+        )}
         {err && <Notice kind="error">{err}</Notice>}
         <div class="footer">
           <button class="btn ghost" type="button" onClick={back} disabled={busy && !!session}>
             Cancel
           </button>
           <button class="btn primary" disabled={busy || !title.trim()}>
-            {session ? (busy ? "Verifying…" : "Verify and save") : busy ? "Opening…" : "Open sign-in window"}
+            {session
+              ? busy
+                ? "Verifying…"
+                : "Verify and save"
+              : busy
+                ? "Opening…"
+                : id
+                  ? "Refresh sign-in"
+                  : "Open sign-in window"}
           </button>
         </div>
       </form>

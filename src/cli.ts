@@ -13,7 +13,7 @@ import { exportTo, handoff, markdown, schemaDocument } from "./handoff.ts"
 import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
 import { collections, getCollection, editCollection, memberships, storeTest } from "./collections.ts"
-import { listData, saveData } from "./setup.ts"
+import { listData, removeEntry, saveData } from "./setup.ts"
 import { selection } from "./data-selection.ts"
 import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath } from "./local.ts"
 import { explain, InputError, type Plan } from "./model.ts"
@@ -56,6 +56,8 @@ const help = `QA Workbench
   qa data add ENV NAME --kind person|vehicle|item|payment|custom --file FILE
                                       Use - for stdin. Add --label, --default or --replace as needed.
   qa data add ENV NAME --test-visa   Add a simulation card for a compatible sandbox
+  qa data remove ENV NAME            Preview removal, then repeat with --confirm REVISION
+  qa account forget ENV NAME         Preview forgetting a local sign-in, then use --confirm REVISION
   qa mark ID [--title TEXT] [--note TEXT] [--pin|--unpin]   Read or edit local run details
   qa show ID                         Read a raw result
   qa summarize ID|latest             Ask the reporter for a fresh summary without rerunning the test
@@ -119,6 +121,7 @@ async function cli() {
       save: { type: "string" },
       ready: { type: "string" },
       replace: { type: "boolean" },
+      confirm: { type: "string" },
       port: { type: "string" },
       checks: { type: "string" },
       widths: { type: "string" },
@@ -160,6 +163,12 @@ async function cli() {
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2))
   if (v.help || !cmd || cmd === "help") return console.log(help)
   init()
+  if ((cmd === "data" && args[0] === "remove") || (cmd === "account" && args[0] === "forget")) {
+    if (args.length !== 3 || Object.keys(v).some((k) => k !== "json" && k !== "confirm"))
+      throw new InputError("Choose an environment and one entry name to remove.")
+    return print(removeEntry({ target: args[1], name: args[2], kind: cmd, revision: v.confirm }))
+  }
+  if (v.confirm !== undefined) throw new InputError("Use --confirm with data remove or account forget.")
   if (cmd === "data") {
     const [action, target, name] = args
     if (action === "list" && target && args.length === 2 && Object.keys(v).every((k) => k === "json"))

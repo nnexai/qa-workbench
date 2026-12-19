@@ -2,6 +2,7 @@ import { useState } from "preact/hooks"
 import type { DataSelection, Environment } from "../src/model.ts"
 import { selectedNames, selectedTitle, selection, conflict } from "../src/data-selection.ts"
 import { AccountEntry } from "./setup-account.tsx"
+import { ConfirmRemoval, type RemovedEntry } from "./setup-remove.tsx"
 import { DataEntry, type EntryProps } from "./setup-values.tsx"
 import { templates, type Kind } from "./setup-template.tsx"
 import { api, Icon, Modal, Notice, message, type Refresh } from "./ui.tsx"
@@ -22,21 +23,25 @@ export function TestSetup({
   refresh,
   close,
   use,
+  removed,
 }: {
   env: Environment
   initial?: ChosenSetup
   refresh: Refresh
   close: () => void
   use: (value: ChosenSetup) => void
+  removed?: (entry: RemovedEntry) => void
 }) {
   const [step, edit] = useState<Step>()
   const [chosen, setChosen] = useState(selectedNames(initial?.fixture ?? env.defaultFixture))
   const [account, setAccount] = useState(initial?.account || "")
   const [notice, setNotice] = useState("")
+  const [removing, setRemoving] = useState(false)
   const shared = {
     env,
     id: step?.id,
     back: () => edit(undefined),
+    remove: () => setRemoving(true),
     saved: async (name: string) => {
       await refresh()
       if (step?.kind === "account") setAccount(name)
@@ -51,9 +56,30 @@ export function TestSetup({
       edit(undefined)
     },
   }
-  if (step?.kind === "account") return <AccountEntry {...shared} />
   if (step?.kind === "journey") return <Journey {...shared} />
-  if (step) return <DataEntry {...shared} kind={step.kind} />
+  if (step)
+    return (
+      <>
+        {step.kind === "account" ? <AccountEntry {...shared} /> : <DataEntry {...shared} kind={step.kind} />}
+        {removing && step.id && (
+          <ConfirmRemoval
+            entry={{ target: env.name, name: step.id, kind: step.kind === "account" ? "account" : "data" }}
+            back={() => setRemoving(false)}
+            done={async (entry) => {
+              await refresh()
+              if (entry.kind === "account") setAccount("")
+              else setChosen(chosen.filter((name) => name !== entry.name))
+              removed?.(entry)
+              setNotice(
+                entry.kind === "account" ? "Sign-in forgotten on this computer." : "Saved data removed.",
+              )
+              setRemoving(false)
+              edit(undefined)
+            }}
+          />
+        )}
+      </>
+    )
   const clash = conflict(chosen, env.fixtureFields)
   const selections = {
     fixture: chosen.length || initial?.fixture || env.defaultFixture ? selection(chosen) : undefined,
@@ -134,7 +160,7 @@ export function TestSetup({
               {account && (
                 <button class="link" onClick={() => edit({ kind: "account", id: account })}>
                   <Icon name="refresh" size={15} />
-                  Refresh sign-in
+                  Manage sign-in
                 </button>
               )}
             </div>

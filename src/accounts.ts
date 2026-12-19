@@ -6,13 +6,18 @@ import { authDir, config, saveConfig, write } from "./local.ts"
 import { InputError, key } from "./model.ts"
 
 export function accountStorage(target: string, alias: string, replace = false) {
-  const profile = config().environments[key.parse(target)]
+  const { environments } = config()
+  const profile = environments[key.parse(target)]
   if (!profile) throw new InputError("Choose a configured environment, not a pasted URL or offline example.")
   const file = target + "_" + key.parse(alias) + ".json"
   if (!replace && (profile.accounts[alias] || existsSync(join(authDir, file))))
     throw new InputError("That account already exists. Choose another name or refresh the existing sign-in.")
-  if (Object.entries(profile.accounts).some(([k, v]) => k !== alias && v === file))
-    throw new InputError("This state file already belongs to a different alias.")
+  if (
+    Object.entries(environments).some(([env, p]) =>
+      Object.entries(p.accounts).some(([k, v]) => (env !== target || k !== alias) && v === file),
+    )
+  )
+    throw new InputError("Another account uses this session. Add a sign-in with a different name.")
   return { file, profile }
 }
 export function accountTarget(target: string, alias: string, ready?: string, replace = false) {

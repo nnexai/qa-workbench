@@ -5,7 +5,7 @@ import { lstatSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { build } from "esbuild"
 import { withSummary } from "./reporter.ts"
-import { saveData } from "./setup.ts"
+import { removeEntry, saveData } from "./setup.ts"
 import { SignIn } from "./sign-in.ts"
 import { z } from "zod"
 import { aggregate } from "./metrics.ts"
@@ -525,6 +525,7 @@ export async function serve(port: number, signIn = new SignIn()) {
     if (path === "/api/environments") return json(res, newEnvironment(raw))
     if (path === "/api/journeys") return json(res, addJourney(raw))
     if (path === "/api/test-data") return json(res, saveData(raw))
+    if (path === "/api/test-setup/remove") return json(res, removeEntry(raw))
     if (path === "/api/sign-in/open") return json(res, await signIn.open(raw))
     if (path === "/api/sign-in/save") return json(res, await signIn.save(raw))
     if (path === "/api/sign-in/cancel") {
