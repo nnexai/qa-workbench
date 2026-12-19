@@ -140,6 +140,15 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
             <div key={c.id}>
               <b>{c.title}</b>
               <p>{c.expected}</p>
+              {c.live && (
+                <small>
+                  {c.live.against
+                    ? "Compared with " +
+                      (plannedCriteria(p).find(({ checkpoint }) => checkpoint.id === c.live?.against)
+                        ?.checkpoint.title ?? "the starting value")
+                    : "Measured again on each visit"}
+                </small>
+              )}
               {c.download && (
                 <small>Downloaded {c.download.format.toUpperCase()} · Checked at each width</small>
               )}
@@ -223,6 +232,11 @@ function Evidence({
     return () => cancelAnimationFrame(frame)
   }, [jump])
   const row = g.rows.find((r) => r.width === width) ?? primary
+  const baseline =
+    row.live?.against &&
+    run.rows.find(
+      (base) => base.check === row.check && base.width === row.width && base.id === row.live?.against,
+    )
   const draft = findingDraft(run, row)
   const source =
     !row.quality &&
@@ -290,6 +304,14 @@ function Evidence({
                 </label>
                 <p>{row.actual}</p>
               </div>
+              {baseline && (
+                <div class="metric">
+                  <label>Starting value</label>
+                  <a class="link baseline-link" href={findingLink(run.id, observationRef(baseline))}>
+                    {baseline.title} · {scopeLabel(baseline)} <Icon name="right" size={14} />
+                  </a>
+                </div>
+              )}
               {row.downloadProof && (
                 <div class="metric">
                   <label>Browser download</label>

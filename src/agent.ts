@@ -44,7 +44,7 @@ const reviewSchema = z.strictObject({
   text,
   wording: z.array(wordingAnswer).max(60).default([]),
   followUp: z
-    .array(aimSchema.omit({ download: true, condition: true }))
+    .array(aimSchema.omit({ download: true, condition: true, live: true }))
     .max(5)
     .default([]),
   withdraw: z.array(checkpointId).max(5).default([]),
@@ -232,6 +232,9 @@ export async function executeAgent(
       plan.models,
       executionInstructions +
         scope +
+        (agent.checkpoints.some((c) => c.live)
+          ? " For every planned live check, call qa_live with its id and the relevant field. Measure the baseline first. Use a stable selector or ref independent of the value. Counts need a selector for all matching visible items. Integer checks need one unambiguous whole number. Never use a literal from the current page as the expectation. Wait until the action has settled before comparing."
+          : "") +
         (agent.checkpoints.some((c) => c.download)
           ? " For a planned download, use qa_download ONCE with the first file checkpoint id and the triggering control. The runner clicks, downloads and verifies every comparison in its group from one file. Do not separately click the export or repeat it. Never substitute a page indication for the file."
           : "") +

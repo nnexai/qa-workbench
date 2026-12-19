@@ -7,6 +7,7 @@ import { reverseReplies, orderingResult } from "./response-order.ts"
 import { dismissTarget } from "./focus.ts"
 import { wordingExample } from "./criteria.ts"
 import { Prices } from "./prices.ts"
+import { LiveReadings } from "./live-values.ts"
 import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, stepCost, type Action, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
@@ -67,6 +68,7 @@ export class BrowserSession {
   private changedGuest = false
   private submissions?: Set<string>
   private prices = new Prices()
+  private live = new LiveReadings()
   private lastPage?: Awaited<ReturnType<Observation["snapshot"]>>
   constructor(options: Options) {
     this.options = options
@@ -117,6 +119,7 @@ export class BrowserSession {
         title,
         expected,
         condition: order?.kind,
+        live: this.required.find((c) => c.id === id)?.live,
         download: this.required.find((c) => c.id === id)?.download,
         requirement: this.required.find((c) => c.id === id)?.requirement,
       })),
@@ -287,6 +290,10 @@ export class BrowserSession {
       throw new InputError("That checkpoint is already recorded. Use a new id for another measurement.")
     if (this.findings.length >= 60) throw new LimitReached("Evidence limit reached.")
     const planned = this.required.find((c) => c.id === a.id)
+    if (!!planned?.live !== (a.op === "live"))
+      throw new InputError(
+        "Use qa_live for the planned relative checks, including the baseline. Use the planned id and a stable target.",
+      )
     if (planned?.download)
       throw new InputError("This check requires the actual file. Use qa_download once for this group.")
     if (planned?.condition === "reversed-responses" && a.op !== "overlap")
@@ -306,8 +313,13 @@ export class BrowserSession {
     if (!title || !expected)
       throw new InputError("Supply both title and expected for additional checks, or use a planned id.")
     let boxes: Box[] | undefined
-    let data: Pick<Finding, "status" | "actual" | "advice" | "source" | "wording" | "order">
-    if (a.op === "overlap") {
+    let data: Pick<Finding, "status" | "actual" | "advice" | "source" | "wording" | "order" | "live">
+    if (a.op === "live") {
+      const rule = planned!.live!
+      if (rule.against && !this.findings.some((f) => f.id === rule.against && f.live && f.status === "pass"))
+        throw new InputError("Measure the baseline first with qa_live in this session.")
+      data = { source: "browser", ...(await this.live.check(this.view, a, rule, clean)) }
+    } else if (a.op === "overlap") {
       if (
         !browserAims(this.options.plan).some((c) => c.id === a.id && c.condition === "reversed-responses") &&
         !this.options.plan.request.recording?.actions.some(
@@ -465,13 +477,16 @@ export class BrowserSession {
               : a.text !== undefined
                 ? " " + JSON.stringify(clean(a.text))
                 : "")
-        : a.op === "overlap"
-          ? "Hold the earlier reply until the latest one finishes, then check " + this.view.describe(a.result)
-          : a.op === "watch_reload"
-            ? "Reload and watch for " + JSON.stringify(a.text)
-            : a.op === "audit"
-              ? "Run " + a.probe
-              : "Observe " + title
+        : a.op === "live"
+          ? (planned?.live?.against ? "Compare " : "Measure ") + title
+          : a.op === "overlap"
+            ? "Hold the earlier reply until the latest one finishes, then check " +
+              this.view.describe(a.result)
+            : a.op === "watch_reload"
+              ? "Reload and watch for " + JSON.stringify(a.text)
+              : a.op === "audit"
+                ? "Run " + a.probe
+                : "Observe " + title
     this.log(a.op, detail)
     const { plan } = this.options
     const capture = () =>
@@ -534,6 +549,7 @@ export class BrowserSession {
       case "download":
         return this.captureDownload(a)
       case "checkpoint":
+      case "live":
       case "overlap":
       case "watch_reload":
       case "audit":
@@ -668,6 +684,7 @@ export class BrowserSession {
         await this.options.freshGuest!()
         this.lastPage = undefined
         this.prices = new Prices()
+        this.live = new LiveReadings()
         this.view.replacePage(kit.page)
         this.log(a.op, "Open the entry page in a fresh guest session with network writes disabled")
         return this.inspect()
@@ -713,6 +730,19 @@ export class BrowserSession {
     if (a.op === "checkpoint" && priceStates.some((state) => state === a.state) && hasTarget(a)) {
       const field = await this.view.priceField(await visibleOne(this.view.locate(a)))
       return field.item ? createHash("sha256").update(field.item).digest("hex").slice(0, 24) : null
+    }
+    if (a.op === "live" && !this.required.find((c) => c.id === a.id)?.live?.op.includes("count")) {
+      // Anchor the field, never the number or text that is meant to change.
+      const el = await visibleOne(this.view.locate(a))
+      const shape = await el.evaluate((e) => {
+        const field = (n: Element) => [
+          n.localName,
+          ...["role", "data-testid", "name", "id"].map((k) => n.getAttribute(k)),
+        ]
+        const region = e.parentElement?.closest("article,li,tr,section,[role=row]")
+        return [field(e), region && field(region)]
+      })
+      return createHash("sha256").update(JSON.stringify(shape)).digest("hex").slice(0, 24)
     }
     if (
       ![
@@ -783,6 +813,7 @@ export class BrowserSession {
           "The recorded control changed. Stopped before interacting with a different target.",
         )
       const result = await this.perform(a)
+      if (!["look", "live", "checkpoint", "audit", "observe"].includes(a.op)) this.live.advanced()
       this.view.assertScope()
       if (this.options.quality && !signal.aborted) {
         const image = "id" in a ? this.findings.find((f) => f.id === a.id)?.evidence : undefined
@@ -846,6 +877,7 @@ export class BrowserSession {
     const tools: RoleTool[] = []
     for (const schema of actionSchema.options) {
       const op = schema.shape.op.value
+      if (op === "live" && !this.required.some((c) => c.live)) continue
       if (op === "download" && !browserAims(this.options.plan).some((c) => c.download)) continue
       if (op === "overlap" && !this.required.some((c) => c.condition === "reversed-responses")) continue
       const { op: _, ...shape } = schema.shape

@@ -129,6 +129,34 @@ The Node equivalent can use `import qa from "./qa.cjs"` in a `.mjs` file and `qa
 
 The host probes the sandbox before advertising script support. Linux uses system Python 3 and Bubblewrap with user namespaces. macOS attempts system Python 3 and `sandbox-exec`. Each script receives a temporary copy of the scratch files and a small set of runtime libraries. A successful script can return bounded text files. Scripts have resource and time limits. An unavailable sandbox disables scripts. Use `--no-scripts` or disable them in **Environments → Permissions** at any time.
 
+### Compare changing values
+
+Ask for a relationship that should hold on each visit. For instance, “Adding a row increases the visible item count by one and the list title stays the same.” The planner can specify a starting value and a later comparison. The browser measures both in the same session and viewport. Replays take new readings, so a different starting count on the next visit is fine.
+
+| Starting checkpoint | Later check | What it compares |
+| --- | --- | --- |
+| `read-text` | `same-text` or `changed-text` | Nonblank visible text, case sensitive, with whitespace normalized |
+| `read-integer` | `integer-change` | A single whole number in a visible field. Use the signed `delta` you expect. |
+| `read-count` | `count-change` | Visible elements matching the supplied selector or role. Use the signed `delta` you expect. |
+
+The `live` field holds the rule. For example, a formal recording can include these checkpoints and actions.
+
+```json
+{
+  "checkpoints": [
+    { "id": "initial", "title": "Starting size", "expected": "Measure the current list.", "live": { "op": "read-count" } },
+    { "id": "added", "title": "One more row", "expected": "The list grows by one.", "live": { "op": "count-change", "against": "initial", "delta": 1 } }
+  ],
+  "actions": [
+    { "op": "live", "id": "initial", "selector": "main li" },
+    { "op": "click", "role": "button", "name": "Add row" },
+    { "op": "live", "id": "added", "selector": "main li" }
+  ]
+}
+```
+
+An agent calls `qa_live` for those same IDs. The runner resolves `against` locally. A new guest session clears prior readings. The runner rejects ambiguous numbers, masked fields and text selectors tied to the observed value. It also rejects a comparison that would prove stability by immediately measuring the same element twice. When both counts are zero, the runner cannot tell whether the selector is valid. Use an explicit count assertion for a known empty state.
+
 ### Out-of-order responses
 
 For a guest page, describe the two values and the result that should remain visible. For example, “Type maple, then birch in the search box. Even if the maple response arrives last, the results heading must still say Results for birch.”

@@ -1,7 +1,7 @@
 import { z } from "zod"
 import type { Span, usageTotals } from "./metrics.ts"
 import { regionLimit } from "./regions.ts"
-import { actionSchema, type OrderProof } from "./actions.ts"
+import { actionSchema, liveRuleSchema, type LiveRule, type OrderProof } from "./actions.ts"
 import { acceptanceItems, unmappedItems } from "./criteria.ts"
 
 import { key } from "./keys.ts"
@@ -225,6 +225,11 @@ export const checkpointId = key.refine(
 )
 export const aimSchema = z.strictObject({
   id: checkpointId,
+  live: liveRuleSchema
+    .optional()
+    .describe(
+      "For a relative browser check, read a live value and compare another checkpoint to that id. Never set on a file, source or timing check.",
+    ),
   download: downloadSchema
     .optional()
     .describe(
@@ -242,6 +247,28 @@ export const aimSchema = z.strictObject({
 })
 export type Aim = z.infer<typeof aimSchema>
 const criterion = aimSchema.extend({ read: readSchema.optional() })
+function validateLive(checks: z.infer<typeof criterion>[], ctx: z.RefinementCtx) {
+  const known = new Map<string, string>()
+  for (const [i, c] of checks.entries()) {
+    const rule = c.live
+    if (!rule) continue
+    const issue = (message: string) => ctx.addIssue({ code: "custom", path: [i, "live"], message })
+    if (c.read || c.download || c.condition) issue("Use one type of measurement per checkpoint.")
+    if (!rule.against && !checks.some((next) => next.live?.against === c.id))
+      issue("A live read needs a later comparison. Use an ordinary assertion for a fixed expectation.")
+    if (rule.against) {
+      const read =
+        rule.op === "count-change"
+          ? "read-count"
+          : rule.op === "integer-change"
+            ? "read-integer"
+            : "read-text"
+      if (known.get(rule.against) !== read)
+        issue("Choose a preceding " + read + " checkpoint as the baseline.")
+    }
+    known.set(c.id, rule.op)
+  }
+}
 export const probeSchema = z.strictObject({
   id: checkpointId,
   title: label,
@@ -256,7 +283,8 @@ export const agentPlanSchema = z.strictObject({
     .array(criterion)
     .min(1)
     .max(20)
-    .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Give each checkpoint a unique id."),
+    .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Give each checkpoint a unique id.")
+    .superRefine(validateLive),
   gaps: z.array(z.string().trim().min(1).max(320)).max(10).default([]),
 })
 export type AgentPlan = z.infer<typeof agentPlanSchema>
@@ -277,7 +305,8 @@ export function groundedPlanSchema(goal: string) {
         .array(criterion.extend({ requirement: quote }))
         .min(1)
         .max(20)
-        .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Give each checkpoint a unique id."),
+        .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Give each checkpoint a unique id.")
+        .superRefine(validateLive),
     })
     .superRefine((plan, ctx) => {
       if (plan.gaps.length) return
@@ -304,7 +333,7 @@ export const recordingSchema = z
       )
       .max(MAX_STEPS)
       .optional(),
-    checkpoints: z.array(aimSchema).min(1).max(MAX_STEPS),
+    checkpoints: z.array(aimSchema).min(1).max(MAX_STEPS).superRefine(validateLive),
   })
   .refine(
     (r) => !r.anchors || r.anchors.length === r.actions.length,
@@ -453,6 +482,7 @@ export type Finding = {
   source?: "browser" | "audit" | "observation" | "completion" | "source"
   proof?: SourceProof
   downloadProof?: DownloadProof
+  live?: LiveRule
   order?: OrderProof
 }
 export type Row = Finding & {

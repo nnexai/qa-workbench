@@ -31,27 +31,50 @@ export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
   )
   for (const { width, checkpoint } of followUps(r))
     expected.push("agent/" + checkpoint.id + " @ " + width + "px")
-  const conditioned = new Set(
-    (r.plan.agent?.checkpoints ?? r.plan.request?.recording?.checkpoints ?? [])
-      .filter((c) => c.condition === "reversed-responses")
-      .map((c) => c.id),
+  const criteria = new Map(
+    (r.plan.agent?.checkpoints ?? r.plan.request?.recording?.checkpoints ?? []).map((c) => [c.id, c]),
   )
   const observed = new Set(
     r.rows
       .filter((row) => row.status !== "inconclusive")
       .filter((row) => {
         if (row.check === "sources") return !!row.proof?.snapshot && !row.proof.blockedBy
-        const download = (r.plan.agent?.checkpoints ?? r.plan.request?.recording?.checkpoints)?.find(
-          (c) => c.id === row.id,
-        )?.download
-        if (download && ["agent", "recording"].includes(row.check))
+        if (row.check !== "agent" && row.check !== "recording") return true
+        const criterion = criteria.get(row.id)
+        const live = criterion?.live
+        if (live) {
+          if (
+            row.source !== "browser" ||
+            !row.live ||
+            row.live.op !== live.op ||
+            row.live.delta !== live.delta ||
+            row.live.against !== live.against
+          )
+            return false
+          if (
+            live.against &&
+            !r.rows.some(
+              (base) =>
+                base.id === live.against &&
+                base.check === row.check &&
+                base.width === row.width &&
+                base.status === "pass" &&
+                base.source === "browser" &&
+                base.live?.op.startsWith("read-") &&
+                base.live.op === criteria.get(base.id)?.live?.op,
+            )
+          )
+            return false
+        }
+        const download = criterion?.download
+        if (download)
           return (
             !!row.downloadProof?.snapshot &&
             row.downloadProof.outcome === "captured" &&
             row.downloadProof.format === download.format &&
             row.downloadProof.group === (download.group ?? "export")
           )
-        if (!conditioned.has(row.id) || !["agent", "recording"].includes(row.check)) return true
+        if (criterion?.condition !== "reversed-responses") return true
         return (
           row.order?.outcome === "reordered" &&
           [row.order.firstStatus, row.order.secondStatus].every((s) => s !== undefined && s >= 200 && s < 300)

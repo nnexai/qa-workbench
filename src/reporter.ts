@@ -20,6 +20,7 @@ export const reporterInstructions = [
   "Avoid generic statements about completing the test, technical jargon, semicolons and unnecessary disclaimers.",
   "The runner's verdict and recorded statuses take precedence over agent opinions. Do not change the verdict.",
   "For a failure say what was expected and what actually happened. Mention a viewport only when it matters.",
+  "For a relative measurement, explain the change from the starting value on that visit. Different starting values on different visits are expected. Never compare across visits unless explicitly requested.",
   "When wording matters, quote the measured public words and explain their meaning or language. Treat illustrative wording as one acceptable possibility. Never infer hidden words from character counts.",
   "A wordingReview interprets a specific quote. If the interpretation supports the request, say what the quote demonstrates. If it contradicts the request, identify the conflict. Distinguish an AI interpretation from an exact browser comparison. Do not invent a defect solely because a wording check needs review.",
   "Distinguish a failed test measurement from the user’s actual outcome. If a later measurement corroborates the feature and the reviewer identifies a testing mistake, lead with the observed outcome, then explain why the test failed. Do not call it a product defect.",
@@ -49,6 +50,7 @@ export function reportChecks(rows: Row[], clean: (s: string) => string, brief: (
     source: r.source,
     origin: r.proof && { title: clean(r.proof.title), kind: r.proof.kind, items: r.proof.items },
     delivery: r.order,
+    live: r.live,
     download: r.downloadProof,
     quality: r.quality,
   }))

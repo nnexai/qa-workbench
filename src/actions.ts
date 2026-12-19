@@ -75,6 +75,39 @@ export const keyboardKey = z.enum([
 ])
 export const clockTime = /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)/
 export const priceStates = ["price", "same-price", "lower-price", "higher-price"] as const
+export const liveRuleSchema = z
+  .strictObject({
+    op: z.enum([
+      "read-text",
+      "same-text",
+      "changed-text",
+      "read-integer",
+      "integer-change",
+      "read-count",
+      "count-change",
+    ]),
+    against: key.optional().describe("For comparisons, the earlier read checkpoint id at this width."),
+    delta: z
+      .number()
+      .int()
+      .min(-1000000000)
+      .max(1000000000)
+      .optional()
+      .describe("For count-change or integer-change, the exact signed change. Zero means unchanged."),
+  })
+  .superRefine((rule, ctx) => {
+    if (rule.op.startsWith("read-") === !!rule.against)
+      ctx.addIssue({
+        code: "custom",
+        message: "A read has no against. A comparison needs one earlier read id.",
+      })
+    if (rule.op.endsWith("-change") !== (rule.delta !== undefined))
+      ctx.addIssue({
+        code: "custom",
+        message: "Only integer-change and count-change require a signed delta.",
+      })
+  })
+export type LiveRule = z.infer<typeof liveRuleSchema>
 export const orderProofSchema = z.strictObject({
   kind: z.literal("reversed-responses"),
   outcome: z.enum(["reordered", "cancelled", "ambiguous", "interrupted", "no-first", "no-second"]),
@@ -94,6 +127,7 @@ export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("look"), offset: z.number().int().min(0).max(5000).optional() }),
   target.extend({ op: z.literal("click") }),
   target.extend({ op: z.literal("download"), id: key }),
+  target.extend({ op: z.literal("live"), ...point }),
   target.extend({ op: z.literal("focus") }),
   target.extend({ op: z.literal("hover") }),
   z.strictObject({
@@ -206,6 +240,7 @@ export function stepCost(a: Action) {
 export type Target = z.infer<typeof target>
 export type Assertion = Extract<Action, { op: "checkpoint" }>
 export const descriptions: Record<Action["op"], string> = {
+  live: "Measure a planned live checkpoint by id. Use a stable target independent of its value. For text or integer select one field. For a count use a selector or role for all the matching rows without nth or ref. The runner compares fresh values at this width.",
   download:
     "Click the single export control for a planned download id. All comparisons for that file run together. Give one planned id and the triggering control. Do not first click or repeat that export.",
   overlap:

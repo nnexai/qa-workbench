@@ -62,6 +62,7 @@ const planningInstructions = [
   "If an expectation lacks support in the goal keep it out of the acceptance checks.",
   "For an open-ended exploration, quote the part that defines its scope.",
   "Use short lowercase hyphenated checkpoint ids.",
+  'When a requirement compares dynamic browser values, use two live checkpoints, never hardcode the observed starting value. Give the first live: {op:"read-text"} and the next live: {op:"same-text",against:"first-id"} or changed-text. For a displayed whole number use read-integer then integer-change with against and an exact signed delta. For the number of matching visible elements use read-count and count-change. A delta of 0 checks preservation. Use only for relative checks, not a fixed expected value, price, editable input, file or server reading.',
   "Give checkpoints short, neutral titles like 'Summary total' or 'Language of the close button'. Put the requested outcome in expected.",
   "Create ONE width-independent list, never add widths to ids or duplicate cases per device.",
   "Each checkpoint must be one atomic assertion. Browser assertions address ONE control in ONE state.",
@@ -600,6 +601,12 @@ export async function plan(
           "The recording needs “" + step.from + "”. Check the data available to this test.",
         )
     const recorded = req.recording.checkpoints
+    for (const action of actions) {
+      if (!("id" in action)) continue
+      const criterion = recorded.find((c) => c.id === action.id)
+      if (!!criterion?.live !== (action.op === "live"))
+        throw new InputError("Use a live action for every relative measurement, including the baseline.")
+    }
     const ids = actions.flatMap((a) => {
       if (a.op === "download") {
         const file = recorded.find((c) => c.id === a.id)?.download

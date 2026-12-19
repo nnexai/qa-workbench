@@ -120,6 +120,7 @@ function capture(r: Run, profile: Profile) {
       observed: clip((row.source === "browser" ? brief : clean)(row.actual), 850),
       measurement: row.status,
       delivery: row.order,
+      live: row.live,
       download: download && {
         ...download,
         snapshot: download.snapshot ? snapshots.get(download.snapshot) : undefined,
@@ -174,6 +175,7 @@ export function evidenceSnapshot(r: Run, profile: Profile) {
         quality,
         order,
         downloadProof,
+        live,
       }) => ({
         check,
         id,
@@ -184,6 +186,7 @@ export function evidenceSnapshot(r: Run, profile: Profile) {
         status,
         proof,
         downloadProof,
+        live,
         order,
         source,
         quality,

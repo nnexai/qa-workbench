@@ -1,5 +1,5 @@
 import { executeSources } from "./source-checks.ts"
-import { orderProofSchema } from "./actions.ts"
+import { liveRuleSchema, orderProofSchema } from "./actions.ts"
 import { downloadProofSchema } from "./evidence-spec.ts"
 import { scheduled } from "./scopes.ts"
 import { pathToFileURL } from "node:url"
@@ -40,6 +40,7 @@ import { BrowserSession } from "./session.ts"
 import { Scratch } from "./scratch.ts"
 
 const findingSchema = z.strictObject({
+  live: liveRuleSchema.optional(),
   order: orderProofSchema.optional(),
   downloadProof: downloadProofSchema.optional(),
   id: key,

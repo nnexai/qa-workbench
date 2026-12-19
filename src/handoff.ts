@@ -13,7 +13,7 @@ import { groups, followUps, wordingLabels } from "./results.ts"
 import { changeSummary } from "./insights.ts"
 import { recheckLabels, recheckSummary, sampleExplanation } from "./recheck.ts"
 import { behaviorVerdict, qualityStats, browserTimings, timingSummary } from "./metrics.ts"
-import { orderProofSchema } from "./actions.ts"
+import { liveRuleSchema, orderProofSchema } from "./actions.ts"
 
 const text = z.string()
 const count = z.number().int().nonnegative()
@@ -30,6 +30,9 @@ const groupSchema = z.strictObject({
         width: count.optional(),
         status,
         related: text.optional().describe("Measured observation cited by the reviewer."),
+        live: liveRuleSchema
+          .optional()
+          .describe("Relative browser comparison. Resolve against in the same check and viewport."),
         expected: text,
         actual: text,
         source: z.enum(["browser", "audit", "observation", "completion", "source"]).optional(),
@@ -217,6 +220,7 @@ export function handoff(r: Run): Handoff {
       expected: clean(o.expected),
       actual: clean(o.actual),
       ...(o.order ? { order: o.order } : {}),
+      ...(o.live ? { live: o.live } : {}),
       ...(o.downloadProof ? { download: o.downloadProof } : {}),
       ...(o.proof
         ? { proof: { ...o.proof, title: clean(o.proof.title), path: o.proof.path && clean(o.proof.path) } }
