@@ -1,5 +1,5 @@
 import { plannedCriteria, widthLabel, widthsLabel, scopeLabel } from "./scopes.ts"
-import { comparator, itemProofSchema } from "./evidence-spec.ts"
+import { comparator, itemProofSchema, downloadProofSchema } from "./evidence-spec.ts"
 import { createHash } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -32,6 +32,11 @@ const groupSchema = z.strictObject({
         expected: text,
         actual: text,
         source: z.enum(["browser", "audit", "observation", "completion", "source"]).optional(),
+        download: downloadProofSchema
+          .optional()
+          .describe(
+            "Guest browser download at this width. Comparisons sharing a snapshot used the same file. No filename or document is included.",
+          ),
         order: orderProofSchema
           .optional()
           .describe("Controlled response ordering. Only reordered verifies delivery out of order."),
@@ -211,6 +216,7 @@ export function handoff(r: Run): Handoff {
       expected: clean(o.expected),
       actual: clean(o.actual),
       ...(o.order ? { order: o.order } : {}),
+      ...(o.downloadProof ? { download: o.downloadProof } : {}),
       ...(o.proof
         ? { proof: { ...o.proof, title: clean(o.proof.title), path: o.proof.path && clean(o.proof.path) } }
         : {}),

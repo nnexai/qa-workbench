@@ -41,6 +41,16 @@ export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
       .filter((row) => row.status !== "inconclusive")
       .filter((row) => {
         if (row.check === "sources") return !!row.proof?.snapshot && !row.proof.blockedBy
+        const download = (r.plan.agent?.checkpoints ?? r.plan.request?.recording?.checkpoints)?.find(
+          (c) => c.id === row.id,
+        )?.download
+        if (download && ["agent", "recording"].includes(row.check))
+          return (
+            !!row.downloadProof?.snapshot &&
+            row.downloadProof.outcome === "captured" &&
+            row.downloadProof.format === download.format &&
+            row.downloadProof.group === (download.group ?? "export")
+          )
         if (!conditioned.has(row.id) || !["agent", "recording"].includes(row.check)) return true
         return (
           row.order?.outcome === "reordered" &&

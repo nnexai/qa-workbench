@@ -106,6 +106,7 @@ export class QualityMonitor {
       ![
         "click",
         "click_text",
+        "download",
         "overlap",
         "select",
         "wait",
@@ -199,7 +200,7 @@ export class QualityMonitor {
     if (!issues.length && !error) return
     // Reuse a checkpoint image. On other screens mask editable fields too.
     const image =
-      evidence ??
+      (action?.op === "download" ? undefined : evidence) ??
       (await this.kit.capture({
         mask: ["input:not([type=button],[type=submit]),textarea,[contenteditable=true]"],
       }))

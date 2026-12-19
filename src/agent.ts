@@ -43,7 +43,10 @@ const completion = z.strictObject({ summary: text, gaps })
 const reviewSchema = z.strictObject({
   text,
   wording: z.array(wordingAnswer).max(60).default([]),
-  followUp: z.array(aimSchema).max(5).default([]),
+  followUp: z
+    .array(aimSchema.omit({ download: true, condition: true }))
+    .max(5)
+    .default([]),
   withdraw: z.array(checkpointId).max(5).default([]),
   gaps,
   quality: z
@@ -229,6 +232,9 @@ export async function executeAgent(
       plan.models,
       executionInstructions +
         scope +
+        (agent.checkpoints.some((c) => c.download)
+          ? " For a planned download, use qa_download ONCE with the first file checkpoint id and the triggering control. The runner clicks, downloads and verifies every comparison in its group from one file. Do not separately click the export or repeat it. Never substitute a page indication for the file."
+          : "") +
         (agent.checkpoints.some((c) => c.condition === "reversed-responses")
           ? " For each reversed-responses checkpoint use qa_overlap once. It operates the input twice, holds the older matching GET response, verifies delivery and measures the final UI as one action. Supply the input ref, two different public strings in first and second and a separate result object such as {role:'status',state:'contains',text:'final value'}. A stable CSS selector or role works even when the result is initially empty. Use a single public input, with no secrets. A missing or cancelled reply does not demonstrate reversed delivery. Never substitute two ordinary fills."
           : ""),

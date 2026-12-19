@@ -24,6 +24,8 @@ live events, local web app, JSON, HTML, Markdown and usage receipts
 
 - [Independent checks](independent-checks.md) use the same plan, runner and verdict as browser observations. The shared scope functions enumerate a check at each browser width or once per run. Source registration, reading and comparison have separate modules. Local adapters emit data and the runner decides the outcome.
 - [Test evaluation](evaluating-tests.md) stores feedback and opinions separately from run evidence. The review service freezes a bounded packet and calls Pi with only a structured answer tool. The CLI and web app share revision checks, cancellation, model selection and usage receipts.
+- [document-checks.ts](../src/document-checks.ts) compares structured values in files, endpoint replies, adapter results and [downloads](../src/download.ts). The inputs share one comparator and parser. A browser file belongs to the width where the click occurred. Independent sources are sampled once for the entire run.
+- [response-order.ts](../src/response-order.ts) holds a matching GET reply and verifies both deliveries. [focus.ts](../src/focus.ts) observes the result of a keyboard action. These browser operations live outside the model and share the permission checks in [session.ts](../src/session.ts).
 
 - [model.ts](../src/model.ts) defines the validated input formats and shared result types. [plan.ts](../src/plan.ts) resolves aliases, chooses checks and fingerprints configuration and recipe source.
 - [run.ts](../src/run.ts) owns the local run lock, wall-clock budget, cancellation, persisted evidence and replay. [worker.ts](../src/worker.ts) owns the browser lifecycle. A failed browser job leaves any recorded observations in place.

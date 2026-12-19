@@ -7,11 +7,17 @@ import { adapterDir } from "./local.ts"
 import type { Source, SourceInfo } from "./evidence-spec.ts"
 import { InputError, type Profile } from "./model.ts"
 
-const maxBytes = 1_048_576
+export const maxBytes = 1_048_576
 const timeout = 8_000
 const limitMessage = "The source exceeded the 1 MiB evidence limit."
 type Payload = { bytes: Buffer; format: "json" | "text" | "csv"; status?: number }
-export type Snapshot = { id: string; at: string; status?: number; document: () => unknown }
+export type Snapshot = {
+  format: Payload["format"]
+  id: string
+  at: string
+  status?: number
+  document: () => unknown
+}
 
 export function sources(profile: Profile, builtin = false): Record<string, Source> {
   if (builtin) return {}
@@ -43,7 +49,7 @@ export function describeSources(profile: Profile, builtin = false): SourceInfo[]
 
 // Files are live evidence, not copied into a plan. Never follow a final
 // symlink or block on a FIFO. Check the descriptor after opening the file.
-function readFile(path: string): Buffer {
+export function readBoundedFile(path: string): Buffer {
   let fd: number | undefined
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -71,7 +77,7 @@ function readFile(path: string): Buffer {
 
 function installedModule(source: Extract<Source, { kind: "adapter" }>) {
   try {
-    return readFile(join(adapterDir, source.module))
+    return readBoundedFile(join(adapterDir, source.module))
   } catch {
     throw new InputError("A trusted source adapter is unavailable. Check the local adapters folder.")
   }
@@ -175,7 +181,7 @@ function adapter(
   })
 }
 
-function decode({ bytes, format }: Payload): unknown {
+export function decode({ bytes, format }: Payload): unknown {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
     if (format === "text") return text
@@ -225,7 +231,7 @@ export async function readSource(
       source.kind === "http"
         ? await http(source, profile, scope)
         : source.kind === "file"
-          ? { bytes: readFile(source.file), format: source.format, status: undefined }
+          ? { bytes: readBoundedFile(source.file), format: source.format, status: undefined }
           : await adapter(source, scope, approved)
     scope.throwIfAborted()
     let parsed: unknown
@@ -234,6 +240,7 @@ export async function readSource(
       id: randomUUID(),
       at: new Date().toISOString(),
       status: data.status,
+      format: data.format,
       document() {
         if (invalid) throw invalid
         if (parsed === undefined) {

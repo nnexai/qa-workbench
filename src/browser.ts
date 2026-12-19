@@ -86,7 +86,7 @@ export type Traffic = {
   approved?: ReadonlySet<string>
   submissionClosed?: boolean
   postNavigation?: boolean
-  readOnlyChallenge?: boolean
+  readOnlyChallenge?: boolean | "download"
   timing?: BrowserTiming
 }
 export const newTraffic = (): Traffic => ({ denied: 0, blockedDetails: [], failures: 0, exceptions: 0 })
@@ -150,7 +150,10 @@ export async function openPage(
     const refused = new Set<string>()
     const page = await context.newPage()
     async function authorize(url: string, method: string, navigation: boolean, main: boolean) {
-      if (traffic.readOnlyChallenge && (navigation || !["GET", "HEAD", "OPTIONS"].includes(method))) {
+      if (
+        traffic.readOnlyChallenge &&
+        ((traffic.readOnlyChallenge === true && navigation) || !["GET", "HEAD", "OPTIONS"].includes(method))
+      ) {
         deny(method, url)
         return false
       }

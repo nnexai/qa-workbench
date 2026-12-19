@@ -88,57 +88,87 @@ export const itemProofSchema = selection.extend({
   firstUnreadable: z
     .number()
     .int()
-    .positive()
+    .min(1)
     .optional()
     .describe("One-based ordinal of the first item that could not be compared."),
   example: z
     .number()
     .int()
-    .positive()
+    .min(1)
     .optional()
     .describe("One-based ordinal of a decisive item, excluding CSV headers."),
 })
-export const readSchema = z
-  .strictObject({
+const comparison = z.strictObject({
+  path: pointer.optional(),
+  items: selection
+    .optional()
+    .describe("Apply this comparison to every member of the list selected by path, using all, any or none."),
+  op: comparator,
+  value: scalar.optional().describe("Expected JSON scalar. COUNT and HTTP status use numbers."),
+  from: key.optional().describe("Saved or temporary text field for equals or contains instead of value."),
+})
+const validate = (r: z.infer<typeof comparison>, ctx: z.RefinementCtx) => {
+  const err = (message: string) => ctx.addIssue({ code: "custom", message })
+  const has = r.value !== undefined
+  if (r.items && r.op === "status") err("An HTTP status applies to the whole response.")
+  if (r.items && (r.op === "exists" || r.op === "missing") && !r.items.path)
+    err("Choose a field within each item for a presence check.")
+  if (r.op === "exists" || r.op === "missing") {
+    if (has || r.from) err("Presence checks take no comparison value.")
+    if (!r.items && !r.path && r.op === "missing") err("Choose a field to check for absence.")
+    return
+  }
+  if (has === !!r.from) err("Choose one expected value or a saved field.")
+  if (r.from && r.op !== "equals" && r.op !== "contains") err("Only text checks accept a saved field.")
+  if (r.op === "contains" && !r.from && (typeof r.value !== "string" || !r.value.length))
+    err("Provide non-empty text to look for.")
+  if (
+    r.op === "status" &&
+    (r.path || typeof r.value !== "number" || !Number.isInteger(r.value) || r.value < 100 || r.value > 599)
+  )
+    err("HTTP status needs one three-digit number and no body field.")
+  if (r.op === "count" && (typeof r.value !== "number" || !Number.isSafeInteger(r.value) || r.value < 0))
+    err("Count requires a non-negative integer.")
+  if ((r.op === "at-least" || r.op === "at-most") && typeof r.value !== "number")
+    err("A numeric comparison needs a number.")
+}
+export const readSchema = comparison
+  .extend({
     source: key.describe("Name from evidenceSources. Never a URL, filename or command."),
-    path: pointer.optional(),
-    items: selection
-      .optional()
-      .describe(
-        "Apply this comparison to every member of the list selected by path, using all, any or none.",
-      ),
-    op: comparator,
-    value: scalar.optional().describe("Expected JSON scalar. COUNT and HTTP status use numbers."),
-    from: key.optional().describe("Saved or temporary text field for equals or contains instead of value."),
     after: key
       .optional()
       .describe("Only if dependent on a browser checkpoint passing at every width, its exact id."),
   })
-  .superRefine((r, ctx) => {
-    const err = (message: string) => ctx.addIssue({ code: "custom", message })
-    const has = r.value !== undefined
-    if (r.items && r.op === "status") err("An HTTP status applies to the whole response.")
-    if (r.items && (r.op === "exists" || r.op === "missing") && !r.items.path)
-      err("Choose a field within each item for a presence check.")
-    if (r.op === "exists" || r.op === "missing") {
-      if (has || r.from) err("Presence checks take no comparison value.")
-      if (!r.items && !r.path && r.op === "missing") err("Choose a field to check for absence.")
-      return
-    }
-    if (has === !!r.from) err("Choose one expected value or a saved field.")
-    if (r.from && r.op !== "equals" && r.op !== "contains") err("Only text checks accept a saved field.")
-    if (r.op === "contains" && !r.from && (typeof r.value !== "string" || !r.value.length))
-      err("Provide non-empty text to look for.")
-    if (
-      r.op === "status" &&
-      (r.path || typeof r.value !== "number" || !Number.isInteger(r.value) || r.value < 100 || r.value > 599)
-    )
-      err("HTTP status needs one three-digit number and no body field.")
-    if (r.op === "count" && (typeof r.value !== "number" || !Number.isSafeInteger(r.value) || r.value < 0))
-      err("Count requires a non-negative integer.")
-    if ((r.op === "at-least" || r.op === "at-most") && typeof r.value !== "number")
-      err("A numeric comparison needs a number.")
+  .superRefine(validate)
+export const downloadSchema = comparison
+  .extend({
+    format: sourceFormat,
+    group: key
+      .optional()
+      .describe(
+        "For separate downloads give each file a group name. Omit for one file. Checks in the same group use a single download.",
+      ),
   })
+  .superRefine(validate)
+  .superRefine((r, ctx) => {
+    if (r.op === "status")
+      ctx.addIssue({ code: "custom", message: "A downloaded document has no HTTP status check." })
+    if (r.format === "text" && (r.path || r.items || r.op === "count"))
+      ctx.addIssue({ code: "custom", message: "Check the entire text document." })
+  })
+export type DownloadCheck = z.infer<typeof downloadSchema>
+export const downloadProofSchema = z.strictObject({
+  format: sourceFormat,
+  group: key,
+  outcome: z.enum(["captured", "invalid", "missing", "blocked", "ambiguous", "oversize", "interrupted"]),
+  snapshot: z.uuid().optional(),
+  bytes: z.number().int().nonnegative().optional(),
+  op: comparator,
+  path: pointer.optional(),
+  items: itemProofSchema.optional(),
+  hidden: z.literal(true).optional(),
+})
+export type DownloadProof = z.infer<typeof downloadProofSchema>
 export type Reading = z.infer<typeof readSchema>
 export type SourceProof = {
   name: string

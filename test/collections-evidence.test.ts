@@ -119,7 +119,7 @@ test("a CSV check tracks row counts and a safe counterexample across fixes, chan
   const proof = first.rows[0]!.proof!
   assert.equal(proof.items!.example, 2)
   assert(proof.hidden)
-  assert.match(first.rows[0]!.actual, /1 of 2.*Item 2.*hidden/)
+  assert.match(first.rows[0]!.actual, /1 of 2 rows.*Row 2.*hidden/)
   assert.deepEqual(reviewPacket(first.id).packet.observations[0]!.source!.items, proof.items)
   assert.deepEqual(handoff(first).findings[0]!.observations[0]!.proof!.items, proof.items)
   for (const name of ["run.json", "findings.json", "report.html", "brief.md"]) {

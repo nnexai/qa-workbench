@@ -80,12 +80,16 @@ function compareItems(
   expected: unknown,
   hidden: boolean,
   clean: Clean,
+  table = false,
 ): Summary {
   if (!Array.isArray(value))
     throw new InputError("No list was available at the selected field. Check the document and path.")
   const { mode, path } = items
   const tokens = parts(path)
   const total = value.length
+  const unit = table ? "row" : "item"
+  const first = table ? "Row " : "Item "
+  const count = total + " " + unit + (total === 1 ? "" : "s")
   const proof: NonNullable<Summary["items"]> = {
     mode,
     path: path && clean(path),
@@ -97,7 +101,9 @@ function compareItems(
     return {
       items: proof,
       ok: mode === "any" ? false : undefined,
-      actual: "The list was empty. There were no items to compare.",
+      actual: table
+        ? "The file had a header but no data rows."
+        : "The list was empty. There were no items to compare.",
     }
   let witness: unknown
   let unavailable = ""
@@ -129,22 +135,22 @@ function compareItems(
   const ok = example ? mode === "any" : unreadable ? undefined : mode !== "any"
   const text = [
     mode === "none" && ok
-      ? "Checked " + total + (total === 1 ? " item." : " items.") + " No excluded values were found."
-      : matched + " of " + total + (total === 1 ? " item matched." : " items matched."),
+      ? "Checked " + count + ". No excluded values were found."
+      : matched + " of " + count + " matched.",
   ]
   if (unreadable)
     text.push(
-      "Item " +
+      first +
         proof.firstUnreadable +
         " " +
         unavailable +
         "." +
-        (unreadable > 1 ? " In total, " + unreadable + " items could not be compared." : ""),
+        (unreadable > 1 ? " In total, " + unreadable + " " + unit + "s could not be compared." : ""),
     )
   const presence = read.op === "exists" || read.op === "missing"
   const masked = !presence && (hidden || (typeof witness === "string" && witness.length > 4096))
   if (example) {
-    const who = "Item " + example
+    const who = first + example
     if (presence) text.push(who + (witness === absent ? " lacked the field." : " included the field."))
     else if (masked)
       text.push(who + (mode === "all" ? " did not match." : " matched.") + " Its value is hidden.")
@@ -155,7 +161,12 @@ function compareItems(
 export function compareDocument(
   document: unknown,
   read: Comparison,
-  ctx: { clean: Clean; showValues?: boolean; resolveField: (name: string) => string | undefined },
+  ctx: {
+    clean: Clean
+    showValues?: boolean
+    table?: boolean
+    resolveField: (name: string) => string | undefined
+  },
 ): Summary {
   const value = lookup(document, parts(read.path))
   if (value === invalid)
@@ -169,11 +180,13 @@ export function compareDocument(
     /pass(?:word|code|phrase)|api[_-]?key|secret|token|cookie|authorization|session/i.test(
       [read.path, read.items?.path].join("/"),
     )
-  if (read.items) return compareItems(value, read, read.items, expected, hidden, ctx.clean)
+  if (read.items) return compareItems(value, read, read.items, expected, hidden, ctx.clean, ctx.table)
   const ok = match(value, read.op, expected)
   let masked: true | undefined
   let actual: string
-  if (value === absent || (read.op === "count" && Array.isArray(value)))
+  if (ctx.table && read.op === "count" && Array.isArray(value))
+    actual = "The file contained " + value.length + (value.length === 1 ? " data row." : " data rows.")
+  else if (value === absent || (read.op === "count" && Array.isArray(value)))
     actual = description(value, ctx.clean)
   else if (read.op === "exists" || read.op === "missing") actual = "The requested field was present."
   else if (hidden) {

@@ -95,6 +95,8 @@ When the page says a choice was saved, you can check what an independent record 
 
 You can also [check an export without launching Chrome](docs/independent-checks.md). The same coverage, verdict, recheck, reporting and export features apply.
 
+For a guest page, try asking “Click Export to download the CSV. It should have three data rows, each with a Status of Ready.” Workbench can [check the actual file](docs/independent-checks.md#download-a-file-from-the-page) on that click. Multiple comparisons share the same download. No file setup is needed.
+
 For an interactive test, ask what should happen when [an earlier reply arrives late](docs/agent-runs.md#out-of-order-responses). The runner can hold back a real search or filter response and confirm the delivery order before judging the result.
 
 ## Evaluate a test

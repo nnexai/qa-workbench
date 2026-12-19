@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { downloadGroup } from "./download.ts"
 import {
   availableEntries,
   checkTestData,
@@ -75,6 +76,7 @@ const planningInstructions = [
   "For relative or restored prices, plan a baseline checkpoint with the amount and its currency together, then a later price comparison against that checkpoint. Use one checkpoint per price. Do not prescribe an exchange rate.",
   "Keep process requests like scripting, reporting or rechecking in steps, never checkpoints.",
   "Plan how the executor can explore unknown controls, batch repeatable steps, and recover when blocked.",
+  'When the user explicitly requests downloading a CSV, JSON or text file from a control and capabilities.downloads is true, put a download object on each file comparison, never read. Example download: {"format":"csv","items":{"mode":"all","path":"/state"},"op":"equals","value":"ready"}. Use count for row count, exists at the root for a readable file. One export click runs every comparison on the file at each width. For distinct files assign a separate group per file. A toast, visible link or separate endpoint cannot prove what was downloaded.',
   "When a requirement explicitly asks for an older response to arrive after a newer one, use condition reversed-responses on the final UI checkpoint if capabilities.reversedResponses is true. The runner changes one input twice, holds the first matching guest GET reply, then verifies the final result. Do not prescribe sleeps as proof of order. An ordinary search or filter does not request this condition.",
   "Do not prescribe invented selectors or assume site behavior.",
   "The executor can run browser scripts, actions, keyboard, layout, health, hit-test and axe audits. Use a true browser reload when testing refresh. Do not prescribe returning to the entry page as a substitute. An ordinary after-reload state does not imply continuous monitoring. When explicitly asked about text flashing during loading, the executor can use watch_reload to sample visible text through a reload.",
@@ -562,7 +564,17 @@ export async function plan(
         throw new InputError(
           "The recording needs “" + step.from + "”. Check the data available to this test.",
         )
-    const ids = actions.flatMap((a) => ("id" in a ? [a.id] : []))
+    const recorded = req.recording.checkpoints
+    const ids = actions.flatMap((a) => {
+      if (a.op === "download") {
+        const file = recorded.find((c) => c.id === a.id)?.download
+        if (!file) throw new InputError("Choose a planned download checkpoint.")
+        return recorded
+          .filter((c) => c.download && downloadGroup(c.download) === downloadGroup(file))
+          .map((c) => c.id)
+      }
+      return "id" in a ? [a.id] : []
+    })
     if (
       req.usePi ||
       req.agentPlan ||
@@ -660,6 +672,7 @@ export async function plan(
       capabilities: {
         browser: !env.localOnly,
         reversedResponses: !res.fixtureApp && !env.localOnly && !req.account && !submitting,
+        downloads: !res.fixtureApp && !env.localOnly && !req.account && !submitting,
         evidenceSources: env.sources?.map((s) => ({
           ...s,
           title: cleanPage(s.title),
@@ -705,6 +718,23 @@ export async function plan(
               ctx.addIssue({ code: "custom", path: ["checkpoints", index, "read"], message })
             if (c.condition && (c.read || !request.capabilities.reversedResponses))
               issue("Only guest browser tests can reverse responses.")
+            if (c.download) {
+              if (c.read || c.condition || !request.capabilities.downloads)
+                issue(
+                  "Download comparisons require a guest browser without submission. Omit read and condition.",
+                )
+              if (typeof c.download.value === "string" && !request.goal.includes(c.download.value))
+                issue("Compare with text in the request or a named field.")
+              if (
+                draft.checkpoints.some(
+                  (other) =>
+                    other.download &&
+                    downloadGroup(other.download) === downloadGroup(c.download!) &&
+                    other.download.format !== c.download!.format,
+                )
+              )
+                issue("Use one format per download group.")
+            }
             if (!c.read) {
               if (env.localOnly) issue("This target has no browser. Choose a named evidence source.")
               continue
@@ -788,6 +818,45 @@ export async function plan(
       required: req.assertions.map((_, i) => "assert-" + (i + 1)),
     })
   const hasBrowser = checks.length > 0
+  const downloads = (agent?.checkpoints ?? req.recording?.checkpoints ?? []).filter((c) => c.download)
+  const captures = req.recording?.actions.filter((a) => a.op === "download") ?? []
+  if (downloads.length || captures.length) {
+    if (
+      env.builtin ||
+      env.localOnly ||
+      req.account ||
+      submitting ||
+      agent?.checkpoints.some((c) => c.download && c.read)
+    )
+      throw new InputError("Downloads require a guest browser without submission or a separate source.")
+    const groups = new Map<string, string>()
+    const fields = new Set([
+      ...dataReferences(profile, { fixture: chosen, availableData }).keys(),
+      ...Object.keys(extraValues ?? {}),
+    ])
+    for (const c of downloads) {
+      const read = c.download!
+      const group = downloadGroup(read)
+      if (c.condition) throw new InputError("Use separate checkpoints for timing and downloads.")
+      if (groups.has(group) && groups.get(group) !== read.format)
+        throw new InputError("Compare the same file in one format.")
+      if (read.from && !fields.has(read.from))
+        throw new InputError("Choose an available field for the download comparison.")
+      groups.set(group, read.format)
+    }
+    if (req.recording) {
+      const remaining = new Set(groups.keys())
+      for (const action of captures) {
+        const file = downloads.find((c) => c.id === action.id)?.download
+        if (!file || !remaining.delete(downloadGroup(file)))
+          throw new InputError("Choose a single planned download action for each file.")
+      }
+      if (remaining.size) throw new InputError("Include a download action for each file.")
+    }
+    warnings.push(
+      "Chrome will check the requested download at each width, then discard the file. Only same-origin guest exports up to 1 MiB can be inspected.",
+    )
+  }
   const conditioned = (agent?.checkpoints ?? req.recording?.checkpoints ?? []).filter((c) => c.condition)
   const overlaps = req.recording?.actions.filter((a) => a.op === "overlap") ?? []
   if (conditioned.length || overlaps.length) {

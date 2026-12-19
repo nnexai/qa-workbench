@@ -1,5 +1,6 @@
 import { executeSources } from "./source-checks.ts"
 import { orderProofSchema } from "./actions.ts"
+import { downloadProofSchema } from "./evidence-spec.ts"
 import { scheduled } from "./scopes.ts"
 import { pathToFileURL } from "node:url"
 import { dataReferences, fieldsFor, selectedValues } from "./test-data.ts"
@@ -40,6 +41,7 @@ import { Scratch } from "./scratch.ts"
 
 const findingSchema = z.strictObject({
   order: orderProofSchema.optional(),
+  downloadProof: downloadProofSchema.optional(),
   id: key,
   title: z.string().min(1).max(240),
   status: z.enum(["pass", "fail", "review", "inconclusive"]),

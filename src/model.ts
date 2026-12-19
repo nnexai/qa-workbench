@@ -5,7 +5,15 @@ import { actionSchema, type OrderProof } from "./actions.ts"
 import { acceptanceItems, unmappedItems } from "./criteria.ts"
 
 import { key } from "./keys.ts"
-import { readSchema, sourceId, sourceSchema, type SourceProof, type SourceInfo } from "./evidence-spec.ts"
+import {
+  downloadSchema,
+  type DownloadProof,
+  readSchema,
+  sourceId,
+  sourceSchema,
+  type SourceProof,
+  type SourceInfo,
+} from "./evidence-spec.ts"
 
 export { key }
 
@@ -217,6 +225,11 @@ export const checkpointId = key.refine(
 )
 export const aimSchema = z.strictObject({
   id: checkpointId,
+  download: downloadSchema
+    .optional()
+    .describe(
+      "Only for an explicitly requested single-click CSV, JSON or text download on a guest page. One comparison in the downloaded document.",
+    ),
   title: label,
   expected: z.string().trim().min(1).max(600),
   condition: z
@@ -435,6 +448,7 @@ export type Finding = {
   blockedDetails?: string[]
   source?: "browser" | "audit" | "observation" | "completion" | "source"
   proof?: SourceProof
+  downloadProof?: DownloadProof
   order?: OrderProof
 }
 export type Row = Finding & {

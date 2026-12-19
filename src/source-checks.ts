@@ -78,6 +78,7 @@ function measure(snapshot: Snapshot, read: Reading, source: Source, proof: Sourc
   const result = compareDocument(snapshot.document(), read, {
     clean: ctx.clean,
     showValues: source.showValues,
+    table: snapshot.format === "csv",
     resolveField: ctx.resolveField,
   })
   if (result.hidden) proof.hidden = true

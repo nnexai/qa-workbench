@@ -1,5 +1,6 @@
 import { z } from "zod"
-import { browserAims } from "./scopes.ts"
+import { browserAims, condition } from "./scopes.ts"
+import { downloadGroup, receiveDownload, measureDownload } from "./download.ts"
 import { createHash } from "node:crypto"
 import { watchReload } from "./watch-reload.ts"
 import { reverseReplies, orderingResult } from "./response-order.ts"
@@ -115,6 +116,7 @@ export class BrowserSession {
         title,
         expected,
         condition: order?.kind,
+        download: this.required.find((c) => c.id === id)?.download,
         requirement: this.required.find((c) => c.id === id)?.requirement,
       })),
     })
@@ -163,6 +165,10 @@ export class BrowserSession {
   private async canonical(a: Action): Promise<Action | undefined> {
     if (!("ref" in a && a.ref)) return a
     const expanded = this.view.expand(a)
+    if (a.op === "download") {
+      const named = await this.view.namedControl(a.ref)
+      if (named) return { op: "download", id: a.id, ...named }
+    }
     if (a.op === "click" && this.replayable && this.options.plan.effect !== "commit") {
       const named = await this.view.namedControl(a.ref)
       if (named) return { op: "click", ...named }
@@ -216,13 +222,72 @@ export class BrowserSession {
       throw new InputError("The browser did not replace the current document.")
     await page.locator("body").waitFor({ state: "visible" })
   }
-  private async evidenceFor(a: Extract<Action, { id: string }>) {
+  private async captureDownload(a: Extract<Action, { op: "download" }>) {
+    const { plan, kit, res, traffic, signal, clean, scratch } = this.options
+    const planned = browserAims(plan)
+    const file = planned.find((c) => c.id === a.id)?.download
+    if (!file || plan.effect !== "interact" || plan.account || res.fixtureApp || traffic.postNavigation)
+      throw new InputError("Choose a planned download on a guest page outside a submission.")
+    if (!hasTarget(a)) throw new InputError("Choose the control that produces the download.")
+    const group = downloadGroup(file)
+    const checks = planned.filter((c) => c.download && downloadGroup(c.download) === group)
+    if (checks.some((c) => this.findings.some((f) => f.id === c.id)))
+      throw new InputError("This file has already been checked. Use the existing measurements.")
+    if (this.findings.length + checks.length > 60) throw new LimitReached("Evidence limit reached.")
+    const el = await visibleOne(this.view.locate(a))
+    await guard(el, { download: true })
+    await el.click({ ...actionTimeout, trial: true })
+    const capture = await captureFor(kit, el)
+    const receipt = await receiveDownload(
+      kit.page,
+      traffic,
+      file.format,
+      async () => {
+        this.view.assertScope()
+        await guard(el, { download: true })
+        await el.click(actionTimeout)
+      },
+      signal,
+    )
+    await kit.settle()
+    this.view.assertScope()
+    this.log("download", "Download " + file.format.toUpperCase() + " once with " + this.view.describe(a))
+    const results = []
+    for (const c of checks) {
+      const read = c.download!
+      const { download: downloadProof, ...data } = measureDownload(receipt, read, {
+        clean,
+        resolveField: (name) => {
+          this.options.reference?.(name)
+          return kit.fixture[name]
+        },
+      })
+      const finding: Finding = {
+        ...data,
+        downloadProof,
+        id: c.id,
+        title: scratch.cleanBrief(c.title).slice(0, 240),
+        expected: clean(condition({ ...read, source: group })),
+        steps: this.steps,
+        source: "browser",
+        ...capture,
+      }
+      kit.record(finding)
+      this.findings.push(finding)
+      results.push({ id: c.id, status: data.status, actual: data.actual })
+    }
+    scratch.put("checks.json", this.evidence)
+    return { results }
+  }
+  private async evidenceFor(a: Exclude<Extract<Action, { id: string }>, { op: "download" }>) {
     const { kit, res, clean, scratch, id, traffic, signal } = this.options
     checkpointId.parse(a.id)
     if (this.findings.some((f) => f.id === a.id))
       throw new InputError("That checkpoint is already recorded. Use a new id for another measurement.")
     if (this.findings.length >= 60) throw new LimitReached("Evidence limit reached.")
     const planned = this.required.find((c) => c.id === a.id)
+    if (planned?.download)
+      throw new InputError("This check requires the actual file. Use qa_download once for this group.")
     if (planned?.condition === "reversed-responses" && a.op !== "overlap")
       throw new InputError("This checkpoint requires qa_overlap and measured out-of-order delivery.")
     const title = planned?.title ?? a.title
@@ -242,6 +307,13 @@ export class BrowserSession {
     let boxes: Box[] | undefined
     let data: Pick<Finding, "status" | "actual" | "advice" | "source" | "wording" | "order">
     if (a.op === "overlap") {
+      if (
+        !browserAims(this.options.plan).some((c) => c.id === a.id && c.condition === "reversed-responses") &&
+        !this.options.plan.request.recording?.actions.some(
+          (step) => step.op === "overlap" && step.id === a.id,
+        )
+      )
+        throw new InputError("This timing check was not in the original plan.")
       if (
         this.options.plan.effect !== "interact" ||
         this.options.plan.account ||
@@ -458,6 +530,8 @@ export class BrowserSession {
       case "look":
         this.log("look", "Inspected the live page.")
         return this.inspect(a.offset)
+      case "download":
+        return this.captureDownload(a)
       case "checkpoint":
       case "overlap":
       case "watch_reload":
@@ -645,6 +719,7 @@ export class BrowserSession {
         "type",
         "click",
         "click_text",
+        "download",
         "press",
         "select",
         "drag",
@@ -756,6 +831,7 @@ export class BrowserSession {
     const tools: RoleTool[] = []
     for (const schema of actionSchema.options) {
       const op = schema.shape.op.value
+      if (op === "download" && !browserAims(this.options.plan).some((c) => c.download)) continue
       if (op === "overlap" && !this.required.some((c) => c.condition === "reversed-responses")) continue
       const { op: _, ...shape } = schema.shape
       tools.push(

@@ -1,6 +1,6 @@
 import type { Plan, Row, Run } from "./model.ts"
 import { sameSelection } from "./data-selection.ts"
-import { observationRef, probes } from "./scopes.ts"
+import { observationRef, probes, browserAims } from "./scopes.ts"
 
 export function sameScope(next: Plan, prior: Plan) {
   return (
@@ -80,6 +80,11 @@ export function recheck(before: Run, after: Run, a: Map<string, Row>, b: Map<str
       !prev ||
       !next ||
       prev.order?.kind !== next.order?.kind ||
+      ((prev.downloadProof || next.downloadProof) &&
+        (!prev.downloadProof ||
+          !next.downloadProof ||
+          JSON.stringify(browserAims(before.plan).find((c) => c.id === prev.id)?.download) !==
+            JSON.stringify(browserAims(after.plan).find((c) => c.id === next.id)?.download))) ||
       (prev.check === "sources" && reading(before.plan, prev.id) !== reading(after.plan, next.id)) ||
       !!next.quality !== !!prev.quality ||
       normalize(prev.expected) !== normalize(next.expected)

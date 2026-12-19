@@ -71,6 +71,36 @@ Raw documents and local paths stay out of run evidence. Counts, field presence, 
 
 A source observation has a `proof` object and a reference ending in `@run`. Browser observations have a viewport and end in e.g. `@390`. See [agent exports](agent-exports.md) and [evaluating tests](evaluating-tests.md).
 
+## Download a file from the page
+
+On a guest website, describe the control, the format and what should be true of the downloaded content. For example, “Download the CSV using Export. The file should have three data rows, each with a Status of Ready.” Planning maps the request to comparisons at each width. One click runs all the checks for that file. A success message alone cannot fulfill them.
+
+The same comparisons work in a formal browser recording. Here is the `recording` portion of a request.
+
+```json
+{
+  "actions": [
+    { "op": "download", "id": "rows", "role": "button", "name": "Export" }
+  ],
+  "checkpoints": [
+    {
+      "id": "rows", "title": "Row count", "expected": "Three data rows.",
+      "download": { "format": "csv", "op": "count", "value": 3 }
+    },
+    {
+      "id": "status", "title": "Ready rows", "expected": "Every row is ready.",
+      "download": { "format": "csv", "items": { "mode": "all", "path": "/Status" }, "op": "equals", "value": "Ready" }
+    }
+  ]
+}
+```
+
+Give `qa_download` one checkpoint ID and the trigger. Workbench measures the whole group. For several files, assign a different `download.group` name to each file and use one action per group. Choose `csv`, `json` or `text`. A root `exists` check asks for a nonempty file readable in that format. Add field checks to verify structure. The comparison uses parsed content and does not check the file extension.
+
+This works with one same-origin HTTP download or browser-generated blob from the main frame. Use a single click on a guest page without a submitting flow. Writes are blocked during capture. An unreadable, missing, ambiguous or blocked file leaves the comparison unverified. Checks are limited to 1 MiB of UTF-8 data. CSV parsing accepts up to 10,000 rows, 256 unique columns and 64 KiB per record.
+
+The runner enables [Chrome downloads](https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Browser.pdl) only for the capture. Chrome writes to a private temporary directory with generated names. Chrome may buffer more data before the size check cancels an oversized transfer. The runner restores the download block and removes the temporary directory on completion or cancellation. It never opens the file in another app. Results include comparison outcomes, counts, file size and a shared snapshot ID where available. Filenames, file contents and actual field values stay out of the evidence. The annotated screenshot shows the control that triggered the download.
+
 ## Check the whole list
 
 “Every record in the export must be ready” can be one check regardless of the row count. The planner can create this measurement from the request. In a formal test use the outer `path` for the array, then `items.path` for a field in each row. Omit the outer path for a CSV or root array. Omit the inner path for a list of scalar values.

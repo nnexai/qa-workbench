@@ -104,6 +104,9 @@ function capture(r: Run, profile: Profile) {
     if (ids.has(ref)) continue
     ids.add(ref)
     const source = row.proof
+    const download = row.downloadProof
+    if (download?.snapshot && !snapshots.has(download.snapshot))
+      snapshots.set(download.snapshot, snapshots.size + 1)
     if (source?.snapshot && !snapshots.has(source.snapshot))
       snapshots.set(source.snapshot, snapshots.size + 1)
     const fact = {
@@ -113,6 +116,10 @@ function capture(r: Run, profile: Profile) {
       observed: clip((row.source === "browser" ? brief : clean)(row.actual), 850),
       measurement: row.status,
       delivery: row.order,
+      download: download && {
+        ...download,
+        snapshot: download.snapshot ? snapshots.get(download.snapshot) : undefined,
+      },
       kind: row.source,
       incidental: row.quality,
       width: row.width,
@@ -148,19 +155,35 @@ export function evidenceSnapshot(r: Run, profile: Profile) {
     r.plan.coverageGaps,
     r.coverage,
     r.verdict === "cancelled",
-    r.rows.map(({ check, id, width, title, expected, actual, status, proof, source, quality, order }) => ({
-      check,
-      id,
-      width,
-      title,
-      expected,
-      actual,
-      status,
-      proof,
-      order,
-      source,
-      quality,
-    })),
+    r.rows.map(
+      ({
+        check,
+        id,
+        width,
+        title,
+        expected,
+        actual,
+        status,
+        proof,
+        source,
+        quality,
+        order,
+        downloadProof,
+      }) => ({
+        check,
+        id,
+        width,
+        title,
+        expected,
+        actual,
+        status,
+        proof,
+        downloadProof,
+        order,
+        source,
+        quality,
+      }),
+    ),
   ])
   if (existsSync(path)) {
     const value = read(path) as EvidenceSnapshot

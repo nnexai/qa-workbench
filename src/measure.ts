@@ -385,46 +385,52 @@ export async function measure(
 // browser. An indeterminate click consumes the attempt as well.
 export async function guard(
   el: Locator,
-  options: { enter?: boolean; submissions?: Set<string>; literal?: boolean } = {},
+  options: { enter?: boolean; submissions?: Set<string>; literal?: boolean; download?: boolean } = {},
 ) {
-  const { blocked, card, sensitive, action } = await el.evaluate((node, enter) => {
-    const unsafe = /\b(?:subscribe|send|delete|erase|transfer|sign out|log out|löschen|senden|supprimer)\b/i
-    const payment =
-      /\b(?:pay(?:ment)?(?: now)?|place (?:an? )?order|purchase|buy now|book now|confirm (?:order|booking)|bestellen|bezahlen|kaufen|zahlungspflichtig|buchen|payer|acheter|commander)\b/i
-    const label = (e: Element) =>
-      [
-        e.getAttribute("aria-label"),
-        e.getAttribute("title"),
-        e.matches("input[type=submit],input[type=button]") ? e.getAttribute("value") : "",
-        (e as HTMLElement).innerText,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .trim()
-        .replace(/\s+/g, " ")
-        .toLowerCase()
-    const activator = "a,button,[role=button],input[type=submit],input[type=button],input[type=image]"
-    const control = node.closest(activator) ?? node
-    const form = node.closest("form")
-    const candidates =
-      enter && form && !control.matches(activator)
-        ? [
-            control,
-            ...form.querySelectorAll(
-              "button:not([type]),button[type=submit],input[type=submit],input[type=image]",
-            ),
-          ]
-        : [control]
-    const blocked = candidates.some(
-      (e) => e.matches("input[type=file],input[type=password],a[download]") || unsafe.test(label(e)),
-    )
-    const card = control.matches("input[autocomplete*='cc-' i],input[autocomplete='one-time-code' i]")
-    // A field labelled "Payment card" is still sensitive. Editing or
-    // focusing it does not consume the attempt on the actual Pay button.
-    const sensitive = candidates.some((e) => payment.test(label(e)))
-    const button = candidates.find((e) => e.matches(activator) && payment.test(label(e)))
-    return { blocked, card, sensitive, action: button ? location.origin + " " + label(button) : null }
-  }, !!options.enter)
+  const { blocked, card, sensitive, action } = await el.evaluate(
+    (node, { enter, download }) => {
+      const unsafe = /\b(?:subscribe|send|delete|erase|transfer|sign out|log out|löschen|senden|supprimer)\b/i
+      const payment =
+        /\b(?:pay(?:ment)?(?: now)?|place (?:an? )?order|purchase|buy now|book now|confirm (?:order|booking)|bestellen|bezahlen|kaufen|zahlungspflichtig|buchen|payer|acheter|commander)\b/i
+      const label = (e: Element) =>
+        [
+          e.getAttribute("aria-label"),
+          e.getAttribute("title"),
+          e.matches("input[type=submit],input[type=button]") ? e.getAttribute("value") : "",
+          (e as HTMLElement).innerText,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .trim()
+          .replace(/\s+/g, " ")
+          .toLowerCase()
+      const activator = "a,button,[role=button],input[type=submit],input[type=button],input[type=image]"
+      const control = node.closest(activator) ?? node
+      const form = node.closest("form")
+      const candidates =
+        enter && form && !control.matches(activator)
+          ? [
+              control,
+              ...form.querySelectorAll(
+                "button:not([type]),button[type=submit],input[type=submit],input[type=image]",
+              ),
+            ]
+          : [control]
+      const blocked = candidates.some(
+        (e) =>
+          e.matches("input[type=file],input[type=password]") ||
+          (!download && e.matches("a[download]")) ||
+          unsafe.test(label(e)),
+      )
+      const card = control.matches("input[autocomplete*='cc-' i],input[autocomplete='one-time-code' i]")
+      // A field labelled "Payment card" is still sensitive. Editing or
+      // focusing it does not consume the attempt on the actual Pay button.
+      const sensitive = candidates.some((e) => payment.test(label(e)))
+      const button = candidates.find((e) => e.matches(activator) && payment.test(label(e)))
+      return { blocked, card, sensitive, action: button ? location.origin + " " + label(button) : null }
+    },
+    { enter: !!options.enter, download: !!options.download },
+  )
   if (blocked || ((card || sensitive) && !options.submissions))
     throw new InputError("This control may submit a sensitive action. Stop before it and record a gap.")
   if (card && options.literal) throw new InputError("Use a fixture key with from for test payment data.")

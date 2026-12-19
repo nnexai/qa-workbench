@@ -20,6 +20,10 @@ Browser timing signals trigger review if layout shift exceeds 0.1, the largest c
 
 The screenshot comparison uses a pixel sensitivity of 0.1 and excludes detected anti-aliasing. It never stretches mismatched images to force a comparison. The pixel count excludes duplicate uses of a pair of images in the same comparison. A moved overlay, date or changing label may explain much of an apparent difference. Check the original images before reporting a regression.
 
+## Verifying timing and files
+
+[Chrome DevTools Protocol](https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Fetch.pdl) via [Playwright CDP sessions](https://playwright.dev/docs/api/class-cdpsession) let the runner delay one real response until a newer response has finished. The regression fixture first passes sequential requests, then reveals a stale render when the replies are reordered. The same browser integration can observe a file-producing click, including a locally generated blob, without requesting the file twice. [csv-parse](https://csv.js.org/parse/api/sync/) handles quoted fields, embedded newlines and malformed CSV in the same bounded parser used by file and HTTP checks.
+
 ## Tools tried separately
 
 - **Lighthouse** produced a useful loading audit in roughly 3.1 to 4.4 seconds per initial navigation on the local fixture. Both opening pages scored 100 for accessibility, including the one with the broken dialog. Auditing the opening page could not settle whether Escape worked after an interaction. A deeper performance investigation can run a separate audit.

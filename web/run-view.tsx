@@ -140,6 +140,9 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
             <div key={c.id}>
               <b>{c.title}</b>
               <p>{c.expected}</p>
+              {c.download && (
+                <small>Downloaded {c.download.format.toUpperCase()} · Checked at each width</small>
+              )}
               {c.condition === "reversed-responses" && (
                 <small>Controlled timing · Deliver the earlier response last</small>
               )}
@@ -287,6 +290,18 @@ function Evidence({
                 </label>
                 <p>{row.actual}</p>
               </div>
+              {row.downloadProof && (
+                <div class="metric">
+                  <label>Browser download</label>
+                  <p>
+                    {row.downloadProof.format.toUpperCase()}
+                    {row.downloadProof.bytes !== undefined
+                      ? " · " + row.downloadProof.bytes.toLocaleString() + " bytes"
+                      : ""}{" "}
+                    · File not retained
+                  </p>
+                </div>
+              )}
               {row.order && (
                 <div class="metric">
                   <label>Controlled timing</label>

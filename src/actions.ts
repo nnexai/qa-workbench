@@ -93,6 +93,7 @@ const publicInput = z
 export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("look"), offset: z.number().int().min(0).max(5000).optional() }),
   target.extend({ op: z.literal("click") }),
+  target.extend({ op: z.literal("download"), id: key }),
   target.extend({ op: z.literal("focus") }),
   target.extend({ op: z.literal("hover") }),
   z.strictObject({
@@ -205,6 +206,8 @@ export function stepCost(a: Action) {
 export type Target = z.infer<typeof target>
 export type Assertion = Extract<Action, { op: "checkpoint" }>
 export const descriptions: Record<Action["op"], string> = {
+  download:
+    "Click the single export control for a planned download id. All comparisons for that file run together. Give one planned id and the triggering control. Do not first click or repeat that export.",
   overlap:
     "Test a late reply on one guest input. Give its ref or locator, first and second (different, public strings), and result with a separate stable locator, comparison state and expected text. Chrome holds the first read until the next reply finishes. Only same-origin GET fetch/XHR with matching query values. Default fill, or select by option value. The runner performs both changes and the assertion for this id in one call. Do not pre-fill the first value.",
   look: "Inspect visible text, headings, focus and numbered controls. Use offset to read more controls.",
