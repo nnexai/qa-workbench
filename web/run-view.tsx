@@ -41,6 +41,7 @@ import { VisualCompare } from "./visual.tsx"
 import { Screenshot, Storyboard, Viewer } from "./storyboard.tsx"
 import {
   findingHeading,
+  groupHeading,
   followUps,
   groups,
   primaryObservation,
@@ -262,7 +263,7 @@ function Evidence({
         <Mark value={g.status} />
         <span class="finding-name">
           {primary.quality && <span class="quality-label">Quality · </span>}
-          {findingHeading(primary)}
+          {groupHeading(g, expanded && primary.id === "health" ? row : primary)}
           {!expanded && brief && <small class="wording-summary">{brief}</small>}
           {!expanded && primary.wordingReview && (
             <small class="wording-summary">
@@ -477,11 +478,11 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
             <details class="also-found">
               <summary>{journey.headline}</summary>
               {journey.findings.map((g) => {
-                const first = g.rows.find((row) => row.status === g.status)!
+                const first = primaryObservation(g)
                 return (
                   <button key={g.name} class="result-jump" onClick={() => jump(first)}>
                     <Mark value={first.status} decorative />
-                    <span>{first.title}</span>
+                    <span>{groupHeading(g, first)}</span>
                     <span class="minor">
                       {g.rows.length === 1 ? scopeLabel(first) : g.rows.length + " widths"}
                     </span>
@@ -524,11 +525,11 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
             {groups(run)
               .filter((g) => g.rows[0]?.check === "smoke" && !diagnostic(g.rows[0]))
               .map((g) => {
-                const row = g.rows.find((r) => r.status === g.status)!
+                const row = primaryObservation(g)
                 return (
                   <button key={g.name} class="result-jump" onClick={() => jump(row)}>
                     <Mark value={row.status} />
-                    <span>{row.title}</span>
+                    <span>{groupHeading(g, row)}</span>
                     <Icon name="right" size={15} />
                   </button>
                 )

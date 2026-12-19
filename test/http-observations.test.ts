@@ -5,6 +5,9 @@ import { EventEmitter } from "node:events"
 import type { Page } from "playwright-core"
 import { newTraffic } from "../src/browser.ts"
 import { trackResponses, httpDetail, httpEvidence, networkSchema } from "../src/http-observations.ts"
+import { networkHighlight } from "../src/network-summary.ts"
+import { findingHeading, groupHeading, primaryObservation, type Group } from "../src/results.ts"
+import type { Row } from "../src/model.ts"
 
 const entry = "https://app.invalid/"
 function page(traffic = newTraffic()) {
@@ -67,4 +70,50 @@ test("HTTP diagnostics stay bounded without losing totals or the final failure",
     httpDetail(traffic),
     /3 GET requests returned HTTP 404.*29 more unsuccessful responses omitted.*8 GET requests returned HTTP 404/,
   )
+})
+
+test("the summary leads with a server failure at the action, without attributing it to other widths", () => {
+  const { request, traffic } = page()
+  request()(409)
+  request()(200)
+  const early: Row = {
+    check: "quality",
+    id: "health",
+    width: 390,
+    time: 100,
+    status: "review",
+    title: "Browser errors",
+    expected: "No errors",
+    actual: httpDetail(traffic),
+    network: httpEvidence(traffic),
+    quality: true,
+  }
+  const title = "POST returned HTTP 409 at startup · later HTTP 200"
+  assert.equal(findingHeading(early), title)
+  traffic.interaction = { step: 2 }
+  request("save")(503)
+  request("logo", "GET")(404)
+  const steps = ["Type into field", "Click Save"]
+  const late: Row = {
+    ...early,
+    width: 1280,
+    actual: httpDetail(traffic, steps),
+    network: httpEvidence(traffic),
+    steps,
+  }
+  const group: Group = { name: "quality/health", status: "review", rows: [early, late] }
+  assert.equal(primaryObservation(group), late)
+  assert.equal(groupHeading(group), "POST returned HTTP 503 at “Click Save” (1280 px)")
+  assert.equal(groupHeading(group, early), title + " (390 px)")
+  assert.equal(groupHeading({ ...group, rows: [late, { ...late, width: 390 }] }), findingHeading(late))
+  assert.equal(findingHeading({ ...early, network: undefined }), "Browser errors")
+  for (const step of [
+    "Fill personal input",
+    "Click https://site.invalid/private",
+    "Click name@domain.invalid",
+    "Click One\nType private data",
+  ]) {
+    assert.equal(networkHighlight({ ...late, steps: ["", step] })?.title, "POST returned HTTP 503 at step 2")
+    assert.doesNotMatch(httpDetail(traffic, ["", step]), /private|invalid|personal/)
+  }
 })

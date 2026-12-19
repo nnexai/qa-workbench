@@ -1,5 +1,6 @@
 import { measures, runMode } from "./metrics.ts"
 import { coverageRef, scheduled } from "./scopes.ts"
+import { networkHighlight } from "./network-summary.ts"
 import type { Coverage, Listing, Outcome, Row, Run, Verdict } from "./model.ts"
 
 export const wordingLabels = {
@@ -204,6 +205,7 @@ export type Group = { name: string; status: Outcome; rows: Row[] }
 // Browser checkpoint titles describe what a test set out to prove. They can
 // read like a successful assertion even when the observation disagrees.
 export function findingHeading(row: Row) {
+  if (row.id === "health" && row.network?.length) return networkHighlight(row)!.title
   const expected =
     row.source === "browser" && !row.quality && (row.status === "fail" || row.status === "review")
   return expected && !/^expected\b/i.test(row.title) ? "Expected · " + row.title : row.title
@@ -211,7 +213,18 @@ export function findingHeading(row: Row) {
 
 export function primaryObservation(g: Group) {
   const relevant = g.rows.filter((row) => row.status === g.status)
+  if (relevant.some((row) => row.id === "health" && row.network?.length)) {
+    const rank = (row: Row) => networkHighlight(row)?.priority ?? -1
+    return relevant.reduce((a, b) => (rank(b) > rank(a) ? b : a))
+  }
   return relevant.find((row) => row.wordingReview?.conclusion === "contradicts") ?? relevant[0]!
+}
+
+export function groupHeading(g: Group, row = primaryObservation(g)) {
+  const title = findingHeading(row)
+  return row.id === "health" && row.width && g.rows.some((other) => findingHeading(other) !== title)
+    ? title + " (" + row.width + " px)"
+    : title
 }
 
 function wordingOrder(group: Group) {

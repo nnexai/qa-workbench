@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import type { Page, Request } from "playwright-core"
 import { z } from "zod"
 import type { Traffic } from "./browser.ts"
+import { networkAction } from "./network-summary.ts"
 
 const methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "OTHER"] as const
 const limit = 12
@@ -108,9 +109,7 @@ export function httpDetail(traffic: Traffic, steps: string[] = []) {
     else lines.push({ item, count: 1, position: index })
   }
   const statements = lines.map(({ item, count, position }) => {
-    const action = item.step && steps[item.step - 1]
-    // Never copy form inputs into network evidence.
-    const short = action && /^(Click |Press (Enter|Space)\b)/.test(action) ? action.slice(0, 90) : ""
+    const short = networkAction(item.step, steps)
     const when = item.beforeInteraction
       ? " before the first interaction"
       : item.step

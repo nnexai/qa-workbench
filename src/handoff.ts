@@ -10,7 +10,7 @@ import { z } from "zod"
 import { runPath, write } from "./local.ts"
 import { InputError, regionsSchema, wordingReview, type Finding, type Run } from "./model.ts"
 import { redact } from "./pi.ts"
-import { groups, followUps, wordingLabels } from "./results.ts"
+import { groupHeading, groups, followUps, wordingLabels } from "./results.ts"
 import { changeSummary } from "./insights.ts"
 import { recheckLabels, recheckSummary, sampleExplanation } from "./recheck.ts"
 import { behaviorVerdict, qualityStats, browserTimings, timingSummary } from "./metrics.ts"
@@ -227,7 +227,9 @@ export function handoff(r: Run): Handoff {
   const delta = r.baseline && changeSummary(r)?.recheck
   const observations = groups(r).map((g) => ({
     key: g.name,
-    title: clean(g.rows.find((o) => o.status === g.status)!.title),
+    title: clean(
+      g.rows[0]?.id === "health" ? groupHeading(g) : g.rows.find((o) => o.status === g.status)!.title,
+    ),
     status: g.status,
     observations: g.rows.map((o) => ({
       ref: `${g.name}@${o.width ?? "run"}`,

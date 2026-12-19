@@ -3,6 +3,7 @@ import { followUps, groups, rank } from "./results.ts"
 import { behaviorVerdict, qualityStats } from "./metrics.ts"
 import { plannedCriteria } from "./scopes.ts"
 import { interruption } from "./interruption.ts"
+import { networkHighlight } from "./network-summary.ts"
 
 export function requirementTitle(goal: string) {
   if (goal.length <= 100) return goal
@@ -104,7 +105,7 @@ function issuePhrase(row: Row) {
     case "keyboard":
       return "Keyboard focus may be hidden"
     case "health":
-      return "The browser reported a script or network error"
+      return networkHighlight(row)?.title ?? "The browser reported a script or network error"
     case "timing":
       return row.actual.startsWith("Content shifted")
         ? "Content moved unexpectedly during loading"
