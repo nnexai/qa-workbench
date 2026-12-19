@@ -7,6 +7,7 @@ import { InputError, type Profile, type Run } from "./model.ts"
 import { observationRef, plannedCriteria } from "./scopes.ts"
 import { scrubber, requirementScrubber } from "./pi.ts"
 import { selectedNames } from "./data-selection.ts"
+import { interruption } from "./interruption.ts"
 
 export function digest(data: unknown) {
   return createHash("sha256").update(JSON.stringify(data)).digest("hex")
@@ -90,7 +91,10 @@ function capture(r: Run, profile: Profile) {
       requirement: c.requirement && brief(c.requirement),
       refs: widths.map((width) => observationRef({ check, id: c.id, width })),
     })),
-    gaps: r.plan.coverageGaps.map(clean),
+    gaps: [
+      ...r.plan.coverageGaps.map(clean),
+      ...(interruption(r) ? ["The runner stopped before the test finished."] : []),
+    ],
     missing: r.coverage.missing,
   }
   let remaining = 72000 - Buffer.byteLength(JSON.stringify(packet))
@@ -155,6 +159,7 @@ export function evidenceSnapshot(r: Run, profile: Profile) {
     r.plan.coverageGaps,
     r.coverage,
     r.verdict === "cancelled",
+    ...(interruption(r) ? ["interrupted"] : []),
     r.rows.map(
       ({
         check,

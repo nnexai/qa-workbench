@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { measures, type usageTotals } from "../src/metrics.ts"
+import { interruption } from "../src/interruption.ts"
 import type { localUsage } from "../src/meter.ts"
 import type { Role, Run } from "../src/model.ts"
 import { api, Icon, message, Modal, Notice, type Refresh } from "./ui.tsx"
@@ -70,12 +71,19 @@ export function RecentUsage() {
 export function UsageDetails({ run }: { run: Run }) {
   const stats = measures(run)
   const { usage } = stats
-  if (!stats.roles.length) return null
+  const partial = stats.interruption?.usageMayBeIncomplete
+  if (!stats.roles.length && !partial) return null
   return (
     <details class="agent-note usage-details">
       <summary>
-        {usageLabel(usage)} · {count(usage.calls, "model call")}
+        {partial && !usage.calls
+          ? "Model usage unavailable"
+          : usageLabel(usage) + " · " + count(usage.calls, "model call")}
+        {partial && usage.calls > 0 ? " · Partial" : ""}
       </summary>
+      {partial && (
+        <p>The run stopped unexpectedly. Totals include only model calls recorded before it stopped.</p>
+      )}
       <p>
         Planning {seconds(stats.planningMs)} · Execution {seconds(stats.executionMs)} ·{" "}
         {count(stats.actions, "browser step")} · {count(stats.retries, "retry", "retries")} ·{" "}
@@ -267,6 +275,7 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
     (!widths.length && !sourceOnly) ||
     !run.ended ||
     run.verdict === "cancelled" ||
+    interruption(run) ||
     run.plan.coverageGaps.length ||
     !completeReadings(run) ||
     run.plan.inputKeys?.length

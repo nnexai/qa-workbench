@@ -475,6 +475,7 @@ export type Run = {
   plan: Plan
   started: string
   ended?: string
+  stopReason?: "interrupted" | "worker" | "timeout"
   verdict: Verdict
   browser?: string
   rows: Row[]

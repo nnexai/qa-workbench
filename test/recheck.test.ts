@@ -12,6 +12,8 @@ import { saveData } from "../src/setup.ts"
 import { serve } from "../src/server.ts"
 import { compare } from "../src/metrics.ts"
 import { changeSummary } from "../src/insights.ts"
+import { overview } from "../src/overview.ts"
+import { report } from "../src/report.ts"
 import { handoff, markdown } from "../src/handoff.ts"
 
 init()
@@ -56,6 +58,26 @@ test("rechecks require matching evidence, the same test data, and the same expec
     ],
   )
   const outcomes = (r: Run) => compare(prior, r).recheck?.items.map((i) => i.change)
+  const stopped: Run = {
+    ...repeat,
+    verdict: "inconclusive",
+    rows: [passed, { ...passed, width: 1280 }],
+    plan: { ...p, models: { reviewer: { model: "test/local", thinking: "low" } } },
+    activity: [{ role: "reviewer", tool: "role", description: "Checking evidence", at: Date.now() }],
+    events: [{ kind: "warning", text: "Run interrupted. The result is incomplete.", at: Date.now() }],
+  }
+  assert.deepEqual(outcomes(stopped), ["unverified"])
+  const comparison = compare(prior, stopped)
+  assert.equal(comparison.tokenDelta, undefined)
+  assert.equal(comparison.after.interruption?.pending, "reviewer")
+  assert.deepEqual(comparison.after.issues, ["interrupted"])
+  assert.match(overview(stopped).fallback, /during review. All 2 recorded checks passed/)
+  assert.match(report(stopped), /Model usage may be incomplete/)
+  assert.match(overview({ ...stopped, stopReason: "timeout" }).fallback, /ran out of time during review/)
+  assert.match(
+    overview({ ...stopped, plan: { ...stopped.plan, effect: "commit" } }).fallback,
+    /whether the submission went through/,
+  )
   assert.deepEqual(outcomes({ ...repeat, rows: prior.rows }), ["stillFailing"])
   for (const rows of [
     [],

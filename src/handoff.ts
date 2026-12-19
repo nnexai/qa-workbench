@@ -1,6 +1,7 @@
 import { plannedCriteria, widthLabel, widthsLabel, scopeLabel } from "./scopes.ts"
 import { comparator, itemProofSchema, downloadProofSchema } from "./evidence-spec.ts"
 import { createHash } from "node:crypto"
+import { interruption } from "./interruption.ts"
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { zipSync } from "fflate"
@@ -245,6 +246,8 @@ export function handoff(r: Run): Handoff {
     cautions.push(
       "This run was allowed to submit. Do not repeat a submission or infer the number of orders from a receipt.",
     )
+  const stop = interruption(r)
+  if (stop) cautions.push(stop.message)
   if (r.verdict === "cancelled")
     cautions.push("This run was cancelled. Observations cover only completed work.")
   if (r.coverage.missing.length)

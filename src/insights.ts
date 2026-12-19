@@ -5,6 +5,7 @@ import { MAX_STEPS, recordingSchema, type Listing, type Plan, type Run } from ".
 import { clockTime, stepCost } from "./actions.ts"
 import { sameScope } from "./recheck.ts"
 import { observationRef } from "./scopes.ts"
+import { interruption } from "./interruption.ts"
 import { behaviorVerdict, measures, compare } from "./metrics.ts"
 
 // Only a requested replay can reuse an earlier action sequence. Similar
@@ -12,6 +13,7 @@ import { behaviorVerdict, measures, compare } from "./metrics.ts"
 export function reusableSteps(r: Run, p: Plan, writePaths?: string[]) {
   if (
     !r.ended ||
+    interruption(r) ||
     !["pass", "fail"].includes(behaviorVerdict(r.rows, r.verdict)) ||
     r.coverage.missing.length ||
     r.rows.some((row) => row.status === "inconclusive" || (!row.quality && row.status === "review")) ||
@@ -61,6 +63,7 @@ export function baseline(p: Plan, recent: Listing[], requested?: string) {
       continue
     try {
       const prior = getRun(item.id)
+      if (!requested && interruption(prior)) continue
       if (sameScope(p, prior.plan)) return prior.id
     } catch {
       /* A stale index must not block a fresh test. */
@@ -151,6 +154,7 @@ export function diagnose(r: Run) {
   })
   return {
     format: "qa-diagnostic/v1",
+    interruption: stats.interruption,
     id: r.id,
     verdict: r.verdict,
     coverage: r.coverage,

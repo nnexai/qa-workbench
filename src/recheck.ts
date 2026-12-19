@@ -1,5 +1,6 @@
 import type { Plan, Row, Run } from "./model.ts"
 import { sameSelection } from "./data-selection.ts"
+import { interruption } from "./interruption.ts"
 import { observationRef, probes, browserAims } from "./scopes.ts"
 
 export function sameScope(next: Plan, prior: Plan) {
@@ -78,6 +79,7 @@ function reading(plan: Plan, id: string) {
 export function recheck(before: Run, after: Run, a: Map<string, Row>, b: Map<string, Row>) {
   if (!before.ended || !after.ended || !sameScope(after.plan, before.plan)) return
   const items: RecheckItem[] = []
+  const stopped = !!interruption(after) || after.verdict === "cancelled"
   const dataChanged =
     before.dataRevision !== after.dataRevision || !sameSelection(before.dataUsed, after.dataUsed)
   let matched = 0
@@ -101,7 +103,7 @@ export function recheck(before: Run, after: Run, a: Map<string, Row>, b: Map<str
       const second = samples(after, row.width)
       const old = first.find((p) => p.warnings.includes(row.id))
       const current = second.find((p) => p.warnings.includes(row.id))
-      const comparable = !dataChanged && after.verdict !== "cancelled" && before.verdict !== "cancelled"
+      const comparable = !dataChanged && !stopped && !interruption(before) && before.verdict !== "cancelled"
       if (prev && old) {
         if (comparable && next && old.key === current?.key) {
           matched++
@@ -141,7 +143,7 @@ export function recheck(before: Run, after: Run, a: Map<string, Row>, b: Map<str
     }
     matched++
     if (prev.status === "fail") {
-      if (dataChanged || after.verdict === "cancelled") add("unverified", prev, next)
+      if (dataChanged || stopped) add("unverified", prev, next)
       else if (next.status === "fail") add("stillFailing", prev, next)
       else if (next.status === "pass") add("nowPassing", prev, next)
       else add("unverified", prev, next)

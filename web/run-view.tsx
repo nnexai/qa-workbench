@@ -1034,9 +1034,13 @@ function Detail({
             {modes[stats.mode]}
             {stats.mode === "recording" && !stats.usage.calls ? " · 0 model calls" : ""}
           </span>
-          {stats.usage.calls > 0 && (
+          {(stats.usage.calls > 0 || stats.interruption?.usageMayBeIncomplete) && (
             <button class="usage-link" title="View model usage" onClick={() => showWork(true)}>
-              {usageLabel(stats.usage)}
+              {stats.interruption?.usageMayBeIncomplete
+                ? stats.usage.calls
+                  ? usageLabel(stats.usage) + " · Partial"
+                  : "Model usage unavailable"
+                : usageLabel(stats.usage)}
             </button>
           )}
         </div>
@@ -1169,7 +1173,12 @@ function Detail({
       <div ref={sections} class="tabs" role="group" aria-label="Report sections">
         {[
           "Checks",
-          ...(r.activity?.length || r.plan.agent ? ["Agent work"] : []),
+          ...(r.activity?.length ||
+          r.plan.agent ||
+          stats.usage.calls ||
+          stats.interruption?.usageMayBeIncomplete
+            ? ["Agent work"]
+            : []),
           "Timeline",
           "Plan",
           ...(r.ended ? ["Evaluate"] : []),

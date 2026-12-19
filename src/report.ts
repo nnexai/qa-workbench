@@ -33,7 +33,7 @@ export function report(r: Run) {
     .filter(([role]) => role !== "reporter" || r.updatedSummary)
     .map(([role, text]) => `<p>${esc(role)} · ${esc(text)}</p>`)
     .join("")
-  const { usage, durationMs, actions, browserTimings } = measures(r)
+  const { usage, durationMs, actions, browserTimings, interruption } = measures(r)
   const price =
     usage.usd === undefined
       ? "Price unavailable"
@@ -41,10 +41,14 @@ export function report(r: Run) {
         (usage.pricing === "provider" ? "Provider price" : "Estimated price") +
         " $" +
         usage.usd.toFixed(4)
-  const stats = usage.calls
-    ? `<p>${(durationMs / 1000).toFixed(1)} s · ${actions} browser steps · ${usage.calls} model calls<br>
+  const stats =
+    (usage.calls
+      ? `<p>${(durationMs / 1000).toFixed(1)} s · ${actions} browser steps · ${usage.calls} model calls<br>
     ${usage.metered ? usage.total.toLocaleString("en-US") + " tokens" : "Tokens unavailable"} (${usage.metered}/${usage.calls} measured) · ${price}</p>`
-    : ""
+      : "") +
+    (interruption?.usageMayBeIncomplete
+      ? "<p>Model usage may be incomplete. The run stopped before all calls could be accounted for.</p>"
+      : "")
   const rows = groups(r)
     .flatMap((g) => g.rows)
     .map((row) => {

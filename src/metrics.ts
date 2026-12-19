@@ -1,5 +1,6 @@
 import { signals } from "./signals.ts"
 import { recheck } from "./recheck.ts"
+import { interruption } from "./interruption.ts"
 import { observationRef } from "./scopes.ts"
 import type { Plan, Role, Run, Row, RunMode, Verdict } from "./model.ts"
 
@@ -36,6 +37,7 @@ export type Span = {
     | "source"
     | "scope"
     | "aborted"
+    | "interrupted"
   firstTokenMs?: number
   usage?: Usage
   receipt?: string
@@ -187,6 +189,8 @@ export function measures(r: Run, now = Date.now()) {
         if (/^[45]\d\d$/.test(code)) httpErrors[code] = (httpErrors[code] ?? 0) + n
       }
   const issues = trace.flatMap((s) => (s.problem ? [s.problem] : []))
+  const stop = interruption(r)
+  if (stop) issues.push(stop.reason === "timeout" ? "timeout" : "interrupted")
   const unique = (rows: Row[]) => [...new Set(rows.map((r) => r.check + "/" + r.id))]
   const blocked = [...new Set(r.rows.flatMap((row) => row.blockedDetails ?? []))]
   return {
@@ -218,6 +222,7 @@ export function measures(r: Run, now = Date.now()) {
     unverified: unique(r.rows.filter((row) => row.status === "inconclusive")),
     blocked,
     issues: [...new Set(issues)],
+    interruption: stop,
     ...(Object.keys(httpErrors).length ? { httpErrors } : {}),
     toolErrors: trace.filter((t) => t.kind === "tool" && !t.ok).length,
     actionErrors: actions.filter((t) => !t.ok).length,
@@ -239,6 +244,7 @@ export function compare(before: Run, after: Run) {
     new Map(r.rows.filter((o) => o.source !== "completion").map((o) => [checkpointKey(o), o]))
   const a = index(before),
     b = index(after)
+  const partial = first.interruption?.usageMayBeIncomplete || last.interruption?.usageMayBeIncomplete
   const changes = [...new Set([...a.keys(), ...b.keys()])]
     .filter((k) => a.get(k)?.status !== b.get(k)?.status)
     .map((key) => ({
@@ -259,10 +265,11 @@ export function compare(before: Run, after: Run) {
     sameWidths: [...before.plan.widths].sort().join() === [...after.plan.widths].sort().join(),
     durationDeltaMs: last.durationMs - first.durationMs,
     tokenDelta:
-      first.usage.calls === first.usage.metered && last.usage.calls === last.usage.metered
+      !partial && first.usage.calls === first.usage.metered && last.usage.calls === last.usage.metered
         ? last.usage.total - first.usage.total
         : undefined,
     usdDelta:
+      !partial &&
       first.usage.calls === first.usage.priced &&
       last.usage.calls === last.usage.priced &&
       first.usage.priced + last.usage.priced > 0

@@ -45,6 +45,8 @@ live events, local web app, JSON, HTML, Markdown and usage receipts
 
 Each required observation is identified by journey, assertion ID and viewport width. The report groups repeated failures across widths while retaining individual evidence. Only a recorded pass, failure or review satisfies reachability. Missing IDs, partial runs, blocked inspection requests and unsupported goals prevent green results. A measured failure takes precedence over missing coverage. Cancellation keeps earlier evidence but stops further work.
 
+If the workbench loses the process that owns a run, the next reader finalizes the partial record once. Timeout and worker exits also leave an interruption reason. The report retains individual observations, identifies an unfinished review when recorded and warns about incomplete model usage. A stopped attempt cannot clear earlier failures or become a reusable regression. Explicitly choosing it as a comparison stays possible. The runner never repeats a submission on recovery.
+
 A run directory contains `run.json`, `summary.json`, `events.jsonl`, `report.html`, `brief.md`, `findings.json`, `metrics.json` and optional PNGs, scratch files or native traces. The JSON snapshot is the machine-readable result. Browser state, fixture maps and trusted scripts are separate in the configuration directory. Local reports can still contain the original goal, explicit inputs, selected target, page observations and sensitive screenshots.
 
 ## Boundaries of this prototype

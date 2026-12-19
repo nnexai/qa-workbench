@@ -51,7 +51,7 @@ export function write(file: string, obj: unknown) {
 }
 // The CLI and web server can share a workspace. Serialize read-modify-write,
 // publish by rename, and recover the guard when a previous process exited.
-export function withLocalEdit<T>(file: string, category: string, fn: () => T): T {
+export function withLocalEdit<T>(file: string, category: string, fn: () => T, busy?: () => T): T {
   const temp = join(dataDir, "edit-" + randomUUID() + ".json")
   const lock = file + ".lock"
   write(temp, { pid: process.pid })
@@ -65,7 +65,8 @@ export function withLocalEdit<T>(file: string, category: string, fn: () => T): T
     }
     try {
       linkSync(temp, lock)
-    } catch {
+    } catch (e) {
+      if (busy && (e as NodeJS.ErrnoException).code === "EEXIST") return busy()
       throw new InputError("Another process is updating " + category + ". Try again.")
     }
     try {

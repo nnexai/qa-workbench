@@ -7,8 +7,10 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { init, saveConfig, loadCase, dataDir, root, write, runPath, getRun } from "../src/local.ts"
 import { receipt } from "../src/meter.ts"
 import { plan } from "../src/plan.ts"
-import { priorHints, baseline } from "../src/insights.ts"
+import { priorHints, baseline, diagnose } from "../src/insights.ts"
 import { summary } from "../src/results.ts"
+import { overview } from "../src/overview.ts"
+import { handoff } from "../src/handoff.ts"
 import { randomUUID } from "node:crypto"
 import { configSchema, type Run } from "../src/model.ts"
 
@@ -157,7 +159,14 @@ test("prior runs supply limited hints only for the same scope and a dead worker 
   const last = JSON.parse(cli(["events", id, "--follow"]))
   assert.match(last.event.text, /interrupted/)
   assert.equal(getRun(id).verdict, "inconclusive")
-  assert(getRun(id).ended)
+  const recovered = getRun(id)
+  assert(recovered.ended)
+  assert.equal(recovered.stopReason, "interrupted")
+  assert.equal(diagnose(recovered).interruption?.reason, "interrupted")
+  assert.match(overview(recovered).fallback, /run stopped unexpectedly/i)
+  assert.match(handoff(recovered).cautions.join(" "), /run stopped unexpectedly/i)
+  assert.equal(baseline(p, listings), undefined)
+  assert.equal(baseline(p, listings, id), id)
 })
 
 test("CLI agent submission previews preserve intent but never authorize a saved case", () => {

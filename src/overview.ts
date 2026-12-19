@@ -1,7 +1,8 @@
 import type { Row, Run } from "./model.ts"
 import { followUps, groups, rank } from "./results.ts"
 import { behaviorVerdict, qualityStats } from "./metrics.ts"
-import { plannedCriteria } from "./scopes.ts"
+import { plannedCriteria, scopeLabel } from "./scopes.ts"
+import { interruption } from "./interruption.ts"
 
 export function requirementTitle(goal: string) {
   if (goal.length <= 100) return goal
@@ -131,6 +132,7 @@ function smokeSummary(run: Run) {
 
 export function overview(r: Run) {
   const { plan } = r
+  const stop = interruption(r)
   const byWidth = new Map<number, string[]>()
   const missing = r.ended ? r.coverage.missing : []
   const goals = (plan.agent ?? plan.request.recording)?.checkpoints ?? []
@@ -151,7 +153,11 @@ export function overview(r: Run) {
       task?.probes?.find((p) => p.id === id)?.title ??
       assertion?.title ??
       r.rows.find((row) => row.width === width && row.check === check && row.id === id)?.title ??
-      (id === "agent-outcome" ? "Test completion" : undefined) ??
+      (id === "agent-outcome"
+        ? stop?.pending === "reviewer"
+          ? "Review did not finish"
+          : "Test completion"
+        : undefined) ??
       (task && task.required.length === 1 ? task.title : undefined) ??
       (id ? id.replace(/[-_]/g, " ") : key)
     const group = byWidth.get(width) ?? []
@@ -161,6 +167,7 @@ export function overview(r: Run) {
 
   const gaps = [...new Set(plan.coverageGaps)]
   const note = (r.updatedSummary ?? r.notes.reporter)?.trim() || ""
+  if (stop) return { lead: "", rest: note, fallback: stop.message, gaps, count: missing.length, byWidth }
   // Older reports often put the outcome first, followed by reproduction
   // instructions and a list of IDs. Keep the complete note available.
   const first = note.split(/\r?\n\s*\n/)[0]!
@@ -193,7 +200,7 @@ export function overview(r: Run) {
             ". " +
             failed
               .slice(0, 2)
-              .map((row) => row.title + " (" + row.width + " px)")
+              .map((row) => row.title + " (" + scopeLabel(row) + ")")
               .join(" · ")
       }
     } else if (smokeRun(r) && !gaps.length && !r.rows.some((row) => row.id === "restricted"))

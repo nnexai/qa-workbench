@@ -14,12 +14,24 @@ import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { getMarker } from "./marker.ts"
 import { organize, storeTest } from "./collections.ts"
-import { cases, dataDir, getRun, read, root, runDir, runPath, write, withRunEdit } from "./local.ts"
+import {
+  cases,
+  dataDir,
+  getRun,
+  read,
+  root,
+  runDir,
+  runPath,
+  write,
+  withLocalEdit,
+  withRunEdit,
+} from "./local.ts"
 import { InputError, type CollectionItem, type Listing, type Message, type Plan, type Run } from "./model.ts"
 import { attachWordingNote } from "./review.ts"
 import { baseline, reusableSteps } from "./insights.ts"
 import { completeReadings, probes } from "./scopes.ts"
 import { measures } from "./metrics.ts"
+import { interruption } from "./interruption.ts"
 import { runtimeVersion } from "./meter.ts"
 import { startDraft, restoreDraft } from "./scratch.ts"
 import { resolve, revision, plan, frozen, inputsFor } from "./plan.ts"
@@ -52,25 +64,43 @@ export function active(): string | undefined {
     return info.id
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ESRCH") return info.id
-    if (existsSync(join(runPath(info.id), "run.json"))) {
-      const r = getRun(info.id)
-      if (r.verdict === "running") {
-        const event = {
-          at: Date.now(),
-          text: "Run interrupted. The result is incomplete.",
-          kind: "warning" as const,
+    // The web UI and a CLI follower may discover a dead owner together.
+    // Only one can append the terminal event and publish the reports.
+    const orphan = info.id
+    return withLocalEdit(
+      lock,
+      "a stopped run",
+      () => {
+        if (!existsSync(lock)) return
+        const current = read(lock)
+        if (current.id !== orphan) return current.id
+        if (existsSync(join(runPath(orphan), "run.json"))) {
+          const r = getRun(orphan)
+          if (r.verdict === "running") {
+            const event = {
+              at: Date.now(),
+              text: "Run interrupted. The result is incomplete.",
+              kind: "warning" as const,
+            }
+            r.events.push(event)
+            appendFileSync(
+              join(runPath(r.id), "events.jsonl"),
+              JSON.stringify({ type: "event", event }) + "\n",
+              {
+                mode: 0o600,
+              },
+            )
+            r.stopReason = "interrupted"
+            r.verdict = outcome(r, false)
+            r.ended = new Date().toISOString()
+            persist(r)
+            finalizeReports(r)
+          }
         }
-        r.events.push(event)
-        appendFileSync(join(runPath(r.id), "events.jsonl"), JSON.stringify({ type: "event", event }) + "\n", {
-          mode: 0o600,
-        })
-        r.verdict = outcome(r, false)
-        r.ended = new Date().toISOString()
-        persist(r)
-        finalizeReports(r)
-      }
-    }
-    if (existsSync(lock) && read(lock).id === info.id) rmSync(lock, { force: true })
+        if (existsSync(lock) && read(lock).id === orphan) rmSync(lock, { force: true })
+      },
+      () => orphan,
+    )
   }
 }
 function acquire(id: string) {
@@ -150,7 +180,13 @@ export async function promote(id: string, name: string, width?: number) {
   const run = getRun(id)
   const readings = probes(run.plan)
   const sourceOnly = !run.plan.widths.length && readings.length > 0
-  if (!run.ended || run.verdict === "cancelled" || !run.plan.agent || (!sourceOnly && !run.recordings))
+  if (
+    !run.ended ||
+    run.verdict === "cancelled" ||
+    interruption(run) ||
+    !run.plan.agent ||
+    (!sourceOnly && !run.recordings)
+  )
     throw new InputError("Choose a completed agent run with recorded measurements.")
   if (!completeReadings(run))
     throw new InputError("Verify all independent checks before saving a regression.")
@@ -319,6 +355,7 @@ export function start(plan: Plan, opts: Options = {}) {
       clearTimeout(kill)
       try {
         const complete = finished && status === 0 && !stopping
+        if (!complete && !cancelled) r.stopReason = stopping ? "timeout" : "worker"
         if (!complete && !stopping) log("Worker ended before completing the plan.", true)
         r.ended = new Date().toISOString()
         r.verdict = outcome(r, complete, cancelled)
