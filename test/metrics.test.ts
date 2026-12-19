@@ -29,6 +29,21 @@ test("a single fenced response can be recovered without guessing between command
   assert(!redact("Bearer sensitive-token https://service.invalid/path?secret=1").includes("sensitive-token"))
 })
 
+test("fixture masking follows formatted digits and standalone uppercase pairs without changing unrelated words", () => {
+  const clean = scrubber({ reference: "00765044", month: "07/40", initials: "IN", alias: "reference" })
+  for (const value of ["00765044", "00-76-50-44", "0076\u202f5044", "00.76.50.44", "00/76/5044"]) {
+    const masked = clean("Ref " + value + " for IN in room 7, due 0740.")
+    assert.equal(masked, "Ref [fixture reference] for [fixture initials] in room 7, due [fixture month].")
+    assert.equal(clean(masked), masked)
+  }
+  assert.equal(
+    clean("0076 5045 · BEGIN · 100765044 · 0076\n5044"),
+    "0076 5045 · BEGIN · 100765044 · 0076\n5044",
+  )
+  assert.equal(clean("Due 07 / 40"), "Due [fixture month]")
+  assert.equal(scrubber({ text: "a.b(c)" })("a.b(c) axb(c)"), "[fixture text] axb(c)")
+})
+
 test("usage reports cache and reasoning once, and distinguishes missing prices from free calls", () => {
   const cost = normalizeUsage({
     input: 10,

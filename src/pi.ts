@@ -44,17 +44,28 @@ export function redact(text: string) {
 }
 export function scrubber(fixture: Record<string, string>) {
   const tokens = Object.entries(fixture)
-    .filter(([, v]) => v.length >= 3)
+    .filter(([, v]) => v.length >= 3 || /^\p{Lu}{2}$/u.test(v))
     .sort((a, b) => b[1].length - a[1].length)
+    .map(([name, value]) => {
+      // Form controls can insert spaces or punctuation when focus leaves.
+      // Match the supplied digits in order, never another number or a line break.
+      const digits = value.replace(/[ \u00a0\u202f./-]/g, "")
+      const pattern =
+        /^\d{4,19}$/.test(digits) && value.length <= 40
+          ? digits.split("").join("[ \\u00a0\\u202f./-]*")
+          : value.replace(/[.*+?^\$\{\}()|[\]\\]/g, "\\$&")
+      // A repeated scrub must preserve existing markers, including when a
+      // fixture's name happens to be the displayed value of another field.
+      const match = new RegExp(
+        "\\[fixture [a-z][a-z0-9-]{0,47}\\]|(?<![\\p{L}\\p{N}])(" + pattern + ")(?![\\p{L}\\p{N}])",
+        value.length === 2 ? "gu" : "giu",
+      )
+      return { match, marker: "[fixture " + name + "]" }
+    })
   return (s: string) => {
     let cleaned = redact(s)
-    for (const [name, value] of tokens) {
-      const escaped = value.replace(/[.*+?^\$\{\}()|[\]\\]/g, "\\$&")
-      cleaned = cleaned.replace(
-        new RegExp("(?<![\\p{L}\\p{N}])" + escaped + "(?![\\p{L}\\p{N}])", "giu"),
-        "[fixture " + name + "]",
-      )
-    }
+    for (const { match, marker } of tokens)
+      cleaned = cleaned.replace(match, (all, value) => (value === undefined ? all : marker))
     return cleaned
   }
 }
