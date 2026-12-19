@@ -1,4 +1,5 @@
 import { measures, runMode } from "./metrics.ts"
+import { coverageRef, scheduled } from "./scopes.ts"
 import type { Coverage, Listing, Outcome, Row, Run, Verdict } from "./model.ts"
 
 export const wordingLabels = {
@@ -25,15 +26,15 @@ export function followUps(r: Pick<Run, "plan" | "activity">) {
   })
 }
 export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
-  const expected = r.plan.checks.flatMap((c) =>
-    r.plan.widths.flatMap((w) => c.required.map((id) => `${c.id}/${id} @ ${w}px`)),
+  const expected = scheduled(r.plan).flatMap(({ check, width }) =>
+    check.required.map((id) => coverageRef(check.id, id, width)),
   )
   for (const { width, checkpoint } of followUps(r))
     expected.push("agent/" + checkpoint.id + " @ " + width + "px")
   const observed = new Set(
     r.rows
       .filter((row) => row.status !== "inconclusive")
-      .map((row) => `${row.check}/${row.id} @ ${row.width}px`),
+      .map((row) => coverageRef(row.check, row.id, row.width)),
   )
   const missing = expected.filter((key) => !observed.has(key))
   return { reached: expected.length - missing.length, required: expected.length, missing }

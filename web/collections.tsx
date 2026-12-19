@@ -1,3 +1,4 @@
+import { widthsLabel } from "../src/scopes.ts"
 import { useState } from "preact/hooks"
 import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
 import { acceptanceItems } from "../src/criteria.ts"
@@ -482,7 +483,8 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
                             : targetLabel(item.target) + (item.mark?.title ? " · " + item.mark.title : "")}
                         </strong>
                         <p>
-                          {item.widths.join(" / ")} px{mode && (!earlier || item.mark?.title) && " · " + mode}
+                          {widthsLabel(item.widths)}
+                          {mode && (!earlier || item.mark?.title) && " · " + mode}
                           {item.durationMs !== undefined && " · " + duration(item.durationMs)}
                           {!earlier && r.runs > 1 && " · Latest of " + r.runs}
                         </p>
@@ -515,7 +517,7 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
               <div>
                 <strong>{r.mark?.title || requirementTitle(r.goal)}</strong>
                 <p>
-                  {targetLabel(r.target)} · {r.widths.join(" / ")} px
+                  {targetLabel(r.target)} · {widthsLabel(r.widths)}
                 </p>
               </div>
               <time>{displayDate(r.started)}</time>

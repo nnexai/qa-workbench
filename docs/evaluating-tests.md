@@ -1,0 +1,36 @@
+# Evaluating a test
+
+Open a completed run and choose **Evaluate**. The original measurements and verdict are immutable. Test feedback, independent reviews and review ratings are stored alongside them.
+
+1. Rate whether the test answered the question. A good test can catch a defect and a passing test can miss an important requirement.
+2. Open **What will the model see?** to inspect the structured review input. Select a model and choose **Review evidence** to ask for a second opinion. This explicit action can incur provider charges.
+3. Compare another model on the same input. Follow the links in each opinion back to the original measurements. Rate whether the review was useful, too strict, missed an issue or made an unsupported claim.
+4. To change the test, choose **Replan from request** when a concern is available. The fresh editor shows the review hint separately. Edit the requirement as needed. Choose any sign-in and restricted data again. To verify a product fix with the same test, choose **Run again** on the original result.
+
+**Models** summarizes ratings, same-evidence comparisons, tokens, cost and timing. **Run insights** in a collection narrows feedback to the runs in that collection. Agreement measures consistency. Neither model agreement nor human ratings rewrite the original result.
+
+## What is held constant
+
+The reviewer gets the requirement, planned criteria, individual measurements, their measured statuses and any missing evidence. It does not get the overall verdict, other reviews, human notes, screenshots, scratch files, account state or raw source documents. It has only the structured answer tool. It cannot rerun the browser, execute scripts, or repeat a submission.
+
+The first review freezes the evidence packet locally. Subsequent opinions use the same packet. The evidence and review instructions have separate fingerprints. Comparisons group the latest completed opinion per model and thinking setting with identical fingerprints on the same run. Failed or cancelled attempts are recorded separately. A new review checks current model permissions, even for an old result.
+
+The review input is bounded. Direct and failing observations take priority over incidental diagnostics. The input reports omitted observations. An incomplete packet cannot support a positive conclusion. Every definite decision needs measured evidence and every concern needs an existing observation reference or a quote from the request. The runner validates references. Use the evidence links to check the model’s judgment yourself.
+
+## CLI and agent use
+
+```sh
+node src/cli.ts lab show RUN_ID
+node src/cli.ts lab evidence RUN_ID
+node src/cli.ts lab review RUN_ID --via reviewer
+node src/cli.ts lab review RUN_ID --via executor
+node src/cli.ts lab rate RUN_ID incomplete --note "Only counted the records"
+node src/cli.ts lab rate RUN_ID helpful --review REVIEW_ID
+node src/cli.ts lab list --collection COLLECTION_ID
+```
+
+`--via` selects a configured role's model and thinking setting. The task is always independent review. The CLI waits for a decision. A separate terminal can stop an in-progress request with `lab cancel RUN_ID --review REVIEW_ID`. Use an explicit run ID for repeatable comparisons. `latest` resolves to the most recent completed run.
+
+The commands return JSON. `lab show` returns `qa.lab/v1` with the original verdict, feedback, reviews, review usage, available model settings and evidence identity. `lab evidence` prints the packet. `lab list` returns `qa.lab.summary/v1` with separate counts for human ratings, attempts and comparable model opinions. For optimistic concurrency pass the latest revision to `review` or `rate` with `--revision`. Use `clear` as the rating to remove feedback.
+
+Evaluation downloads can include private human notes. The ordinary findings and ticket handoff remain independent of these local assessments. Delete a run to remove its evidence and evaluations. The workspace usage ledger retains numerical call receipts.

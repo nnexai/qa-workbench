@@ -1,12 +1,12 @@
 # QA Workbench
 
-Give the workbench a requirement and a test environment. It can inspect the starting page, plan acceptance checks, drive a real browser, write small scripts, review its evidence and return to the page for a follow-up. Every result includes what was expected, what happened and which parts of the request remain unverified.
+Give the workbench a requirement and a URL or test environment. It can inspect the starting page, plan acceptance checks, drive a real browser, write small scripts, check independent records, review its evidence and return to the page for a follow-up. Every result includes what was expected, what happened and which parts of the request remain unverified.
 
 The headless TypeScript runner powers both the local web app and the CLI. Use the app to create tests, inspect failures and compare runs. Use the CLI to run unattended tests, read live events or give structured results to another agent.
 
 ## Try it locally
 
-Install Node 24 or 26 and Chrome or Chromium on Linux or macOS. Run these commands from the checkout.
+Install Node 24 or 26 on Linux or macOS. Browser tests and the demo also need Chrome or Chromium. Run these commands from the checkout.
 
 ```sh
 npm ci
@@ -88,6 +88,16 @@ node src/cli.ts run staging --from-test draft-validation --agent
 ```
 
 Both paths retain the source collections. In the app, change the selection before starting. On the command line, specify `--collection ID` to file it elsewhere. Use **Run again** to keep an existing plan on its original target.
+
+## Verify the result outside the page
+
+When the page says a choice was saved, you can check what an independent record actually contains. Add a read-only endpoint in **Test setup → Evidence sources** or register a local file or trusted adapter with the CLI. Tell the planner what you want to confirm. A single run can check both the page and the stored result.
+
+You can also [check an export without launching Chrome](docs/independent-checks.md). The same coverage, verdict, recheck, reporting and export features apply.
+
+## Evaluate a test
+
+Use **Evaluate** on a completed run to rate the test or ask for an independent second opinion. Compare models on the same recorded evidence, follow each reference back to an observation and rate the reviews separately. No action on the original site is repeated. Read [evaluating tests](docs/evaluating-tests.md) for the CLI, privacy boundaries and feedback summaries.
 
 ## Group a feature across runs
 

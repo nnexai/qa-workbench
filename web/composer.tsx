@@ -80,7 +80,7 @@ export function Composer({
   const env = data.environments.find((e) => e.name === current)
   const chosenSite = !!env || isAddress(current)
   const piAvailable = !!(configured && (env?.allowModels || isAddress(current)))
-  const quick = !advanced && !ids.length && (!text.trim() || smokeDescription(text))
+  const quick = !env?.localOnly && !advanced && !ids.length && (!text.trim() || smokeDescription(text))
   const pi = piAvailable && !quick && (modelChoice ?? (!env?.builtin || current === "workshop"))
   const autonomous = pi && !ids.length && !advanced
   const restricted =
@@ -134,6 +134,7 @@ export function Composer({
     if (!chosenSite) throw new Error("Choose a saved environment or paste the address of a page.")
     if (quick && account)
       throw new Error("Clear the account to run a guest smoke test, or enter a requirement.")
+    if (env?.localOnly && !text.trim()) throw new Error("Describe what the source should contain.")
     const goal = quick ? smokeGoal : text.trim() || "Selected checks"
     return {
       target: current,
@@ -181,6 +182,8 @@ export function Composer({
         const value = JSON.parse(json)
         if (value.agentPlan || value.recording)
           throw new Error("Recorded actions and saved plans can be edited in JSON mode.")
+        if (value.probes?.length)
+          throw new Error("Edit explicit source checks in JSON mode to keep their comparisons.")
         if (value.assertions?.length)
           throw new Error("Page assertions are available in JSON mode. Remove them before switching.")
         if (!value.target || !value.goal) throw new Error("Enter a target and goal first.")
@@ -228,7 +231,7 @@ export function Composer({
       if (
         run &&
         !result.plan.coverageGaps.length &&
-        ((result.plan.agent && result.plan.effect === "interact") ||
+        ((result.plan.agent && result.plan.effect !== "commit") ||
           (result.plan.checks.length === 1 &&
             result.plan.checks[0]?.id === "smoke" &&
             result.plan.effect === "inspect"))
@@ -295,7 +298,14 @@ export function Composer({
     setAccount(p.request.account || "")
     setFixture(p.request.fixture || "")
     setEnvironmentData(p.request.environmentData)
-    setAdvanced(!!(p.request.assertions?.length || p.request.recording || p.request.agentPlan))
+    setAdvanced(
+      !!(
+        p.request.assertions?.length ||
+        p.request.recording ||
+        p.request.agentPlan ||
+        p.request.probes?.length
+      ),
+    )
     setScripts(p.request.scripts !== false)
     setPaths(p.request.readPaths?.join("\n") || "")
     setStepLimit(p.request.maxSteps?.toString() || "")
@@ -336,6 +346,7 @@ export function Composer({
           ? !value ||
             value.usePi === false ||
             value.recording ||
+            value.probes?.length ||
             value.assertions?.length ||
             (value.checks && !value.checks.includes("agent"))
           : !autonomous
@@ -443,6 +454,12 @@ export function Composer({
           </>
         ) : (
           <div class="composer-inputs" inert={busy}>
+            {opts.reviewHint && (
+              <p class="reuse-note">
+                <strong>From the review</strong> · {opts.reviewHint} This note stays out of the new request.
+                Choose any sign-in and restricted data again.
+              </p>
+            )}
             {opts.addedCriterion && (
               <p class="reuse-note">
                 Review the new criterion at the end of the request. The fresh plan starts at{" "}
@@ -593,7 +610,11 @@ export function Composer({
                     rows={opts.addedCriterion ? 7 : 4}
                     ref={textBox}
                     value={text}
-                    placeholder="Paste a story or acceptance criteria. Leave blank for a quick smoke test."
+                    placeholder={
+                      env?.localOnly
+                        ? "Describe what the export or record should contain."
+                        : "Paste a story or acceptance criteria. Leave blank for a quick smoke test."
+                    }
                     onInput={(e) => describe(e.currentTarget.value)}
                     onPaste={(e) => {
                       const pasted = e.clipboardData?.getData("text/plain")?.trim()
@@ -635,28 +656,37 @@ export function Composer({
                     </label>
                     {pi ? (
                       <p>
-                        {submissionEnv && submission
-                          ? "You’ll review the plan before any submission."
-                          : "Agents inspect, plan, test and review."}{" "}
-                        Your provider can receive the request and page content. Charges may apply.
+                        {env?.localOnly ? (
+                          "Agents plan and review the comparisons. Your provider can receive source descriptions and measured results. Charges may apply."
+                        ) : (
+                          <>
+                            {submissionEnv && submission
+                              ? "You’ll review the plan before any submission."
+                              : "Agents inspect, plan, test and review."}{" "}
+                            Your provider can receive the request and page content. Charges may apply.
+                          </>
+                        )}
                       </p>
                     ) : (
                       <p>
-                        Preview the matched browser checks before running. Use agents for multi-step
-                        requirements.
+                        {env?.localOnly
+                          ? "Enable AI to plan comparisons from a description, or supply explicit checks in JSON."
+                          : "Preview the matched browser checks before running. Use agents for multi-step requirements."}
                       </p>
                     )}
                   </div>
                 )}
                 {!configured && chosenSite && !quick && !ids.length && (
                   <p class="helper">
-                    Use quoted labels or select checks below. Set up Pi in Models for free-form requirements.
+                    {env?.localOnly
+                      ? "Set up Pi in Models for free-form requirements, or supply comparisons in JSON."
+                      : "Use quoted labels or select checks below. Set up Pi in Models for free-form requirements."}
                   </p>
                 )}
                 {env && !env.builtin && !env.allowModels && configured && !quick && (
                   <p class="helper">To run agent tests, enable models under Environments → Permissions.</p>
                 )}
-                {chosenSite && (
+                {chosenSite && !env?.localOnly && (
                   <div class="row spread wrap capture-options">
                     <span>{widths.trim() || (env?.widths ?? [390, 1280]).join(" / ")} px</span>
                     {shotAllowed ? (
@@ -715,12 +745,21 @@ export function Composer({
                         {selectionSummary(env, { account, fixture: fixture || undefined, environmentData })}
                       </small>
                     </span>
-                    <strong>{env.fixtures.length || env.accounts.length ? "Change" : "Add"}</strong>
+                    <strong>
+                      {env.fixtures.length ||
+                      env.accounts.length ||
+                      env.localOnly ||
+                      (env.sources?.length ?? 0) > 1
+                        ? "Change"
+                        : "Add"}
+                    </strong>
                     <Icon name="right" size={15} />
                   </button>
                 )}
                 {account && <p class="setup-hint">Screenshots are off for signed-in tests.</p>}
-                {restricted && !account && <p class="setup-hint">Screenshots are off for restricted data.</p>}
+                {restricted && !account && !env?.localOnly && (
+                  <p class="setup-hint">Screenshots are off for restricted data.</p>
+                )}
                 {(autonomous || temporary) && (
                   <OneRunDetails
                     key={current}
@@ -734,112 +773,116 @@ export function Composer({
                     }}
                   />
                 )}
-                <details class="advanced" open={!!(widths || (env?.builtin && fixture))}>
-                  <summary>{env?.builtin ? "Test data and screen size" : "Screen size and options"}</summary>
-                  {autonomous && (
-                    <div class="row wrap spread agent-options">
-                      {data.runtimes?.length && env?.allowScripts !== false ? (
-                        <label class="checkbox">
+                {!env?.localOnly && (
+                  <details class="advanced" open={!!(widths || (env?.builtin && fixture))}>
+                    <summary>
+                      {env?.builtin ? "Test data and screen size" : "Screen size and options"}
+                    </summary>
+                    {autonomous && (
+                      <div class="row wrap spread agent-options">
+                        {data.runtimes?.length && env?.allowScripts !== false ? (
+                          <label class="checkbox">
+                            <input
+                              type="checkbox"
+                              checked={scripts}
+                              onChange={(e) => setScripts(e.currentTarget.checked)}
+                            />
+                            Allow isolated scripts
+                          </label>
+                        ) : (
+                          <span>Browser tools only · Scripts unavailable</span>
+                        )}
+                        <label class="row inline-field">
+                          Step limit
                           <input
-                            type="checkbox"
-                            checked={scripts}
-                            onChange={(e) => setScripts(e.currentTarget.checked)}
+                            type="number"
+                            placeholder="200"
+                            min="1"
+                            max="200"
+                            value={stepLimit}
+                            onInput={(e) => setStepLimit(e.currentTarget.value)}
                           />
-                          Allow isolated scripts
                         </label>
-                      ) : (
-                        <span>Browser tools only · Scripts unavailable</span>
+                      </div>
+                    )}
+                    <div class="grid3">
+                      {env?.builtin && (
+                        <label>
+                          Test data
+                          <select
+                            disabled={!env.fixtures.length}
+                            value={typeof fixture === "string" ? fixture : ""}
+                            onChange={(e) => setFixture(e.currentTarget.value)}
+                          >
+                            <option value="">
+                              {env.defaultFixture ? env.defaultFixture + " (default)" : "None"}
+                            </option>
+                            {env.fixtures.map((a) => (
+                              <option key={a} value={a}>
+                                {a}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
                       )}
-                      <label class="row inline-field">
-                        Step limit
+                      <label>
+                        Widths in px
                         <input
-                          type="number"
-                          placeholder="200"
-                          min="1"
-                          max="200"
-                          value={stepLimit}
-                          onInput={(e) => setStepLimit(e.currentTarget.value)}
+                          value={widths}
+                          placeholder="From plan"
+                          onInput={(e) => setWidths(e.currentTarget.value)}
                         />
                       </label>
                     </div>
-                  )}
-                  <div class="grid3">
-                    {env?.builtin && (
+                    {env?.builtin && dataFields?.length ? (
+                      <p class="helper">Test data fields · {dataFields.join(", ")}</p>
+                    ) : null}
+                    {!env && /^https?:/.test(current) && (
                       <label>
-                        Test data
-                        <select
-                          disabled={!env.fixtures.length}
-                          value={typeof fixture === "string" ? fixture : ""}
-                          onChange={(e) => setFixture(e.currentTarget.value)}
-                        >
-                          <option value="">
-                            {env.defaultFixture ? env.defaultFixture + " (default)" : "None"}
-                          </option>
-                          {env.fixtures.map((a) => (
-                            <option key={a} value={a}>
-                              {a}
-                            </option>
-                          ))}
-                        </select>
+                        Read-only POST paths
+                        <textarea
+                          class="path-list"
+                          rows={2}
+                          value={paths}
+                          placeholder="/search"
+                          onInput={(e) => setPaths(e.currentTarget.value)}
+                        />
+                        <span class="helper">
+                          Optional. One path per line. Only allow endpoints known to be read-only.
+                        </span>
                       </label>
                     )}
-                    <label>
-                      Widths in px
-                      <input
-                        value={widths}
-                        placeholder="From plan"
-                        onInput={(e) => setWidths(e.currentTarget.value)}
-                      />
-                    </label>
-                  </div>
-                  {env?.builtin && dataFields?.length ? (
-                    <p class="helper">Test data fields · {dataFields.join(", ")}</p>
-                  ) : null}
-                  {!env && /^https?:/.test(current) && (
-                    <label>
-                      Read-only POST paths
-                      <textarea
-                        class="path-list"
-                        rows={2}
-                        value={paths}
-                        placeholder="/search"
-                        onInput={(e) => setPaths(e.currentTarget.value)}
-                      />
-                      <span class="helper">
-                        Optional. One path per line. Only allow endpoints known to be read-only.
-                      </span>
-                    </label>
-                  )}
-                  {env && (
-                    <fieldset>
-                      <legend>
-                        Checks{" "}
-                        <small>
-                          {piAvailable && pi
-                            ? "Selecting a check replaces the agent plan"
-                            : "Leave blank to infer from the request"}
-                        </small>
-                      </legend>
-                      <div class="checks-grid">
-                        {env.checks.map((c) => (
-                          <label key={c.id} class="checkbox">
-                            <input
-                              type="checkbox"
-                              checked={ids.includes(c.id)}
-                              onChange={(e) => {
-                                setSubmission(false)
-                                setIds(
-                                  e.currentTarget.checked ? [...ids, c.id] : ids.filter((k) => k !== c.id),
-                                )
-                              }}
-                            />
-                            {c.title}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  )}
-                </details>
+                    {env && (
+                      <fieldset>
+                        <legend>
+                          Checks{" "}
+                          <small>
+                            {piAvailable && pi
+                              ? "Selecting a check replaces the agent plan"
+                              : "Leave blank to infer from the request"}
+                          </small>
+                        </legend>
+                        <div class="checks-grid">
+                          {env.checks.map((c) => (
+                            <label key={c.id} class="checkbox">
+                              <input
+                                type="checkbox"
+                                checked={ids.includes(c.id)}
+                                onChange={(e) => {
+                                  setSubmission(false)
+                                  setIds(
+                                    e.currentTarget.checked ? [...ids, c.id] : ids.filter((k) => k !== c.id),
+                                  )
+                                }}
+                              />
+                              {c.title}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    )}
+                  </details>
+                )}
               </>
             )}
             {submissionEnv && (

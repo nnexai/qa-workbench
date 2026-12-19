@@ -1,3 +1,4 @@
+import { scopeLabel, plannedCriteria } from "./scopes.ts"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { runPath } from "./local.ts"
@@ -63,18 +64,19 @@ export function report(r: Run) {
       }
       const clause =
         !row.quality &&
-        (p.agent ?? p.request.recording)?.checkpoints.find((c) => c.id === row.id)?.requirement
+        plannedCriteria(p).find(({ check, checkpoint }) => check === row.check && checkpoint.id === row.id)
+          ?.checkpoint.requirement
       const steps = row.steps ?? p.checks.find((c) => c.id === row.check)?.instructions ?? []
       const explanation = row.wordingReview
         ? `<dt>AI review · ${esc(wordingLabels[row.wordingReview.conclusion])}</dt><dd>${esc(row.wordingReview.explanation)}</dd>`
         : row.advice
           ? `<dt>Next step</dt><dd>${esc(row.advice)}</dd>`
           : ""
-      const card = `<article><div><b class="${esc(row.status)}">${esc(row.status)}</b> · ${row.width} px · ${esc(row.check)} / ${esc(row.id)}</div>
+      const card = `<article><div><b class="${esc(row.status)}">${esc(row.status)}</b> · ${esc(scopeLabel(row))} · ${esc(row.check)} / ${esc(row.id)}</div>
       <h2>${row.quality ? "Quality · " : ""}${esc(findingHeading(row))}</h2><dl><dt>Expected</dt><dd>${esc(row.expected)}</dd>
       <dt>Observed</dt><dd>${esc(row.actual)}</dd>${clause && clause !== row.expected ? `<dt>Request</dt><dd>“${esc(clause)}”</dd>` : ""}${explanation}</dl>
       ${steps.length ? `<details><summary>Reproduce</summary><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>` : ""}${image}</article>`
-      return diagnostic(row) ? details(row.title + " · " + row.width + " px", card) : card
+      return diagnostic(row) ? details(row.title + " · " + scopeLabel(row), card) : card
     })
     .join("")
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

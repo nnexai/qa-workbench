@@ -1,0 +1,126 @@
+import { z } from "zod"
+import { key } from "./keys.ts"
+
+// Requests select a registered source by name. Only the local configuration
+// contains the address, file path or trusted adapter entry point.
+export const sourceId = key.refine((s) => s !== "entry", "The name entry is reserved for the target URL.")
+export const sourceFormat = z.enum(["json", "text", "csv"])
+const common = {
+  title: z.string().trim().min(1).max(100),
+  note: z.string().trim().max(800).optional(),
+  // By default compare in memory and expose only a match or a mismatch.
+  showValues: z.boolean().optional(),
+}
+export const httpSource = z.strictObject({
+  ...common,
+  kind: z.literal("http"),
+  path: z
+    .string()
+    .max(1024)
+    .regex(/^\/(?!\/)[^\s?#\\]*$/, "Use an exact path on this site without a query string.")
+    .refine((s) => {
+      try {
+        return !/%(?:2e|2f|5c|00)/i.test(s) && new URL(s, "https://example.invalid").pathname === s
+      } catch {
+        return false
+      }
+    }, "Use a plain path without traversal or encoded separators."),
+  format: sourceFormat.optional(),
+})
+export const fileSource = z.strictObject({
+  ...common,
+  kind: z.literal("file"),
+  file: z
+    .string()
+    .max(2048)
+    .regex(/^\/[^\0\r\n]+$/, "Use an absolute local file path."),
+  format: sourceFormat,
+})
+export const adapterSource = z.strictObject({
+  ...common,
+  kind: z.literal("adapter"),
+  module: z.string().regex(/^[a-z][a-z0-9-]{0,47}\.mjs$/, "Choose a trusted module in the adapters folder."),
+})
+export const sourceSchema = z.discriminatedUnion("kind", [httpSource, fileSource, adapterSource])
+export type Source = z.infer<typeof sourceSchema>
+export type SourceInfo = {
+  name: string
+  title: string
+  note?: string
+  kind: Source["kind"]
+  format?: z.infer<typeof sourceFormat>
+  showValues: boolean
+}
+
+export const comparator = z.enum([
+  "equals",
+  "contains",
+  "exists",
+  "missing",
+  "count",
+  "at-least",
+  "at-most",
+  "status",
+])
+const scalar = z.union([z.string().max(500), z.number().finite(), z.boolean(), z.null()])
+const pointer = z
+  .string()
+  .max(350)
+  .regex(
+    /^(?:\/(?:[^~\u0000-\u001f]|~[01])*)?$/,
+    "Use a JSON pointer such as /items/0/name or leave it empty for the document.",
+  )
+  .refine(
+    (p) => !p.split("/").some((k) => ["__proto__", "prototype", "constructor"].includes(k)),
+    "Reserved field.",
+  )
+  .describe(
+    "JSON Pointer. Use /items/0/name for a JSON field, /0/Heading for a CSV cell, or omit to check the whole body.",
+  )
+export const readSchema = z
+  .strictObject({
+    source: key.describe("Name from evidenceSources. Never a URL, filename or command."),
+    path: pointer.optional(),
+    op: comparator,
+    value: scalar.optional().describe("Expected JSON scalar. COUNT and HTTP status use numbers."),
+    from: key.optional().describe("Saved or temporary text field for equals or contains instead of value."),
+    after: key
+      .optional()
+      .describe("Only if dependent on a browser checkpoint passing at every width, its exact id."),
+  })
+  .superRefine((r, ctx) => {
+    const err = (message: string) => ctx.addIssue({ code: "custom", message })
+    const has = r.value !== undefined
+    if (r.op === "exists" || r.op === "missing") {
+      if (has || r.from) err("Presence checks take no comparison value.")
+      if (!r.path && r.op === "missing") err("Choose a field to check for absence.")
+      return
+    }
+    if (has === !!r.from) err("Choose one expected value or a saved field.")
+    if (r.from && r.op !== "equals" && r.op !== "contains") err("Only text checks accept a saved field.")
+    if (r.op === "contains" && !r.from && (typeof r.value !== "string" || !r.value.length))
+      err("Provide non-empty text to look for.")
+    if (
+      r.op === "status" &&
+      (r.path || typeof r.value !== "number" || !Number.isInteger(r.value) || r.value < 100 || r.value > 599)
+    )
+      err("HTTP status needs one three-digit number and no body field.")
+    if (r.op === "count" && (typeof r.value !== "number" || !Number.isSafeInteger(r.value) || r.value < 0))
+      err("Count requires a non-negative integer.")
+    if ((r.op === "at-least" || r.op === "at-most") && typeof r.value !== "number")
+      err("A numeric comparison needs a number.")
+  })
+export type Reading = z.infer<typeof readSchema>
+export type SourceProof = {
+  name: string
+  kind: Source["kind"]
+  title: string
+  op: Reading["op"]
+  path?: string
+  status?: number
+  /** One source snapshot can support several assertions. */
+  snapshot?: string
+  readAt?: string
+  hidden?: true
+  blockedBy?: string
+}

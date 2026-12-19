@@ -6,6 +6,10 @@ import { join } from "node:path"
 import { build } from "esbuild"
 import { withSummary } from "./reporter.ts"
 import { removeEntry, saveData } from "./setup.ts"
+import { addSiteSource, removeSource } from "./source-setup.ts"
+import { labView, startReview, cancelReview, reviewPacket } from "./lab.ts"
+import { rateLab } from "./lab-store.ts"
+import { evaluationHint, labSummary } from "./lab-summary.ts"
 import { SignIn } from "./sign-in.ts"
 import { z } from "zod"
 import { aggregate } from "./metrics.ts"
@@ -158,6 +162,7 @@ export async function serve(port: number, signIn = new SignIn()) {
   init()
   const apiKey = randomUUID(),
     pi = hasPi()
+  const reviews = new Set<ReturnType<typeof startReview>>()
   const files = await build({
     entryPoints: [join(root, "web/main.tsx")],
     bundle: true,
@@ -239,6 +244,11 @@ export async function serve(port: number, signIn = new SignIn()) {
       return json(res, { error: "Refresh the local app." }, 403)
     if (req.method === "GET") {
       if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))
+      if (path === "/api/lab") {
+        const filter = new URL(req.url!, url).searchParams.get("collection")
+        const ids = filter === null ? undefined : new Set(getCollection(filter).runs)
+        return json(res, labSummary(history().filter((r) => !ids || ids.has(r.id))))
+      }
       const preparing = path.match(/^\/api\/preparations\/([0-9a-f-]+)$/)
       if (preparing) return json(res, preparations.get(preparing[1]!))
       const stats = path.match(/^\/api\/collections\/([a-z0-9-]+)\/metrics\.json$/)
@@ -271,7 +281,10 @@ export async function serve(port: number, signIn = new SignIn()) {
       const match = path.match(/^\/api\/runs\/([0-9a-f-]+)(?:\/([a-z0-9.-]+))?$/)
       if (!match) return json(res, { error: "Unknown resource." }, 404)
       const [, id, asset] = match
+      if (asset === "lab") return json(res, labView(id!))
+      if (asset === "lab-evidence") return json(res, reviewPacket(id!))
       const run = getRun(id!)
+      if (asset === "evaluation-status") return json(res, evaluationHint(run))
       if (!asset) return json(res, withScreenshots(withSummary(run)))
       if (asset === "comparison") return json(res, changeSummary(run) ?? null)
       if (asset === "visual" || asset === "differences.png") {
@@ -354,6 +367,21 @@ export async function serve(port: number, signIn = new SignIn()) {
       return json(res, { error: "Invalid local request." }, 403)
     const raw = await body(req)
     if (path === "/api/mark") return json(res, editMarker(raw))
+    if (path === "/api/lab/rate") {
+      rateLab(raw)
+      return json(res, { ok: true })
+    }
+    if (path === "/api/lab/review") {
+      if (!pi) throw new InputError("Install Pi to request an independent review.")
+      const task = startReview(raw)
+      reviews.add(task)
+      void task.done.catch(() => {}).finally(() => reviews.delete(task))
+      return json(res, { review: task.review }, 202)
+    }
+    if (path === "/api/lab/cancel") {
+      cancelReview(raw)
+      return json(res, { ok: true })
+    }
     if (path === "/api/launch") return json(res, preparations.launch(raw), 202)
     if (path === "/api/stop-planning") {
       const { id } = z.strictObject({ id: z.uuidv4() }).parse(raw)
@@ -525,6 +553,8 @@ export async function serve(port: number, signIn = new SignIn()) {
     if (path === "/api/environments") return json(res, newEnvironment(raw))
     if (path === "/api/journeys") return json(res, addJourney(raw))
     if (path === "/api/test-data") return json(res, saveData(raw))
+    if (path === "/api/sources") return json(res, addSiteSource(raw))
+    if (path === "/api/sources/remove") return json(res, removeSource(raw))
     if (path === "/api/test-setup/remove") return json(res, removeEntry(raw))
     if (path === "/api/sign-in/open") return json(res, await signIn.open(raw))
     if (path === "/api/sign-in/save") return json(res, await signIn.save(raw))
@@ -553,6 +583,8 @@ export async function serve(port: number, signIn = new SignIn()) {
       const group = batch
       server.close()
       server.closeAllConnections()
+      for (const task of reviews) task.stop()
+      await Promise.allSettled([...reviews].map((task) => task.done))
       await signIn.close()
       await preparations.close()
       if (group) {

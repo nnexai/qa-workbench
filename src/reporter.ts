@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs"
 import { join } from "node:path"
 import { z } from "zod"
-import { config, getRun, read, runPath, write } from "./local.ts"
+import { config, getRun, read, runPath, withRunEdit, write } from "./local.ts"
 import { receipt } from "./meter.ts"
 import { behaviorVerdict, usageTotals, type Span } from "./metrics.ts"
 import { InputError, type Row, type Run } from "./model.ts"
@@ -15,6 +15,7 @@ export const reporterInstructions = [
   "Start with a direct answer to the requirement. If blocked, start with the equivalent of “We couldn't check whether …” followed by the user's specific question.",
   "Briefly name the actor and action that caused the result. Use concrete values only if they explain the outcome.",
   "Only include a separate issue if the evidence supports an impact on the user. Omit wording preferences, duplicate reports of the same control and withdrawn review suggestions.",
+  "Named sources are independent observations. Say when a browser and another source disagree. A successful message does not establish a saved change. A missing source is a gap, never evidence of a defect. Do not assign a screen width to a source check.",
   "Say each fact once. Skip the closing recap. Prefer everyday verbs over abstract terms like validation or preservation.",
   "Avoid generic statements about completing the test, technical jargon, semicolons and unnecessary disclaimers.",
   "The runner's verdict and recorded statuses take precedence over agent opinions. Do not change the verdict.",
@@ -46,6 +47,7 @@ export function reportChecks(rows: Row[], clean: (s: string) => string, brief: (
     steps: r.steps?.length ?? 0,
     evidence: r.evidence,
     source: r.source,
+    origin: r.proof && { title: clean(r.proof.title), kind: r.proof.kind },
     quality: r.quality,
   }))
 }
@@ -64,7 +66,8 @@ export function reporterInput(
 ) {
   const checks = data.checks
     .filter((c) => c.id !== "unreached" || !c.actual.startsWith("Required checkpoints not recorded:"))
-    .map(({ title, status, width, expected, actual, source, steps, quality, wordingReview }) => ({
+    .map(({ title, status, width, expected, actual, source, steps, quality, wordingReview, origin }) => ({
+      origin,
       quality,
       wordingReview,
       title,
@@ -124,8 +127,10 @@ export async function summarize(id: string) {
     usage: usageTotals(trace),
   }
   // A deleted run must not reappear when a slow model finishes.
-  if (getRun(id).ended !== r.ended) throw new InputError("The original run changed.")
-  write(join(runPath(id), "reporter.json"), update)
+  withRunEdit(id, (current) => {
+    if (current.ended !== r.ended) throw new InputError("The original run changed.")
+    write(join(runPath(id), "reporter.json"), update)
+  })
   return update
 }
 

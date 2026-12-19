@@ -1,5 +1,6 @@
 import { signals } from "./signals.ts"
 import { recheck } from "./recheck.ts"
+import { observationRef } from "./scopes.ts"
 import type { Plan, Role, Run, Row, RunMode, Verdict } from "./model.ts"
 
 export type Usage = {
@@ -32,6 +33,7 @@ export type Span = {
     | "invalid_reply"
     | "tool_error"
     | "browser"
+    | "source"
     | "scope"
     | "aborted"
   firstTokenMs?: number
@@ -145,7 +147,7 @@ export function behaviorVerdict(rows: Row[], verdict: Verdict): Verdict {
 
 export function qualityStats(r: Pick<Run, "rows" | "trace">) {
   const scans = (r.trace ?? []).flatMap((s) => (s.kind === "check" && s.quality ? [s.quality] : []))
-  const refs = r.rows.filter((row) => row.quality).map((row) => `${row.check}/${row.id}@${row.width}`)
+  const refs = r.rows.filter((row) => row.quality).map(observationRef)
   if (!scans.length && !refs.length) return undefined
   return {
     samples: scans.reduce((n, scan) => n + scan.samples, 0),
@@ -228,7 +230,7 @@ export function measures(r: Run, now = Date.now()) {
 }
 
 export function checkpointKey(row: Row) {
-  return (["recording", "agent"].includes(row.check) ? "browser" : row.check) + "/" + row.id + "@" + row.width
+  return observationRef({ ...row, check: ["recording", "agent"].includes(row.check) ? "browser" : row.check })
 }
 export function compare(before: Run, after: Run) {
   const first = measures(before),

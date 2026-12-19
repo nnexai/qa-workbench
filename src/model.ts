@@ -4,10 +4,11 @@ import { regionLimit } from "./regions.ts"
 import { actionSchema } from "./actions.ts"
 import { acceptanceItems, unmappedItems } from "./criteria.ts"
 
-export const key = z
-  .string()
-  .regex(/^[a-z][a-z0-9-]{0,47}$/, "Use a short lowercase name with letters, digits and hyphens.")
-  .refine((k) => !Object.hasOwn(Object.prototype, k), "Reserved name")
+import { key } from "./keys.ts"
+import { readSchema, sourceId, sourceSchema, type SourceProof, type SourceInfo } from "./evidence-spec.ts"
+
+export { key }
+
 const label = z.string().trim().min(1).max(240)
 const setupName = z
   .string()
@@ -60,7 +61,7 @@ export const httpUrl = z
   }, "Use a plain HTTP(S) URL without credentials or access tokens.")
 export const roles = ["planner", "executor", "reviewer", "reporter"] as const
 export type Role = (typeof roles)[number]
-const roleSchema = z.strictObject({
+export const roleSchema = z.strictObject({
   model: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{1,149}$/),
   thinking: z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]).default("low"),
 })
@@ -138,51 +139,69 @@ const scopedPaths = z
   .array(z.string().regex(/^\/(?!\/)[^\s?#\\]*$/))
   .max(40)
   .optional()
-export const profileSchema = z.strictObject({
-  url: httpUrl,
-  description: z.string().trim().max(200).default(""),
-  ready: selector.optional(),
-  accountReady: selector.optional(),
-  locale: z.string().min(2).max(35).default("en-GB"),
-  timezone: z.string().min(1).max(80).default("UTC"),
-  widths: widths.default([390, 1280]),
-  fixture: key.optional(),
-  fixtures: z.record(key, z.record(key, z.string().max(4096))).default({}),
-  // Older workspaces stored a template name. It has no bearing on the
-  // meaning, visibility or use of a value.
-  dataInfo: z
-    .record(
-      key,
-      dataDetails.extend({ kind: z.string().optional() }).transform(({ kind, ...entry }) => entry),
+export const profileSchema = z
+  .strictObject({
+    url: z.union([httpUrl, z.literal("")]).default(""),
+    sources: z.record(sourceId, sourceSchema).optional(),
+    description: z.string().trim().max(200).default(""),
+    ready: selector.optional(),
+    accountReady: selector.optional(),
+    locale: z.string().min(2).max(35).default("en-GB"),
+    timezone: z.string().min(1).max(80).default("UTC"),
+    widths: widths.default([390, 1280]),
+    fixture: key.optional(),
+    fixtures: z.record(key, z.record(key, z.string().max(4096))).default({}),
+    // Older workspaces stored a template name. It has no bearing on the
+    // meaning, visibility or use of a value.
+    dataInfo: z
+      .record(
+        key,
+        dataDetails.extend({ kind: z.string().optional() }).transform(({ kind, ...entry }) => entry),
+      )
+      .optional(),
+    accounts: z.record(key, z.string().regex(/^[a-z0-9_-]+\.json$/)).default({}),
+    accountInfo: z.record(key, accountDetails).optional(),
+    recipes: z.record(key, recipeSchema).default({}),
+    screenshots: z.boolean().default(false),
+    masks: z.array(selector).max(40).default([]),
+    allowModels: z.boolean().default(false),
+    resources: z.array(httpUrl).max(12).default([]),
+    pauseRedirects: z.boolean().optional(),
+    commitOrigins: z
+      .array(
+        httpUrl.refine(
+          (s) => new URL(s).protocol === "https:" && new URL(s).origin === s,
+          "Use an exact HTTPS origin without a trailing slash.",
+        ),
+      )
+      .max(8)
+      .optional(),
+    // SPA read endpoints and agent writes are explicit opt-ins, separate from trusted journey permissions.
+    readPaths: scopedPaths,
+    agentWritePaths: scopedPaths,
+    agentCommitPaths: scopedPaths,
+    allowScripts: z.boolean().optional(),
+    writePaths: z
+      .array(z.string().regex(/^\/[^\s?#]*$/))
+      .max(40)
+      .default([]),
+  })
+  .superRefine((env, ctx) => {
+    const sources = Object.values(env.sources ?? {})
+    if (sources.length > 40)
+      ctx.addIssue({ code: "custom", message: "Use up to 40 evidence sources per environment." })
+    if (
+      !env.url &&
+      (!env.sources ||
+        sources.some((s) => s.kind === "http") ||
+        Object.keys(env.recipes).length ||
+        Object.keys(env.accounts).length)
     )
-    .optional(),
-  accounts: z.record(key, z.string().regex(/^[a-z0-9_-]+\.json$/)).default({}),
-  accountInfo: z.record(key, accountDetails).optional(),
-  recipes: z.record(key, recipeSchema).default({}),
-  screenshots: z.boolean().default(false),
-  masks: z.array(selector).max(40).default([]),
-  allowModels: z.boolean().default(false),
-  resources: z.array(httpUrl).max(12).default([]),
-  pauseRedirects: z.boolean().optional(),
-  commitOrigins: z
-    .array(
-      httpUrl.refine(
-        (s) => new URL(s).protocol === "https:" && new URL(s).origin === s,
-        "Use an exact HTTPS origin without a trailing slash.",
-      ),
-    )
-    .max(8)
-    .optional(),
-  // SPA read endpoints and agent writes are explicit opt-ins, separate from trusted journey permissions.
-  readPaths: scopedPaths,
-  agentWritePaths: scopedPaths,
-  agentCommitPaths: scopedPaths,
-  allowScripts: z.boolean().optional(),
-  writePaths: z
-    .array(z.string().regex(/^\/[^\s?#]*$/))
-    .max(40)
-    .default([]),
-})
+      ctx.addIssue({
+        code: "custom",
+        message: "A site address is required unless you use only local evidence sources.",
+      })
+  })
 export type Profile = z.infer<typeof profileSchema>
 export const configSchema = z.strictObject({
   environments: z.record(key, profileSchema).default({}),
@@ -203,11 +222,19 @@ export const aimSchema = z.strictObject({
   requirement: z.string().trim().min(1).max(600).optional(),
 })
 export type Aim = z.infer<typeof aimSchema>
+const criterion = aimSchema.extend({ read: readSchema.optional() })
+export const probeSchema = z.strictObject({
+  id: checkpointId,
+  title: label,
+  read: readSchema,
+  requirement: aimSchema.shape.requirement,
+})
+export type Probe = z.infer<typeof probeSchema>
 export const agentPlanSchema = z.strictObject({
   strategy: z.string().trim().min(1).max(900),
   steps: z.array(z.string().trim().min(1).max(340)).min(1).max(20),
   checkpoints: z
-    .array(aimSchema)
+    .array(criterion)
     .min(1)
     .max(20)
     .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Give each checkpoint a unique id."),
@@ -228,7 +255,7 @@ export function groundedPlanSchema(goal: string) {
   return agentPlanSchema
     .extend({
       checkpoints: z
-        .array(aimSchema.extend({ requirement: quote }))
+        .array(criterion.extend({ requirement: quote }))
         .min(1)
         .max(20)
         .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Give each checkpoint a unique id."),
@@ -282,6 +309,7 @@ export const requestSchema = z.strictObject({
   screenshots: z.boolean().optional(),
   readPaths: profileSchema.shape.readPaths,
   agentPlan: agentPlanSchema.optional(),
+  probes: z.array(probeSchema).min(1).max(40).optional(),
   recording: recordingSchema.optional(),
   assertions: z
     .array(
@@ -303,6 +331,11 @@ export type Check = {
   effect: Effect
   required: string[]
   instructions: string[]
+  /** Browser checks run per viewport. Source checks apply to the whole test. */
+  scope?: "run"
+  probes?: Probe[]
+  sources?: SourceInfo[]
+  adapters?: Record<string, string>
 }
 export type Environment = {
   name: string
@@ -328,6 +361,8 @@ export type Environment = {
   agentCommitPaths?: string[]
   commitOrigins?: string[]
   defaultFixture?: string
+  sources?: SourceInfo[]
+  localOnly?: boolean
 }
 export type Plan = {
   version: 1
@@ -392,11 +427,12 @@ export type Finding = {
   regions?: z.infer<typeof regionsSchema>
   steps?: string[]
   blockedDetails?: string[]
-  source?: "browser" | "audit" | "observation" | "completion"
+  source?: "browser" | "audit" | "observation" | "completion" | "source"
+  proof?: SourceProof
 }
 export type Row = Finding & {
   check: string
-  width: number
+  width?: number
   time: number
   quality?: true
   wordingReview?: WordingReview

@@ -33,10 +33,11 @@ export const dataDir = home
 export const configPath = join(configDir, "workspace.json")
 export const caseDir = join(configDir, "cases")
 export const moduleDir = join(configDir, "recipes")
+export const adapterDir = join(configDir, "adapters")
 export const authDir = join(configDir, "accounts")
 export const runDir = join(dataDir, "runs")
 export function init() {
-  for (const dir of [configDir, dataDir, caseDir, moduleDir, authDir, runDir])
+  for (const dir of [configDir, dataDir, caseDir, moduleDir, adapterDir, authDir, runDir])
     mkdirSync(dir, { recursive: true, mode: 0o700 })
 }
 export function read(file: string) {
@@ -136,4 +137,9 @@ export function getRun(id: string): Run {
   const file = join(runPath(id), "run.json")
   if (!existsSync(file)) throw new InputError("Run not found.")
   return read(file) as Run
+}
+// Sidecar writers and deletion share a guard outside the run folder. A
+// delayed review must never recreate a run that its owner has removed.
+export function withRunEdit<T>(id: string, fn: (run: Run) => T): T {
+  return withLocalEdit(runPath(id) + ".edit", "this run", () => fn(getRun(id)))
 }

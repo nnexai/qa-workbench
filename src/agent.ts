@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { browserAims, probes } from "./scopes.ts"
 import { dataContext, optionalDataInstructions } from "./test-data.ts"
 import {
   canChallenge,
@@ -177,7 +178,8 @@ export async function executeAgent(
   const { plan, scratch, clean, signal, event, note } = ctx
   const { kit, res } = session.options
   const width = kit.width
-  const agent = plan.agent!
+  const agent = { ...plan.agent!, checkpoints: browserAims(plan) }
+  const external = probes(plan)
   const log = (role: Role, description: string, tool = "role") =>
     scratch.log({ role, tool, description, width })
   const request = {
@@ -187,6 +189,13 @@ export async function executeAgent(
     width,
     locale: plan.locale,
     plan: agent,
+    ...(external.length
+      ? {
+          verifiedSeparately: external.map((c) => ({ id: c.id, title: c.title, requirement: c.requirement })),
+          scope:
+            "Only exercise and review browser checkpoints. The runner independently verifies the listed source checks afterward. Do not retry, duplicate or mark them missing.",
+        }
+      : {}),
     fixtureKeys: Object.keys(kit.fixture),
     scripts: !!plan.scripts,
     offlineExploration: !!res.fixtureApp && res.fixtureApp !== "workshop",
@@ -469,7 +478,8 @@ export async function reportRoles(ctx: Context, rows: Row[], notes: Partial<Reco
   }
   scratch.put("result.json", result)
   for (const role of ["reviewer", "reporter"] as const) {
-    if (signal.aborted || !plan.models[role] || (role === "reviewer" && plan.agent)) continue
+    if (signal.aborted || !plan.models[role] || (role === "reviewer" && plan.agent && plan.widths.length))
+      continue
     const action =
       role === "reporter" ? "Writing the results from measured evidence." : "Reviewing the recorded checks."
     event(action)
@@ -479,7 +489,10 @@ export async function reportRoles(ctx: Context, rows: Row[], notes: Partial<Reco
         role,
         plan.models,
         role === "reviewer"
-          ? reviewInstructions + "Return one text field."
+          ? (plan.widths.length
+              ? reviewInstructions
+              : "Review measured values against the requirement. Separate missing proof from a failed expectation. Do not ask for browser evidence for a request about data alone. ") +
+              "Return one text field."
           : comparisonPolicy + " " + reporterInstructions,
         role === "reporter"
           ? { ...reporterInput(result, notes.reviewer), files: scratch.list() }

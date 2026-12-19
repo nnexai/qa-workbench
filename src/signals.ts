@@ -1,3 +1,4 @@
+import { observationRef } from "./scopes.ts"
 import type { Run } from "./model.ts"
 
 export type SignalKind = "failure" | "review" | "blocked" | "incomplete"
@@ -27,7 +28,7 @@ export function signals(runs: Run[]) {
           source = { id: run.id, started: run.started, refs: [] }
           group.sources.push(source)
         }
-        const ref = row.check + "/" + row.id + "@" + row.width
+        const ref = observationRef(row)
         if (!source.refs.includes(ref)) source.refs.push(ref)
       }
       if (row.blockedDetails?.length) {

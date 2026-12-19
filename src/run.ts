@@ -14,10 +14,11 @@ import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { getMarker } from "./marker.ts"
 import { organize, storeTest } from "./collections.ts"
-import { cases, dataDir, getRun, read, root, runDir, runPath, write } from "./local.ts"
+import { cases, dataDir, getRun, read, root, runDir, runPath, write, withRunEdit } from "./local.ts"
 import { InputError, type CollectionItem, type Listing, type Message, type Plan, type Run } from "./model.ts"
 import { attachWordingNote } from "./review.ts"
 import { baseline, reusableSteps } from "./insights.ts"
+import { probes } from "./scopes.ts"
 import { measures } from "./metrics.ts"
 import { runtimeVersion } from "./meter.ts"
 import { startDraft, restoreDraft } from "./scratch.ts"
@@ -118,10 +119,11 @@ export function history(): Listing[] {
   return listings.sort((a, b) => b.started.localeCompare(a.started))
 }
 export function removeRun(id: string) {
-  if (active() === id) throw new InputError("Cancel the active run before removing its data.")
-  getRun(id)
-  organize({ run: id }, [])
-  rmSync(runPath(id), { recursive: true, force: true })
+  withRunEdit(id, () => {
+    if (active() === id) throw new InputError("Cancel the active run before removing its data.")
+    organize({ run: id }, [])
+    rmSync(runPath(id), { recursive: true, force: true })
+  })
 }
 export function replay(id: string, fresh = false): Plan {
   const prior = getRun(id)
@@ -162,6 +164,7 @@ export async function promote(id: string, name: string, width?: number) {
     target: p.target,
     goal: p.goal,
     recording,
+    probes: probes(p).length ? probes(p) : undefined,
     readPaths: p.request.readPaths,
     widths: [widthKey],
     screenshots: p.screenshots,
@@ -183,11 +186,17 @@ export type Options = {
   timeoutMs?: number
 }
 export function timeoutFor(plan: Plan) {
+  const reads = plan.checks.reduce((n, c) => n + (c.sources?.length ?? 0), 0) * 10_000
   if (plan.agent)
-    return Math.min(4 * 60 * 60 * 1000, (480_000 + 45_000 * (plan.maxSteps ?? 200)) * plan.widths.length)
+    return Math.min(
+      4 * 60 * 60 * 1000,
+      reads +
+        (plan.widths.length ? (480_000 + 45_000 * (plan.maxSteps ?? 200)) * plan.widths.length : 480_000),
+    )
   return Math.min(
     1_200_000,
-    (plan.effect === "commit" ? 150000 : 60000) +
+    reads +
+      (plan.effect === "commit" ? 150000 : 60000) +
       plan.widths.length * plan.checks.length * 30000 +
       Object.keys(plan.models).length * 120000,
   )
@@ -259,7 +268,7 @@ export function start(plan: Plan, opts: Options = {}) {
       ...draft.trace.map((span) => ({ at: span.at + span.ms, msg: { type: "span" as const, span } })),
     ].sort((a, b) => a.at - b.at))
       update(item.msg)
-    log("Started the browser worker.")
+    log(plan.widths.length ? "Started the browser worker." : "Started independent checks without a browser.")
     child = fork(join(root, "src/worker.ts"), [], {
       cwd: root,
       stdio: ["ignore", "ignore", "ignore", "ipc"],

@@ -2,6 +2,7 @@ import { render } from "preact"
 import { useCallback, useEffect, useState } from "preact/hooks"
 import type { Catalog, Models, Role } from "../src/model.ts"
 import { RecentUsage } from "./agent-work.tsx"
+import { ReviewStats } from "./evaluation.tsx"
 import { Environments } from "./environment.tsx"
 import { Planning } from "./planning.tsx"
 import { Composer } from "./composer.tsx"
@@ -106,7 +107,8 @@ function Saved({ data, open, refresh }: Shared) {
             </div>
             <Requirement goal={c.request.goal} heading="h2" />
             <p>
-              {targetLabel(c.request.target)} · {c.request.widths?.join(" / ")} px
+              {targetLabel(c.request.target)} ·{" "}
+              {c.request.widths?.length ? c.request.widths.join(" / ") + " px" : "No browser"}
             </p>
             <div class="row wrap chips">
               {c.requiresCommit && <span class="caution">Requires submission approval</span>}
@@ -301,6 +303,7 @@ function Settings({ data, refresh }: Shared) {
         </div>
       </form>
       <RecentUsage />
+      <ReviewStats />
     </section>
   )
 }

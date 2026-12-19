@@ -1,6 +1,7 @@
 import type { Row, Run } from "./model.ts"
 import { followUps, groups, rank } from "./results.ts"
 import { behaviorVerdict, qualityStats } from "./metrics.ts"
+import { plannedCriteria } from "./scopes.ts"
 
 export function requirementTitle(goal: string) {
   if (goal.length <= 100) return goal
@@ -24,15 +25,14 @@ export function journeyOverview(r: Run) {
   const quality = qualityStats(r)
   if (!quality || !r.ended) return
   const behavior = behaviorVerdict(r.rows, r.verdict)
-  const checks = (r.plan.agent ?? r.plan.request.recording)?.checkpoints ?? []
-  const check = r.plan.agent ? "agent" : "recording"
+  const checks = plannedCriteria(r.plan)
   const all = groups(r)
-  const requested = checks.map((c) => {
+  const requested = checks.map(({ checkpoint: c, check, widths }) => {
     const group = all.find((g) => g.name === check + "/" + c.id)
     const rows = group?.rows ?? []
     const status =
       rank.find((s) =>
-        r.plan.widths.some((w) => (rows.find((row) => row.width === w)?.status ?? "inconclusive") === s),
+        widths.some((w) => (rows.find((row) => row.width === w)?.status ?? "inconclusive") === s),
       ) ?? "inconclusive"
     return { title: c.title, status, row: rows.find((row) => row.status === status) ?? rows[0] }
   })
@@ -105,7 +105,8 @@ function smokeSummary(run: Run) {
   const problems = new Map<string, Set<number>>()
   for (const g of groups(run)) {
     for (const row of g.rows) {
-      if (row.check !== "smoke" || row.status === "pass" || diagnostic(row)) continue
+      if (row.width === undefined || row.check !== "smoke" || row.status === "pass" || diagnostic(row))
+        continue
       const phrase = issuePhrase(row)
       const widths = problems.get(phrase) ?? new Set()
       widths.add(row.width)
@@ -135,7 +136,7 @@ export function overview(r: Run) {
   const goals = (plan.agent ?? plan.request.recording)?.checkpoints ?? []
   const extra = followUps(r)
   for (const key of missing) {
-    const [, check, id, pixels] = /^([^/]+)\/(.+) @ (\d+)px$/.exec(key) ?? []
+    const [, check, id, pixels] = /^([^/]+)\/(.+) @ (?:(\d+)px|run)$/.exec(key) ?? []
     const width = Number(pixels) || 0
     const task = plan.checks.find((c) => c.id === check)
     const criterion =
@@ -147,6 +148,7 @@ export function overview(r: Run) {
       check === "assertions" ? plan.request.assertions?.[task?.required.indexOf(id!) ?? -1] : undefined
     const title =
       criterion?.title ??
+      task?.probes?.find((p) => p.id === id)?.title ??
       assertion?.title ??
       r.rows.find((row) => row.width === width && row.check === check && row.id === id)?.title ??
       (id === "agent-outcome" ? "Test completion" : undefined) ??
@@ -196,6 +198,27 @@ export function overview(r: Run) {
       }
     } else if (smokeRun(r) && !gaps.length && !r.rows.some((row) => row.id === "restricted"))
       fallback = smokeSummary(r)
+    if (!fallback && r.plan.checks.some((c) => c.scope === "run")) {
+      const observed = r.rows.filter((row) => row.proof)
+      const bad =
+        observed.find((o) => o.status === "fail") ?? observed.find((o) => o.status === "inconclusive")
+      if (bad)
+        fallback =
+          bad.title +
+          " · " +
+          bad.proof!.title +
+          ". " +
+          bad.actual +
+          (bad.status === "fail" ? " Expected " + bad.expected : "")
+      else if (observed.length && r.verdict === "pass" && !plan.widths.length) {
+        const n = new Set(observed.map((o) => o.proof!.name)).size
+        fallback =
+          (observed.length === 1 ? "One check passed" : observed.length + " checks passed") +
+          " using " +
+          (n === 1 ? observed[0]!.proof!.title : n + " independent sources") +
+          "."
+      }
+    }
     if (!fallback && r.verdict === "inconclusive") {
       const blocked = r.rows.some((row) => row.id === "restricted" && row.title === "Network scope")
       fallback = blocked

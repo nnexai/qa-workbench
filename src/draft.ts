@@ -10,6 +10,7 @@ export function findingDraft(run: Run, row: Row): Request | undefined {
   const smoke = row.check === "smoke" && smokeDescription(plan.goal)
   if (
     !run.ended ||
+    row.width === undefined ||
     run.verdict === "cancelled" ||
     plan.effect === "commit" ||
     (!row.quality && !smoke) ||

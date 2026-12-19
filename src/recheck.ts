@@ -1,5 +1,6 @@
 import type { Plan, Row, Run } from "./model.ts"
 import { sameSelection } from "./data-selection.ts"
+import { observationRef, probes } from "./scopes.ts"
 
 export function sameScope(next: Plan, prior: Plan) {
   return (
@@ -30,14 +31,16 @@ type Change = keyof typeof recheckLabels
 export type RecheckItem = {
   change: Change
   title: string
-  width: number
+  width?: number
   beforeRef?: string
   afterRef?: string
 }
-export function observationRef(row: Row) {
-  return row.check + "/" + row.id + "@" + row.width
-}
 const normalize = (s: string) => s.trim().replace(/\s+/g, " ")
+
+function reading(plan: Plan, id: string) {
+  const r = probes(plan).find((p) => p.id === id)?.read
+  return r && JSON.stringify([r.source, r.op, r.path ?? "", r.after, r.from, r.value])
+}
 
 // A missing result, a different criterion or a browser interruption cannot
 // clear a failure. Only fresh measurements of the same expectation can.
@@ -64,6 +67,7 @@ export function recheck(before: Run, after: Run, a: Map<string, Row>, b: Map<str
     if (
       !prev ||
       !next ||
+      (prev.check === "sources" && reading(before.plan, prev.id) !== reading(after.plan, next.id)) ||
       !!next.quality !== !!prev.quality ||
       normalize(prev.expected) !== normalize(next.expected)
     ) {

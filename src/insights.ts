@@ -3,7 +3,8 @@ import { join } from "node:path"
 import { getRun, runPath } from "./local.ts"
 import { MAX_STEPS, recordingSchema, type Listing, type Plan, type Run } from "./model.ts"
 import { clockTime } from "./actions.ts"
-import { observationRef, sameScope } from "./recheck.ts"
+import { sameScope } from "./recheck.ts"
+import { observationRef } from "./scopes.ts"
 import { behaviorVerdict, measures, compare } from "./metrics.ts"
 
 // Only a requested replay can reuse an earlier action sequence. Similar
@@ -154,7 +155,7 @@ export function diagnose(r: Run) {
       row.status === "fail"
         ? [
             {
-              ref: row.check + "/" + row.id + "@" + row.width,
+              ref: observationRef(row),
               title: row.title,
               expected: row.expected,
               actual: row.actual,

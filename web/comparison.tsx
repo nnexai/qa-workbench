@@ -1,3 +1,4 @@
+import { widthLabel } from "../src/scopes.ts"
 import { useEffect, useState } from "preact/hooks"
 import type { changeSummary } from "../src/insights.ts"
 import type { Run } from "../src/model.ts"
@@ -74,7 +75,7 @@ export function Comparison({
               <li key={item.change + "-" + index}>
                 <div class="row wrap spread">
                   <strong class={"delta " + item.change}>{recheckLabels[item.change]}</strong>
-                  <span>{item.width} px</span>
+                  <span>{widthLabel(item.width)}</span>
                 </div>
                 <b>{item.title}</b>
                 <div class="recheck-readings">

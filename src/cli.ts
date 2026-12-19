@@ -14,8 +14,11 @@ import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
 import { collections, getCollection, editCollection, memberships, storeTest } from "./collections.ts"
 import { listData, removeEntry, saveData } from "./setup.ts"
+import { sourceCommand } from "./source-cli.ts"
+import { labCommand } from "./lab-cli.ts"
 import { selection } from "./data-selection.ts"
 import { cases, config, configPath, dataDir, getRun, init, loadCase, runPath } from "./local.ts"
+import { observationRef, scopeLabel } from "./scopes.ts"
 import { explain, InputError, type Plan } from "./model.ts"
 import { address, smokeGoal } from "./request.ts"
 import { environments, frozen, parse, plan } from "./plan.ts"
@@ -53,6 +56,7 @@ const help = `QA Workbench
                                       Save a local test sign-in
   qa list [environments|cases]       List recent runs, environments or tests
   qa data list ENV                   Show reusable test data and field names, without values
+  qa source --help                   Register independent HTTP, file or trusted adapter checks
   qa data add ENV NAME [--file FILE] [--note TEXT] [--label TITLE] [--restricted] [--replace]
                                       JSON string or object. Use - for stdin. Optional --label or --replace.
   qa data remove ENV NAME            Preview removal, then repeat with --confirm REVISION
@@ -60,6 +64,7 @@ const help = `QA Workbench
   qa mark ID [--title TEXT] [--note TEXT] [--pin|--unpin]   Read or edit local run details
   qa show ID                         Read a raw result
   qa summarize ID|latest             Ask the reporter for a fresh summary without rerunning the test
+  qa lab --help                      Evaluate a test or compare reviewers on fixed evidence
   qa events ID [--follow]            Read the event ledger as JSON Lines
   qa diagnose ID                     Inspect failures, recovery, gaps and evidence
   qa metrics [ID|latest]             Inspect one trace, or summarize recent runs
@@ -98,6 +103,8 @@ Use npm run qa -- <command> from the checkout. Exit codes: pass 0, fail 1,
 inconclusive or invalid 2, review 3, cancelled 130.`
 
 async function cli() {
+  if (process.argv[2] === "lab") return labCommand(process.argv.slice(3))
+  if (process.argv[2] === "source") return sourceCommand(process.argv.slice(3))
   const { values: v, positionals: pos } = parseArgs({
     allowPositionals: true,
     options: {
@@ -238,7 +245,7 @@ async function cli() {
     if (args.length !== 1 || !v.finding || Object.keys(v).some((k) => !["json", "finding"].includes(k)))
       throw new InputError("Use draft ID --finding REF. Get an observation ref from export ID --json.")
     const run = getRun(getId(args[0]!))
-    const row = run.rows.find((row) => row.check + "/" + row.id + "@" + row.width === v.finding)
+    const row = run.rows.find((row) => observationRef(row) === v.finding)
     const request = row && findingDraft(run, row)
     if (!request)
       throw new InputError(
@@ -477,7 +484,9 @@ async function cli() {
       else if (v.json) print(r)
       else {
         for (const row of r.rows)
-          console.log(`${row.status.toUpperCase().padEnd(13)} ${row.width}px  ${row.title} — ${row.actual}`)
+          console.log(
+            `${row.status.toUpperCase().padEnd(13)} ${row.width ? row.width + "px" : scopeLabel(row)}  ${row.title} — ${row.actual}`,
+          )
         console.log(
           `\n${r.verdict.toUpperCase()} · ${r.coverage.reached}/${r.coverage.required} observations`,
         )

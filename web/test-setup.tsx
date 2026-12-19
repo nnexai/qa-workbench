@@ -4,16 +4,18 @@ import { availableNames, selectedNames, selectedTitle, selection, conflict } fro
 import { AccountEntry } from "./setup-account.tsx"
 import { ConfirmRemoval, type RemovedEntry } from "./setup-remove.tsx"
 import { DataEntry, type EntryProps } from "./setup-values.tsx"
+import { NewSource, SourceList } from "./setup-sources.tsx"
 import { api, Icon, Modal, Notice, message, type Refresh } from "./ui.tsx"
 
-type Step = { kind: "data" | "account" | "journey"; id?: string }
+type Step = { kind: "data" | "account" | "journey" | "source"; id?: string }
 export type ChosenSetup = { fixture?: DataSelection; account?: string; environmentData?: boolean }
 
 export function selectionSummary(env: Environment, { fixture, account, environmentData }: ChosenSetup) {
   const selected = selectedNames(fixture)
   const n = availableNames(env).filter((k) => !selected.includes(k)).length
   return [
-    account ? env.accountNames?.[account] || account : "Guest",
+    env.localOnly ? "" : account ? env.accountNames?.[account] || account : "Guest",
+    ...(env.sources?.filter((s) => s.name !== "entry").map((s) => s.title) ?? []),
     ...selected.map((name) => selectedTitle(env, name)),
     n > 0 ? (environmentData === false ? "Optional data off" : n + " available if needed") : "",
   ]
@@ -53,14 +55,17 @@ export function TestSetup({
       setNotice(
         step?.kind === "account"
           ? "Sign-in verified and saved."
-          : step?.kind === "journey"
-            ? "Journey added."
-            : "Data saved for " + env.name + ".",
+          : step?.kind === "source"
+            ? "Evidence source added."
+            : step?.kind === "journey"
+              ? "Journey added."
+              : "Data saved for " + env.name + ".",
       )
       edit(undefined)
     },
   }
   if (step?.kind === "journey") return <Journey {...shared} />
+  if (step?.kind === "source") return <NewSource {...shared} />
   if (step)
     return (
       <>
@@ -101,7 +106,9 @@ export function TestSetup({
               <Icon name="plus" size={15} /> Add data
             </button>
           </div>
-          <p class="setup-hint">Save values or notes for this site. Tests use them only when relevant.</p>
+          <p class="setup-hint">
+            Save values or notes for this environment. Tests use them only when relevant.
+          </p>
           {notice && (
             <p class="setup-saved" role="status">
               <Icon name="ok" size={16} />
@@ -200,44 +207,50 @@ export function TestSetup({
           )}
           {chosen.length > 12 && <Notice kind="error">Choose up to 12 entries for this test.</Notice>}
         </section>
-        <section class="setup-saved-items">
-          <div class="row spread wrap setup-section">
-            <h3>Sign-in</h3>
-            <button type="button" class="btn small" onClick={() => edit({ kind: "account" })}>
-              <Icon name="plus" size={15} /> Add account
-            </button>
-          </div>
-          {env.accounts.length ? (
-            <div class="row setup-account">
-              <label>
-                Sign in as
-                <select value={account} onChange={(e) => setAccount(e.currentTarget.value)}>
-                  <option value="">Guest</option>
-                  {env.accounts.map((name) => (
-                    <option key={name} value={name}>
-                      {env.accountNames?.[name] || name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {account && (
-                <button class="link" onClick={() => edit({ kind: "account", id: account })}>
-                  <Icon name="refresh" size={15} /> Manage sign-in
-                </button>
-              )}
+        {!env.localOnly && (
+          <section class="setup-saved-items">
+            <div class="row spread wrap setup-section">
+              <h3>Sign-in</h3>
+              <button type="button" class="btn small" onClick={() => edit({ kind: "account" })}>
+                <Icon name="plus" size={15} /> Add account
+              </button>
             </div>
-          ) : (
-            <p class="setup-hint">
-              Tests start as a guest. Sign in on the site to reuse a session without entering passwords here.
-            </p>
-          )}
-        </section>
-        <details class="setup-advanced">
-          <summary>Advanced tools</summary>
-          <button class="link" onClick={() => edit({ kind: "journey" })}>
-            Import a journey from JSON
-          </button>
-        </details>
+            {env.accounts.length ? (
+              <div class="row setup-account">
+                <label>
+                  Sign in as
+                  <select value={account} onChange={(e) => setAccount(e.currentTarget.value)}>
+                    <option value="">Guest</option>
+                    {env.accounts.map((name) => (
+                      <option key={name} value={name}>
+                        {env.accountNames?.[name] || name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {account && (
+                  <button class="link" onClick={() => edit({ kind: "account", id: account })}>
+                    <Icon name="refresh" size={15} /> Manage sign-in
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p class="setup-hint">
+                Tests start as a guest. Sign in on the site to reuse a session without entering passwords
+                here.
+              </p>
+            )}
+          </section>
+        )}
+        <SourceList env={env} add={() => edit({ kind: "source" })} refresh={refresh} />
+        {!env.localOnly && (
+          <details class="setup-advanced">
+            <summary>Advanced tools</summary>
+            <button class="link" onClick={() => edit({ kind: "journey" })}>
+              Import a journey from JSON
+            </button>
+          </details>
+        )}
         <div class="footer">
           <button class="btn ghost" onClick={close}>
             {initial ? "Cancel" : "Close"}

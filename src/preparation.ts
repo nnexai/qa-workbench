@@ -74,7 +74,7 @@ export class Preparations {
         },
       })
       signal.throwIfAborted()
-      if (!p.agent || p.effect !== "interact") throw new InputError("Preview this request before running it.")
+      if (!p.agent || p.effect === "commit") throw new InputError("Preview this request before running it.")
       if (p.coverageGaps.length || active()) {
         state.preview = { plan: p, token: this.remember(p) }
         state.stage = "review"
@@ -94,13 +94,20 @@ export class Preparations {
     this.expire()
     if (this.current || active()) throw new InputError("Another test is in progress.")
     const { input, values, collections } = launchSchema.parse(raw)
-    if (!input.usePi || input.agentPlan || input.recording || input.checks || input.assertions)
+    if (
+      !input.usePi ||
+      input.agentPlan ||
+      input.recording ||
+      input.checks ||
+      input.assertions ||
+      input.probes
+    )
       throw new InputError("Start a new agent requirement or preview the supplied checks.")
     for (const id of collections ?? []) getCollection(id)
     while (this.states.size >= 64) this.states.delete(this.states.keys().next().value!)
     const state: Preparation = {
       id: randomUUID(),
-      stage: "inspecting",
+      stage: config().environments[input.target]?.url === "" ? "planning" : "inspecting",
       started: Date.now(),
       request: input,
       activity: [],

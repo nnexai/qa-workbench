@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { existsSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { z } from "zod"
-import { getRun, read, runPath, withLocalEdit, write } from "./local.ts"
+import { read, runPath, withRunEdit, write } from "./local.ts"
 import { InputError } from "./model.ts"
 
 const fields = z.strictObject({
@@ -33,8 +33,8 @@ export function editMarker(raw: unknown) {
   const update = edit.parse(raw)
   const { id } = update
   const file = path(id)
-  return withLocalEdit(file, "run details", () => {
-    if (!getRun(id).ended) throw new InputError("Wait until the test finishes before adding a note.")
+  return withRunEdit(id, (run) => {
+    if (!run.ended) throw new InputError("Wait until the test finishes before adding a note.")
     const current = getMarker(id)
     if (update.revision !== undefined && update.revision !== (current?.revision ?? null))
       throw new InputError("These run details changed. Reopen them to see the latest version.")

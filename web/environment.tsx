@@ -8,6 +8,19 @@ type Shared = { data: Catalog; open: Open; refresh: Refresh }
 export type Setup = { kind: "create"; from?: Plan } | { kind: "access"; env: Environment }
 
 function accessFields(env?: Environment, showNetwork = false) {
+  if (env?.localOnly)
+    return (
+      <>
+        <label class="checkbox">
+          <input type="checkbox" name="allowModels" defaultChecked={env.allowModels} />
+          Enable agent tests
+        </label>
+        <Notice>
+          Agents can plan checks using source names and notes. Your provider can receive the requirement and
+          measured results. File locations and full documents stay on this computer.
+        </Notice>
+      </>
+    )
   return (
     <>
       <label class="checkbox">
@@ -160,7 +173,12 @@ export function EnvironmentEditor({
               commitOrigins: paths(form.commitOrigins),
             }
             if (permit) {
-              await api("permissions", { name: permit.name, ...access })
+              await api(
+                "permissions",
+                permit.localOnly
+                  ? { name: permit.name, allowModels: access.allowModels }
+                  : { name: permit.name, ...access },
+              )
             } else {
               await api("environments", {
                 name: form.name,
@@ -294,15 +312,34 @@ export function Environments({
             <p>{env.description || env.host}</p>
             <div class="rows">
               {[
-                ["Host", env.host],
-                ["Checks", env.checks.length],
+                ...(env.localOnly
+                  ? []
+                  : [
+                      ["Host", env.host],
+                      ["Checks", env.checks.length],
+                    ]),
+                ...(env.localOnly || (env.sources?.length ?? 0) > 1
+                  ? [
+                      [
+                        "Evidence",
+                        env.sources
+                          ?.filter((s) => s.name !== "entry")
+                          .map((s) => s.title)
+                          .join(", ") || "None",
+                      ],
+                    ]
+                  : []),
                 ["Agent tests", env.allowModels ? "Available" : "Off"],
                 ["Data", env.fixtures.map((name) => selectedTitle(env, name)).join(", ") || "None"],
-                [
-                  "Accounts",
-                  env.accounts.map((name) => env.accountNames?.[name] || name).join(", ") || "Guest",
-                ],
-                ["Widths", env.widths.join(", ") + " px"],
+                ...(env.localOnly
+                  ? []
+                  : [
+                      [
+                        "Accounts",
+                        env.accounts.map((name) => env.accountNames?.[name] || name).join(", ") || "Guest",
+                      ],
+                      ["Widths", env.widths.join(", ") + " px"],
+                    ]),
               ].map((pair) => (
                 <div class="row spread" key={pair[0]}>
                   <span>{pair[0]}</span>

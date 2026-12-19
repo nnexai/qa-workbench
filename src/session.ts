@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { browserAims } from "./scopes.ts"
 import { createHash } from "node:crypto"
 import { watchReload } from "./watch-reload.ts"
 import { wordingExample } from "./criteria.ts"
@@ -69,7 +70,7 @@ export class BrowserSession {
     if (plan.effect === "commit") this.submissions = new Set()
     this.view = new Observation(kit.page, res, clean, !!this.submissions, options.traffic.approved)
     this.remaining = plan.maxSteps ?? MAX_STEPS
-    this.required = [...(plan.agent?.checkpoints ?? plan.request.recording?.checkpoints ?? [])]
+    this.required = [...browserAims(plan)]
   }
   closeSubmission() {
     this.submissions = undefined

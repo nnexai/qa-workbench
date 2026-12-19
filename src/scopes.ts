@@ -1,0 +1,74 @@
+import type { Aim, Check, Plan, Probe, Row } from "./model.ts"
+import type { Reading, SourceProof } from "./evidence-spec.ts"
+
+// One absence of a width means a single measurement for the run, never
+// "all widths passed". Keep identity, counting, scheduling and links aligned.
+export function scopes(plan: Pick<Plan, "widths">, check: Check): (number | undefined)[] {
+  return check.scope === "run" ? [undefined] : plan.widths
+}
+export function scheduled(plan: Pick<Plan, "widths" | "checks">) {
+  return plan.checks.flatMap((check) => scopes(plan, check).map((width) => ({ check, width })))
+}
+export function expectedCount(plan: Plan) {
+  return scheduled(plan).reduce((sum, { check }) => sum + check.required.length, 0)
+}
+export function coverageRef(check: string, id: string, width?: number) {
+  return check + "/" + id + " @ " + (width === undefined ? "run" : width + "px")
+}
+export function observationRef(row: Pick<Row, "check" | "id" | "width">) {
+  return row.check + "/" + row.id + "@" + (row.width ?? "run")
+}
+export function widthLabel(width?: number) {
+  return width === undefined ? "Once per run" : width + " px"
+}
+export const sourceLabels = { http: "HTTP", file: "File", adapter: "Adapter" }
+export function scopeLabel(row: { width?: number; proof?: Pick<SourceProof, "kind" | "title"> }) {
+  return row.proof ? sourceLabels[row.proof.kind] + " · " + row.proof.title : widthLabel(row.width)
+}
+export function widthsLabel(widths: number[]) {
+  return widths.length ? widths.join(" / ") + " px" : "No browser"
+}
+export function browserAims(plan: Plan): Aim[] {
+  return plan.agent?.checkpoints.filter((c) => !c.read) ?? plan.request.recording?.checkpoints ?? []
+}
+export function probes(plan: Pick<Plan, "checks">) {
+  return plan.checks.flatMap((c) => c.probes ?? [])
+}
+export function condition(read: Reading) {
+  const name = read.path || "The document"
+  const expected = read.from ? "the supplied " + read.from.replaceAll("-", " ") : JSON.stringify(read.value)
+  switch (read.op) {
+    case "equals":
+      return name + " equals " + expected + "."
+    case "contains":
+      return name + " includes " + expected + "."
+    case "status":
+      return "The server returns HTTP " + expected + "."
+    case "count":
+      return name + " has " + expected + (read.value === 1 ? " item." : " items.")
+    case "exists":
+      return name + " is present."
+    case "missing":
+      return name + " is absent."
+    case "at-least":
+      return name + " is at least " + expected + "."
+    case "at-most":
+      return name + " is at most " + expected + "."
+  }
+}
+export function criterionFor(probe: Probe) {
+  return { ...probe, expected: condition(probe.read) }
+}
+export function plannedCriteria(
+  plan: Plan,
+): { checkpoint: Aim; check: string; widths: (number | undefined)[] }[] {
+  const browser = plan.agent ? "agent" : "recording"
+  return [
+    ...browserAims(plan).map((checkpoint) => ({ checkpoint, check: browser, widths: [...plan.widths] })),
+    ...probes(plan).map((probe) => ({
+      checkpoint: criterionFor(probe),
+      check: "sources",
+      widths: [undefined],
+    })),
+  ]
+}

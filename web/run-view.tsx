@@ -1,7 +1,17 @@
+import {
+  expectedCount,
+  observationRef,
+  plannedCriteria,
+  widthsLabel,
+  widthLabel,
+  sourceLabels,
+  scopeLabel,
+} from "../src/scopes.ts"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { findingDraft } from "../src/draft.ts"
 import { selectedNames, selectedTitle } from "../src/data-selection.ts"
 import { Comparison } from "./comparison.tsx"
+import { Evaluate, EvaluationNotice } from "./evaluation.tsx"
 import type { Catalog, Listing, Outcome, Plan, Row, Run, RunMode } from "../src/model.ts"
 import {
   api,
@@ -48,7 +58,7 @@ const modes: Record<RunMode, string> = {
 }
 
 export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][number] }) {
-  const total = p.checks.reduce((n, c) => n + c.required.length * p.widths.length, 0)
+  const total = expectedCount(p)
   const data = selectedNames(p.fixture).map((id) => (env ? selectedTitle(env, id) : id))
   if (p.inputKeys?.length) data.push("One-run data")
   return (
@@ -60,13 +70,15 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
           {p.destination && <small>{p.destination}</small>}
         </div>
         <div>
-          <small>Viewport widths</small>
-          <strong>{p.widths.join(", ")} px</strong>
+          <small>{p.widths.length ? "Viewport widths" : "Execution"}</small>
+          <strong>{widthsLabel(p.widths)}</strong>
         </div>
-        <div>
-          <small>Account</small>
-          <strong>{p.account ? env?.accountNames?.[p.account] || p.account : "Guest"}</strong>
-        </div>
+        {!!p.widths.length && (
+          <div>
+            <small>Account</small>
+            <strong>{p.account ? env?.accountNames?.[p.account] || p.account : "Guest"}</strong>
+          </div>
+        )}
         <div>
           <small>Test data</small>
           <strong>
@@ -77,12 +89,14 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
             <small>{p.availableData.length} available if needed</small>
           )}
         </div>
-        <div>
-          <small>Language / time</small>
-          <strong>
-            {p.locale} · {p.timezone}
-          </strong>
-        </div>
+        {!!p.widths.length && (
+          <div>
+            <small>Language / time</small>
+            <strong>
+              {p.locale} · {p.timezone}
+            </strong>
+          </div>
+        )}
         <div>
           <small>Permission</small>
           <strong>{{ inspect: "Inspect", interact: "Interact", commit: "Submit once" }[p.effect]}</strong>
@@ -95,10 +109,14 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
       {p.agent && (
         <div class="strategy">
           <p>{p.agent.strategy}</p>
-          <small>
-            {p.maxSteps} steps per width ·{" "}
-            {p.scripts ? "Isolated scripts and browser tools" : "Browser tools only"}
-          </small>
+          {p.widths.length > 0 ? (
+            <small>
+              {p.maxSteps} steps per width ·{" "}
+              {p.scripts ? "Isolated scripts and browser tools" : "Browser tools only"}
+            </small>
+          ) : (
+            <small>Read each source once. No browser actions.</small>
+          )}
         </div>
       )}
       <ol class="planchecks">
@@ -115,13 +133,22 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
           </li>
         ))}
       </ol>
-      {p.agent && (
+      {(p.agent || p.checks.some((c) => c.scope === "run")) && (
         <div class="criteria">
           <h3>Acceptance criteria</h3>
-          {p.agent.checkpoints.map((c) => (
+          {plannedCriteria(p).map(({ checkpoint: c, check }) => (
             <div key={c.id}>
               <b>{c.title}</b>
               <p>{c.expected}</p>
+              {check === "sources" && (
+                <small>
+                  Once per run ·{" "}
+                  {
+                    p.checks.find((item) => item.scope === "run")?.probes?.find((item) => item.id === c.id)
+                      ?.read.source
+                  }
+                </small>
+              )}
               {c.requirement && <small>From the request · “{c.requirement}”</small>}
             </div>
           ))}
@@ -140,7 +167,7 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
       {p.previewUsage?.calls ? <p class="minor">Planning · {usageLabel(p.previewUsage)}</p> : null}
       <p class="minor">
         Planned by {{ rules: "local matching", explicit: "explicit checks", pi: "Agent" }[p.source]} ·{" "}
-        {p.screenshots ? "Screenshots allowed" : "Screenshots off"}
+        {!p.widths.length ? "Source checks" : p.screenshots ? "Screenshots allowed" : "Screenshots off"}
         {Object.keys(p.models).length ? " · " + Object.keys(p.models).join(", ") : " · No models"}
       </p>
     </section>
@@ -171,7 +198,7 @@ function Evidence({
   g: Group
   run: Run
   first: boolean
-  width: number
+  width?: number
   selectWidth: (width: number) => void
   jump?: Row
   openImage: (r: Row) => void
@@ -193,7 +220,8 @@ function Evidence({
   const draft = findingDraft(run, row)
   const source =
     !row.quality &&
-    (run.plan.agent ?? run.plan.request.recording)?.checkpoints.find((c) => c.id === row.id)?.requirement
+    plannedCriteria(run.plan).find(({ check, checkpoint }) => check === row.check && checkpoint.id === row.id)
+      ?.checkpoint.requirement
   const hasImage = (r: Row) => !!(r.evidence && (!run.imageHashes || run.imageHashes[r.evidence]))
   const how = row.steps ?? run.plan.checks.find((c) => c.id === row.check)?.instructions ?? []
   return (
@@ -218,7 +246,11 @@ function Evidence({
         </span>
         <span class="finding-tail">
           {g.rows.some(hasImage) && <Icon name="image" size={16} />}
-          {g.rows.length > 1 ? g.rows.length + " widths" : row.width + " px"}
+          {g.rows.length > 1
+            ? g.rows.length + " widths"
+            : row.proof
+              ? sourceLabels[row.proof.kind]
+              : widthLabel(row.width)}
           <Icon name={expanded ? "down" : "right"} size={16} />
         </span>
       </button>
@@ -231,9 +263,9 @@ function Evidence({
                   key={r.width}
                   class={"tiny " + (r.width === row.width ? "selected" : "")}
                   aria-pressed={r.width === row.width}
-                  onClick={() => selectWidth(r.width)}
+                  onClick={() => r.width !== undefined && selectWidth(r.width)}
                 >
-                  <Icon name={r.width < 600 ? "phone" : "screen"} size={14} />
+                  <Icon name={r.width !== undefined && r.width < 600 ? "phone" : "screen"} size={14} />
                   {r.width} px <span class={`dot ${r.status}`} />
                 </button>
               ))}
@@ -252,6 +284,16 @@ function Evidence({
                 </label>
                 <p>{row.actual}</p>
               </div>
+              {row.proof && (
+                <div class="metric">
+                  <label>Evidence source</label>
+                  <p>
+                    {scopeLabel(row)}
+                    {row.proof.readAt ? " · " + displayDate(row.proof.readAt) : ""}
+                    {row.proof.status ? " · HTTP " + row.proof.status : ""}
+                  </p>
+                </div>
+              )}
               {source && source !== row.expected && (
                 <div class="metric">
                   <label>From the request</label>
@@ -381,7 +423,7 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
                     <Mark value={first.status} decorative />
                     <span>{first.title}</span>
                     <span class="minor">
-                      {g.rows.length === 1 ? first.width + " px" : g.rows.length + " widths"}
+                      {g.rows.length === 1 ? scopeLabel(first) : g.rows.length + " widths"}
                     </span>
                     <Icon name="right" size={15} />
                   </button>
@@ -475,8 +517,8 @@ function Results({ r, initial, amend }: { r: Run; initial?: Row; amend: Open }) 
     all[0] && (all[0].status === "fail" || all[0].status === "review")
       ? primaryObservation(all[0])
       : all[0]?.rows.find((row) => row.status === all[0]?.status && ready.includes(row))
-  const width = chosen ?? firstIssue?.width ?? ready[0]?.width ?? widths[0] ?? r.plan.widths[0]!
-  const screens = storyboard(r, width)
+  const width = chosen ?? firstIssue?.width ?? ready[0]?.width ?? widths[0] ?? r.plan.widths[0]
+  const screens = width === undefined ? [] : storyboard(r, width)
   const openImage = (row: Row) => {
     selectWidth(row.width)
     setImage(row)
@@ -492,7 +534,7 @@ function Results({ r, initial, amend }: { r: Run; initial?: Row; amend: Open }) 
   return (
     <div class="results">
       <Summary run={r} jump={reveal} />
-      {ready.length > 0 && (
+      {ready.length > 0 && width !== undefined && (
         <Storyboard
           runId={r.id}
           screens={screens}
@@ -814,9 +856,11 @@ function Detail({
   select: (id?: string) => void
 }) {
   const mark = data.runs.find((a) => a.id === r.id)?.mark
-  const [tab, setTab] = useState("Checks")
+  const [tab, setTab] = useState(
+    r.ended && location.hash === "#runs/" + r.id + "/evaluate" ? "Evaluate" : "Checks",
+  )
   const [initial, clearInitial] = useState(() =>
-    r.rows.find((row) => location.hash === findingLink(r.id, row.check + "/" + row.id + "@" + row.width)),
+    r.rows.find((row) => location.hash === findingLink(r.id, observationRef(row))),
   )
   useEffect(() => clearInitial(undefined), [])
   const sections = useRef<HTMLDivElement>(null)
@@ -947,8 +991,8 @@ function Detail({
             {targetLabel(r.plan.target)}
           </span>
           <span>
-            <Icon name="screen" size={15} />
-            {r.plan.widths.join(" / ")} px
+            <Icon name={r.plan.widths.length ? "screen" : "file"} size={15} />
+            {widthsLabel(r.plan.widths)}
           </span>
           {r.browser && <span>Chrome {r.browser.split(".")[0]}</span>}
           <span>
@@ -1007,7 +1051,8 @@ function Detail({
             {onlyFailure.rows.map((o) => (
               <span key={o.width}>
                 <span class={"dot " + o.status} />
-                {statuses[o.status]} at {o.width} px
+                {statuses[o.status]}
+                {o.width !== undefined ? " at " + widthLabel(o.width) : " · " + scopeLabel(o)}
               </span>
             ))}
           </div>
@@ -1091,19 +1136,24 @@ function Detail({
         {error && <Notice kind="error">{error}</Notice>}
       </div>
       <div ref={sections} class="tabs" role="group" aria-label="Report sections">
-        {["Checks", ...(r.activity?.length || r.plan.agent ? ["Agent work"] : []), "Timeline", "Plan"].map(
-          (t) => (
-            <button
-              key={t}
-              class={tab === t ? "current" : ""}
-              aria-pressed={tab === t}
-              onClick={() => setTab(t)}
-            >
-              {t}
-            </button>
-          ),
-        )}
+        {[
+          "Checks",
+          ...(r.activity?.length || r.plan.agent ? ["Agent work"] : []),
+          "Timeline",
+          "Plan",
+          ...(r.ended ? ["Evaluate"] : []),
+        ].map((t) => (
+          <button
+            key={t}
+            class={tab === t ? "current" : ""}
+            aria-pressed={tab === t}
+            onClick={() => setTab(t)}
+          >
+            {t}
+          </button>
+        ))}
       </div>
+      {tab === "Checks" && r.ended && <EvaluationNotice id={r.id} open={() => setTab("Evaluate")} />}
       {tab === "Checks" ? (
         <Results
           r={r}
@@ -1117,6 +1167,8 @@ function Detail({
         />
       ) : tab === "Agent work" ? (
         <AgentWork run={r} />
+      ) : tab === "Evaluate" ? (
+        <Evaluate run={r} pi={data.pi} open={(opts) => open({ ...opts, collections })} />
       ) : tab === "Plan" ? (
         <div class="tab-body">
           <PlanInfo p={r.plan} env={data.environments.find((e) => e.name === r.plan.target)} />

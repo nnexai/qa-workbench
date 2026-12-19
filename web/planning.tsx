@@ -108,7 +108,7 @@ export function Planning({
             <div class="prep-now" role="status">
               <b>{stage === "inspecting" ? "Inspecting the starting page" : "Planning acceptance checks"}</b>
               <p>
-                You can browse other results or refresh this page. The browser test starts automatically once
+                You can browse other results or refresh this page. The test starts automatically once
                 the plan covers the requirement.
               </p>
             </div>

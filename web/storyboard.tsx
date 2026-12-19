@@ -209,7 +209,7 @@ export function Viewer({
     document.addEventListener("keydown", nav)
     return () => document.removeEventListener("keydown", nav)
   }, [index, screens])
-  if (!screen) return null
+  if (!screen || image.width === undefined) return null
   return (
     <Modal wide title={`Screen ${index + 1} of ${screens.length} · ${image.width} px`} onClose={close}>
       <div class={"viewer" + (image.width < 600 ? " portrait" : "")}>

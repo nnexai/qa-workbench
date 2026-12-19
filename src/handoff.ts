@@ -1,3 +1,5 @@
+import { plannedCriteria, widthLabel, widthsLabel, scopeLabel } from "./scopes.ts"
+import { comparator } from "./evidence-spec.ts"
 import { createHash } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -23,12 +25,29 @@ const groupSchema = z.strictObject({
     .array(
       z.strictObject({
         ref: text.describe("Reference within the run. Cite together with the run ID."),
-        width: count,
+        width: count.optional(),
         status,
         related: text.optional().describe("Measured observation cited by the reviewer."),
         expected: text,
         actual: text,
-        source: z.enum(["browser", "audit", "observation", "completion"]).optional(),
+        source: z.enum(["browser", "audit", "observation", "completion", "source"]).optional(),
+        proof: z
+          .strictObject({
+            name: text,
+            kind: z.enum(["http", "file", "adapter"]),
+            title: text,
+            op: comparator,
+            path: text.optional(),
+            status: count.optional(),
+            snapshot: z.uuid().optional(),
+            readAt: z.iso.datetime().optional(),
+            hidden: z.literal(true).optional(),
+            blockedBy: text.optional(),
+          })
+          .optional()
+          .describe(
+            "Independent measurement, once per run. A shared snapshot identifies checks made from the same read.",
+          ),
         steps: z.array(text).optional().describe("Checkpoint-specific steps, otherwise see the journey."),
         advice: text.optional().describe("Suggestion for follow-up. Confirm it independently."),
         wordingReview: wordingReview
@@ -97,7 +116,7 @@ export const handoffSchema = z.strictObject({
         z.strictObject({
           change: z.enum(Object.keys(recheckLabels) as (keyof typeof recheckLabels)[]),
           title: text,
-          width: count,
+          width: count.optional(),
           beforeRef: text.optional(),
           afterRef: text.optional(),
         }),
@@ -121,7 +140,7 @@ export const handoffSchema = z.strictObject({
         title: text,
         expected: text,
         requirement: text.optional(),
-        results: z.array(z.strictObject({ width: count, ref: text.optional(), status })),
+        results: z.array(z.strictObject({ width: count.optional(), ref: text.optional(), status })),
       }),
     )
     .optional()
@@ -181,11 +200,14 @@ export function handoff(r: Run): Handoff {
     title: clean(g.rows.find((o) => o.status === g.status)!.title),
     status: g.status,
     observations: g.rows.map((o) => ({
-      ref: `${g.name}@${o.width}`,
+      ref: `${g.name}@${o.width ?? "run"}`,
       width: o.width,
       status: o.status,
       expected: clean(o.expected),
       actual: clean(o.actual),
+      ...(o.proof
+        ? { proof: { ...o.proof, title: clean(o.proof.title), path: o.proof.path && clean(o.proof.path) } }
+        : {}),
       ...(o.source ? { source: o.source } : {}),
       ...(o.quality && o.check === "reviewer" ? { related: `agent/${o.id}@${o.width}` } : {}),
       ...(o.steps?.length ? { steps: o.steps.map(clean) } : {}),
@@ -217,16 +239,13 @@ export function handoff(r: Run): Handoff {
     cautions.push(
       "Some required observations were not reached. Check the coverage list before drawing conclusions.",
     )
-  const criteria = (p.agent ?? p.request.recording)?.checkpoints.map((checkpoint) => ({
-    checkpoint,
-    widths: [...p.widths],
-  }))
+  const criteria = plannedCriteria(p)
   for (const { width, checkpoint } of followUps(r)) {
-    const match = criteria?.find(
+    const match = criteria.find(
       (item) => item.checkpoint.id === checkpoint.id && item.checkpoint.expected === checkpoint.expected,
     )
     if (match) match.widths.push(width)
-    else criteria?.push({ checkpoint, widths: [width] })
+    else criteria.push({ checkpoint, check: "agent", widths: [width] })
   }
   return handoffSchema.parse({
     format: "qa-workbench/v1",
@@ -253,16 +272,16 @@ export function handoff(r: Run): Handoff {
     },
     coverage: { ...r.coverage, gaps: p.coverageGaps.map(clean) },
     cautions,
-    ...(criteria
+    ...(criteria.length
       ? {
-          criteria: criteria.map(({ checkpoint: c, widths }) => ({
+          criteria: criteria.map(({ checkpoint: c, widths, check }) => ({
             id: c.id,
             title: clean(c.title),
             expected: clean(c.expected),
             ...(c.requirement ? { requirement: clean(c.requirement) } : {}),
             results: widths.map((width) => {
               const observation = observations
-                .find((group) => group.key === (p.agent ? "agent/" : "recording/") + c.id)
+                .find((group) => group.key === check + "/" + c.id)
                 ?.observations.find((o) => o.width === width)
               return observation
                 ? { width, status: observation.status, ref: observation.ref }
@@ -300,7 +319,7 @@ export function markdown(b: Handoff) {
     `**${labels[r.verdict]}** · ${c.reached}/${c.required} required observations reached · ${b.findings.length} finding${b.findings.length === 1 ? "" : "s"} to inspect`,
     "",
     "- Run `" + r.id + "` · " + r.started,
-    `- ${md(r.environment)} · ${r.widths.join(" / ")} px · ${md(r.locale)} · ${md(r.timezone)}${r.browser ? " · " + md(r.browser) : ""}`,
+    `- ${md(r.environment)} · ${widthsLabel(r.widths)} · ${md(r.locale)} · ${md(r.timezone)}${r.browser ? " · " + md(r.browser) : ""}`,
     `- Permission **${r.effect}** · ${r.signedInRequested ? "Saved account requested" : "Guest"}`,
     "",
     ...b.cautions.map((s) => "> " + s),
@@ -330,8 +349,7 @@ export function markdown(b: Handoff) {
             "** · " +
             md(i.title) +
             " · " +
-            i.width +
-            " px" +
+            widthLabel(i.width) +
             (i.beforeRef ? " · Before `" + i.beforeRef + "`" : "") +
             (i.afterRef ? " · Now `" + i.afterRef + "`" : ""),
         ),
@@ -371,7 +389,10 @@ export function markdown(b: Handoff) {
           c.results
             .map(
               (o) =>
-                o.width + " px " + labels[o.status] + (o.ref ? " (\`" + o.ref + "\`)" : " (not measured)"),
+                widthLabel(o.width) +
+                " " +
+                labels[o.status] +
+                (o.ref ? " (\`" + o.ref + "\`)" : " (not measured)"),
             )
             .join(", "),
       )
@@ -398,7 +419,7 @@ export function markdown(b: Handoff) {
         "",
       )
     for (const [index, o] of g.observations.entries()) {
-      lines.push("**" + o.width + " px · " + labels[o.status] + "** · `" + o.ref + "`", "")
+      lines.push("**" + md(scopeLabel(o)) + " · " + labels[o.status] + "** · `" + o.ref + "`", "")
       if (!common && steps[index]?.length)
         lines.push(...steps[index]!.map((s, i) => `${i + 1}. ${md(s)}`), "")
       lines.push("- **Expected** — " + md(o.expected), "- **Observed** — " + md(o.actual))
@@ -421,7 +442,7 @@ export function markdown(b: Handoff) {
       lines.push("**" + md(g.title) + "**", "")
       for (const o of g.observations)
         lines.push(
-          `- ${o.width} px · ` +
+          `- ${md(scopeLabel(o))} · ` +
             "`" +
             o.ref +
             "` — " +

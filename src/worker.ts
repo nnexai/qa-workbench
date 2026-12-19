@@ -1,3 +1,5 @@
+import { executeSources } from "./source-checks.ts"
+import { scheduled } from "./scopes.ts"
 import { pathToFileURL } from "node:url"
 import { dataReferences, fieldsFor, selectedValues } from "./test-data.ts"
 import { createHash } from "node:crypto"
@@ -98,6 +100,27 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   let scrub = scrubber(values)
   let brief = requirementScrubber(values, p.goal)
   const clean = (s: string) => scrub(s)
+  function resolveField(key: string) {
+    const ref = refs.get(key)
+    if (!ref) return values[key]
+    if (!Object.hasOwn(values, key)) {
+      values[key] = fieldsFor(profile, ref.name)[ref.field]!
+      scrub = scrubber(values)
+      brief = requirementScrubber(values, p.goal)
+    }
+    if (!accessed.has(key)) {
+      accessed.add(key)
+      const referenced = [...accessed].sort().map((k) => [k, refs.get(k)?.name, values[k]])
+      const revision = createHash("sha256").update(JSON.stringify(referenced)).digest("hex").slice(0, 20)
+      send({ type: "data", name: ref.name, revision })
+    }
+    return values[key]
+  }
+
+  const recordRow = (row: Row) => {
+    rows.push(row)
+    send({ type: "row", row })
+  }
   const scratch = new Scratch(clean, (s) => brief(s))
   const notes: Partial<Record<Role, string>> = {}
   let warm: Recording | undefined
@@ -159,8 +182,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
         time: Date.now(),
       }
       if (incidental) row.quality = true
-      rows.push(row)
-      send({ type: "row", row })
+      recordRow(row)
     }
     event(`${check.title} · ${width} px`)
     let lastStep = ""
@@ -171,6 +193,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
       if (check.id === "explore") {
         record(await explore(resolved, id, width, signal))
       } else {
+        if (!browser) throw new InputError("The browser could not start. Browser checks remain unverified.")
         let { page, context } = await openPage(
           browser!,
           p,
@@ -238,23 +261,8 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
               kit,
               quality,
               reference: (key) => {
-                const ref = refs.get(key)
-                if (!ref) return
-                if (!Object.hasOwn(values, key)) {
-                  values[key] = fieldsFor(profile, ref.name)[ref.field]!
-                  scrub = scrubber(values)
-                  brief = requirementScrubber(values, p.goal)
-                }
-                kit.fixture[key] = values[key]!
-                if (!accessed.has(key)) {
-                  accessed.add(key)
-                  const referenced = [...accessed].sort().map((k) => [k, refs.get(k)?.name, values[k]])
-                  const revision = createHash("sha256")
-                    .update(JSON.stringify(referenced))
-                    .digest("hex")
-                    .slice(0, 20)
-                  send({ type: "data", name: ref.name, revision })
-                }
+                const value = resolveField(key)
+                if (value !== undefined) kit.fixture[key] = value
               },
               freshGuest: async () => {
                 // Prepare the replacement before giving up the old page. Keep
@@ -388,12 +396,33 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
     }
   }
   try {
-    if (p.checks.some((c) => c.id !== "explore")) {
-      browser = await launch()
-      send({ type: "browser", version: browser.version() })
-      event("Chrome ready. Each check starts in a fresh context.", "system")
+    const jobs = scheduled(p)
+    if (jobs.some(({ check, width }) => width !== undefined && check.id !== "explore")) {
+      try {
+        browser = await launch()
+        send({ type: "browser", version: browser.version() })
+        event("Chrome ready. Each check starts in a fresh context.", "system")
+      } catch {
+        signal.throwIfAborted()
+        event("Chrome could not start. Continuing with independent checks.", "warning")
+      }
     }
-    for (const c of p.checks) for (const width of p.widths) await checkOne(c, width)
+    for (const { check, width } of jobs) {
+      signal.throwIfAborted()
+      if (width !== undefined) await checkOne(check, width)
+      else
+        await executeSources(check, {
+          profile,
+          plan: p,
+          rows,
+          signal,
+          clean,
+          resolveField,
+          record: recordRow,
+          span: (span) => send({ type: "span", span }),
+          event: (text) => event(text, "system"),
+        })
+    }
   } finally {
     await browser?.close().catch(() => {})
   }

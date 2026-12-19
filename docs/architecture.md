@@ -12,6 +12,7 @@ validated plan with required observations and permissions
 one child process per run
     ├─ isolated Playwright context per check and width
     ├─ live browser tools, bounded scripts and evidence review
+    ├─ optional independent measurements once per run, with no browser required
     └─ optional Bombadil process for the offline editor
     ↓
 checkpoint records, coverage, verdict and optional reporting
@@ -20,6 +21,9 @@ live events, local web app, JSON, HTML, Markdown and usage receipts
 ```
 
 ## Where to change things
+
+- [Independent checks](independent-checks.md) use the same plan, runner and verdict as browser observations. The shared scope functions enumerate a check at each browser width or once per run. Source registration, reading and comparison have separate modules. Local adapters emit data and the runner decides the outcome.
+- [Test evaluation](evaluating-tests.md) stores feedback and opinions separately from run evidence. The review service freezes a bounded packet and calls Pi with only a structured answer tool. The CLI and web app share revision checks, cancellation, model selection and usage receipts.
 
 - [model.ts](../src/model.ts) defines the validated input formats and shared result types. [plan.ts](../src/plan.ts) resolves aliases, chooses checks and fingerprints configuration and recipe source.
 - [run.ts](../src/run.ts) owns the local run lock, wall-clock budget, cancellation, persisted evidence and replay. [worker.ts](../src/worker.ts) owns the browser lifecycle. A failed browser job leaves any recorded observations in place.

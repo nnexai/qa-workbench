@@ -1,4 +1,5 @@
 import { useState, useEffect } from "preact/hooks"
+import { ReviewStats } from "./evaluation.tsx"
 import type { Listing, RunMode } from "../src/model.ts"
 import type { aggregate } from "../src/metrics.ts"
 import { count, usageLabel } from "./agent-work.tsx"
@@ -154,7 +155,10 @@ export function Trends({ id, runs }: { id: string; runs: Listing[] }) {
         (error ? (
           <Notice kind="error">{error}</Notice>
         ) : stats ? (
-          <Summary data={stats} path={path} />
+          <>
+            <Summary data={stats} path={path} />
+            <ReviewStats collection={id} />
+          </>
         ) : (
           <p role="status">Reading recent runs…</p>
         ))}

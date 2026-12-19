@@ -4,6 +4,10 @@ Open a completed run and choose **Export**. Copy or preview the Markdown brief, 
 
 ## Use from a script
 
+Resolve each finding by its complete reference. Browser observations have a width, such as 390 pixels. Independent measurements omit width and use an @run suffix. Their proof includes the source kind, display name, comparison and any shared snapshot ID, HTTP status or unmet prerequisite. Hidden values must stay unknown. See [independent checks](independent-checks.md).
+
+Use [the evaluation CLI](evaluating-tests.md) separately when the task calls for human ratings or independent model opinions. Keep private evaluation notes out of external tickets by default.
+
 The CLI works with the web server stopped. Replace `RUN_ID` with a run ID from `list`. The special argument `latest` selects the newest completed run. Prefer an explicit ID when handing off a specific result.
 
 ```sh
