@@ -442,6 +442,30 @@ qa.checkpoint(id="script",title="Scripted field",expected="Filled",label="First 
   await session.dispatch({ op: "reset" })
   assert.equal(page.url(), app.url)
   assert((await session.inspect()).headings.includes("Printmaking workshop"))
+  let freshCalls = 0
+  const newGuest = async () => {
+    freshCalls++
+  }
+  for (const restricted of [
+    { ...p, effect: "commit" as const },
+    { ...p, account: "signed-in" },
+  ]) {
+    const guarded = new BrowserSession({ ...opts, plan: restricted, freshGuest: newGuest })
+    await assert.rejects(guarded.dispatch({ op: "fresh_guest" }), /only once/)
+  }
+  const restricted = new BrowserSession({
+    ...opts,
+    traffic: { ...traffic, postNavigation: true },
+    freshGuest: newGuest,
+  })
+  await assert.rejects(restricted.dispatch({ op: "fresh_guest" }), /form POST/)
+  assert.equal(freshCalls, 0)
+  const guest = new BrowserSession({ ...opts, freshGuest: newGuest })
+  const oldRef = (await guest.inspect()).controls[0]!.ref
+  await guest.dispatch({ op: "fresh_guest" })
+  assert(!guest.state.page?.controls.some((c) => c.ref === oldRef))
+  await assert.rejects(guest.dispatch({ op: "focus", ref: oldRef }), /Unknown ref/)
+  assert.equal(freshCalls, 1)
   session.remaining = 1
   await session.dispatch({ op: "look" })
   await assert.rejects(session.dispatch({ op: "click", ref: 1 }), LimitReached)

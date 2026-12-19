@@ -179,7 +179,7 @@ export async function openPage(
     })
     const client = await context.newCDPSession(page)
     if (["agent", "recording", "smoke"].includes(check.id))
-      traffic.timing = await watchTiming(client).catch(() => undefined)
+      traffic.timing = await watchTiming(client, traffic.timing).catch(() => traffic.timing)
     if (!r.fixtureApp) {
       // Playwright routes see only the first URL in an HTTP redirect chain.
       // Check each subsequent hop before Chrome can forward a form body.
@@ -250,7 +250,8 @@ export async function openPage(
       // Unlike framenavigated in Playwright, CDP splits pushState/hash
       // changes from document replacements. Count only the top frame.
       await client.send("Page.enable")
-      traffic.documentChanges = 0
+      // A new guest context is a document boundary, too. Keep the whole journey count.
+      traffic.documentChanges = traffic.documentChanges === undefined ? 0 : traffic.documentChanges + 1
       client.on("Page.frameNavigated", ({ frame }) => {
         if (!frame.parentId) traffic.documentChanges!++
       })

@@ -157,7 +157,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
       if (check.id === "explore") {
         record(await explore(resolved, id, width, signal))
       } else {
-        const { page, context } = await openPage(
+        let { page, context } = await openPage(
           browser!,
           p,
           resolved,
@@ -223,6 +223,24 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             const session = new BrowserSession({
               kit,
               quality,
+              freshGuest: async () => {
+                // Prepare the replacement before giving up the old page. Keep
+                // the same target, traffic ledger, surface and evidence budget.
+                const next = await openPage(
+                  browser!,
+                  p,
+                  resolved,
+                  { ...check, effect: "inspect" },
+                  width,
+                  undefined,
+                  (t) => event(t, "warning"),
+                  traffic,
+                )
+                const previous = context
+                page = kit.page = next.page
+                context = next.context
+                await previous.close().catch(() => {})
+              },
               res: resolved,
               plan: p,
               traffic,

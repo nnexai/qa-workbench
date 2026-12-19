@@ -28,6 +28,7 @@ import type { Scratch } from "./scratch.ts"
 type Options = {
   onAction?: (s: import("./metrics.ts").Span) => void
   quality?: QualityMonitor
+  freshGuest?: () => Promise<void>
   kit: Kit
   res: Resolved
   plan: Plan
@@ -56,6 +57,7 @@ export class BrowserSession {
   private replayable = true
   private count = 0
   private visits = 0
+  private changedGuest = false
   private submissions?: Set<string>
   private prices = new Prices()
   private lastPage?: Awaited<ReturnType<Observation["snapshot"]>>
@@ -112,9 +114,20 @@ export class BrowserSession {
     })
     if (parsed.success) return parsed.data
   }
+  private get canStartFresh() {
+    const { plan, traffic, freshGuest } = this.options
+    return (
+      !!freshGuest &&
+      !this.changedGuest &&
+      plan.effect === "interact" &&
+      !plan.account &&
+      !traffic.postNavigation
+    )
+  }
   get state() {
     return {
       page: this.lastPage,
+      freshGuestAvailable: this.canStartFresh,
       qualityAlreadyReported: this.options.quality?.reported,
       remaining: this.remaining,
       missing: this.missing.map((a) => a.id),
@@ -414,6 +427,19 @@ export class BrowserSession {
         await page.goBack({ waitUntil: "domcontentloaded", timeout: 12000 })
         detail = "Navigate back"
         break
+      case "fresh_guest": {
+        if (!this.canStartFresh)
+          throw new InputError(
+            "A fresh guest is available only once on a guest interaction, before any form POST.",
+          )
+        this.changedGuest = true
+        await this.options.freshGuest!()
+        this.lastPage = undefined
+        this.prices = new Prices()
+        this.view.replacePage(kit.page)
+        this.log(a.op, "Open the entry page in a fresh guest session with network writes disabled")
+        return this.inspect()
+      }
       case "reload": {
         await this.reload()
         detail = "Reload the current page"
@@ -535,7 +561,7 @@ export class BrowserSession {
     for (const action of actions) {
       try {
         const r = await this.dispatch(action, anchors?.[results.length])
-        results.push((action as Action).op === "look" ? { inspected: true } : r)
+        results.push(["look", "fresh_guest"].includes(action.op) ? { inspected: true } : r)
       } catch (e) {
         if (e instanceof LimitReached || this.options.signal.aborted) throw e
         return { results, stoppedAt: results.length, error: safeError(e) }
@@ -551,7 +577,7 @@ export class BrowserSession {
       tools.push(
         tool(op, descriptions[op], z.strictObject(shape), async (args) => {
           const result = await this.dispatch({ op, ...args })
-          if (op === "look") return this.state
+          if (op === "look" || op === "fresh_guest") return this.state
           await this.inspect()
           return { result, ...this.state }
         }),

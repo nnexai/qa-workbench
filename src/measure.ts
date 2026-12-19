@@ -51,6 +51,17 @@ export async function measure(
       s.caseSensitive ? text : text.toLowerCase().replace(/\s+/g, " ").trim()
     return normalize(actual).includes(normalize(part))
   }
+  // Keep the matched words and their context in the evidence. Clean the
+  // entire string before cutting it to avoid exposing a partial secret.
+  const excerpt = (text: string, expected: string) => {
+    const full = clean(text).replace(/\s+/g, " ").trim()
+    const phrase = clean(expected).replace(/\s+/g, " ").trim()
+    const offset = full.toLowerCase().indexOf(phrase.toLowerCase())
+    const start = Math.max(0, Math.min(offset - 80, full.length - 320))
+    return JSON.stringify(
+      (start ? "…" : "") + full.slice(start, start + 320) + (start + 320 < full.length ? "…" : ""),
+    )
+  }
   const compare = (text: string, mask = false) => {
     const expected = value()
     const matches =
@@ -62,7 +73,9 @@ export async function measure(
     const observed =
       mask || s.from
         ? (matches ? "match" : "mismatch") + " (" + text.length + " characters)"
-        : JSON.stringify(clean(text).slice(0, 320))
+        : ["contains", "excludes"].includes(state)
+          ? excerpt(text, expected)
+          : JSON.stringify(clean(text).slice(0, 320))
     const sought = s.from
       ? "fixture " + s.from
       : mask
@@ -88,7 +101,8 @@ export async function measure(
         present === (state === "contains"),
         (present ? "Found " : "Did not find ") +
           (s.from ? "fixture " + s.from : JSON.stringify(clean(value()))) +
-          " in visible text.",
+          " in visible text." +
+          (present && !s.from ? " Observed " + excerpt(page.text, value()) : ""),
       )
     }
     throw new InputError("Supply a target for this checkpoint.")

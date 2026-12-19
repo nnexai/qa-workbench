@@ -111,6 +111,7 @@ export class QualityMonitor {
         "reset",
         "reload",
         "watch_reload",
+        "fresh_guest",
         "press",
         "scroll",
         "drag",

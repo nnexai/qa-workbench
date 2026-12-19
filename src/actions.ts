@@ -97,6 +97,7 @@ export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("back") }),
   z.strictObject({ op: z.literal("reset") }),
   z.strictObject({ op: z.literal("reload") }),
+  z.strictObject({ op: z.literal("fresh_guest") }),
   z.strictObject({
     op: z.literal("watch_reload"),
     ...point,
@@ -187,6 +188,8 @@ export const descriptions: Record<Action["op"], string> = {
     "Return to the configured entry page. May leave the current document intact. Use reload to test refresh.",
   reload:
     "Refresh the current URL in the same browser session. Preserves the route, cookies and storage. Unavailable for submitting tests or after a form POST.",
+  fresh_guest:
+    "Open the entry page once in a new guest browser with empty cookies and storage. Discards this browser session and its refs. Network writes stay disabled. For first-visit checks only. Never use to test persistence, retry a submission, or repeat a write.",
   watch_reload:
     "Reload once and measure that a single short phrase stays off screen throughout the load. This is a checkpoint. Pass an id and exact public text from one visible text node. Samples main-document animation frames from startup through ms after settling (100–3000, default 600). Verify the destination separately. No submissions or form POSTs.",
   checkpoint:

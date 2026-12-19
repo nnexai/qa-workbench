@@ -31,8 +31,7 @@ function script() {
 
 // The page cannot call the isolated binding. Retain only the largest numeric
 // readings across top-level documents in this one browser journey.
-export async function watchTiming(client: CDPSession) {
-  const values: BrowserTiming = {}
+export async function watchTiming(client: CDPSession, values: BrowserTiming = {}) {
   const worldName = "workbench-timing"
   await client.send("Page.enable")
   await client.send("Runtime.enable")

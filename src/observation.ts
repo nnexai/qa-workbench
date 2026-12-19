@@ -42,10 +42,17 @@ export class Observation {
     allowCommit = false,
     approved?: ReadonlySet<string>,
   ) {
-    this.assertScope = () => assertScope(page, res, allowCommit, approved)
+    this.assertScope = () => assertScope(this.page, res, allowCommit, approved)
     this.page = page
     this.res = res
     this.clean = clean
+  }
+  replacePage(page: Page) {
+    this.page = page
+    // Keep numbering upwards. An old ref must never act on the new page.
+    this.refs.clear()
+    this.indices.clear()
+    this.assertScope()
   }
   private async readPage(offset = 0) {
     this.assertScope()
