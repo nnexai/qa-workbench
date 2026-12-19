@@ -67,7 +67,9 @@ Use **Runs → Agent work** to inspect activity by role, open scripts and read t
 
 Record each checkpoint while its state is visible, including inside a batch or script. Conditional instructions such as “if prompted” belong in the plan as steps. An optional prompt can be absent when the requested outcome is verified. For a required challenge test, explicitly request the challenge itself and specify its expected behavior.
 
-For a required outcome that the page explicitly rejects, use `qa_checkpoint` with the planned id, the specific target, `state: "blocking-message"` and the actual short public error text. Workbench records a failure only when the visible message matches. If it disappears, the test still needs positive evidence of the outcome. A qualitative observation cannot fill a planned checkpoint.
+When the expected control and a possible error are known, use `state: "visible"` with the success target and `failureText` containing the short public message. Workbench waits up to four seconds for either result. If it sees the exact error in place of the control, it quotes and highlights the error. A replay can pass only by finding the expected control. Both results together need review.
+
+If only the error is known, use `qa_checkpoint` with the planned id, the specific target, `state: "blocking-message"` and the actual short public error text. Workbench records a failure only when the visible message matches. If it disappears, the test still needs positive evidence of the outcome. A qualitative observation cannot fill a planned checkpoint.
 
 Additional comparisons are useful while exploring. An extra comparison that misses is flagged for review. These probes are left out of recordings and later widths, except for a price baseline needed by a required comparison.
 

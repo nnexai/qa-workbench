@@ -381,6 +381,7 @@ export class BrowserSession {
     if (!title || !expected)
       throw new InputError("Supply both title and expected for additional checks, or use a planned id.")
     let boxes: Box[] | undefined
+    let highlight: ReturnType<Observation["locate"]> | undefined
     let data: Pick<
       Finding,
       "network" | "status" | "actual" | "advice" | "source" | "wording" | "order" | "live" | "listProof"
@@ -517,7 +518,16 @@ export class BrowserSession {
         advice: result.advice && clean(result.advice),
       }
     } else {
-      data = { source: "browser", ...(await measure(a, this.view, kit.fixture, clean, this.prices, example)) }
+      const { highlight: target, ...measurement } = await measure(
+        a,
+        this.view,
+        kit.fixture,
+        clean,
+        this.prices,
+        example,
+      )
+      highlight = target
+      data = { source: "browser", ...measurement }
       if (interpret && data.status === "review" && data.wording) {
         const accepted = this.options.plan.request.recording?.acceptedWording?.find(
           (c) => c.id === a.id && c.width === kit.width,
@@ -585,13 +595,14 @@ export class BrowserSession {
         ? Promise.resolve({ evidence: undefined })
         : captureFor(
             kit,
-            a.op === "overlap"
-              ? this.view.locate(a.result)
-              : a.op !== "audit" && hasTarget(a)
-                ? mismatch
-                  ? this.view.locate(a).nth(mismatch - 1)
-                  : this.view.locate(a)
-                : boxes,
+            highlight ??
+              (a.op === "overlap"
+                ? this.view.locate(a.result)
+                : a.op !== "audit" && hasTarget(a)
+                  ? mismatch
+                    ? this.view.locate(a).nth(mismatch - 1)
+                    : this.view.locate(a)
+                  : boxes),
           )
     const indexTargets =
       plan.agent &&

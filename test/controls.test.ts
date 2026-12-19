@@ -208,6 +208,45 @@ test("extra guesses stay available for review without becoming requirements on r
   assert.equal(session.missing.length, 0)
 })
 
+test("a replay highlights an error, verifies the positive outcome and flags a contradiction", async (t) => {
+  const { session, page, rows } = await screen(
+    t,
+    '<p role="alert">Could not load the list.</p><button hidden>Choose</button>',
+  )
+  const action = {
+    op: "checkpoint",
+    id: "selection",
+    role: "button",
+    name: "Choose",
+    state: "visible",
+    failureText: "Could not load the list.",
+  }
+  session.options.kit.capture = async () => "shot-2.png"
+  await assert.rejects(session.dispatch({ ...action, failureText: "00897561" }), /public/)
+  await assert.rejects(session.dispatch({ ...action, state: "hidden" }), /visible success target/)
+  await assert.rejects(session.dispatch({ ...action, text: "ignored" }), /visible success target/)
+  await session.dispatch(action)
+  assert.equal(rows.at(-1)?.status, "fail")
+  assert.match(rows.at(-1)!.actual, /The page reported “Could not load the list\.”/)
+  assert.match(rows.at(-1)!.actual, /“Choose” was missing/)
+  assert.equal(rows.at(-1)?.regions?.length, 1)
+  assert(!("highlight" in rows.at(-1)!))
+  const replay = session.recording!.actions[0]!
+  assert.deepEqual(replay, action)
+  await page.locator("button").evaluate((el) => el.removeAttribute("hidden"))
+  await new BrowserSession(session.options).dispatch(replay)
+  assert.equal(rows.at(-1)?.status, "review")
+  assert.match(rows.at(-1)!.actual, /also visible/)
+  await page.locator("p").evaluate((el) => el.setAttribute("hidden", ""))
+  await new BrowserSession(session.options).dispatch(replay)
+  assert.equal(rows.at(-1)?.status, "pass")
+  assert.doesNotMatch(rows.at(-1)!.actual, /Could not load/)
+  await page.locator("button").evaluate((el) => el.setAttribute("hidden", ""))
+  await new BrowserSession(session.options).dispatch(replay)
+  assert.equal(rows.at(-1)?.status, "fail")
+  assert.doesNotMatch(rows.at(-1)!.actual, /Could not load/)
+})
+
 test("a required comparison can depend on an extra measured baseline", async (t) => {
   const { session } = await screen(t, '<span id="price">$19.00</span>')
   await session.dispatch({

@@ -230,6 +230,7 @@ export const actionSchema = z.discriminatedUnion("op", [
     from: key.optional(),
     caseSensitive: z.boolean().optional(),
     strictTarget: z.boolean().optional(),
+    failureText: z.string().trim().min(1).max(300).optional(),
     against: key.optional(),
     currency: z.string().trim().min(1).max(3).optional(),
   }),
@@ -295,7 +296,7 @@ export const descriptions: Record<Action["op"], string> = {
   checkpoint:
     "Use accessible-name for the computed accessible name. For language or meaning, use accessible-name or text on a target without a comparison operand to record the actual wording for review. " +
     "Use digits on a text field with text or from when a mask may insert spaces, slashes, dots or hyphens but must preserve every digit, including leading zeroes. Use value for exact formatting. " +
-    "If the required outcome is prevented by an explicit on-screen failure, use blocking-message with that planned id, the message target and its exact short public text. It can only fail on a verified match. An absent error never proves success. " +
+    "For a known success control use visible with that target and optional failureText for an exact public error. If you have only an explicit blocking error use blocking-message with the planned id, the error target and its exact short public text. An absent error never proves success. " +
     "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. For tab, filter or link selection use active or inactive on a control exposing aria-selected, aria-pressed or aria-current. No text. For a native select use selected with text or from to match the chosen option. For dynamic content, clock-time finds a valid H:MM or HH:MM and has-text requires non-blank visible text. Both need a specific element and no comparison text. For prices use state price on a single price including currency. Compare to an earlier price with lower-price, higher-price or same-price and against set to that checkpoint id. Optional currency accepts an ISO code or symbol. Price checks never take text. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",
   audit:
     "Run an instrumented probe on the current state under a checkpoint id. Use same-document after the flow to check for page reloads since entry. The optional offline explore probe uses Bombadil.",

@@ -34,8 +34,22 @@ export async function measure(
   clean: (s: string) => string,
   prices: Prices,
   example?: string,
-): Promise<{ status: Outcome; actual: string; advice?: string; wording?: string }> {
+): Promise<{ status: Outcome; actual: string; advice?: string; wording?: string; highlight?: Locator }> {
   const state = s.state
+  const normalizeMessage = (text: string) => text.trim().replace(/\s+/gu, " ")
+  const publicMessage = (text?: string): text is string =>
+    !!text?.trim() &&
+    text.length <= 300 &&
+    clean(text) === text &&
+    !Object.values(fixture).includes(text) &&
+    !/\[fixture\b/i.test(text)
+  const report = (message: string) =>
+    "The page reported “" + message + "”" + (/[.!?…]$/u.test(message) ? "" : ".")
+  if (
+    s.failureText !== undefined &&
+    (state !== "visible" || !hasTarget(s) || s.text !== undefined || s.from || !publicMessage(s.failureText))
+  )
+    throw new InputError("Use failureText only with a visible success target and a short public error.")
   const price = priceStates.some((v) => state === v)
   if (!price && (s.against !== undefined || s.currency !== undefined))
     throw new InputError("Only price measurements accept against or currency.")
@@ -182,6 +196,33 @@ export async function measure(
     throw new InputError("Supply a target for this checkpoint.")
   }
   const el = o.locate(s)
+  // A known alternate result lets a replay explain the failure and later
+  // verify a fix. Disappearance of the error cannot satisfy the criterion.
+  if (s.failureText) {
+    const alert = o.locate({ name: s.failureText })
+    await el
+      .or(alert)
+      .first()
+      .waitFor({ state: "visible", timeout: 4000 })
+      .catch(() => {})
+    if (await alert.count()) {
+      const { text, truncated } = await o.comparisonText(alert.first())
+      const message = normalizeMessage(text)
+      if (!truncated && normalizeMessage(s.failureText) === message && publicMessage(message)) {
+        const both = !!(await el.count())
+        const control =
+          !s.selector && !s.ref && (s.name || s.label) && publicMessage(label) && label.length <= 90
+            ? "“" + label + "”"
+            : "The expected control"
+        return {
+          status: both ? "review" : "fail",
+          actual: report(message) + " " + control + (both ? " was also visible." : " was missing."),
+          advice: both ? "Check why the page showed both outcomes." : undefined,
+          highlight: alert.first(),
+        }
+      }
+    }
+  }
   const count = await el.count()
   if (state === "count") return result(String(count) === value(), count + " visible matches")
   if (state === "visible" || state === "hidden") {
@@ -364,21 +405,19 @@ export async function measure(
   }
   const { text: observed, truncated, contexts } = await o.comparisonText(el)
   if (state === "blocking-message") {
-    const normalize = (text: string) => text.trim().replace(/\s+/gu, " ")
-    if (
-      s.from ||
-      !s.text?.trim() ||
-      s.text.length > 300 ||
-      clean(s.text) !== s.text ||
-      Object.values(fixture).includes(s.text)
-    )
+    if (s.from || !publicMessage(s.text))
       throw new InputError("Provide the exact short public failure message on a specific visible target.")
-    if (truncated || normalize(observed) !== normalize(s.text) || clean(observed) !== observed)
+    const message = normalizeMessage(observed)
+    if (
+      truncated ||
+      message !== normalizeMessage(s.text) ||
+      !publicMessage(message) ||
+      clean(observed) !== observed
+    )
       throw new InputError(
         "The exact failure message was not confirmed. Measure the requested outcome or inspect the current message. No result was recorded.",
       )
-    const message = normalize(observed)
-    return reading(false, "The page reported “" + message + "”" + (/[.!?…]$/u.test(message) ? "" : "."))
+    return reading(false, report(message))
   }
   if (state === "text" && !s.from && (example || s.text === undefined)) {
     if (truncated) throw new InputError("The text was truncated. Retry this id on a smaller target.")

@@ -151,7 +151,7 @@ const executionInstructions =
     "Workbench automatically samples page overflow, unnamed controls, overlapping controls, layout shifts, interaction delays and browser errors. Check qualityAlreadyReported before using qa_observe or adding extra audits. Mention useful context like the affected field in the summary instead of reporting the same issue twice.",
     "Finish once planned checks are covered.",
     "Report gaps only for untested requirements, not for incidental limits or recovered attempts.",
-    "An explicit error preventing the requested outcome is evidence. Use the affected planned id, state blocking-message, the error target and its exact short public text. Only use this for a direct, visible contradiction. Never infer success from a missing error, or use qa_observe for a planned id.",
+    "For an explicit error preventing a planned outcome, prefer state visible with a known success target and failureText set to the exact public error. This also tests a fix on replay. If no success target is known, use blocking-message on the error with its exact short public text. Only use a direct contradiction for the affected planned id. Never infer success from a missing error, or use qa_observe for a planned id.",
     "Use qa_look to explore. Avoid checkpoints that guess an unrequested format, message or intermediate value. Additional comparisons require a fresh lowercase hyphenated id, title and expected. Mismatches become quality items for review and do not become requirements on later widths.",
     "Do not substitute text presence for operability.",
     "Use qa_audit probe same-document after a flow when the requirement forbids reloads. For absence across the page, use a page-wide check or target the exact results container.",
