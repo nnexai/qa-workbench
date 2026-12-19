@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { dataContext, dataFields, selectedValues } from "./test-data.ts"
+import { dataContext, dataFields, fieldsFor, selectedValues } from "./test-data.ts"
 import { selectedNames } from "./data-selection.ts"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
@@ -310,8 +310,9 @@ export function revision(resolved: Resolved, checks: Check[], using: Pick<Plan, 
   const scope = {
     ...profile,
     fixture: typeof using.fixture === "string" ? using.fixture : undefined,
-    fixtures: subset(profile.fixtures, names) ?? {},
-    dataInfo: subset(profile.dataInfo, names),
+    // Hash the effective values (including any card preset), not display labels.
+    fixtures: Object.fromEntries([...names].sort().map((name) => [name, fieldsFor(profile, name)])),
+    dataInfo: undefined,
     accounts: subset(profile.accounts, users) ?? {},
     accountInfo: subset(profile.accountInfo, users),
     accountReady: using.account ? profile.accountReady : undefined,

@@ -420,7 +420,8 @@ test(
       },
     ])
     routes.reporter!.push(["qa_finish", { text: "Review was disabled." }])
-    await page.getByText("Test data, account and viewport").click()
+    await page.getByText("Test data and screen size").click()
+    await page.getByText("Test data for this run").click()
     await page.getByLabel("Widths in px").fill("390")
     await page.getByLabel("Choose data for this run").setInputFiles({
       name: "example.json",

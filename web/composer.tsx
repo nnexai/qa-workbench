@@ -4,7 +4,7 @@ import { address, isAddress, smokeDescription, smokeGoal, splitRequest } from ".
 import { TestSetup, selectionSummary } from "./test-setup.tsx"
 import { belongs } from "./collections.tsx"
 import { PlanInfo } from "./run-view.tsx"
-import { blankField, collectFields, readFields, TestFields, type TestField } from "./test-fields.tsx"
+import { hasOneRun, OneRunDetails, oneRunValues, type OneRun } from "./one-run.tsx"
 import { api, Icon, message, Modal, Notice, targetLabel, type OpenTest, type Refresh } from "./ui.tsx"
 
 export type Preview = { token: string; plan: Plan }
@@ -48,7 +48,6 @@ export function Composer({
   const [screenshots, setScreenshots] = useState(req?.screenshots ?? true)
   const [json, setJson] = useState(req ? JSON.stringify(req, null, 2) : "")
   const [advanced, setAdvanced] = useState(!!req && !opts.describe && !opts.inputKeys?.length)
-  const [fresh, setFresh] = useState(opts.inputKeys)
   const [widths, setWidths] = useState(req?.widths?.join(", ") || "")
   const [setupOpen, setSetupOpen] = useState(false)
   const [fixture, setFixture] = useState(req?.fixture || "")
@@ -61,9 +60,8 @@ export function Composer({
   const [scripts, setScripts] = useState(req?.scripts !== false)
   const [stepLimit, setStepLimit] = useState(req?.maxSteps?.toString() || "")
   const [planning, setPlanning] = useState(false)
-  const [dataFile, setDataFile] = useState<File>()
-  const [fields, setFields] = useState<TestField[]>([])
-  const temporary = !!(dataFile || fields.length || fresh?.length)
+  const [oneRun, setOneRun] = useState<OneRun>({ requested: opts.inputKeys })
+  const temporary = hasOneRun(oneRun)
   const [paths, setPaths] = useState(req?.readPaths?.join("\n") || "")
   const pending = useRef<AbortController>()
   const [ids, setIds] = useState<string[]>(req?.checks || [])
@@ -103,9 +101,7 @@ export function Composer({
       setPi((value) => (value === false ? false : undefined))
       setScripts(true)
       setPaths("")
-      setDataFile(undefined)
-      setFields([])
-      setFresh(undefined)
+      setOneRun({})
       setWidths("")
       setStepLimit("")
     }
@@ -206,16 +202,7 @@ export function Composer({
     try {
       if (temporary && !autonomous)
         throw new Error("One-run data needs an agent test. Turn on AI or remove the temporary data.")
-      if (autonomous && fresh?.length && !dataFile && !fields.length)
-        throw new Error("Choose fresh one-run data or continue without the earlier values.")
-      if (dataFile && dataFile.size > 45000) throw new Error("Choose a JSON data file under 45 KB.")
-      const values = dataFile
-        ? collectFields(readFields(await dataFile.text()))
-        : fields.length
-          ? collectFields(fields)
-          : undefined
-      if (autonomous && fresh?.some((key) => !values || !Object.hasOwn(values, key)))
-        throw new Error("Provide these fields for the new run · " + fresh.join(", ") + ".")
+      const values = await oneRunValues(oneRun)
       if (run && autonomous && !source && !(submissionEnv && submission)) {
         const job = await api("launch", { input: input(), values, collections: chosen }, controller.signal)
         if (!controller.signal.aborted) preparing(job.id)
@@ -464,8 +451,7 @@ export function Composer({
                   class="link"
                   onClick={() => {
                     setAdvanced(false)
-                    setFresh(undefined)
-                    setDataFile(undefined)
+                    setOneRun({})
                     setAccount("")
                     setFixture("")
                     command(
@@ -714,12 +700,21 @@ export function Composer({
                   </button>
                 )}
                 {account && <p class="setup-hint">Screenshots are off for signed-in tests.</p>}
-                <details class="advanced" open={!!(widths || temporary || (env?.builtin && fixture))}>
-                  <summary>
-                    {env && !env.builtin
-                      ? "One-run details and screen size"
-                      : "Test data, account and viewport"}
-                  </summary>
+                {(autonomous || temporary) && (
+                  <OneRunDetails
+                    key={current}
+                    input={oneRun}
+                    anonymous={!env}
+                    change={(next) => {
+                      setOneRun(next)
+                      setErr("")
+                      setSubmission(false)
+                      setAllow(false)
+                    }}
+                  />
+                )}
+                <details class="advanced" open={!!(widths || (env?.builtin && fixture))}>
+                  <summary>{env?.builtin ? "Test data and screen size" : "Screen size and options"}</summary>
                   {autonomous && (
                     <div class="row wrap spread agent-options">
                       {data.runtimes?.length && env?.allowScripts !== false ? (
@@ -779,63 +774,6 @@ export function Composer({
                   {env?.builtin && dataFields?.length ? (
                     <p class="helper">Test data fields · {dataFields.join(", ")}</p>
                   ) : null}
-                  {(autonomous || temporary) && (
-                    <div class="extra-input">
-                      <strong>Values for this run only</strong>
-                      {fresh?.length && (
-                        <Notice>
-                          Use new values for {fresh.join(", ")}. The previous values were temporary.{" "}
-                          <button
-                            class="link"
-                            onClick={() => {
-                              setFresh(undefined)
-                              setDataFile(undefined)
-                              setFields([])
-                            }}
-                          >
-                            Continue without the earlier values
-                          </button>
-                        </Notice>
-                      )}
-                      {!!fields.length && <TestFields fields={fields} change={setFields} />}
-                      {!fields.length && (
-                        <div class="row wrap">
-                          {!dataFile && (
-                            <button
-                              class="link"
-                              type="button"
-                              onClick={() =>
-                                setFields(
-                                  fresh?.length ? fresh.map((name) => ({ name, value: "" })) : [blankField()],
-                                )
-                              }
-                            >
-                              <Icon name="plus" size={15} /> Enter values
-                            </button>
-                          )}
-                          <label class="file-picker">
-                            <input
-                              key={current + (dataFile?.name ?? "")}
-                              type="file"
-                              accept=".json,application/json"
-                              onChange={(e) => setDataFile(e.currentTarget.files?.[0])}
-                            />
-                            <Icon name="file" size={15} />
-                            {dataFile ? dataFile.name : "Choose data for this run"}
-                          </label>
-                          {dataFile && (
-                            <button class="link" onClick={() => setDataFile(undefined)}>
-                              Remove
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      <p class="helper">
-                        Type fictional values or upload a flat JSON file. The agent gets the field names.
-                        Using these values turns off screenshots, saving and replay.
-                      </p>
-                    </div>
-                  )}
                   {!env && /^https?:/.test(current) && (
                     <label>
                       Read-only POST paths

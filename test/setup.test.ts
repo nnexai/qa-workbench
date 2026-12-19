@@ -75,6 +75,15 @@ test("users can mix saved data, update only selected fields and keep values priv
   const solo = await plan({ ...entry, fixture: person.name })
   saveData({
     target,
+    name: person.name,
+    replace: true,
+    info: { kind: "person", title: "Different display name" },
+    keep: person.fields,
+    values: {},
+  })
+  assert.equal((await plan({ ...entry, fixture: choice.slice().reverse() })).revision, set.revision)
+  saveData({
+    target,
     info: { title: "Passenger B", kind: "person" },
     values: { "first-name": "SecondCanary" },
     makeDefault: true,
@@ -344,5 +353,70 @@ test("phone setup carries a signed-in user, vehicle and test payment into an exi
   await review.getByText("Adult passenger, Station car, Test card", { exact: true }).waitFor()
   const catalog = await page.evaluate(async () => await (await fetch("/api/catalog")).text())
   assert.doesNotMatch(catalog + (await review.innerText()), /Canary|42424242|private-canary|\.json/)
+  assert.deepEqual(errors, [])
+})
+
+test("pasted URLs take guided one-run details with no saved environment or cross-site carryover", async (t) => {
+  saveConfig(configSchema.parse({}))
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 780 } })
+  page.setDefaultTimeout(5000)
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  await page.route("**/api/catalog", async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), pi: true, models: { planner: { model: "example/test" } } },
+    })
+  })
+  // Inspect the request without sending test data to a provider.
+  await page.route("**/api/plan", (route) =>
+    route.fulfill({ status: 400, json: { error: "Stopped at preview." } }),
+  )
+  await page.goto(ui.url)
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  await page.getByRole("banner").getByRole("button", { name: "New test" }).click()
+  const url = page.getByLabel("URL or environment")
+  await url.fill("https://book.example.invalid")
+  await page
+    .getByLabel("What should we test?")
+    .fill("Check the driver and vehicle details. Stop before booking.")
+  await page.getByText("Test data for this run").click()
+  await button("Test person").click()
+  await page.getByLabel("First name", { exact: true }).fill("GuestCanary")
+  await button("Use sample details").click()
+  assert.equal(await page.getByLabel("First name", { exact: true }).inputValue(), "GuestCanary")
+  await button("Vehicle").click()
+  await page.getByLabel("Vehicle ID").fill("CarCanary")
+  await button("Bookable item").click()
+  await page.getByLabel("Item name").fill("DiscardCanary")
+  await button("Remove bookable item").click()
+  assert.equal(await page.getByLabel("Field name 1").count(), 0)
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    assert(await page.locator("dialog").evaluate((d) => d.scrollWidth <= d.clientWidth + 1))
+  }
+  async function capture() {
+    const wait = page.waitForRequest((r) => r.url().endsWith("/api/plan"))
+    await button("Preview plan").click()
+    await page.getByText("Stopped at preview.").waitFor()
+    return (await wait).postDataJSON()
+  }
+  const sent = await capture()
+  assert.equal(sent.values["first-name"], "GuestCanary")
+  assert.equal(sent.values["vehicle-id"], "CarCanary")
+  assert.equal(sent.values["last-name"], "River")
+  assert(!sent.input.screenshots && !sent.input.account && !sent.input.fixture)
+  assert(!JSON.stringify(sent).includes("DiscardCanary"))
+  assert(!JSON.stringify(sent.input).includes("Canary"))
+  await url.fill("https://second.example.invalid")
+  const next = await capture()
+  assert(!next.values)
+  assert(!JSON.stringify(next).includes("Canary"))
+  assert.deepEqual(config().environments, {})
   assert.deepEqual(errors, [])
 })

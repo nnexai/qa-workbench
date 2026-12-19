@@ -2700,6 +2700,9 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
 .setup-intro { justify-content: space-between; flex-wrap: wrap; }
 .setup-saved { color: #11684b; }
 .setup-saved-items { border-top: 1px solid var(--line); padding-top: 16px; }
+.setup-saved-items .notice { margin-bottom: 12px; }
+.setup-conflict { margin-top: 10px; }
+.setup-conflict .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .setup-account { gap: 14px; align-items: flex-end; flex-wrap: wrap; }
 .setup-account label { flex: 1 1 170px; min-width: 0; }
 .setup-account .link { min-height: 40px; }
@@ -2724,6 +2727,20 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
 .setup-editor .test-field { min-width: 0; }
 .setup-editor .test-field label { min-width: 0; }
 .setup-editor .checkbox { margin: 0; }
+.one-run-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 14px 14px;
+}
+.one-run-entry h3 { margin: 0 auto 0 0; font-size: 14px; }
+.one-run-entry .row, .one-run-choices { gap: 8px; }
+.one-run-entry .row .icon { width: 36px; height: 36px; }
+.one-run-entry .setup-fields { margin: 0; }
+.one-run-choices .btn { flex: 1 1 auto; min-height: 42px; }
+.one-run .extra-input > .row .link, .one-run .file-picker { min-height: 38px; }
 @media (max-width: 550px) {
   .setup-choices { gap: 8px; }
   .setup-choices button { align-items: flex-start; flex-direction: column; gap: 7px; padding: 11px 10px; }

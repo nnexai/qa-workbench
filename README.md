@@ -149,7 +149,7 @@ node src/cli.ts usage --days 30
 
 ## Set up a test
 
-Open **Test setup** in a named environment or directly from **New test**. For a booking test, choose **Account** to sign in on the test site, **Test person** for the driver’s details and **Vehicle** for a car the site offers. Combine them in one request. **Bookable item** works for rooms, products and appointments. **Test payment** can use a method already in the sandbox or a compatible test Visa. Each submission needs separate approval.
+For a pasted URL, describe the feature and open **Test data for this run** to add fictional details without creating an environment. For reusable data, open **Test setup** in a named environment or directly from **New test**. For a booking test, choose **Account** to sign in on the test site, **Test person** for the driver’s details and **Vehicle** for a car the site offers. Combine them in one request. **Bookable item** works for rooms, products and appointments. **Test payment** can use a method already in the sandbox or a compatible test Visa. Each submission needs separate approval.
 
 Sign-in opens Chrome on the computer running Workbench. You enter credentials on the test site. Workbench checks the saved session in a fresh browser. Keep sign-ins and test data private and use fictional details. The [setup guide](docs/configuration.md#test-data-accounts-and-journeys) also covers one-run values and the CLI.
 

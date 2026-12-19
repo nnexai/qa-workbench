@@ -2,7 +2,8 @@ import { useState } from "preact/hooks"
 import type { DataSelection, Environment } from "../src/model.ts"
 import { selectedNames, selectedTitle, selection, conflict } from "../src/data-selection.ts"
 import { AccountEntry } from "./setup-account.tsx"
-import { DataEntry, templates, type EntryProps, type Kind } from "./setup-values.tsx"
+import { DataEntry, type EntryProps } from "./setup-values.tsx"
+import { templates, type Kind } from "./setup-template.tsx"
 import { api, Icon, Modal, Notice, message, type Refresh } from "./ui.tsx"
 
 type Step = { kind: Kind | "account" | "journey"; id?: string }
@@ -39,7 +40,7 @@ export function TestSetup({
     saved: async (name: string) => {
       await refresh()
       if (step?.kind === "account") setAccount(name)
-      else if (step?.kind !== "journey" && !chosen.includes(name)) setChosen([...chosen, name])
+      else if (!step?.id && step?.kind !== "journey" && !chosen.includes(name)) setChosen([...chosen, name])
       setNotice(
         step?.kind === "account"
           ? "Sign-in verified and saved."
@@ -93,6 +94,30 @@ export function TestSetup({
         )}
         <section class="setup-saved-items">
           <h3>Use in this test</h3>
+          {clash && (
+            <Notice>
+              “{selectedTitle(env, clash.first)}” and “{selectedTitle(env, clash.second)}” both supply{" "}
+              {clash.field.replaceAll("-", " ")}. Choose one.
+              <span class="row wrap setup-conflict">
+                {[clash.second, clash.first].map((id) => (
+                  <button
+                    type="button"
+                    class="btn"
+                    key={id}
+                    onClick={() =>
+                      setChosen(
+                        chosen.filter(
+                          (name) => name === id || (name !== clash.first && name !== clash.second),
+                        ),
+                      )
+                    }
+                  >
+                    Use {selectedTitle(env, id)}
+                  </button>
+                ))}
+              </span>
+            </Notice>
+          )}
           {env.accounts.length ? (
             <div class="row setup-account">
               <label>
@@ -157,12 +182,6 @@ export function TestSetup({
             </div>
           )}
           {chosen.length > 12 && <Notice kind="error">Choose up to 12 entries for this test.</Notice>}
-          {clash && (
-            <Notice kind="error">
-              “{selectedTitle(env, clash.first)}” and “{selectedTitle(env, clash.second)}” both supply{" "}
-              {clash.field.replaceAll("-", " ")}. Choose one.
-            </Notice>
-          )}
         </section>
         <details class="setup-advanced">
           <summary>Advanced tools</summary>

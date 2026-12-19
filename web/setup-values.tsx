@@ -1,89 +1,9 @@
 import { useState } from "preact/hooks"
-import type { DataDetails, Environment } from "../src/model.ts"
+import type { Environment } from "../src/model.ts"
 import { selectedTitle, setupKey } from "../src/data-selection.ts"
 import { blankField, collectFields, readFields, TestFields } from "./test-fields.tsx"
-import { api, Icon, message, Modal, Notice, type IconName } from "./ui.tsx"
-
-export type Kind = DataDetails["kind"]
-type Field = [id: string, label: string, placeholder?: string, type?: string]
-type Template = { title: string; hint: string; example: string; icon: IconName; fields: Field[] }
-export const templates: Record<Kind, Template> = {
-  person: {
-    title: "Test person",
-    hint: "Details to fill in forms",
-    example: "Adult passenger",
-    icon: "user",
-    fields: [
-      ["first-name", "First name", "Sam"],
-      ["last-name", "Last name", "River"],
-      ["email", "Email", "sam@example.invalid", "email"],
-      ["birth-date", "Date of birth", "", "date"],
-      ["phone", "Phone", "Test number", "tel"],
-      ["customer-id", "Customer ID", "Optional"],
-    ],
-  },
-  vehicle: {
-    title: "Vehicle",
-    hint: "A car or bike to book",
-    example: "Station car",
-    icon: "car",
-    fields: [
-      ["vehicle-name", "Vehicle name or model", "Compact electric car"],
-      ["vehicle-id", "Vehicle ID", "Car 07"],
-      ["license-plate", "Licence plate", "TEST 07"],
-      ["pickup-location", "Pick-up location", "Central station"],
-      ["pickup-time", "Pick-up time", "", "datetime-local"],
-      ["return-time", "Return time", "", "datetime-local"],
-    ],
-  },
-  item: {
-    title: "Bookable item",
-    hint: "A room, product or slot",
-    example: "Meeting room",
-    icon: "package",
-    fields: [
-      ["item-name", "Item name", "Small meeting room"],
-      ["item-id", "Reference", "Room 3"],
-      ["location", "Location", "Main office"],
-      ["quantity", "Quantity", "1", "number"],
-      ["start-time", "Start", "", "datetime-local"],
-      ["end-time", "End", "", "datetime-local"],
-    ],
-  },
-  payment: {
-    title: "Test payment",
-    hint: "A sandbox method or card",
-    example: "Test checkout",
-    icon: "card",
-    fields: [
-      ["payment-method", "Method shown on the site", "Test invoice"],
-      ["payment-reference", "Sandbox reference", "Optional test ID"],
-    ],
-  },
-  custom: {
-    title: "Other data",
-    hint: "Your own fields",
-    example: "Discount codes",
-    icon: "list",
-    fields: [],
-  },
-}
-
-const examples: Partial<Record<Kind, Record<string, string>>> = {
-  person: {
-    "first-name": "Sam",
-    "last-name": "River",
-    email: "sam@example.invalid",
-    "birth-date": "1994-06-15",
-  },
-  vehicle: {
-    "vehicle-name": "Test car 07",
-    "vehicle-id": "CAR-07",
-    "license-plate": "TEST 07",
-    "pickup-location": "Central station",
-  },
-  item: { "item-name": "Meeting room", "item-id": "ROOM-03", location: "Main office", quantity: "1" },
-}
+import { api, message, Modal, Notice } from "./ui.tsx"
+import { TemplateFields, templates, withExample, type Field, type Kind } from "./setup-template.tsx"
 
 export type EntryProps = {
   env: Environment
@@ -109,7 +29,7 @@ export function DataEntry({ env, kind, id, back, saved }: EntryProps & { kind: K
   const inputs: Field[] = [...template.fields]
   for (const key of existing)
     if (!inputs.some((f) => f[0] === key)) inputs.push([key, key.replaceAll("-", " ")])
-  const sample = examples[kind]
+  const sample = kind !== "custom" && kind !== "payment"
   const base = card ? "Test Visa" : template.title
   const taken = new Set(env.fixtures.flatMap((name) => [name, selectedTitle(env, name).toLowerCase()]))
   function available(label: string) {
@@ -185,10 +105,7 @@ export function DataEntry({ env, kind, id, back, saved }: EntryProps & { kind: K
               type="button"
               class="link"
               onClick={() => {
-                setValues({
-                  ...sample,
-                  ...Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim())),
-                })
+                setValues(withExample(kind, values))
                 if (!title.trim()) setTitle(available(template.example))
               }}
             >
@@ -234,46 +151,14 @@ export function DataEntry({ env, kind, id, back, saved }: EntryProps & { kind: K
           </p>
         )}
         {!card && inputs.length > 0 && (
-          <div class="setup-fields">
-            {inputs.map(([key, label, placeholder, type]) => {
-              const kept = existing.includes(key),
-                removed = discard.includes(key)
-              return (
-                <div key={key} class="setup-field">
-                  <label>
-                    {label}
-                    <input
-                      type={type || "text"}
-                      value={values[key] || ""}
-                      disabled={removed}
-                      placeholder={
-                        removed ? "Will be removed" : kept ? "Saved · leave blank to keep" : placeholder
-                      }
-                      maxLength={4096}
-                      onInput={(e) => setValues({ ...values, [key]: e.currentTarget.value })}
-                    />
-                    {kept && (
-                      <small>
-                        {removed ? "Will be removed" : values[key] ? "Will be replaced" : "Saved"}
-                      </small>
-                    )}
-                  </label>
-                  {kept && (
-                    <button
-                      type="button"
-                      class="icon"
-                      aria-label={(removed ? "Keep " : "Remove ") + label}
-                      onClick={() =>
-                        setDiscard(removed ? discard.filter((k) => k !== key) : [...discard, key])
-                      }
-                    >
-                      <Icon name={removed ? "refresh" : "trash"} size={16} />
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-          </div>
+          <TemplateFields
+            inputs={inputs}
+            values={values}
+            setValues={setValues}
+            existing={existing}
+            discard={discard}
+            setDiscard={setDiscard}
+          />
         )}
         {kind !== "payment" && (
           <>

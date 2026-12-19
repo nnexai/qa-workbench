@@ -6,7 +6,7 @@ A pasted URL always starts anonymously, even if it matches a configured environm
 
 ### First visit without setup
 
-Paste a URL or type `localhost:4300`. Use **Run smoke test** to check the opening page in a guest session without invoking Pi. **Preview plan** lets you review the pages and widths first. Use **Test data, account and viewport** to adjust the viewport widths. Test a feature by adding a description or loading a file. You can paste an entire command such as `test staging for keyboard navigation` into either empty field.
+Paste a URL or type `localhost:4300`. Use **Run smoke test** to check the opening page in a guest session without invoking Pi. **Preview plan** lets you review the pages and widths first. Use **Screen size and options** to adjust viewport widths. For an agent test with a description, open **Test data for this run** to use a person, vehicle or bookable item without setting up an environment. Test a feature by adding a description or loading a file. You can paste an entire command such as `test staging for keyboard navigation` into either empty field.
 
 The web app and the CLI `smoke` command turn on local screenshots by default for a pasted URL. Use the screenshot checkbox or `--no-screenshots` for text-only evidence. The CLI `run` command and JSON requests for new URLs require `--screenshots` or `"screenshots": true`. Named environments must allow screenshots in their configuration. Signed-in sessions and tests with one-run data always suppress screenshots.
 
@@ -52,7 +52,7 @@ Give entries short, descriptive names. Names and field names may appear in plans
 
 Under **Use in this test**, select an account or stay a guest. Check the entries you need, for example a driver, a vehicle and a payment method. Choose **Use in test** or **New test with setup**. If two selections supply the same field, choose one or edit it. When editing saved data, a blank field keeps its prior value. Choose the remove button to clear that field. You can set one default entry per site. Always choose a payment explicitly.
 
-For a single agent test, open **One-run details and screen size** and select **Enter values** or **Choose data for this run**. From the CLI use `--data FILE`. One-run values override saved fields for that test. The runner keeps the inputs in memory and disables screenshots, saving and replay.
+For a single agent test on a saved site or a pasted URL, open **Test data for this run**. Add a person, vehicle or bookable item with the same forms. Only fill the fields you need. Combine the details with custom fields using **Enter values**, or use **Choose data for this run** for a flat JSON file. Changing sites clears the draft data. From the CLI use `--data FILE`. One-run values override saved fields for that test. The runner keeps the inputs in memory and disables screenshots, saving and replay.
 
 ### Manage data from the CLI
 
