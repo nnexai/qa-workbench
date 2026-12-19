@@ -217,6 +217,7 @@ export const actionSchema = z.discriminatedUnion("op", [
       ...priceStates,
       "has-text",
       "text",
+      "blocking-message",
       "value",
       "selected",
       "accessible-name",
@@ -292,9 +293,10 @@ export const descriptions: Record<Action["op"], string> = {
     "Reload once and measure that a single short phrase stays off screen throughout the load. This is a checkpoint. Pass an id and exact public text from one visible text node. Samples main-document animation frames from startup through ms after settling (100–3000, default 600). Verify the destination separately. No submissions or form POSTs.",
   checkpoint:
     "Use accessible-name for the computed accessible name. For language or meaning, use accessible-name or text on a target without a comparison operand to record the actual wording for review. " +
+    "If the required outcome is prevented by an explicit on-screen failure, use blocking-message with that planned id, the message target and its exact short public text. It can only fail on a verified match. An absent error never proves success. " +
     "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. For tab, filter or link selection use active or inactive on a control exposing aria-selected, aria-pressed or aria-current. No text. For a native select use selected with text or from to match the chosen option. For dynamic content, clock-time finds a valid H:MM or HH:MM and has-text requires non-blank visible text. Both need a specific element and no comparison text. For prices use state price on a single price including currency. Compare to an earlier price with lower-price, higher-price or same-price and against set to that checkpoint id. Optional currency accepts an ISO code or symbol. Price checks never take text. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",
   audit:
     "Run an instrumented probe on the current state under a checkpoint id. Use same-document after the flow to check for page reloads since entry. The optional offline explore probe uses Bombadil.",
   observe:
-    "Record a user-facing problem with observed impact on a specific task, decision or access need. Omit cosmetic preferences. Include the affected control’s ref or locator, if any, to highlight it in the screenshot. This cannot produce a pass.",
+    "Only for a separate, unplanned quality issue with a new id. Record a user-facing problem with observed impact on a specific task, decision or access need. Omit cosmetic preferences. Include the affected control’s ref or locator, if any, to highlight it in the screenshot. This cannot produce a pass.",
 }

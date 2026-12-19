@@ -336,6 +336,23 @@ export async function measure(
     return { status: ok ? "pass" : "fail", actual: clean((item || label) + " · " + detail) }
   }
   const { text: observed, truncated, contexts } = await o.comparisonText(el)
+  if (state === "blocking-message") {
+    const normalize = (text: string) => text.trim().replace(/\s+/gu, " ")
+    if (
+      s.from ||
+      !s.text?.trim() ||
+      s.text.length > 300 ||
+      clean(s.text) !== s.text ||
+      Object.values(fixture).includes(s.text)
+    )
+      throw new InputError("Provide the exact short public failure message on a specific visible target.")
+    if (truncated || normalize(observed) !== normalize(s.text) || clean(observed) !== observed)
+      throw new InputError(
+        "The exact failure message was not confirmed. Measure the requested outcome or inspect the current message. No result was recorded.",
+      )
+    const message = normalize(observed)
+    return reading(false, "The page reported “" + message + "”" + (/[.!?…]$/u.test(message) ? "" : "."))
+  }
   if (state === "text" && !s.from && (example || s.text === undefined)) {
     if (truncated) throw new InputError("The text was truncated. Retry this id on a smaller target.")
     return wording(observed)

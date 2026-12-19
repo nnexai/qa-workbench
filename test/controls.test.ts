@@ -138,3 +138,94 @@ test("an initial request for a guest does not throw away the fresh session and d
   assert.equal(session.state.guestSession, "read-only revisit")
   await assert.rejects(session.dispatch({ op: "fresh_guest" }), /only once/)
 })
+
+test("an observed rejection can fail a requirement, but an absent error never proves success", async (t) => {
+  const { session, page, rows } = await screen(t, '<p role="alert">Could not complete the request.</p>')
+  const rejected = {
+    op: "checkpoint",
+    id: "selection",
+    role: "alert",
+    state: "blocking-message",
+    text: "Could not complete the request.",
+  }
+  await assert.rejects(
+    session.dispatch({ op: "observe", id: "selection", actual: "Blocked", impact: "The form stopped." }),
+    /measured checkpoint/,
+  )
+  await assert.rejects(session.dispatch({ ...rejected, text: "Could not" }), /not confirmed/)
+  await assert.rejects(session.dispatch({ ...rejected, text: "00897561" }), /public/)
+  await assert.rejects(session.dispatch({ ...rejected, id: "hypothesis" }), /planned id/)
+  assert.equal(rows.length, 0)
+  await session.dispatch(rejected)
+  assert.equal(rows[0]?.status, "fail")
+  assert.equal(rows[0]?.source, "browser")
+  assert.equal(rows[0]!.actual, "The page reported “Could not complete the request.”")
+  assert.equal(session.recording?.actions[0]?.op, "checkpoint")
+  await page.getByRole("alert").evaluate((el) => (el.textContent = "Saved."))
+  const replay = new BrowserSession(session.options)
+  await assert.rejects(replay.dispatch(rejected), /not confirmed/)
+  assert.equal(replay.missing.length, 1)
+  await replay.dispatch({ op: "checkpoint", id: "selection", role: "alert", state: "text", text: "Saved." })
+  assert.equal(rows.at(-1)?.status, "pass")
+})
+
+test("extra guesses stay available for review without becoming requirements on replay", async (t) => {
+  const { session, rows } = await screen(t, '<button id="ready">Ready</button><input value="1234">')
+  const extra = {
+    op: "checkpoint",
+    title: "Possible format",
+    expected: "There may already be a separator.",
+    state: "value",
+    selector: "input",
+  }
+  const issues: Finding[] = []
+  session.options.kit.issue = (f) => issues.push(f)
+  await session.dispatch({ ...extra, id: "guess", text: "12-34" })
+  await session.dispatch({ ...extra, id: "alternative", text: "1234" })
+  await session.dispatch({ op: "click", selector: "#ready" })
+  await session.dispatch({ op: "checkpoint", id: "selection", selector: "button", state: "enabled" })
+  assert.equal(issues[0]?.status, "review")
+  assert.match(issues[0]!.advice!, /extra comparison/)
+  assert.deepEqual(
+    rows.map((f) => [f.id, f.status]),
+    [
+      ["alternative", "pass"],
+      ["selection", "pass"],
+    ],
+  )
+  const recording = session.recording!
+  assert.deepEqual(
+    recording.actions.map((a) => a.op),
+    ["click", "checkpoint"],
+  )
+  assert.deepEqual(
+    recording.checkpoints.map((c) => c.id),
+    ["selection"],
+  )
+  assert.equal(recording.anchors?.length, 2)
+  assert(recording.anchors?.[0])
+  assert.equal(session.missing.length, 0)
+})
+
+test("a required comparison can depend on an extra measured baseline", async (t) => {
+  const { session } = await screen(t, '<span id="price">$19.00</span>')
+  await session.dispatch({
+    op: "checkpoint",
+    id: "initial",
+    title: "Before",
+    expected: "Read the initial price.",
+    selector: "#price",
+    state: "price",
+  })
+  await session.dispatch({
+    op: "checkpoint",
+    id: "selection",
+    selector: "#price",
+    state: "same-price",
+    against: "initial",
+  })
+  assert.deepEqual(
+    session.recording?.checkpoints.map((c) => c.id),
+    ["initial", "selection"],
+  )
+})

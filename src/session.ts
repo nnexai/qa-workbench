@@ -114,18 +114,34 @@ export class BrowserSession {
       this.actions.some((a) => a.op === "audit" && a.probe === "explore")
     )
       return
+    // Probe comparisons belong to the screen on which they were made.
+    // Replaying them as requirements would turn guesses into regressions.
+    // Retain a supporting price baseline used by a required comparison.
+    const required = new Set(this.required.map((c) => c.id))
+    for (let index = this.actions.length - 1; index >= 0; index--) {
+      const a = this.actions[index]!
+      if (a.op === "checkpoint" && a.against && required.has(a.id)) required.add(a.against)
+    }
+    const extras = new Set(
+      this.options.plan.agent
+        ? this.actions.flatMap((a) => (a.op === "checkpoint" && !required.has(a.id) ? [a.id] : []))
+        : [],
+    )
+    const keep = (a: Action) => a.op !== "checkpoint" || !extras.has(a.id)
     const parsed = recordingSchema.safeParse({
-      actions: this.actions,
-      anchors: this.anchors,
-      checkpoints: this.findings.map(({ id, title, expected, order }) => ({
-        id,
-        title,
-        expected,
-        condition: order?.kind,
-        live: this.required.find((c) => c.id === id)?.live,
-        download: this.required.find((c) => c.id === id)?.download,
-        requirement: this.required.find((c) => c.id === id)?.requirement,
-      })),
+      actions: this.actions.filter(keep),
+      anchors: this.anchors.filter((_, i) => keep(this.actions[i]!)),
+      checkpoints: this.findings
+        .filter((f) => !extras.has(f.id))
+        .map(({ id, title, expected, order }) => ({
+          id,
+          title,
+          expected,
+          condition: order?.kind,
+          live: this.required.find((c) => c.id === id)?.live,
+          download: this.required.find((c) => c.id === id)?.download,
+          requirement: this.required.find((c) => c.id === id)?.requirement,
+        })),
     })
     if (parsed.success) return parsed.data
   }
@@ -334,6 +350,12 @@ export class BrowserSession {
       throw new InputError("That checkpoint is already recorded. Use a new id for another measurement.")
     if (this.findings.length >= 60) throw new LimitReached("Evidence limit reached.")
     const planned = this.required.find((c) => c.id === a.id)
+    if (a.op === "observe" && planned)
+      throw new InputError(
+        "Use a measured checkpoint for a planned outcome. For a visible failure use state blocking-message on its exact text. Record any other quality issue under a new id.",
+      )
+    if (a.op === "checkpoint" && a.state === "blocking-message" && !planned)
+      throw new InputError("Use the planned id for the outcome this message prevented.")
     if (!!planned?.live !== (a.op === "live"))
       throw new InputError(
         "Use qa_live for the planned relative checks, including the baseline. Use the planned id and a stable target.",
@@ -522,6 +544,11 @@ export class BrowserSession {
         data.actual = `Live browser comparison ${outcome} before masking. Tested ${a.state} ${JSON.stringify(a.text.slice(0, 200))} on ${this.view.describe(a)}.`
       }
     }
+    if (this.options.plan.agent && !planned && a.op === "checkpoint" && data.status === "fail") {
+      data.status = "review"
+      data.advice =
+        "This extra comparison did not match. Confirm that the behavior matters to the request before treating it as a defect."
+    }
     this.view.assertScope()
     const detail =
       a.op === "checkpoint"
@@ -582,7 +609,11 @@ export class BrowserSession {
         ? this.targets.collect(kit.page, screenshotMasks(res.profile, plan), clean, capture)
         : capture())),
     }
-    if (!planned && (a.op === "observe" || (a.op === "audit" && data.status === "review")) && kit.issue)
+    if (
+      !planned &&
+      (a.op === "observe" || ((a.op === "audit" || a.op === "checkpoint") && data.status === "review")) &&
+      kit.issue
+    )
       kit.issue(finding)
     else kit.record(finding)
     this.findings.push(finding)

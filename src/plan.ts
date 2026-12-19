@@ -75,6 +75,7 @@ const planningInstructions = [
   "Every width already starts in an independent browser, with empty storage for a guest. Do not prescribe opening a new session to begin a guest test. A second guest session is for revisiting first-visit state only and disables writes.",
   "Treat conditional instructions like 'if challenged' or 'in case prompted' as steps, not mandatory checkpoints. Verify the requested outcome. Require a branch only if the user asks to test that branch specifically.",
   "Plan each checkpoint at its target screen before leaving that state.",
+  "When a selection must survive a change, compare the selected value, quantity and amount as requested. Whole panels include unrelated actions and descriptive copy. Use same-text on a narrowly scoped field and only require identical wording when the request calls for that.",
   "For relative or restored prices, plan a baseline checkpoint with the amount and its currency together, then a later price comparison against that checkpoint. Use one checkpoint per price. Do not prescribe an exchange rate.",
   "Keep process requests like scripting, reporting or rechecking in steps, never checkpoints.",
   "Plan how the executor can explore unknown controls, batch repeatable steps, and recover when blocked.",

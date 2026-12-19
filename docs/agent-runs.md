@@ -67,6 +67,10 @@ Use **Runs → Agent work** to inspect activity by role, open scripts and read t
 
 Record each checkpoint while its state is visible, including inside a batch or script. Conditional instructions such as “if prompted” belong in the plan as steps. An optional prompt can be absent when the requested outcome is verified. For a required challenge test, explicitly request the challenge itself and specify its expected behavior.
 
+For a required outcome that the page explicitly rejects, use `qa_checkpoint` with the planned id, the specific target, `state: "blocking-message"` and the actual short public error text. Workbench records a failure only when the visible message matches. If it disappears, the test still needs positive evidence of the outcome. A qualitative observation cannot fill a planned checkpoint.
+
+Additional comparisons are useful while exploring. An extra comparison that misses is flagged for review. These probes are left out of recordings and later widths, except for a price baseline needed by a required comparison.
+
 ### Quality checks during a journey
 
 On agent runs and recorded replays the browser samples the entry page and intermediate screens at the starting origin. It checks document overflow, small scrollbars on compact controls, repeated interception of pointer targets by another control and accessible names on common interactive elements. The sampling budget is 30 attempts per check at each width. Consecutive observations can share a sample. The runner also counts HTTP error responses and uncaught exceptions throughout the session. A blocked permission is reported separately.

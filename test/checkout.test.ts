@@ -219,6 +219,7 @@ test("scripts and single actions share payment scope, measurements, and repeat g
   await session.dispatch({ ...time, ref: line.ref })
   assert.equal(rows.at(-1)?.status, "pass")
   assert.match(rows.at(-1)!.actual, /8:47/)
+  session.required.push({ id: "invalid", title: "Time in the second row", expected: "A clock time" })
   await session.dispatch({ ...time, id: "invalid", selector: "#invalid", strictTarget: true })
   assert.equal(rows.at(-1)?.status, "fail")
   await session.dispatch({ ...time, id: "content", selector: "nav", state: "has-text" })

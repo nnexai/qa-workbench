@@ -423,6 +423,11 @@ qa.checkpoint(id="script",title="Scripted field",expected="Filled",label="First 
     session.dispatch({ ...check, id: "literal", selector: 'span:has-text("€18.50")#price', state: "price" }),
     /stable locator/,
   )
+  session.required.push({
+    id: "first-price",
+    title: "Price before editing",
+    expected: "Measure the initial price.",
+  })
   await session.dispatch({
     ...check,
     selector: undefined,
@@ -437,6 +442,10 @@ qa.checkpoint(id="script",title="Scripted field",expected="Filled",label="First 
   await page.locator("#price").evaluate((e) => {
     e.textContent = "18,49 EUR"
   })
+  session.required.push(
+    { id: "now-lower", title: "Discount", expected: "The price decreased." },
+    { id: "unchanged", title: "Price kept", expected: "The price stayed the same." },
+  )
   const priced = await session.batch([
     { ...check, id: "now-lower", state: "lower-price", against: "first-price" },
     { ...check, id: "unchanged", state: "same-price", against: "first-price" },
