@@ -1,5 +1,6 @@
 import type { Action } from "./actions.ts"
 import { httpSummary, type Traffic } from "./browser.ts"
+import { httpDetail, httpEvidence } from "./http-observations.ts"
 import { hits, probe, type Kit } from "./checks.ts"
 import { tabIssue } from "./focus.ts"
 import { regions, type Box } from "./regions.ts"
@@ -82,7 +83,9 @@ export class QualityMonitor {
     if (this.traffic.failures) signals.push(httpSummary(this.traffic))
     return signals.length ? signals : undefined
   }
-  private firstError?: Sample
+  private lastError?: Sample
+  private sampledErrors = 0
+  private latestSteps: string[] = []
   private lastWasCheck = false
   samples = 0
   missed = 0
@@ -99,6 +102,7 @@ export class QualityMonitor {
   // This is a bounded, passive sample of the live journey. Never click, move
   // focus, run page scripts from the model or create extra browser sessions.
   async sample(steps: string[], action?: Action, evidence?: string, key?: string) {
+    this.latestSteps = steps
     const point = action?.op === "checkpoint" || action?.op === "audit" || action?.op === "observe"
     const skip = point && this.lastWasCheck
     this.lastWasCheck = point
@@ -201,7 +205,8 @@ export class QualityMonitor {
       this.missed++
       return
     }
-    const error = !this.firstError && (this.traffic.failures || this.traffic.exceptions)
+    const errors = this.traffic.failures + this.traffic.exceptions
+    const error = this.sampledErrors < errors
     if (!issues.length && !error) return
     // Reuse a checkpoint image. On other screens mask editable fields too.
     const image =
@@ -210,7 +215,10 @@ export class QualityMonitor {
         mask: ["input:not([type=button],[type=submit]),textarea,[contenteditable=true]"],
       }))
     const at = { steps: steps.slice(-200), evidence: image }
-    if (error) this.firstError = at
+    if (error) {
+      this.lastError = at
+      this.sampledErrors = errors
+    }
     for (const { boxes, ...issue } of issues) {
       this.seen.set(issue.id, issue.actual)
       const action = steps.findLast((s) => !s.startsWith("Wait ") && !s.startsWith("Check "))
@@ -241,20 +249,28 @@ export class QualityMonitor {
         status: "review",
       })
     if (!t.failures && !t.exceptions) return
+    const network = httpEvidence(t)
+    const matched = this.sampledErrors === t.failures + t.exceptions ? this.lastError : undefined
+    const steps = this.latestSteps.slice(
+      0,
+      Math.max(matched?.steps?.length ?? 0, ...(network ?? []).map((i) => i.step ?? 0)),
+    )
+    const detail = httpDetail(t, steps)
     this.record({
       id: "health",
       title: "Browser errors during the journey",
       expected: "The journey completes without an uncaught error or an unsuccessful HTTP response.",
-      actual:
-        [
-          t.exceptions && `${t.exceptions} uncaught exception${t.exceptions === 1 ? "" : "s"}`,
-          t.failures && httpSummary(t),
-        ]
-          .filter(Boolean)
-          .join(" and ") + ".",
+      actual: [
+        t.exceptions && `${t.exceptions} uncaught exception${t.exceptions === 1 ? "" : "s"}.`,
+        t.failures && (detail || httpSummary(t) + "."),
+      ]
+        .filter(Boolean)
+        .join(" "),
+      network,
+      steps,
+      evidence: matched?.evidence,
       advice:
         "Check whether the app handled the response as intended. A failed request alone does not establish a defect.",
-      ...this.firstError,
       source: "audit",
       status: "review",
     })

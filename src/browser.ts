@@ -6,6 +6,7 @@ import { authDir, root } from "./local.ts"
 import { InputError, type Check, type Plan } from "./model.ts"
 import type { BrowserTiming } from "./metrics.ts"
 import { watchTiming } from "./timing.ts"
+import { trackResponses, type NetworkContext, type ResponseIssue } from "./http-observations.ts"
 import type { Resolved } from "./plan.ts"
 
 export function chrome() {
@@ -80,6 +81,8 @@ export type Traffic = {
   blockedDetails: string[]
   failures: number
   httpErrors?: Record<string, number>
+  interaction?: NetworkContext
+  issues?: ResponseIssue[]
   exceptions: number
   response?: number
   documentChanges?: number
@@ -221,13 +224,7 @@ export async function openPage(
     page.on("pageerror", () => {
       traffic.exceptions++
     })
-    page.on("response", (response) => {
-      const code = response.status()
-      if (code < 400) return
-      traffic.failures++
-      const counts = (traffic.httpErrors ??= {})
-      counts[code] = (counts[code] ?? 0) + 1
-    })
+    trackResponses(page, entry(r), traffic)
     const response = await page.goto(entry(r), { waitUntil: "domcontentloaded" })
     traffic.response = response?.status()
     if (!r.fixtureApp && new URL(page.url()).origin !== new URL(profile.url).origin)
@@ -238,16 +235,24 @@ export async function openPage(
       if ((check.id === "render" || check.id === "smoke") && !plan.account) return { page, context, traffic }
       throw new InputError(`Initial navigation returned HTTP ${response.status()}.`)
     }
+    const measureEntry = !profile.ready && !plan.account && (check.id === "render" || check.id === "smoke")
     await page
       .locator(profile.ready || "body")
       .first()
-      .waitFor({ state: "visible" })
-    if (!profile.ready)
-      await page.waitForFunction(
-        () => !!document.body?.innerText.trim() || !!document.querySelector("canvas,svg,img"),
-        null,
-        { timeout: 6000 },
-      )
+      .waitFor({ state: measureEntry ? "attached" : "visible" })
+    if (!profile.ready) {
+      try {
+        await page.waitForFunction(
+          () => !!document.body?.innerText.trim() || !!document.querySelector("canvas,svg,img,input,button"),
+          null,
+          { timeout: 6000 },
+        )
+      } catch (error) {
+        // A blank guest entry is itself measurable. Preserve the screenshot
+        // and the network evidence rather than losing both on a ready timeout.
+        if (!measureEntry || !(error instanceof Error) || error.name !== "TimeoutError") throw error
+      }
+    }
     const signedInText = plan.account && profile.accountInfo?.[plan.account]?.text
     if (plan.account && (signedInText || profile.accountReady)) {
       try {

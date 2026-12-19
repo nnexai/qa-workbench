@@ -78,6 +78,10 @@ export function smokeRun(run: Run) {
 
 function issuePhrase(row: Row) {
   if (row.status === "inconclusive") {
+    if (row.id === "render" && row.actual.includes("blocked a request during startup"))
+      return "Workbench blocked a startup request and could not verify the opening screen"
+    if (row.id === "render" && row.actual.includes("No rendered content"))
+      return "The opening screen stayed blank"
     if (row.id === "hit-test" && row.actual.startsWith("No visible controls"))
       return "There were no visible controls to sample"
     if (row.id === "keyboard" && row.actual.includes("no page focus"))
@@ -213,7 +217,12 @@ export function overview(r: Run) {
               .map((row) => row.title + " (" + scopeLabel(row) + ")")
               .join(" · ")
       }
-    } else if (smokeRun(r) && !gaps.length && !r.rows.some((row) => row.id === "restricted"))
+    } else if (
+      smokeRun(r) &&
+      !gaps.length &&
+      (!r.rows.some((row) => row.id === "restricted") ||
+        r.rows.some((row) => row.id === "render" && row.status !== "pass"))
+    )
       fallback = smokeSummary(r)
     if (!fallback && r.plan.checks.some((c) => c.scope === "run")) {
       const observed = r.rows.filter((row) => row.proof)

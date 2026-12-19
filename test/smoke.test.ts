@@ -20,6 +20,10 @@ async function target(t: TestContext) {
     if (req.url === "/favicon.ico") return res.writeHead(204).end()
     visits.push(req.method + " " + req.url)
     res.writeHead(req.url === "/missing" ? 404 : 200, { "content-type": "text/html" })
+    if (req.url === "/boot")
+      return res.end(`<!doctype html><html lang="en"><body>Starting…<script>
+      fetch("/initialize?key=private-value",{method:"POST"}).then(()=>document.body.innerHTML="<button>Ready</button>").catch(()=>document.body.innerText="Startup failed")
+    </script></body></html>`)
     res.end(`<!doctype html><html lang="en"><title>Tests</title>
       <main style="min-width:${req.url === "/wide" ? 780 : 100}px"><h1>Test page</h1>
       <button onclick="fetch('/activated')">Continue</button></main>
@@ -215,4 +219,32 @@ test("move a pasted page into a named environment after reviewing blocked paths"
   await page.getByLabel("Run options").click()
   await button("Environment permissions").click()
   assert.equal(await modal.getByLabel("External resource origins").inputValue(), "https://static.invalid")
+})
+
+test("a blocked startup with only a short message cannot pass readiness or produce misleading secondary audits", async (t) => {
+  const { url, visits } = await target(t)
+  const check = async (path: string, readPaths?: string[]) =>
+    start(
+      await plan({
+        target: "http://" + url + path,
+        goal: smokeGoal,
+        widths: [390],
+        screenshots: true,
+        readPaths,
+      }),
+    ).done
+  const stuck = await check("/boot")
+  assert.equal(stuck.verdict, "inconclusive")
+  const entry = stuck.rows.find((r) => r.id === "render")
+  assert.equal(entry?.status, "inconclusive")
+  assert(entry?.evidence)
+  assert.match(overview(stuck).fallback, /blocked a startup request/)
+  assert(!stuck.rows.some((r) => r.id === "accessibility" || r.id === "keyboard"))
+  assert(!JSON.stringify(stuck).includes("private-value"))
+  assert.deepEqual(visits, ["GET /boot"])
+  const opened = await check("/boot", ["/initialize"])
+  assert.equal(opened.rows.find((r) => r.id === "render")?.status, "pass")
+  const usable = await check("/scoped")
+  assert.equal(usable.rows.find((r) => r.id === "render")?.status, "pass")
+  assert.equal(usable.verdict, "inconclusive")
 })

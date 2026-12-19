@@ -102,10 +102,17 @@ test("a recording checks an intermediate screen independently of the requested o
   assert(issues[0]?.evidence && issues[0]?.evidence === issues[1]?.evidence)
   assert.notEqual(issues[0]?.evidence, r.rows.find((row) => row.check === "recording")?.evidence)
   assert.match(issues[2]!.actual, /1 uncaught exception/)
-  assert.match(issues[2]!.actual, /503/)
+  assert.match(issues[2]!.actual, /GET returned HTTP 503 at step 1 .*Click/)
+  assert.deepEqual(issues[2]!.network, [
+    { method: "GET", resource: "data", status: 503, origin: "entry", step: 1 },
+  ])
   assert.doesNotMatch(JSON.stringify(r), /private-(response|query|exception)/)
   const b = handoffSchema.parse(JSON.parse(readFileSync(join(runPath(r.id), "findings.json"), "utf8")))
   assert.deepEqual(b, handoff(r))
+  assert.deepEqual(
+    b.findings.find((g) => g.key === "quality/health")?.observations[0]?.network,
+    issues[2]!.network,
+  )
   assert.deepEqual(
     b.findings.find((g) => g.key === "quality/names")?.observations[0]?.evidence?.regions,
     issues[1]?.regions,

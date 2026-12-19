@@ -1,5 +1,6 @@
 import { z } from "zod"
 import type { Span, usageTotals } from "./metrics.ts"
+import type { NetworkEvidence } from "./http-observations.ts"
 import { regionLimit } from "./regions.ts"
 import { actionSchema, liveRuleSchema, type LiveRule, type ListProof, type OrderProof } from "./actions.ts"
 import { acceptanceItems, unmappedItems } from "./criteria.ts"
@@ -547,6 +548,7 @@ export type Finding = {
   regions?: z.infer<typeof regionsSchema>
   steps?: string[]
   blockedDetails?: string[]
+  network?: NetworkEvidence
   source?: "browser" | "audit" | "observation" | "completion" | "source"
   proof?: SourceProof
   downloadProof?: DownloadProof

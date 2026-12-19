@@ -1,6 +1,7 @@
 import { plannedCriteria, widthLabel, widthsLabel, scopeLabel } from "./scopes.ts"
 import { comparator, itemProofSchema, downloadProofSchema } from "./evidence-spec.ts"
 import { createHash } from "node:crypto"
+import { networkSchema } from "./http-observations.ts"
 import { interruption } from "./interruption.ts"
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -45,6 +46,11 @@ const groupSchema = z.strictObject({
           .optional()
           .describe(
             "Guest browser download at this width. Comparisons sharing a snapshot used the same file. No filename or document is included.",
+          ),
+        network: networkSchema
+          .optional()
+          .describe(
+            "HTTP failures by request start. Step is one-based in this observation. A later success at the same address cannot establish recovery.",
           ),
         order: orderProofSchema
           .optional()
@@ -224,6 +230,7 @@ export function handoff(r: Run): Handoff {
       status: o.status,
       expected: clean(o.expected),
       actual: clean(o.actual),
+      ...(o.network ? { network: o.network } : {}),
       ...(o.order ? { order: o.order } : {}),
       ...(o.live ? { live: o.live } : {}),
       ...(o.listProof ? { listProof: o.listProof } : {}),

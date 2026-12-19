@@ -14,6 +14,7 @@ import { entry, launch, openPage, settle, newTraffic, httpSummary } from "./brow
 import { captureFor, screenshotMasks } from "./regions.ts"
 import { smoke } from "./smoke.ts"
 import { QualityMonitor } from "./quality.ts"
+import { networkSchema } from "./http-observations.ts"
 import { probe, runBuiltin, runSteps, type Kit } from "./checks.ts"
 import { waitForOrigin } from "./redirect.ts"
 import { explore } from "./explore.ts"
@@ -54,6 +55,7 @@ const findingSchema = z.strictObject({
   steps: z.array(z.string().max(300)).max(200).optional(),
   source: z.enum(["browser", "audit", "observation", "completion"]).optional(),
   blockedDetails: z.array(z.string().max(800)).max(12).optional(),
+  network: networkSchema.optional(),
   regions: regionsSchema.optional(),
   evidence: z
     .string()

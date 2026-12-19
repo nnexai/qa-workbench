@@ -3,6 +3,7 @@ import axe from "axe-core"
 import { setTimeout as delay } from "node:timers/promises"
 import { type Page, type Locator } from "playwright-core"
 import { settle, httpSummary, type Traffic } from "./browser.ts"
+import { httpDetail, httpEvidence } from "./http-observations.ts"
 import { InputError, type Finding, type Outcome, type Plan, type Step } from "./model.ts"
 
 export type Kit = {
@@ -136,19 +137,43 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
         actual: `The entry page returned HTTP ${traffic.response}.`,
         advice: "Check the configured entry link and the availability of this deployment.",
       }
-    const visible = await page.evaluate(
-      () =>
-        !!document.body.innerText.trim() ||
-        Array.from(document.querySelectorAll("canvas,img,svg")).some(
-          (e) => e.getBoundingClientRect().width > 0,
-        ),
-    )
+    const { visible, minimal } = await page.evaluate(() => {
+      const shown = (selector: string) =>
+        Array.from(document.querySelectorAll(selector)).some((e) => {
+          const rect = e.getBoundingClientRect()
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            e.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+          )
+        })
+      const words = document.body.innerText.trim()
+      const artwork = shown("canvas,img,svg,video")
+      const interactive = shown(
+        "button,input,textarea,select,summary,a[href],iframe,[role=button],[role=link],[tabindex],[contenteditable=true]",
+      )
+      return {
+        visible: !!words || artwork || interactive,
+        minimal: !artwork && !interactive && words.length < 220 && !shown("h1,h2,[role=heading]"),
+      }
+    })
+    if (minimal && traffic.denied)
+      return {
+        status: "inconclusive",
+        expected: "The application opens with usable page content.",
+        actual: `The entry page returned HTTP ${traffic.response ?? "local"}, but Workbench blocked a request during startup. No visible controls or headings appeared.`,
+        advice:
+          "Review the blocked requests. If the application needs one to start, approve only the required access and repeat this check.",
+      }
     return {
       status: visible ? "pass" : "inconclusive",
       expected: "Visible page content after navigation.",
       actual: visible
         ? `Content rendered. HTTP ${traffic.response ?? "local"}.`
         : "No rendered content was observed.",
+      ...(!visible && traffic.failures
+        ? { network: httpEvidence(traffic), advice: httpDetail(traffic) }
+        : {}),
     }
   }
   if (id === "health") {
@@ -156,7 +181,8 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
     return {
       status: exceptions || failures ? "review" : "pass",
       expected: "No uncaught exceptions or HTTP errors while loading.",
-      actual: `${exceptions} uncaught exceptions · ${httpSummary(traffic)}.`,
+      actual: `${exceptions} uncaught exceptions · ${httpDetail(traffic) || httpSummary(traffic) + "."}`,
+      network: httpEvidence(traffic),
       advice:
         exceptions || failures
           ? "Inspect the failing requests in a disposable session. Some applications handle HTTP errors intentionally."

@@ -11,6 +11,7 @@ import { LiveReadings } from "./live-values.ts"
 import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, stepCost, type Action, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
+import type { NetworkContext } from "./http-observations.ts"
 import { captureFor, screenshotMasks, regions, type Box } from "./regions.ts"
 import { ReviewTargets } from "./review-targets.ts"
 import { probe, type Kit } from "./checks.ts"
@@ -358,7 +359,7 @@ export class BrowserSession {
     let boxes: Box[] | undefined
     let data: Pick<
       Finding,
-      "status" | "actual" | "advice" | "source" | "wording" | "order" | "live" | "listProof"
+      "network" | "status" | "actual" | "advice" | "source" | "wording" | "order" | "live" | "listProof"
     >
     if (a.op === "live") {
       const rule = planned!.live!
@@ -486,6 +487,7 @@ export class BrowserSession {
       if ("boxes" in result) boxes = result.boxes
       data = {
         source: "audit",
+        network: result.network,
         status: result.status,
         actual: clean(result.actual),
         advice: result.advice && clean(result.advice),
@@ -884,7 +886,12 @@ export class BrowserSession {
         throw new InputError(
           "The recorded control changed. Stopped before interacting with a different target.",
         )
+      const interactive = !["look", "wait", "audit", "observe", "checkpoint", "live"].includes(a.op)
+      const context: NetworkContext | undefined = interactive ? {} : undefined
+      if (context) this.options.traffic.interaction = context
+      const previousSteps = this.history.length
       const result = await this.perform(a)
+      if (context && this.history.length > previousSteps) context.step = this.history.length
       if (a.op !== "look" && a.op !== "wait") this.initialVisit = false
       if (!["look", "live", "checkpoint", "audit", "observe"].includes(a.op)) this.live.advanced()
       this.view.assertScope()
