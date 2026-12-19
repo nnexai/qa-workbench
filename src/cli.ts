@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import { editMarker, getMarker } from "./marker.ts"
 import { findingDraft } from "./draft.ts"
 import { byRequirement } from "./requirements.ts"
+import { caseHistory } from "./case-history.ts"
 import { diagnose } from "./insights.ts"
 import { aggregate, compare, measures } from "./metrics.ts"
 import { localUsage } from "./meter.ts"
@@ -43,7 +44,9 @@ const help = `QA Workbench
   qa collection create "Search"      Start a collection and get its ID
   qa collection list                 Show collections
   qa collection show ID              Read a collection and its run summaries
+  qa collection status ID            Show the last two matching results per saved test
   qa collection run ID [--agent]     Run saved tests in order. Add --agent for model calls
+  qa collection run ID --recheck     Repeat only tests with an unresolved result
   qa collection add ID --case NAME   Group a saved test
   qa collection add ID --run latest  Group a past run (use remove to ungroup)
   qa run ENV --requirement FILE --agent   Test a requirement from local text or Markdown
@@ -117,6 +120,7 @@ async function cli() {
       unpin: { type: "boolean" },
       visual: { type: "boolean" },
       fresh: { type: "boolean" },
+      recheck: { type: "boolean" },
       schema: { type: "boolean" },
       out: { type: "string" },
       "include-images": { type: "boolean" },
@@ -161,6 +165,8 @@ async function cli() {
     },
   })
   const [cmd, ...args] = pos
+  if (v.recheck && (cmd !== "collection" || args[0] !== "run"))
+    throw new InputError("Use --recheck with collection run ID.")
   if (v.response && (!["plan", "test", "run"].includes(cmd ?? "") || v.case))
     throw new InputError("Use --response with a new request to run or plan.")
   if (v.finding !== undefined && cmd !== "draft") throw new InputError("Use --finding with draft.")
@@ -262,13 +268,28 @@ async function cli() {
     if (!action || action === "list") return print(collections())
     if (action === "create" && id && args.length === 2)
       return print(editCollection({ op: "create", title: id, description: v.description }))
+    if (action === "status" && id && args.length === 2 && Object.keys(v).every((k) => k === "json"))
+      return print(caseHistory(history()).status(getCollection(id)))
     if (action === "run" && id && args.length === 2) {
-      if (Object.keys(v).some((k) => !["json", "agent"].includes(k)))
+      if (Object.keys(v).some((k) => !["json", "agent", "recheck"].includes(k)))
         throw new InputError(
-          "Use collection run ID with --json or --agent. Authorize submissions individually.",
+          "Use collection run ID with --json, --recheck or --agent. Authorize submissions individually.",
         )
       const { beginBatch } = await import("./batch.ts")
-      const batch = await beginBatch({ id, allowModels: v.agent })
+      if (v.recheck) {
+        const status = caseHistory(history()).status(getCollection(id))
+        if (!status.summary.attention) {
+          if (status.summary.untested) process.exitCode = 2
+          return print({
+            recheck: true,
+            items: [],
+            skipped: [],
+            summary: status.summary,
+            message: "No completed tests need rechecking.",
+          })
+        }
+      }
+      const batch = await beginBatch({ id, allowModels: v.agent, recheck: v.recheck })
       const stop = () => batch.stop()
       process.once("SIGINT", stop)
       process.once("SIGTERM", stop)
@@ -295,14 +316,19 @@ async function cli() {
     if (action === "show" && id && args.length === 2) {
       const selection = getCollection(id)
       const results = history().filter((r) => selection.runs.includes(r.id))
-      return print({ ...selection, results, requirements: byRequirement(results) })
+      return print({
+        ...selection,
+        results,
+        requirements: byRequirement(results),
+        status: caseHistory(results).status(selection),
+      })
     }
     if ((action === "add" || action === "remove") && id && args.length === 2 && !!v.case !== !!v.run) {
       const item = v.case ? { test: v.case } : { run: getId(v.run) }
       return print(editCollection({ op: action, id, item }))
     }
     throw new InputError(
-      "Use collection create NAME, list, show ID, or add/remove ID with --case NAME or --run ID.",
+      "Use collection create NAME, list, show ID, status ID, run ID, or add/remove ID with --case NAME or --run ID.",
     )
   }
   if (cmd === "ui") {

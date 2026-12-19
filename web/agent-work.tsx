@@ -11,7 +11,11 @@ export function count(n: number, label: string, plural = label + "s") {
   return number(n) + " " + (n === 1 ? label : plural)
 }
 const seconds = (ms: number) => (ms / 1000).toFixed(1) + "s"
-export function usageLabel(u: ReturnType<typeof usageTotals>) {
+export function usageLabel(
+  u: Pick<ReturnType<typeof usageTotals>, "calls" | "metered" | "priced" | "total" | "pricing"> & {
+    usd?: number
+  },
+) {
   if (!u.calls) return "No model calls"
   const known = u.metered > 0
   const cost =

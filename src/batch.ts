@@ -3,13 +3,35 @@ import { getCollection, saveBatch } from "./collections.ts"
 import { config, loadCase } from "./local.ts"
 import { explain, InputError, type Batch, type Plan, type SavedCase } from "./model.ts"
 import { plan, resolve } from "./plan.ts"
-import { active, start } from "./run.ts"
+import { active, history, start } from "./run.ts"
+import { caseHistory } from "./case-history.ts"
+import { usageTotals, type Span } from "./metrics.ts"
+import { interruption } from "./interruption.ts"
 
 export type BatchSelection = {
   id: string
   revision?: string
-  tests?: { name: string; updated: string }[]
+  tests?: { name: string; updated: string; previous?: string }[]
+  recheck?: boolean
   allowModels?: boolean
+}
+
+type Prior = NonNullable<Batch["items"][number]["before"]>
+function outstanding(group: ReturnType<typeof getCollection>, tests?: SavedCase[]) {
+  const members = new Set(group.runs)
+  const status = caseHistory(
+    history().filter((r) => members.has(r.id)),
+    tests ?? group.tests.map(loadCase),
+  ).status(group)
+  const open = new Map<string, Prior>()
+  for (const { name, latest } of status.tests) {
+    if (
+      latest &&
+      (latest.verdict === "fail" || latest.verdict === "review" || latest.verdict === "inconclusive")
+    )
+      open.set(name, { run: latest.id, verdict: latest.verdict })
+  }
+  return open
 }
 
 // Build the complete queue before opening a page. Only saved plans can run
@@ -19,8 +41,14 @@ export async function beginBatch(selection: BatchSelection) {
   if (selection.revision && group.revision !== selection.revision)
     throw new InputError("The collection changed. Reopen it and choose the tests again.")
   if (active()) throw new InputError("A run is already in progress.")
-  const choices = selection.tests ?? group.tests.map((name) => ({ name, updated: undefined }))
-  if (!choices.length) throw new InputError("Choose at least one saved test.")
+  const open = selection.recheck ? outstanding(group) : undefined
+  const choices =
+    selection.tests ??
+    group.tests
+      .filter((name) => !open || open.has(name))
+      .map((name) => ({ name, updated: undefined, previous: open?.get(name)?.run }))
+  if (!choices.length)
+    throw new InputError(open ? "No completed tests need rechecking." : "Choose at least one saved test.")
   const cfg = config()
   const queue = new Map<string, { p: Plan; test: SavedCase }>()
   const skipped: { name: string; reason: string }[] = []
@@ -28,6 +56,9 @@ export async function beginBatch(selection: BatchSelection) {
     const { name } = choice
     if (!group.tests.includes(name) || queue.has(name))
       throw new InputError("Choose each test once from this collection.")
+    if (open && (!choice.previous || open.get(name)?.run !== choice.previous))
+      throw new InputError("The previous result changed. Reopen the collection before rechecking.")
+    if (!open && choice.previous) throw new InputError("Use previous results only for a recheck.")
     const test = loadCase(name)
     if (choice.updated !== undefined && test.updated !== choice.updated)
       throw new InputError("A selected test changed. Review the current selection.")
@@ -62,7 +93,8 @@ export async function beginBatch(selection: BatchSelection) {
   const state: Batch = {
     id: randomUUID(),
     started: new Date().toISOString(),
-    items: [...queue.keys()].map((test) => ({ test })),
+    recheck: open ? true : undefined,
+    items: [...queue.keys()].map((test) => ({ test, before: open?.get(test) })),
     skipped,
   }
   let current: ReturnType<typeof start> | undefined
@@ -72,6 +104,7 @@ export async function beginBatch(selection: BatchSelection) {
     current?.stop()
   }
   async function run() {
+    const calls: Span[] = []
     for (const entry of state.items) {
       if (halted) break
       const { p, test } = queue.get(entry.test)!
@@ -79,7 +112,10 @@ export async function beginBatch(selection: BatchSelection) {
         const latest = getCollection(group.id)
         if (!latest.tests.includes(test.name) || loadCase(test.name).updated !== test.updated)
           throw new InputError("A test was changed or removed during this batch.")
-        current = start(p, { saved: test.name })
+        if (entry.before && outstanding(latest, [test]).get(test.name)?.run !== entry.before.run)
+          throw new InputError("The previous result changed during this batch. Reopen the collection.")
+        // A shared test can have separate results for different releases.
+        current = start(p, { previous: entry.before?.run, collections: [group.id] })
         entry.run = current.id
         entry.verdict = "running"
         try {
@@ -91,10 +127,17 @@ export async function beginBatch(selection: BatchSelection) {
         }
         const result = await current.done
         entry.verdict = result.verdict
+        calls.push(...(result.trace ?? []).filter((span) => span.kind === "model"))
+        state.usage = usageTotals(calls)
+        if (interruption(result)?.usageMayBeIncomplete || (p.agent && result.verdict === "cancelled"))
+          state.usageIncomplete = true
         if (result.verdict === "cancelled") halted = true
       } catch (e) {
         state.error = explain(e)
-        if (entry.run) entry.verdict = "inconclusive"
+        if (entry.run) {
+          entry.verdict = "inconclusive"
+          state.usageIncomplete = true
+        }
         break
       } finally {
         current = undefined

@@ -116,14 +116,14 @@ export function loadCase(name: string): SavedCase {
     updated: String(data.updated),
   }
 }
-export function cases(): SavedCase[] {
+export function localCases(): SavedCase[] {
   return readdirSync(caseDir)
     .filter((f) => /^[a-z][a-z0-9-]*\.json$/.test(f))
-    .map((f) => {
-      const { prepared, ...item } = loadCase(f.slice(0, -5))
-      return item
-    })
+    .map((f) => loadCase(f.slice(0, -5)))
     .sort((a, b) => b.updated.localeCompare(a.updated))
+}
+export function cases(): SavedCase[] {
+  return localCases().map(({ prepared, ...item }) => item)
 }
 export function removeCase(name: string) {
   loadCase(name)

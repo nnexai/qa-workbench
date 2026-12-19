@@ -121,21 +121,26 @@ Open **Collections** to group related work by requirement, feature or release. A
 - Choose **Name, note & pin** on a result for a short display name or a follow-up note. Pin useful examples to the top of the history. Search includes names and notes. These stay in the local library and are excluded from model prompts, replay plans and exported reports.
 - Use **Add to collection** on a result or saved test. You can group past runs in bulk with **Manage collection**.
 - Start a test from the collection to file its result there. Use **Save as test** to make its plan reusable.
-- Running a saved test or repeating a run keeps its collections by default. You can change the selection before starting. Adding a saved test leaves its earlier runs where they were.
+- A batch files its results only in the collection where you started it. Selecting **Preview** there also preselects that collection. Starting from the saved test library or repeating a run inherits its collections by default. You can change the selection before starting. Adding a saved test leaves its earlier runs where they were.
 - Filter **Runs** or **Saved tests** by a collection or by **Unassigned**. Removing a collection keeps the tests and evidence.
 - Switch between **By requirement** for the latest completed result per site and **All runs** for the timeline. Expand earlier runs at a site to see how its result changed. Matching uses the full description. When versions start with the same sentence, a distinguishing criterion appears below the heading if available. Widths, data and methods can vary. Check the linked run before using a result as sign-off.
 - Expand **Run insights** to find repeated failures and quality findings, jump to the latest observation and compare time and model usage across execution modes.
 - Choose **Run saved tests** to review and start a batch. Select agent tests explicitly. The queue checks all selected plans before starting, then runs one at a time. A failed test leaves the remaining tests in the queue. Stopping a test stops the batch. Submissions always need an individual preview and approval.
+- After a fix, choose **Recheck** to repeat just the failed, inconclusive or review results. Each new result links to the earlier evidence. The summary uses the latest completed run of each saved test in this collection. The full request, environment revision and prepared files must match. Cancelled or running attempts leave the prior result in place. A test with no matching result is untested.
 
 ```sh
 node src/cli.ts collection create "Search and filters"
 node src/cli.ts smoke control --save opening --collection search-and-filters
 node src/cli.ts collection add search-and-filters --run latest
 node src/cli.ts collection run search-and-filters --json
+node src/cli.ts collection status search-and-filters --json
+node src/cli.ts collection run search-and-filters --recheck --json
 node src/cli.ts collection show search-and-filters --json
 node src/cli.ts list cases --collection search-and-filters --json
 node src/cli.ts metrics --collection search-and-filters
 ```
+
+`collection status` returns a `qa.collection.status/v1` summary and the two most recent matching results per test. `--recheck` omits passed and untested cases. If nothing needs rechecking, it leaves the latest batch intact and returns empty `items` with the current summary. This exits with code 2 if any tests remain untested. The `before` field links a recheck to the earlier run and verdict. Completed batches report model calls, tokens and available costs in `usage`.
 
 Use the ID returned by `collection create`. The CLI runs local tests by default. Add `--agent` to include tests with saved agent plans. The batch result lists each run ID, its verdict and any excluded tests. When some tests are skipped, a batch with no failures exits with code 2. Renaming a collection preserves this ID. `collection remove ID --run RUN_ID` and `collection remove ID --case NAME` remove a single membership. The local index contains names, notes and references to results. It stays outside exported evidence.
 

@@ -2507,7 +2507,21 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
   .pick-list label { padding: 10px 6px; }
 }
 
-.batch-progress { padding-bottom: 15px; }
+.saved-status { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.collection-card .has-open { font-weight: 600; color: #854304; }
+.batch-actions { gap: 8px; }
+.batch-progress {
+  margin-bottom: 15px;
+  padding: 14px 16px;
+  background: var(--paper);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.batch-progress h3 { font-size: 14px; }
+.batch-progress .batch-usage { margin: 4px 0 0; }
+.batch-progress .row { gap: 8px; }
+.batch-results summary { color: var(--purple); font-weight: 600; margin-top: 10px; cursor: pointer; }
+.batch-results[open] summary { margin-bottom: 10px; }
 .batch-progress time { font-size: 13px; }
 .batch-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .batch-links > * {
@@ -2515,7 +2529,15 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
   font-size: 13px; color: var(--text); font-weight: 550;
   padding: 6px 9px; border: 1px solid var(--line); border-radius: 9px;
 }
-.batch-links > a:hover { border-color: #b6aae9; color: var(--purple); }
+.batch-links > a, .batch-links > span, .batch-links .batch-pair { background: white; max-width: 100%; }
+.batch-links .batch-pair { flex-wrap: wrap; }
+.batch-pair a, .batch-pair > span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.batch-links > a:hover, .batch-pair a:hover { border-color: #b6aae9; color: var(--purple); }
+@media (max-width: 680px) {
+  .saved-group .batch-actions { gap: 6px; }
+  .saved-group .batch-actions .btn { padding-inline: 9px; font-size: 12px; }
+  .batch-progress { padding: 12px; }
+}
 .batch-progress .notice { margin-bottom: 12px; }
 .batch-progress > p { margin: 11px 0 0; }
 

@@ -3,27 +3,12 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { z } from "zod"
 import { read, runPath, withRunEdit, write } from "./local.ts"
-import { InputError, roleSchema, roles, type Run } from "./model.ts"
+import { InputError, roleSchema, roles, usageSchema, type Run } from "./model.ts"
 import { decision } from "./lab-evidence.ts"
 import { resultRatings, reviewRatings, type Evaluation, type LabReview } from "./lab-types.ts"
 
 const iso = z.iso.datetime()
 const amount = z.number().finite().nonnegative()
-const usage = z
-  .strictObject({
-    calls: amount,
-    metered: amount,
-    priced: amount,
-    input: amount,
-    output: amount,
-    cacheRead: amount,
-    cacheWrite: amount,
-    reasoning: amount.optional(),
-    total: amount,
-    usd: amount.optional(),
-    pricing: z.enum(["estimate", "provider", "mixed", "unavailable"]),
-  })
-  .transform((u) => ({ ...u, reasoning: u.reasoning, usd: u.usd }))
 const note = z
   .string()
   .trim()
@@ -42,7 +27,7 @@ const job = z.strictObject({
   durationMs: amount.optional(),
   evidenceHash: z.string().length(64),
   promptHash: z.string().length(64),
-  usage,
+  usage: usageSchema.transform((u) => ({ ...u, reasoning: u.reasoning, usd: u.usd })),
   answer: decision.optional(),
   error: z.string().max(350).optional(),
   feedback: z.strictObject({ ...feedback, rating: review }).optional(),

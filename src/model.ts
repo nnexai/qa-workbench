@@ -552,13 +552,33 @@ export type SavedCase = {
   prepared?: Record<string, string>
 }
 export type CollectionItem = { run: string } | { test: string }
+const amount = z.number().finite().nonnegative()
+export const usageSchema = z.strictObject({
+  calls: amount,
+  metered: amount,
+  priced: amount,
+  input: amount,
+  output: amount,
+  cacheRead: amount,
+  cacheWrite: amount,
+  reasoning: amount.optional(),
+  total: amount,
+  usd: amount.optional(),
+  pricing: z.enum(["estimate", "provider", "mixed", "unavailable"]),
+})
 export const batchSchema = z.strictObject({
+  recheck: z.literal(true).optional(),
+  usage: usageSchema.optional(),
+  usageIncomplete: z.literal(true).optional(),
   id: z.uuidv4(),
   started: z.iso.datetime(),
   ended: z.iso.datetime().optional(),
   items: z.array(
     z.strictObject({
       test: key,
+      before: z
+        .strictObject({ run: z.uuidv4(), verdict: z.enum(["fail", "review", "inconclusive"]) })
+        .optional(),
       run: z.uuidv4().optional(),
       verdict: z.enum(["pass", "review", "fail", "inconclusive", "cancelled", "running"]).optional(),
     }),
@@ -580,7 +600,7 @@ export type Collection = {
 }
 export type Catalog = {
   planning?: { id: string; stage: string }
-  collections: Collection[]
+  collections: (Collection & { status: import("./case-history.ts").CollectionStatus })[]
   environments: Environment[]
   cases: (SavedCase & { latest?: Pick<Listing, "id" | "started" | "verdict"> })[]
   runs: Listing[]

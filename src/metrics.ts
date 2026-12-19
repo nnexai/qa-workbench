@@ -98,7 +98,7 @@ export function usageTotals(spans: Span[]) {
           : estimates === priced.length
             ? "estimate"
             : "mixed",
-  }
+  } as const
 }
 function distribution(values: number[]) {
   const sorted = [...values].sort((a, b) => a - b)

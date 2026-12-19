@@ -13,7 +13,7 @@ import {
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { getMarker } from "./marker.ts"
-import { organize, storeTest } from "./collections.ts"
+import { collections, organize, storeTest } from "./collections.ts"
 import {
   cases,
   dataDir,
@@ -292,7 +292,21 @@ export function start(plan: Plan, opts: Options = {}) {
     update({ type: "event", event: { at: Date.now(), kind: warning ? "warning" : "system", text } })
   let child
   try {
-    r.baseline = baseline(plan, history(), opts.previous)
+    // A selected release can share a test with other releases. Only an
+    // explicit replay should pull comparison evidence from another collection.
+    const scope =
+      !opts.previous && opts.collections?.length
+        ? new Set(
+            collections()
+              .filter((group) => opts.collections!.includes(group.id))
+              .flatMap((group) => group.runs),
+          )
+        : undefined
+    r.baseline = baseline(
+      plan,
+      history().filter((item) => !scope || scope.has(item.id)),
+      opts.previous,
+    )
     const source: CollectionItem | undefined = opts.previous
       ? { run: opts.previous }
       : opts.saved

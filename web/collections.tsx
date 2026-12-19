@@ -3,7 +3,7 @@ import { useState } from "preact/hooks"
 import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
 import { acceptanceItems } from "../src/criteria.ts"
 import { byRequirement } from "../src/requirements.ts"
-import { requirementTitle } from "../src/overview.ts"
+import { requirementTitle, requirementExcerpt } from "../src/overview.ts"
 import { RunMark } from "./run-mark.tsx"
 import { Trends } from "./trends.tsx"
 import { BatchProgress, StartBatch } from "./batch.tsx"
@@ -540,10 +540,23 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
   )
 }
 
-function Detail({ data, group, open, refresh }: Context & { group: Collection }) {
-  const [editing, edit] = useState<"info" | "members" | "batch">()
+type Group = Catalog["collections"][number]
+function savedSummary({ passed, attention, untested }: Group["status"]["summary"]) {
+  const parts = [passed + " passed"]
+  if (attention) parts.push(attention + (attention === 1 ? " needs attention" : " need attention"))
+  if (untested) parts.push(untested + " untested")
+  return parts.join(" · ")
+}
+function Detail({ data, group, open, refresh }: Context & { group: Group }) {
+  const [editing, edit] = useState<"info" | "members" | "batch" | "recheck">()
   const close = () => edit(undefined)
-  const tests = data.cases.filter((c) => group.tests.includes(c.name))
+  const stats = group.status.summary
+  const tests = group.status.tests
+    .flatMap(({ name, latest, needsAttention }) => {
+      const item = data.cases.find((c) => c.name === name)
+      return item ? [{ ...item, latest, needsAttention }] : []
+    })
+    .sort((a, b) => Number(b.needsAttention) - Number(a.needsAttention))
   const runs = data.runs.filter((r) => group.runs.includes(r.id))
 
   return (
@@ -574,37 +587,47 @@ function Detail({ data, group, open, refresh }: Context & { group: Collection })
           </button>
         </div>
       </div>
-      <BatchProgress data={data} group={group} refresh={refresh} />
-      <section class="group-panel">
+      <section class="group-panel saved-group">
         <div class="row spread wrap">
-          <h2>
-            Saved tests <span class="count">{tests.length}</span>
-          </h2>
+          <div>
+            <h2>
+              Saved tests <span class="count">{tests.length}</span>
+            </h2>
+            {tests.length > 0 && <p class="saved-status">{savedSummary(stats)}</p>}
+          </div>
           {tests.length > 0 && (
-            <button class="btn" disabled={!!data.active} onClick={() => edit("batch")}>
-              <Icon name="play" size={15} />
-              Run saved tests
-            </button>
+            <div class="row wrap batch-actions">
+              {stats.attention > 0 && (
+                <button class="btn primary" disabled={!!data.active} onClick={() => edit("recheck")}>
+                  <Icon name="refresh" size={15} /> Recheck {count(stats.attention, "test")}
+                </button>
+              )}
+              <button class="btn" disabled={!!data.active} onClick={() => edit("batch")}>
+                <Icon name="play" size={15} />
+                Run saved tests
+              </button>
+            </div>
           )}
         </div>
+        <BatchProgress data={data} group={group} refresh={refresh} />
         {tests.map((t) => (
           <article key={t.name} class="group-entry">
             <div>
               <strong>{t.name}</strong>
               <p>
-                {targetLabel(t.request.target)} · {requirementTitle(t.request.goal)}
+                {targetLabel(t.request.target)} · {requirementExcerpt(t.request.goal)}
               </p>
             </div>
             {t.latest ? (
               <a href={"#runs/" + t.latest.id} class="row link">
                 <Badge value={t.latest.verdict} />
-                Latest result
+                Latest result<span class="sr-only"> for {t.name}</span>
               </a>
             ) : (
               <span class="muted">No result yet</span>
             )}
-            <button class="btn" onClick={() => open({ saved: t.name })}>
-              <Icon name="play" size={14} /> Preview
+            <button class="btn" onClick={() => open({ saved: t.name, collections: [group.id] })}>
+              <Icon name="play" size={14} /> Preview<span class="sr-only"> {t.name}</span>
             </button>
           </article>
         ))}
@@ -619,7 +642,15 @@ function Detail({ data, group, open, refresh }: Context & { group: Collection })
       </section>
       <Trends key={group.id} id={group.id} runs={runs} />
       <RunHistory runs={runs} open={open} id={group.id} />
-      {editing === "batch" && <StartBatch group={group} data={data} refresh={refresh} close={close} />}
+      {(editing === "batch" || editing === "recheck") && (
+        <StartBatch
+          group={group}
+          data={data}
+          refresh={refresh}
+          close={close}
+          recheck={editing === "recheck"}
+        />
+      )}
       {editing === "info" && <Info group={group} close={close} refresh={refresh} />}
       {editing === "members" && <Members group={group} data={data} close={close} refresh={refresh} />}
     </section>
@@ -664,7 +695,11 @@ export function Collections(props: Context & { selected?: string }) {
                 <div class="collection-counts">
                   {count(g.tests.length, "saved test")} · {count(g.runs.length, "run")}
                 </div>
-                {latest ? (
+                {g.tests.length ? (
+                  <span class={g.status.summary.attention ? "has-open" : ""}>
+                    {savedSummary(g.status.summary)}
+                  </span>
+                ) : latest ? (
                   <div class="row wrap">
                     <Badge value={latest.verdict} />
                     <span>Latest · {displayDate(latest.started)}</span>

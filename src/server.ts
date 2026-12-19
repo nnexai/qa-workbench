@@ -42,6 +42,7 @@ import { changeSummary } from "./insights.ts"
 import { Preparations } from "./preparation.ts"
 import { visualJob } from "./visual-job.ts"
 import { beginBatch } from "./batch.ts"
+import { caseHistory } from "./case-history.ts"
 import { editMarker } from "./marker.ts"
 import { active, cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
@@ -135,25 +136,6 @@ async function body(req: IncomingMessage): Promise<unknown> {
 function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" })
   res.end(JSON.stringify(data))
-}
-
-function savedTests(runs: Catalog["runs"]): Catalog["cases"] {
-  return cases().map((saved) => {
-    const expected = JSON.stringify(saved.request)
-    const current = runs.find((r) => {
-      if (r.target !== saved.request.target || r.goal !== saved.request.goal) return false
-      try {
-        const { plan: p } = getRun(r.id)
-        return p.revision === saved.revision && JSON.stringify(frozen(p)) === expected
-      } catch {
-        // A missing report or one-run private inputs cannot match a saved case.
-        return false
-      }
-    })
-    return current
-      ? { ...saved, latest: { id: current.id, started: current.started, verdict: current.verdict } }
-      : saved
-  })
 }
 
 type Pending = { plan: Plan; previous?: string; saved?: string; expires: number }
@@ -263,10 +245,11 @@ export async function serve(port: number, signIn = new SignIn()) {
       if (path === "/api/catalog") {
         const c = config()
         const runs = history()
+        const saved = caseHistory(runs)
         const data: Catalog = {
           environments: environments(c),
-          cases: savedTests(runs),
-          collections: collections(),
+          cases: saved.cases,
+          collections: collections().map((group) => ({ ...group, status: saved.status(group) })),
           planning: preparations.planning,
           runs,
           active: active(),
@@ -395,7 +378,10 @@ export async function serve(port: number, signIn = new SignIn()) {
         .strictObject({
           id: key,
           revision: z.uuidv4(),
-          tests: z.array(z.strictObject({ name: key, updated: z.iso.datetime() })).min(1),
+          tests: z
+            .array(z.strictObject({ name: key, updated: z.iso.datetime(), previous: z.uuidv4().optional() }))
+            .min(1),
+          recheck: z.boolean().optional(),
           allowModels: z.boolean(),
         })
         .parse(raw)

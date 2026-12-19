@@ -10,6 +10,16 @@ export function requirementTitle(goal: string) {
   return first.length <= 112 ? first : first.slice(0, 104).replace(/\s+\S*$/, "") + "…"
 }
 
+// A short navigation sentence rarely includes the assertion. Keep enough of
+// the request to distinguish saved tests that begin the same way.
+export function requirementExcerpt(goal: string) {
+  const text = goal.trim().replace(/\s+/g, " ")
+  if (text.length <= 210) return text
+  const prefix = text.slice(0, 207)
+  const space = prefix.lastIndexOf(" ")
+  return (space > 155 ? prefix.slice(0, space) : prefix) + "…"
+}
+
 // These rows describe how the run finished. Their full text is useful when
 // inspecting the trace, but is not a customer-facing explanation of the result.
 export function diagnostic(row: Row) {

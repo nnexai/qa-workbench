@@ -1,16 +1,35 @@
 import { useEffect, useState } from "preact/hooks"
-import type { Catalog, Collection } from "../src/model.ts"
-import { requirementTitle } from "../src/overview.ts"
-import { count } from "./agent-work.tsx"
-import { api, Badge, displayDate, Icon, message, Modal, Notice, targetLabel, type Refresh } from "./ui.tsx"
+import type { Catalog } from "../src/model.ts"
+import { requirementExcerpt } from "../src/overview.ts"
+import { count, usageLabel } from "./agent-work.tsx"
+import {
+  api,
+  Badge,
+  displayDate,
+  duration,
+  statuses,
+  Icon,
+  message,
+  Modal,
+  Notice,
+  targetLabel,
+  type Refresh,
+} from "./ui.tsx"
 
-type Props = { data: Catalog; group: Collection; refresh: Refresh }
-export function StartBatch({ data, group, refresh, close }: Props & { close: () => void }) {
+type Props = { data: Catalog; group: Catalog["collections"][number]; refresh: Refresh }
+export function StartBatch({
+  data,
+  group,
+  refresh,
+  close,
+  recheck,
+}: Props & { close: () => void; recheck: boolean }) {
   // Freeze the list shown for approval. The server verifies both membership
   // and saved test revisions again before opening the first page.
   const [revision] = useState(group.revision)
   const [choices] = useState(() =>
-    group.tests.flatMap((name) => {
+    group.status.tests.flatMap(({ name, latest, needsAttention }) => {
+      if (recheck && !needsAttention) return []
       const t = data.cases.find((c) => c.name === name)
       if (!t) return []
       const { request: req } = t
@@ -18,6 +37,7 @@ export function StartBatch({ data, group, refresh, close }: Props & { close: () 
       return [
         {
           ...t,
+          latest,
           models: !!(req.agentPlan || req.usePi || req.checks?.includes("agent")),
           separate:
             t.requiresCommit || site?.checks.some((c) => req.checks?.includes(c.id) && c.effect === "commit"),
@@ -33,8 +53,12 @@ export function StartBatch({ data, group, refresh, close }: Props & { close: () 
   async function begin() {
     waiting(true)
     try {
-      const tests = selected.map(({ name, updated }) => ({ name, updated }))
-      await api("batch", { id: group.id, revision, tests, allowModels })
+      const tests = selected.map(({ name, updated, latest }) => ({
+        name,
+        updated,
+        previous: recheck ? latest?.id : undefined,
+      }))
+      await api("batch", { id: group.id, revision, tests, allowModels, recheck })
       await refresh()
       close()
     } catch (e) {
@@ -44,11 +68,12 @@ export function StartBatch({ data, group, refresh, close }: Props & { close: () 
     }
   }
   return (
-    <Modal title="Run saved tests" onClose={close}>
+    <Modal title={recheck ? "Recheck saved tests" : "Run saved tests"} onClose={close}>
       <div class="modal-body">
         <p>
-          Run the selected tests in order. A failure keeps the remaining tests in the queue. Stopping a run
-          also stops the queue.
+          {recheck
+            ? "Only tests that failed, need review or were inconclusive appear here. Each new result will link to its previous run in this collection."
+            : "Run the selected tests in order. A failure keeps the remaining tests in the queue. Stopping a run also stops the queue."}
         </p>
         <div class="pick-list">
           {choices.map((t) => (
@@ -63,8 +88,9 @@ export function StartBatch({ data, group, refresh, close }: Props & { close: () 
               />
               <span>
                 {t.name} · {targetLabel(t.request.target)}
-                <small>{requirementTitle(t.request.goal)}</small>
+                <small>{requirementExcerpt(t.request.goal)}</small>
                 <small>
+                  {t.latest && <>{statuses[t.latest.verdict]} · </>}
                   {t.separate
                     ? "Run separately with submission approval"
                     : t.models
@@ -126,9 +152,17 @@ export function BatchProgress({ group, refresh }: Props) {
     }
   }
   return (
-    <section class="group-panel batch-progress">
+    <section class="batch-progress">
       <div class="row wrap spread">
-        <h2>{live ? "Running tests" : "Latest batch"}</h2>
+        <h3>
+          {live
+            ? b.recheck
+              ? "Rechecking tests"
+              : "Running tests"
+            : b.recheck
+              ? "Latest recheck"
+              : "Latest batch"}
+        </h3>
         <div class="row wrap">
           <span role="status">{summary}</span>
           {live ? (
@@ -143,29 +177,58 @@ export function BatchProgress({ group, refresh }: Props) {
       </div>
       {err && <Notice kind="error">{err}</Notice>}
       {b.error && <Notice kind="error">{b.error}</Notice>}
-      <div class="batch-links">
-        {b.items.map((t) => {
-          const linked = !!t.run && group.runs.includes(t.run)
-          const content = (
-            <>
-              {t.verdict ? (
-                <Badge value={t.verdict} />
-              ) : (
-                <span class="muted">{live ? "Waiting" : "Not run"}</span>
-              )}{" "}
-              {t.test}
-            </>
-          )
-          return linked ? (
-            <a key={t.test} href={"#runs/" + t.run}>
-              {content}
-              <Icon name="right" size={13} />
-            </a>
-          ) : (
-            <span key={t.test}>{content}</span>
-          )
-        })}
-      </div>
+      {b.ended && b.usage && (
+        <p class="batch-usage">
+          {duration(Date.parse(b.ended) - Date.parse(b.started))} ·{" "}
+          {b.usageIncomplete && !b.usage.calls
+            ? "Usage incomplete"
+            : usageLabel(b.usage) + (b.usageIncomplete ? " · Partial" : "")}
+        </p>
+      )}
+      <details
+        class="batch-results"
+        key={b.id}
+        open={live || b.items.length <= 2 || !!b.error || !!b.cancelled}
+      >
+        <summary>Results by test</summary>
+        <div class="batch-links">
+          {b.items.map((t) => {
+            const linked = !!t.run && group.runs.includes(t.run)
+            const content = (
+              <>
+                {t.verdict ? (
+                  <Badge value={t.verdict} />
+                ) : (
+                  <span class="muted">{live ? "Waiting" : "Not run"}</span>
+                )}{" "}
+                {t.test}
+              </>
+            )
+            const now = linked ? (
+              <a key={t.test} href={"#runs/" + t.run}>
+                {content}
+                <Icon name="right" size={13} />
+              </a>
+            ) : (
+              <span key={t.test}>{content}</span>
+            )
+            if (!t.before || !group.runs.includes(t.before.run)) return now
+            return (
+              <div key={t.test} class="batch-pair">
+                <a
+                  class="link"
+                  href={"#runs/" + t.before.run}
+                  aria-label={t.test + " before · " + statuses[t.before.verdict]}
+                >
+                  Before · {statuses[t.before.verdict]}
+                </a>
+                <Icon name="right" size={14} />
+                {now}
+              </div>
+            )
+          })}
+        </div>
+      </details>
       {b.skipped.map((t) => (
         <p key={t.name}>
           {t.name} skipped. {t.reason}
