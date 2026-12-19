@@ -40,7 +40,7 @@ export type Span = {
   usage?: Usage
   receipt?: string
   httpErrors?: Record<string, number>
-  quality?: { samples: number; missed: number }
+  quality?: { samples: number; missed: number; points?: { key: string; warnings: string[] }[] }
   timing?: BrowserTiming
 }
 export type RecordSpan = (span: Span) => void

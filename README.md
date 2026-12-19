@@ -173,6 +173,8 @@ Paste a URL or choose an environment, describe the behavior and run the test. A 
 
 After a fix, open the earlier result and choose **Run again**. Expand **Recheck** to see which failures now pass, which persist and what started failing. **Before** and **Now** link to the original observations. A missing measurement or a different expectation leaves the old failure unverified.
 
+The comparison also follows automatic layout, focus, overlap and naming warnings. **Warning not seen again** means the same steps were sampled at that width without the earlier signal. A changed path, changed data or missed sample leaves the warning unverified. Use **Add to requirement** to make the desired outcome a required measurement.
+
 | Action | What runs again |
 | --- | --- |
 | **Run again** or `replay RUN_ID` | The original plan and model settings. Eligible guest tests try recorded steps first, measure the page again and send the new evidence for review. Use `--fresh` to start with the executor. |

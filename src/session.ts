@@ -60,6 +60,7 @@ export class BrowserSession {
   private history: string[] = []
   private actions: Action[] = []
   private anchors: (string | null)[] = []
+  private sampleKey: string | undefined = "entry"
   private replayable = true
   private count = 0
   private visits = 0
@@ -785,7 +786,21 @@ export class BrowserSession {
       this.view.assertScope()
       if (this.options.quality && !signal.aborted) {
         const image = "id" in a ? this.findings.find((f) => f.id === a.id)?.evidence : undefined
-        await this.options.quality.sample(this.steps, a, image)
+        if (a.op !== "look") {
+          // Compare a prefix of guarded actions, so a later deviation does
+          // not erase a valid earlier observation at this viewport.
+          const action = actionSchema.safeParse(canonical)
+          this.sampleKey =
+            action.success && this.sampleKey && this.replayable
+              ? createHash("sha256")
+                  .update(
+                    JSON.stringify([this.sampleKey, this.options.clean(JSON.stringify(action.data)), anchor]),
+                  )
+                  .digest("hex")
+                  .slice(0, 24)
+              : undefined
+        }
+        await this.options.quality.sample(this.steps, a, image, this.sampleKey)
       }
       if (!canonical) this.replayable = false
       else if (a.op !== "look") {

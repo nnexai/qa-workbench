@@ -10,7 +10,7 @@ import { InputError, regionsSchema, wordingReview, type Finding, type Run } from
 import { redact } from "./pi.ts"
 import { groups, followUps, wordingLabels } from "./results.ts"
 import { changeSummary } from "./insights.ts"
-import { recheckLabels, recheckSummary } from "./recheck.ts"
+import { recheckLabels, recheckSummary, sampleExplanation } from "./recheck.ts"
 import { behaviorVerdict, qualityStats, browserTimings, timingSummary } from "./metrics.ts"
 import { orderProofSchema } from "./actions.ts"
 
@@ -134,7 +134,7 @@ export const handoffSchema = z.strictObject({
     })
     .optional()
     .describe(
-      "Follow-up of measured failures and wording reviews. Resolve beforeRef in against and afterRef in this run. Unverified issues have not been cleared.",
+      "Follow-up of measured failures, warnings and wording reviews. Resolve beforeRef in against and afterRef in this run. A warningQuiet item is a repeat sample with no warning, never proof of a fix.",
     ),
   coverage: z.strictObject({
     reached: count,
@@ -363,7 +363,8 @@ export function markdown(b: Handoff) {
             " · " +
             widthLabel(i.width) +
             (i.beforeRef ? " · Before `" + i.beforeRef + "`" : "") +
-            (i.afterRef ? " · Now `" + i.afterRef + "`" : ""),
+            (i.afterRef ? " · Now `" + i.afterRef + "`" : "") +
+            (sampleExplanation(i.change) ? " · " + sampleExplanation(i.change) : ""),
         ),
         "",
       )

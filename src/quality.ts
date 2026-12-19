@@ -86,6 +86,9 @@ export class QualityMonitor {
   private lastWasCheck = false
   samples = 0
   missed = 0
+  // Only successful samples participate in a recheck. The key describes
+  // the steps leading to the sample, never the visible contents or verdict.
+  points: { key: string; warnings: string[] }[] = []
   constructor(kit: Kit, traffic: Traffic, inScope: () => boolean, record: (finding: Finding) => void) {
     this.kit = kit
     this.traffic = traffic
@@ -95,7 +98,7 @@ export class QualityMonitor {
 
   // This is a bounded, passive sample of the live journey. Never click, move
   // focus, run page scripts from the model or create extra browser sessions.
-  async sample(steps: string[], action?: Action, evidence?: string) {
+  async sample(steps: string[], action?: Action, evidence?: string, key?: string) {
     const point = action?.op === "checkpoint" || action?.op === "audit" || action?.op === "observe"
     const skip = point && this.lastWasCheck
     this.lastWasCheck = point
@@ -192,6 +195,8 @@ export class QualityMonitor {
         return
       }
       this.samples++
+      const location = action ? key : "entry"
+      if (location) this.points.push({ key: location, warnings: issues.map((i) => i.id) })
     } catch {
       this.missed++
       return

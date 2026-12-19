@@ -2,7 +2,7 @@ import { widthLabel } from "../src/scopes.ts"
 import { useEffect, useState } from "preact/hooks"
 import type { changeSummary } from "../src/insights.ts"
 import type { Run } from "../src/model.ts"
-import { recheckLabels, recheckSummary } from "../src/recheck.ts"
+import { recheckLabels, recheckSummary, sampleExplanation } from "../src/recheck.ts"
 import { wordingLabels } from "../src/results.ts"
 import { count } from "./agent-work.tsx"
 import { api, Icon, findingLink, statuses } from "./ui.tsx"
@@ -79,8 +79,22 @@ export function Comparison({
                 </div>
                 <b>{item.title}</b>
                 <div class="recheck-readings">
-                  {reading("Before", id, item.beforeRef, pair?.before)}
-                  {reading("Now", r.id, item.afterRef, pair?.after)}
+                  {!item.beforeRef && sampleExplanation(item.change) ? (
+                    <div>
+                      <b>Before</b>
+                      <p>{sampleExplanation(item.change)}</p>
+                    </div>
+                  ) : (
+                    reading("Before", id, item.beforeRef, pair?.before)
+                  )}
+                  {!item.afterRef && sampleExplanation(item.change) ? (
+                    <div>
+                      <b>Now</b>
+                      <p>{sampleExplanation(item.change)}</p>
+                    </div>
+                  ) : (
+                    reading("Now", r.id, item.afterRef, pair?.after)
+                  )}
                 </div>
               </li>
             )

@@ -10,8 +10,8 @@ import { Scratch } from "../src/scratch.ts"
 import { tabIssue } from "../src/focus.ts"
 import { plan, resolve } from "../src/plan.ts"
 import { start, replay } from "../src/run.ts"
-import { measures } from "../src/metrics.ts"
-import { handoff } from "../src/handoff.ts"
+import { compare, measures } from "../src/metrics.ts"
+import { handoff, markdown } from "../src/handoff.ts"
 init()
 
 test("an incidental focus escape highlights both regions and an explicit containment check can fail independently", async (t) => {
@@ -67,10 +67,33 @@ test("an incidental focus escape highlights both regions and an explicit contain
   assert.equal(required.rows.find((r) => r.id === "help")?.status, "fail")
   assert.equal(required.verdict, "fail")
   wrap = true
-  const after = await start(replay(required.id)).done
+  const after = await start(replay(required.id), { previous: required.id }).done
   assert.equal(after.rows.find((r) => r.id === "help")?.status, "pass")
   assert(!after.rows.some((r) => r.id === "modal-focus"))
   assert.equal(after.verdict, "pass")
+  const exportRun = handoff(after)
+  assert.deepEqual(exportRun.recheck?.items.map((i) => i.change).sort(), ["nowPassing", "warningQuiet"])
+  assert.match(markdown(exportRun), /sampled the same steps without this warning/)
+  const quiet = exportRun.recheck?.items.find((i) => i.change === "warningQuiet")
+  assert.equal(quiet?.beforeRef, "quality/modal-focus@390")
+  assert.equal(quiet?.afterRef, undefined)
+  assert.equal(
+    compare(ordinary, required).recheck?.items.find((i) => i.title === issue.title)?.change,
+    "warningRepeated",
+  )
+  assert.equal(
+    compare(after, ordinary).recheck?.items.find((i) => i.title === issue.title)?.change,
+    "warningAppeared",
+  )
+  for (const changed of [
+    { ...after, trace: [] },
+    { ...after, dataRevision: "different" },
+    { ...after, verdict: "cancelled" as const },
+  ]) {
+    const r = compare(required, changed).recheck!
+    assert(r.items.some((i) => i.change === "warningUnverified"))
+    assert(!r.items.some((i) => i.change === "warningQuiet"))
+  }
 })
 
 test("focus monitoring ignores owned popups, hidden and nonmodal dialogs, returning focus and unrelated overlays", async (t) => {

@@ -23,6 +23,10 @@ export const recheckLabels = {
   stillFailing: "Still failing",
   unverified: "Not verified",
   firstFailure: "Failure without a previous pass",
+  warningAppeared: "New warning",
+  warningRepeated: "Warning seen again",
+  warningUnverified: "Warning not rechecked",
+  warningQuiet: "Warning not seen again",
   reviewChanged: "Review changed",
   outcomeChanged: "Result changed",
   nowPassing: "Now passing",
@@ -36,6 +40,21 @@ export type RecheckItem = {
   afterRef?: string
 }
 const normalize = (s: string) => s.trim().replace(/\s+/g, " ")
+
+export function sampleExplanation(change: Change) {
+  if (change === "warningQuiet")
+    return "The runner sampled the same steps without this warning. Make it a required check to verify a fix."
+  if (change === "warningUnverified")
+    return "The runner could not compare this warning at the same step with the same test data."
+  if (change === "warningAppeared") return "The same steps were sampled earlier without this warning."
+}
+function samples(run: Run, width?: number) {
+  return (
+    run.trace
+      ?.filter((s) => s.kind === "check" && s.width === width)
+      .flatMap((s) => s.quality?.points ?? []) ?? []
+  )
+}
 
 function reading(plan: Plan, id: string) {
   const r = probes(plan).find((p) => p.id === id)?.read
@@ -76,6 +95,32 @@ export function recheck(before: Run, after: Run, a: Map<string, Row>, b: Map<str
   for (const key of new Set([...a.keys(), ...b.keys()])) {
     const prev = a.get(key),
       next = b.get(key)
+    if ((prev ?? next)?.check === "quality" && (prev ?? next)?.quality) {
+      const row = (prev ?? next)!
+      const first = samples(before, row.width)
+      const second = samples(after, row.width)
+      const old = first.find((p) => p.warnings.includes(row.id))
+      const current = second.find((p) => p.warnings.includes(row.id))
+      const comparable = !dataChanged && after.verdict !== "cancelled" && before.verdict !== "cancelled"
+      if (prev && old) {
+        if (comparable && next && old.key === current?.key) {
+          matched++
+          add("warningRepeated", prev, next)
+        } else if (comparable && !next && second.some((p) => p.key === old.key)) {
+          matched++
+          add("warningQuiet", prev)
+        } else {
+          unmatched++
+          add("warningUnverified", prev)
+        }
+        continue
+      }
+      if (comparable && !prev && next && current && first.some((p) => p.key === current.key)) {
+        matched++
+        add("warningAppeared", undefined, next)
+        continue
+      }
+    }
     if (
       !prev ||
       !next ||
@@ -119,6 +164,9 @@ export function recheckSummary(items: RecheckItem[]) {
     .flatMap((change) => {
       const n = items.filter((item) => item.change === change).length
       if (!n) return []
+      if (change === "warningAppeared") return [n + (n === 1 ? " new warning" : " new warnings")]
+      if (change === "warningRepeated" || change === "warningUnverified" || change === "warningQuiet")
+        return [n + (n === 1 ? " warning" : " warnings") + recheckLabels[change].slice("Warning".length)]
       if (change === "firstFailure")
         return [n + (n === 1 ? " failure" : " failures") + " without a previous pass"]
       if (change === "outcomeChanged") return [n + (n === 1 ? " result changed" : " results changed")]
