@@ -287,22 +287,49 @@ export async function measure(
     return result(expanded === String(state === "expanded"), "aria-expanded=" + expanded)
   }
   if (state === "valid" || state === "invalid") {
-    const invalid = await el.evaluate((e) =>
-      e.hasAttribute("aria-invalid")
-        ? e.getAttribute("aria-invalid") !== "false"
-        : e.matches(":invalid")
-          ? true
-          : e.matches(":valid")
-            ? false
-            : null,
-    )
+    const invalid = await el.evaluate((e) => {
+      const aria = e.getAttribute("aria-invalid")?.toLowerCase()
+      if (e.matches(":invalid") || (aria && aria !== "false")) return true
+      return e.matches(":valid") || aria === "false" ? false : null
+    })
     if (invalid === null)
       return { status: "inconclusive", actual: label + " · No form validity state was exposed." }
-    return result(invalid === (state === "invalid"), invalid ? "invalid" : "valid")
+    const field = !label || s.selector || label.includes("[fixture ") ? "The field" : "“" + label + "”"
+    return reading(
+      invalid === (state === "invalid"),
+      field + (invalid ? " was marked invalid." : " was marked valid."),
+    )
   }
-  if (state === "empty" || state === "nonempty" || state === "value") {
+  if (state === "empty" || state === "nonempty" || state === "value" || state === "digits") {
     if (await el.evaluate((e) => e.matches("input[type=password],input[type=file]")))
       throw new InputError("Private fields cannot be inspected.")
+    if (state === "digits") {
+      if (
+        !(await el.evaluate(
+          (e) =>
+            e instanceof HTMLInputElement &&
+            e.type === "text" &&
+            !e.matches('[autocomplete*="cc-" i],[autocomplete="one-time-code" i]'),
+        ))
+      )
+        throw new InputError("Choose a non-payment text input for a digit comparison.")
+      const expected = value()
+      if (!/^\d+$/.test(expected))
+        throw new InputError("Supply the expected digits only. Use value to verify punctuation.")
+      const current = (await el.inputValue()).trim()
+      const observed = current.replace(/(?<=\d)[ ./-]+(?=\d)/g, "")
+      const equal = observed === expected
+      return reading(
+        equal,
+        equal
+          ? "The field preserved every digit in order, ignoring separators."
+          : !current
+            ? "The field was empty."
+            : !/^\d+$/.test(observed)
+              ? "The field contained a sign or characters outside the allowed digit format."
+              : "The digits differed, even after ignoring separators.",
+      )
+    }
     const current = await el.inputValue()
     if (state === "value") return compare(current, true)
     return reading(

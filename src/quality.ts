@@ -1,4 +1,5 @@
 import type { Action } from "./actions.ts"
+import type { DigitChange } from "./field-edit.ts"
 import { httpSummary, type Traffic } from "./browser.ts"
 import { httpDetail, httpEvidence } from "./http-observations.ts"
 import { hits, probe, type Kit } from "./checks.ts"
@@ -101,7 +102,7 @@ export class QualityMonitor {
 
   // This is a bounded, passive sample of the live journey. Never click, move
   // focus, run page scripts from the model or create extra browser sessions.
-  async sample(steps: string[], action?: Action, evidence?: string, key?: string) {
+  async sample(steps: string[], action?: Action, evidence?: string, key?: string, edit?: DigitChange) {
     this.latestSteps = steps
     const point = action?.op === "checkpoint" || action?.op === "audit" || action?.op === "observe"
     const skip = point && this.lastWasCheck
@@ -131,6 +132,17 @@ export class QualityMonitor {
     if (!this.inScope()) return
     const { page } = this.kit
     const issues: Issue[] = []
+    if (edit && !this.seen.has("changed-digits"))
+      issues.push({
+        id: "changed-digits",
+        title: "Digits changed after leaving a field",
+        expected: "Formatting should preserve the entered digits or explain the correction.",
+        actual:
+          (edit.label ? "“" + edit.label + "”" : "A text field") +
+          " contained different digits after focus moved away. The field was not marked invalid. Separators were ignored.",
+        advice: "Check whether this conversion was intended. Compare valid and invalid inputs.",
+        boxes: [edit.box],
+      })
     const before = page.url()
     try {
       if (

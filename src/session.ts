@@ -29,6 +29,7 @@ import {
 } from "./model.ts"
 import { Observation } from "./observation.ts"
 import { clickPoint, textControl } from "./pointer.ts"
+import { beforeTab, type DigitEntry } from "./field-edit.ts"
 import { LimitReached, tool, type RoleTool } from "./pi.ts"
 import type { Resolved } from "./plan.ts"
 import type { Scratch } from "./scratch.ts"
@@ -69,6 +70,7 @@ export class BrowserSession {
   private visits = 0
   private changedGuest = false
   private initialVisit = true
+  private digitEntry?: DigitEntry
   private submissions?: Set<string>
   private prices = new Prices()
   private live = new LiveReadings()
@@ -692,6 +694,8 @@ export class BrowserSession {
           if (value) await el.pressSequentially(value, actionTimeout)
           else if (a.replace !== false) await el.press("Backspace", actionTimeout)
         } else await el.fill(value, actionTimeout)
+        if (this.options.quality && !a.from && clean(value) === value && /^\d{1,12}$/.test(value))
+          this.digitEntry = { field: el, label: a.selector ? undefined : describe(a) }
         const explicit =
           clean(value) === value &&
           value.length <= 80 &&
@@ -906,6 +910,7 @@ export class BrowserSession {
     this.count += stepCost(a)
     const at = Date.now()
     let ok = false
+    let edit: Awaited<ReturnType<typeof beforeTab>>
     try {
       // Back or a denied navigation may land on a browser error page.
       // Only a reset to the configured entry can recover without reading it.
@@ -919,7 +924,12 @@ export class BrowserSession {
         )
       const interactive = !["look", "wait", "audit", "observe", "checkpoint", "live"].includes(a.op)
       const context: NetworkContext | undefined = interactive ? {} : undefined
-      if (context) this.options.traffic.interaction = context
+      if (context) {
+        this.options.traffic.interaction = context
+        if (this.digitEntry && a.op === "press" && (a.key === "Tab" || a.key === "Shift+Tab"))
+          edit = await beforeTab(this.digitEntry, this.options.res.profile.masks)
+        this.digitEntry = undefined
+      }
       const previousSteps = this.history.length
       const result = await this.perform(a)
       if (context && this.history.length > previousSteps) context.step = this.history.length
@@ -942,7 +952,7 @@ export class BrowserSession {
                   .slice(0, 24)
               : undefined
         }
-        await this.options.quality.sample(this.steps, a, image, this.sampleKey)
+        await this.options.quality.sample(this.steps, a, image, this.sampleKey, await edit?.changed())
       }
       if (!canonical) this.replayable = false
       else if (a.op !== "look") {
@@ -956,6 +966,7 @@ export class BrowserSession {
       if (error instanceof LimitReached || signal.aborted) throw error
       throw new InputError(safeError(error))
     } finally {
+      await edit?.dispose()
       const record = this.options.onAction ?? this.options.scratch.span
       record({
         kind: "action",

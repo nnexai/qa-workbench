@@ -7,6 +7,7 @@ import { configSchema, type Finding } from "../src/model.ts"
 import { plan, resolve } from "../src/plan.ts"
 import { launch, newTraffic, settle } from "../src/browser.ts"
 import { BrowserSession } from "../src/session.ts"
+import { QualityMonitor } from "../src/quality.ts"
 import { scrubber } from "../src/pi.ts"
 import { Scratch } from "../src/scratch.ts"
 
@@ -228,4 +229,92 @@ test("a required comparison can depend on an extra measured baseline", async (t)
     session.recording?.checkpoints.map((c) => c.id),
     ["initial", "selection"],
   )
+})
+
+test("digit checks preserve leading zeroes, ignore separators and protect values", async (t) => {
+  const { session, rows, page } = await screen(
+    t,
+    `
+    <label>Reference<input id="ref" value="00 89-75/61"></label>
+    <input id="pass" type="password"><input id="card" autocomplete="cc-number">
+  `,
+  )
+  const check = { op: "checkpoint", id: "selection", selector: "#ref", state: "digits", from: "code" }
+  await assert.rejects(session.dispatch({ ...check, selector: "#pass" }), /Private fields/)
+  await assert.rejects(session.dispatch({ ...check, selector: "#card" }), /non-payment/)
+  await assert.rejects(session.dispatch({ ...check, from: undefined, text: "2-4" }), /digits only/)
+  await session.dispatch(check)
+  assert.equal(rows[0]?.status, "pass")
+  const replay = new BrowserSession(session.options)
+  await page.locator("#ref").fill("89-75/61")
+  await replay.dispatch(check)
+  assert.equal(rows.at(-1)?.status, "fail")
+  assert(!JSON.stringify(rows).includes("897561"))
+  assert(!JSON.stringify(rows).includes("89-75"))
+  for (const bad of ["00:89:75:61", "-00897561", "00897561-"]) {
+    await page.locator("#ref").fill(bad)
+    await new BrowserSession(session.options).dispatch(check)
+    assert.equal(rows.at(-1)?.status, "fail")
+    assert(!JSON.stringify(rows.at(-1)).includes(bad))
+  }
+})
+
+test("validity checks explain an accepted entry and retain browser constraints alongside ARIA", async (t) => {
+  const { session, rows, page } = await screen(
+    t,
+    '<label>Reference<input required aria-invalid="false"></label>',
+  )
+  const check = { op: "checkpoint", id: "selection", label: "Reference", state: "invalid" }
+  await session.dispatch(check)
+  assert.equal(rows.at(-1)?.status, "pass")
+  assert.match(rows.at(-1)!.actual, /“Reference” was marked invalid/)
+  await page.locator("input").fill("value")
+  await new BrowserSession(session.options).dispatch(check)
+  assert.equal(rows.at(-1)?.status, "fail")
+  assert.match(rows.at(-1)!.actual, /“Reference” was marked valid/)
+  await page.locator("input").evaluate((el) => el.setAttribute("aria-invalid", "true"))
+  await new BrowserSession(session.options).dispatch(check)
+  assert.equal(rows.at(-1)?.status, "pass")
+})
+
+test("a real Tab flags a silent digit rewrite, but skips formatting, rejected, private and replaced fields", async (t) => {
+  const { session } = await screen(
+    t,
+    `<main>
+    <label>Code<input id="format" onblur="this.value='01 23-45'"></label>
+    <label>Hidden<input id="private" onblur="this.value='998877'"></label>
+    <label>Rejected<input id="error" onblur="this.value='998877';this.setAttribute('aria-invalid','true')"></label>
+    <label>Updated<input id="replace" onblur="this.outerHTML='&lt;input value=998877&gt;'"></label>
+    <label>Reference<input id="ref" onblur="this.value='998877'"></label>
+    <button>Continue</button></main>`,
+  )
+  const { kit, traffic, res } = session.options
+  res.profile.masks = ["#private"]
+  const issues: Finding[] = []
+  kit.capture = async (options) => {
+    assert(options?.mask?.some((m) => m.includes("input")))
+    return "shot-1.png"
+  }
+  session.options.quality = new QualityMonitor(
+    kit,
+    traffic,
+    () => true,
+    (f) => issues.push(f),
+  )
+  for (const label of ["Code", "Hidden", "Rejected", "Updated", "Reference"]) {
+    if (label === "Reference") {
+      for (const [i, text] of Array.from("012345").entries())
+        await session.dispatch({ op: "type", label, text, replace: i === 0 })
+    } else await session.dispatch({ op: "type", label, text: "012345" })
+    await session.dispatch({ op: "look" })
+    await session.dispatch({ op: "press", key: "Tab" })
+    const edits = issues.filter((f) => f.id === "changed-digits")
+    assert.equal(edits.length, label === "Reference" ? 1 : 0, label)
+  }
+  const edit = issues.find((f) => f.id === "changed-digits")!
+  assert.equal(edit.status, "review")
+  assert.match(edit.actual, /Reference.*different digits/)
+  assert.doesNotMatch(edit.actual, /998877|012345/)
+  assert.equal(edit.regions?.length, 1)
+  assert.equal(edit.evidence, "shot-1.png")
 })
