@@ -50,7 +50,7 @@ export function reusableSteps(r: Run, p: Plan, writePaths?: string[]) {
     if (
       record.data.actions.some(
         (a) =>
-          a.op === "checkpoint" &&
+          (a.op === "checkpoint" || a.op === "watch_reload") &&
           a.text?.match(new RegExp(clockTime, "g"))?.some((t) => !p.goal.includes(t)),
       )
     )

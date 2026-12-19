@@ -282,6 +282,29 @@ test("a typed browser session explores a custom picker, handles a form and recor
   )
   assert.equal(session.steps.at(-1), "Reload the current page")
   assert.equal(session.recording?.actions.at(-1)?.op, "reload")
+  const watched = {
+    op: "watch_reload",
+    id: "notice",
+    text: "Dismiss",
+    title: "Banner during reload",
+    expected: "The banner stays hidden.",
+    ms: 120,
+  }
+  await session.dispatch(watched)
+  assert.equal(rows.at(-1)?.status, "fail", rows.at(-1)?.actual)
+  assert.equal(rows.at(-1)?.evidence, undefined)
+  assert.equal(session.recording?.actions.at(-1)?.op, "watch_reload")
+  await assert.rejects(
+    session.dispatch({ ...watched, id: "masked", text: "[fixture first]" }),
+    /public phrase/,
+  )
+  const after = traffic.documentChanges
+  traffic.postNavigation = true
+  await assert.rejects(session.dispatch({ ...watched, id: "again" }), /form POST/)
+  traffic.postNavigation = false
+  const submitting = new BrowserSession({ ...opts, plan: { ...p, effect: "commit" } })
+  await assert.rejects(submitting.dispatch(watched), /submitting test/)
+  assert.equal(traffic.documentChanges, after)
   // A saved positional field must stop if the same DOM slot now has a different identity.
   const recorded = session.recording?.anchors?.[1]
   await page.locator("#first").evaluate((el) => el.setAttribute("placeholder", "Changed field"))

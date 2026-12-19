@@ -97,6 +97,12 @@ export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("back") }),
   z.strictObject({ op: z.literal("reset") }),
   z.strictObject({ op: z.literal("reload") }),
+  z.strictObject({
+    op: z.literal("watch_reload"),
+    ...point,
+    text: short,
+    ms: z.number().int().min(100).max(3000).optional(),
+  }),
   target.extend({
     op: z.literal("checkpoint"),
     ...point,
@@ -181,6 +187,8 @@ export const descriptions: Record<Action["op"], string> = {
     "Return to the configured entry page. May leave the current document intact. Use reload to test refresh.",
   reload:
     "Refresh the current URL in the same browser session. Preserves the route, cookies and storage. Unavailable for submitting tests or after a form POST.",
+  watch_reload:
+    "Reload once and measure that a single short phrase stays off screen throughout the load. This is a checkpoint. Pass an id and exact public text from one visible text node. Samples main-document animation frames from startup through ms after settling (100–3000, default 600). Verify the destination separately. No submissions or form POSTs.",
   checkpoint:
     "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. For tab, filter or link selection use active or inactive on a control exposing aria-selected, aria-pressed or aria-current. No text. For a native select use selected with text or from to match the chosen option. For dynamic content, clock-time finds a valid H:MM or HH:MM and has-text requires non-blank visible text. Both need a specific element and no comparison text. For prices use state price on a single price including currency. Compare to an earlier price with lower-price, higher-price or same-price and against set to that checkpoint id. Optional currency accepts an ISO code or symbol. Price checks never take text. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",
   audit:

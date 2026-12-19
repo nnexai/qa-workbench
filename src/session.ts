@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { createHash } from "node:crypto"
+import { watchReload } from "./watch-reload.ts"
 import { Prices } from "./prices.ts"
 import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, type Action, type Target } from "./actions.ts"
@@ -152,6 +153,18 @@ export class BrowserSession {
     const parsed = actionSchema.safeParse(expanded)
     return parsed.success ? parsed.data : undefined
   }
+  private async reload() {
+    const { page } = this.options.kit
+    if (this.options.plan.effect === "commit" || this.options.traffic.postNavigation)
+      throw new InputError("Reload is unavailable during a submitting test or after a form POST.")
+    const before = this.options.traffic.documentChanges
+    const response = await page.reload({ waitUntil: "domcontentloaded", timeout: 15000 })
+    this.view.assertScope()
+    if (response && !response.ok()) throw new InputError(`Reload returned HTTP ${response.status()}.`)
+    if (before !== undefined && before === this.options.traffic.documentChanges)
+      throw new InputError("The browser did not replace the current document.")
+    await page.locator("body").waitFor({ state: "visible" })
+  }
   private async evidenceFor(a: Extract<Action, { id: string }>) {
     const { kit, res, clean, scratch, id, traffic, signal } = this.options
     checkpointId.parse(a.id)
@@ -172,6 +185,16 @@ export class BrowserSession {
         status: "review",
         actual: clean(a.actual),
         advice: clean(a.impact).slice(0, 300) + " Confirm this observation against the captured state.",
+      }
+    } else if (a.op === "watch_reload") {
+      if (clean(a.text) !== a.text || /\[fixture\b/i.test(a.text))
+        throw new InputError("Use a short public phrase for the reload check.")
+      data = {
+        source: "browser",
+        ...(await watchReload(kit.page, a.text, res.profile.masks, a.ms ?? 600, async () => {
+          await this.reload()
+          await kit.settle()
+        })),
       }
     } else if (a.op === "audit") {
       if (a.probe === "explore" && (!res.fixtureApp || res.fixtureApp === "workshop" || ++this.visits > 1))
@@ -213,19 +236,25 @@ export class BrowserSession {
           (a.against ? " against " + a.against : "") +
           (a.currency ? " in " + a.currency : "") +
           (a.from ? " fixture " + a.from : a.text !== undefined ? " " + JSON.stringify(clean(a.text)) : "")
-        : a.op === "audit"
-          ? "Run " + a.probe
-          : "Observe " + title
+        : a.op === "watch_reload"
+          ? "Reload and watch for " + JSON.stringify(a.text)
+          : a.op === "audit"
+            ? "Run " + a.probe
+            : "Observe " + title
     this.log(a.op, detail)
     const { plan } = this.options
-    const capture = () => captureFor(kit, a.op !== "audit" && hasTarget(a) ? this.view.locate(a) : boxes)
+    const capture = () =>
+      a.op === "watch_reload"
+        ? Promise.resolve({ evidence: undefined })
+        : captureFor(kit, a.op !== "audit" && hasTarget(a) ? this.view.locate(a) : boxes)
     const indexTargets =
       plan.agent &&
       plan.models.reviewer &&
       plan.effect === "interact" &&
       kit.screenshots &&
       !plan.account &&
-      a.op !== "observe"
+      a.op !== "observe" &&
+      a.op !== "watch_reload"
     const finding: Finding = {
       ...data,
       id: a.id,
@@ -263,6 +292,7 @@ export class BrowserSession {
         this.log("look", "Inspected the live page.")
         return this.inspect(a.offset)
       case "checkpoint":
+      case "watch_reload":
       case "audit":
       case "observe":
         return this.evidenceFor(a)
@@ -385,15 +415,7 @@ export class BrowserSession {
         detail = "Navigate back"
         break
       case "reload": {
-        if (this.options.plan.effect === "commit" || this.options.traffic.postNavigation)
-          throw new InputError("Reload is unavailable during a submitting test or after a form POST.")
-        const before = this.options.traffic.documentChanges
-        const response = await page.reload({ waitUntil: "domcontentloaded", timeout: 15000 })
-        this.view.assertScope()
-        if (response && !response.ok()) throw new InputError(`Reload returned HTTP ${response.status()}.`)
-        if (before !== undefined && before === this.options.traffic.documentChanges)
-          throw new InputError("The browser did not replace the current document.")
-        await page.locator("body").waitFor({ state: "visible" })
+        await this.reload()
         detail = "Reload the current page"
         break
       }

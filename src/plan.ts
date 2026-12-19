@@ -61,7 +61,7 @@ const planningInstructions = [
   "Keep process requests like scripting, reporting or rechecking in steps, never checkpoints.",
   "Plan how the executor can explore unknown controls, batch repeatable steps, and recover when blocked.",
   "Do not prescribe invented selectors or assume site behavior.",
-  "The executor can run browser scripts, actions, keyboard, layout, health, hit-test and axe audits. Use a true browser reload when testing refresh. Do not prescribe returning to the entry page as a substitute.",
+  "The executor can run browser scripts, actions, keyboard, layout, health, hit-test and axe audits. Use a true browser reload when testing refresh. Do not prescribe returning to the entry page as a substitute. An ordinary after-reload state does not imply continuous monitoring. When explicitly asked about text flashing during loading, the executor can use watch_reload to sample visible text through a reload.",
   "Use gaps only for explicitly required behavior known to be impossible, never for out-of-scope steps or assumed limits.",
   "For multiple variations prepare a compact input matrix in a shared JSON file.",
   "Keep the plan concise.",
