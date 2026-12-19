@@ -838,6 +838,57 @@ test("a recording preserves the distinction between example wording and mandator
   assert.equal(run.rows.find((r) => r.id === "copy")!.status, "fail")
 })
 
+test("accepted wording is exact, optional and limited to one semantic check at one width", async () => {
+  const goal = "Use an English label for saving."
+  const base = {
+    target: "sample",
+    goal,
+    widths: [390],
+    usePi: false,
+    recording: {
+      actions: ["name", "copy"].map((id) => ({
+        op: "checkpoint",
+        id,
+        selector: "#save",
+        state: id === "name" ? "accessible-name" : "text",
+      })),
+      checkpoints: ["name", "copy"].map((id) => ({ id, title: id, expected: goal, requirement: goal })),
+    },
+  }
+  const quote = { id: "name", width: 390, quote: "Save" }
+  const accepted = (...values: (typeof quote)[]) => ({
+    ...base,
+    recording: { ...base.recording, acceptedWording: values },
+  })
+  const other = { ...quote, id: "copy", quote: "Save now" }
+  const r = await start(await plan(accepted(quote, other))).done
+  assert.equal(r.verdict, "review")
+  const match = r.rows.find((row) => row.id === "name")!
+  assert.equal(match.status, "pass")
+  assert.match(match.actual, /matched the wording accepted/)
+  const changed = r.rows.find((row) => row.id === "copy")!
+  assert.equal(changed.status, "review")
+  assert.equal(changed.wording, "Save")
+  assert.match(changed.advice!, /wording changed/)
+  const plain = await start(await plan(base)).done
+  assert.equal(plain.rows.find((row) => row.id === "name")!.status, "review")
+  const p = accepted(quote)
+  for (const invalid of [
+    accepted(quote, quote),
+    accepted({ ...quote, id: "unknown" }),
+    { ...p, widths: [390, 1280] },
+    accepted({ ...quote, width: 720 }),
+    {
+      ...p,
+      recording: {
+        ...p.recording,
+        actions: p.recording.actions.map((a) => ({ ...a, text: "Required literal" })),
+      },
+    },
+  ])
+    await assert.rejects(plan(invalid), /Accepted wording/)
+})
+
 test("an interrupted replay identifies the step and the intended measurement in the summary", async () => {
   const p = await plan({
     target: "sample",

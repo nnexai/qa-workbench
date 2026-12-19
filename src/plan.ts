@@ -17,7 +17,7 @@ import { join } from "node:path"
 import { authDir, config, moduleDir } from "./local.ts"
 import { askPiWithPrompt, scrubber, requirementScrubber, runnerDefault } from "./pi.ts"
 import { survey } from "./survey.ts"
-import { acceptanceItems, unmappedItems } from "./criteria.ts"
+import { acceptanceItems, unmappedItems, wordingExample } from "./criteria.ts"
 import { usageTotals } from "./metrics.ts"
 import { keepDraft, Scratch, runtimes, type DraftEvents } from "./scratch.ts"
 import {
@@ -612,6 +612,38 @@ export async function plan(
           "The recording needs “" + step.from + "”. Check the data available to this test.",
         )
     const recorded = req.recording.checkpoints
+    const accepted = req.recording.acceptedWording ?? []
+    const canAccept = (id: string) => {
+      const row = recorded.find((c) => c.id === id)
+      const action = actions.find((a) => "id" in a && a.id === id)
+      if (
+        !row ||
+        action?.op !== "checkpoint" ||
+        action.from ||
+        !["text", "accessible-name"].includes(action.state) ||
+        !(action.selector || action.name || action.role || action.label)
+      )
+        return false
+      return (
+        action.text === undefined ||
+        !!(
+          row.requirement &&
+          req.goal.includes(row.requirement) &&
+          wordingExample(row.requirement, action.text)
+        )
+      )
+    }
+    if (
+      accepted.length &&
+      (req.account ||
+        extraValues ||
+        req.widths?.length !== 1 ||
+        new Set(accepted.map((c) => c.id)).size !== accepted.length ||
+        accepted.some((c) => c.width !== req.widths?.[0] || !canAccept(c.id)))
+    )
+      throw new InputError(
+        "Accepted wording needs one recorded public text or name check at the chosen width.",
+      )
     for (const action of actions) {
       if (!("id" in action)) continue
       const criterion = recorded.find((c) => c.id === action.id)
@@ -653,7 +685,10 @@ export async function plan(
       title: "Recorded browser test",
       effect: "interact",
       required: ids,
-      instructions: req.recording.checkpoints.map((c) => c.title),
+      instructions: req.recording.checkpoints.map((c) => {
+        const chosen = accepted.find((a) => a.id === c.id)
+        return chosen ? c.title + " · Accept “" + chosen.quote + "” and review other wording" : c.title
+      }),
     })
   }
   if (

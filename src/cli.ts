@@ -53,6 +53,7 @@ const help = `QA Workbench
   qa run ENV --requirement FILE --agent   Test a requirement from local text or Markdown
   qa replay ID [--fresh]             Remeasure a plan, reusing eligible browser steps before review
   qa promote ID NAME [--widths N]    Save the measured actions as a model-free regression
+    --accept-wording CHECK_ID        Accept this observed phrase at the chosen width (repeatable)
   qa scratch ID [FILENAME]           List or read local files shared between roles
   qa allow-origin ID ORIGIN           Approve an exact pending HTTPS host for one run
   qa cancel ID                       Stop a live run
@@ -163,9 +164,12 @@ async function cli() {
       "from-test": { type: "string" },
       "from-run": { type: "string" },
       "allow-commit": { type: "boolean" },
+      "accept-wording": { type: "string", multiple: true },
     },
   })
   const [cmd, ...args] = pos
+  if (v["accept-wording"] && cmd !== "promote")
+    throw new InputError("Use --accept-wording only when promoting a recorded test.")
   if (v.recheck && (cmd !== "collection" || args[0] !== "run"))
     throw new InputError("Use --recheck with collection run ID.")
   if (v.response && (!["plan", "test", "run"].includes(cmd ?? "") || v.case))
@@ -462,11 +466,17 @@ async function cli() {
   }
   if (cmd === "promote") {
     if (args.length !== 2) throw new InputError("Use promote ID NAME [--widths N].")
-    const saved = await promote(getId(args[0]), args[1]!, v.widths ? Number(v.widths) : undefined)
+    const saved = await promote(
+      getId(args[0]),
+      args[1]!,
+      v.widths ? Number(v.widths) : undefined,
+      v["accept-wording"],
+    )
     return print({
       name: saved.name,
       widths: saved.request.widths,
       actions: saved.request.recording?.actions.length,
+      acceptedWording: saved.request.recording?.acceptedWording?.map((c) => c.id),
       probes: saved.request.probes?.length,
     })
   }

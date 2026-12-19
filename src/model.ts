@@ -335,6 +335,24 @@ export function groundedPlanSchema(goal: string) {
 export const recordingSchema = z
   .strictObject({
     actions: z.array(actionSchema).min(1).max(MAX_STEPS),
+    acceptedWording: z
+      .array(
+        z.strictObject({
+          id: checkpointId,
+          width: z.number().int().min(280).max(2560),
+          quote: z
+            .string()
+            .min(1)
+            .max(320)
+            .refine((s) => !!s.trim()),
+        }),
+      )
+      .min(1)
+      .max(MAX_STEPS)
+      .optional()
+      .describe(
+        "Explicitly accepted public wording for one recorded check and screen size. Other wording still needs review.",
+      ),
     anchors: z
       .array(
         z
@@ -371,12 +389,10 @@ export const requestSchema = z.strictObject({
     .max(16)
     .optional()
     .describe("Explicit check names. Omit for a new agent-led test. Use smoke alone for a guest page check."),
-  widths: widths
-    .optional()
-    .meta({
-      uniqueItems: true,
-      description: "Distinct viewport widths in CSS pixels. Omit for independent checks without a browser.",
-    }),
+  widths: widths.optional().meta({
+    uniqueItems: true,
+    description: "Distinct viewport widths in CSS pixels. Omit for independent checks without a browser.",
+  }),
   account: key.optional().describe("Saved sign-in name. Omit to use a guest session."),
   fixture: dataSelection
     .optional()

@@ -4,7 +4,7 @@ import { interruption } from "../src/interruption.ts"
 import type { localUsage } from "../src/meter.ts"
 import type { Role, Run } from "../src/model.ts"
 import { api, Icon, message, Modal, Notice, type Refresh } from "./ui.tsx"
-import { completeReadings, probes } from "../src/scopes.ts"
+import { completeReadings, probes, wordingChoices } from "../src/scopes.ts"
 
 const number = (n: number) => n.toLocaleString("en-US")
 export function count(n: number, label: string, plural = label + "s") {
@@ -268,6 +268,8 @@ export function AgentWork({ run }: { run: Run }) {
 export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
   const widths = Object.keys(run.recordings ?? {}).map(Number)
   const [width, setWidth] = useState(widths[0])
+  const [accepted, setAccepted] = useState<string[]>([])
+  const wording = wordingChoices(run, width)
   const reads = probes(run.plan)
   const sourceOnly = !run.plan.widths.length && !!reads.length
   const [opened, setOpen] = useState(false)
@@ -290,7 +292,14 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
       {saved ? (
         <small>Saved as {saved}</small>
       ) : (
-        <button class="link" onClick={() => setOpen(true)}>
+        <button
+          class="link"
+          onClick={() => {
+            setAccepted([])
+            setError("")
+            setOpen(true)
+          }}
+        >
           <Icon name="save" size={14} />
           Save as regression
         </button>
@@ -304,7 +313,7 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
               setBusy(true)
               setError("")
               try {
-                await api("promote", { name, width, id: run.id })
+                await api("promote", { name, width, id: run.id, accepted })
                 setSaved(name)
                 await refresh()
                 setOpen(false)
@@ -336,7 +345,13 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
             {!sourceOnly && (
               <label>
                 Recording
-                <select value={width} onChange={(e) => setWidth(Number(e.currentTarget.value))}>
+                <select
+                  value={width}
+                  onChange={(e) => {
+                    setAccepted([])
+                    setWidth(Number(e.currentTarget.value))
+                  }}
+                >
                   {widths.map((w) => (
                     <option key={w} value={w}>
                       {w} px · {run.recordings![w]!.actions.length} actions ·{" "}
@@ -345,6 +360,37 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
                   ))}
                 </select>
               </label>
+            )}
+            {wording.length > 0 && (
+              <div class="wording-options">
+                <strong>Accept wording for this test</strong>
+                <p>
+                  Optional. Save the selected phrases at {width} px. Other wording still needs review. Missing
+                  text fails.
+                </p>
+                {wording.map((c) => (
+                  <label key={c.id} class="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={accepted.includes(c.id)}
+                      onChange={(e) =>
+                        setAccepted(
+                          e.currentTarget.checked
+                            ? [...accepted, c.id]
+                            : accepted.filter((id) => id !== c.id),
+                        )
+                      }
+                    />
+                    <span>
+                      <strong>Accept “{c.quote}”</strong>
+                      <small>
+                        {c.title} · {c.expected}
+                      </small>
+                      {c.review && <small>Reviewer · {c.review.explanation}</small>}
+                    </span>
+                  </label>
+                ))}
+              </div>
             )}
             {!!reads.length && (
               <p class="minor">

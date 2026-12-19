@@ -479,6 +479,19 @@ export class BrowserSession {
       }
     } else {
       data = { source: "browser", ...(await measure(a, this.view, kit.fixture, clean, this.prices, example)) }
+      if (interpret && data.status === "review" && data.wording) {
+        const accepted = this.options.plan.request.recording?.acceptedWording?.find(
+          (c) => c.id === a.id && c.width === kit.width,
+        )
+        if (accepted && data.wording === accepted.quote) {
+          data.status = "pass"
+          data.actual += " It matched the wording accepted for this saved test."
+          delete data.advice
+          delete data.wording
+        } else if (accepted) {
+          data.advice = "The wording changed. Check whether it still conveys the requested meaning."
+        }
+      }
       // A redacted observation can hide a public word that was compared
       // successfully. Retain the authored operand, never the private value.
       if (

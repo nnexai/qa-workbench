@@ -31,6 +31,34 @@ export function widthsLabel(widths: number[]) {
 export function browserAims(plan: Plan): Aim[] {
   return plan.agent?.checkpoints.filter((c) => !c.read) ?? plan.request.recording?.checkpoints ?? []
 }
+// Only offer complete public quotes from the selected recording. The reviewer
+// may give an opinion, but the caller has to choose every accepted example.
+export function wordingChoices(run: Run, width?: number) {
+  const recording = width && run.recordings?.[width]
+  if (!recording || run.plan.account || run.plan.inputKeys?.length) return []
+  return run.rows.flatMap((row) => {
+    if (
+      row.width !== width ||
+      row.quality ||
+      row.check !== "agent" ||
+      row.source !== "browser" ||
+      row.status !== "review" ||
+      !row.wording?.trim() ||
+      row.wording.length > 320 ||
+      !recording.actions.some(
+        (a) =>
+          a.op === "checkpoint" &&
+          a.id === row.id &&
+          !a.from &&
+          (a.state === "text" || a.state === "accessible-name"),
+      )
+    )
+      return []
+    return [
+      { id: row.id, title: row.title, expected: row.expected, quote: row.wording, review: row.wordingReview },
+    ]
+  })
+}
 export function probes(plan: Pick<Plan, "checks">) {
   return plan.checks.flatMap((c) => c.probes ?? [])
 }

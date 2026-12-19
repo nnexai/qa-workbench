@@ -2508,6 +2508,10 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
 }
 
 .saved-status { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.wording-options { overflow-wrap: anywhere; }
+.wording-options :is(p, small) { display: block; margin-top: 5px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.wording-options .checkbox { align-items: flex-start; margin-top: 12px; }
+.wording-options .checkbox span { min-width: 0; }
 .collection-card .has-open { font-weight: 600; color: #854304; }
 .batch-actions { gap: 8px; }
 .batch-progress {

@@ -256,3 +256,18 @@ The monthly JSON Lines receipts in `data/usage` hold opaque IDs, timing, role, m
 The executor can inspect the current page. For signed-in runs, submissions and tests with one-run inputs, Workbench skips the automatic full-page scratch files (`entry.json` and `page.json`). Selected evidence, model inputs, scripts and notes can still include visible text. Use synthetic data and configure masks.
 
 Only the workbench extension supplies tools to each ephemeral Pi process. Built-in shell and host file tools, other extensions, repository context, MCP and saved sessions are disabled. The model may still receive sensitive text from the page. Secret filtering, field masks and risky-control detection are best effort. Use disposable environments, limit network access independently and review the allowed paths. Keep real payment systems and destructive actions outside agent permissions. Use explicit approval for each disposable sandbox transaction.
+
+## Accept wording for one regression
+
+A wording review can keep a corrected feature in **Review**. To recognize a known good phrase in a repeat test, open **Save as regression**. At the selected width, check the exact phrase you accept for each relevant observation. The options start empty. A reviewer’s opinion never makes this choice.
+
+For an external agent, inspect `qa export RUN_ID --json` first. If the measured public quote at `agent/confirmation@390` is an acceptable example, use the checkpoint ID and width.
+
+```sh
+node src/cli.ts promote RUN_ID verified-message --widths 390 --accept-wording confirmation
+node src/cli.ts run --case verified-message --json
+```
+
+Repeat `--accept-wording` for multiple checkpoint IDs. The runner reads the phrase from the measured evidence and saves it with the recording. Only public, unmasked text or accessible names awaiting interpretation are eligible. Signed-in sessions and one-run data are excluded. The earlier run stays unchanged.
+
+An exact match to the selected phrase passes that wording check. An example already permitted by the original requirement stays valid too. Unfamiliar wording needs review, an empty label fails and unavailable evidence cannot pass. All other checks still run independently. A passing message alone cannot prove that the underlying action succeeded.

@@ -1126,7 +1126,7 @@ function Detail({
               <Icon name="list" size={15} />
               {count(r.activity?.length || 0, "agent event")} · {count(r.scratch?.length || 0, "file")}
             </button>
-            <Promote run={r} refresh={refresh} />
+            <Promote key={r.id} run={r} refresh={refresh} />
           </div>
         )}
         {r.baseline && <Comparison r={r} select={select} visual={visual} />}

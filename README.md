@@ -209,6 +209,8 @@ Recordings favor a unique named control for state checks and a heading within it
 
 When checking a translation, the report quotes the public wording the browser found. A request for an accessible name such as “Save” allows other wording. A different name goes to **Review**. In an agent run, the reviewer can explain which words support or conflict with the request beside the quoted evidence. A missing name fails. Ask for the exact label “Save” when the spelling itself is required. Private labels stay masked.
 
+For a public phrase marked **Review**, open **Save as regression** and choose the wording you accept at that width. Every option starts unchecked. The recording can pass on an exact match, ask for review when the wording changes and fail on missing text. This keeps the original evidence intact. See [recorded wording](docs/agent-runs.md#accept-wording-for-one-regression) for CLI use.
+
 ## Read the evidence
 
 In **Runs → Checks**, the reporter answers the requirement first. Expand unverified observations to see individual checks grouped by screen width. The original measurements, reproduction steps and agent notes stay available. Follow the screenshots from left to right at the selected width. A count groups consecutive identical captures. Open a screen, use the left and right arrow keys to step through the journey, and choose a checkpoint to jump to its finding. Selecting a screenshot zooms to original size. When the browser identified a visible element, a colored outline marks its position. Toggle **Highlight element** to see the original, or use the target buttons to switch between checks on the same screen. The standalone HTML report also lets you hide the outlines.

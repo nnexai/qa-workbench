@@ -29,7 +29,7 @@ import {
 import { InputError, type CollectionItem, type Listing, type Message, type Plan, type Run } from "./model.ts"
 import { attachWordingNote } from "./review.ts"
 import { baseline, reusableSteps } from "./insights.ts"
-import { completeReadings, probes } from "./scopes.ts"
+import { completeReadings, probes, wordingChoices } from "./scopes.ts"
 import { measures } from "./metrics.ts"
 import { interruption } from "./interruption.ts"
 import { runtimeVersion } from "./meter.ts"
@@ -176,7 +176,7 @@ export function replay(id: string, fresh = false): Plan {
     warnings: p.warnings.filter((w) => !w.startsWith("Configured roles")),
   }
 }
-export async function promote(id: string, name: string, width?: number) {
+export async function promote(id: string, name: string, width?: number, accepted: string[] = []) {
   const run = getRun(id)
   const readings = probes(run.plan)
   const sourceOnly = !run.plan.widths.length && readings.length > 0
@@ -196,6 +196,17 @@ export async function promote(id: string, name: string, width?: number) {
   const widthKey = width ?? Number(Object.keys(run.recordings ?? {})[0])
   const recording = sourceOnly ? undefined : run.recordings?.[widthKey]
   if (!sourceOnly && !recording) throw new InputError("No complete recording at this width.")
+  if (accepted.length) {
+    if (!recording || !width || new Set(accepted).size !== accepted.length)
+      throw new InputError("Choose one screen width and select each wording check once.")
+    const choices = wordingChoices(run, width)
+    recording.acceptedWording = accepted.map((id) => {
+      const observed = choices.filter((c) => c.id === id)
+      if (observed.length !== 1)
+        throw new InputError("Choose a public wording check awaiting review at this width.")
+      return { id, width, quote: observed[0]!.quote }
+    })
+  }
   if (hasCase(name)) throw new InputError("That test name is already in use.")
   const p = run.plan
   inputsFor(p)
