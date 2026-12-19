@@ -17,6 +17,18 @@ The reviewer gets the requirement, planned criteria, individual measurements, th
 
 The first review freezes the evidence packet locally. Subsequent opinions use the same packet. The evidence and review instructions have separate fingerprints. Comparisons group the latest completed opinion per model and thinking setting with identical fingerprints on the same run. Failed or cancelled attempts are recorded separately. A new review checks current model permissions, even for an old result.
 
+## Correct a mistaken expectation
+
+When a test used the wrong premise, open its run details near the title and select **This test used the wrong expectation**. Optionally select a later completed run for the same target. Use this when the test itself needs a correction. For example, two documents may reference a single shared label. Changing that label everywhere only violates a requirement if isolation was expected and the test established that setup.
+
+The original verdict and measurements remain visible. New exports flag the withdrawn expectation and include the linked run ID when supplied. Names, notes, pins, ratings and model reviews remain private. Any copies already saved still reflect the time they were produced. Open the corrected result separately to check its outcome. To undo a correction, clear the checkbox and save.
+
+```sh
+qa mark "$original" --wrong-expectation
+qa mark "$original" --wrong-expectation --corrected-by "$corrected"
+qa mark "$original" --clear-correction
+```
+
 The review input is bounded. Direct and failing observations take priority over incidental diagnostics. The input reports omitted observations. An incomplete packet cannot support a positive conclusion. Every definite decision needs measured evidence and every concern needs an existing observation reference or a quote from the request. The runner validates references. Use the evidence links to check the model’s judgment yourself.
 
 ## CLI and agent use

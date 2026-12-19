@@ -2,9 +2,14 @@ import { randomUUID } from "node:crypto"
 import { existsSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { z } from "zod"
-import { read, runPath, withRunEdit, write } from "./local.ts"
+import { getRun, read, runPath, withRunEdit, write } from "./local.ts"
 import { InputError } from "./model.ts"
 
+// Only this closed set of fields may accompany newly generated handoffs.
+export const correctionSchema = z.strictObject({
+  reason: z.literal("wrong-expectation"),
+  correctedBy: z.uuidv4().optional(),
+})
 const fields = z.strictObject({
   title: z
     .string()
@@ -18,13 +23,17 @@ const fields = z.strictObject({
     .refine((s) => !/[\p{Cc}]/u.test(s.replace(/[\n\r\t]/g, ""))),
   pinned: z.boolean(),
 })
-const marker = fields.extend({ revision: z.uuidv4() })
+const marker = fields.extend({ correction: correctionSchema.optional(), revision: z.uuidv4() })
 export type Marker = z.infer<typeof marker>
-const edit = fields.partial().extend({ id: z.uuidv4(), revision: z.uuidv4().nullable().optional() })
+const edit = fields.partial().extend({
+  id: z.uuidv4(),
+  revision: z.uuidv4().nullable().optional(),
+  correction: correctionSchema.nullable().optional(),
+})
 const path = (id: string) => join(runPath(id), "marker.json")
 
-// Local curation stays outside the immutable run, scratch area, agent
-// exports, browser replays and prompts. Removing a run removes its marker.
+// Titles, notes and pins stay in the local UI. A correction never rewrites
+// the evidence, changes the original verdict or enters a model prompt.
 export function getMarker(id: string): Marker | undefined {
   const file = path(id)
   return existsSync(file) ? marker.parse(read(file)) : undefined
@@ -41,11 +50,26 @@ export function editMarker(raw: unknown) {
     const title = update.title ?? current?.title ?? ""
     const note = update.note ?? current?.note ?? ""
     const pinned = update.pinned ?? current?.pinned ?? false
-    if (!title && !note && !pinned) {
+    const correction =
+      update.correction === undefined ? current?.correction : (update.correction ?? undefined)
+    const replacement = correction?.correctedBy
+    if (replacement && replacement !== current?.correction?.correctedBy) {
+      const later = getRun(replacement)
+      if (
+        !later.ended ||
+        later.verdict === "cancelled" ||
+        later.verdict === "running" ||
+        later.started <= run.started ||
+        later.plan.target !== run.plan.target ||
+        getMarker(replacement)?.correction
+      )
+        throw new InputError("Choose a later completed test for the same target with a valid expectation.")
+    }
+    if (!title && !note && !pinned && !correction) {
       rmSync(file, { force: true })
       return null
     }
-    const value = { title, note, pinned, revision: randomUUID() }
+    const value = { title, note, pinned, ...(correction ? { correction } : {}), revision: randomUUID() }
     write(file, value)
     return value
   })

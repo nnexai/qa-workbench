@@ -60,6 +60,7 @@ const planningInstructions = [
   optionalDataInstructions,
   "Keep examples in their original context. If a request asks for a meaning or language and gives an example, quote the full clause with its qualifier. Require that meaning or language, allowing other valid wording. Only require exact copy when the request specifies it.",
   "If an expectation lacks support in the goal keep it out of the acceptance checks.",
+  "For changes across items, distinguish editing one shared record from creating independent records. Plan how to establish which mode is selected. If the goal needs distinct subjects, use an explicit individual or new-record path when available.",
   "For an open-ended exploration, quote the part that defines its scope.",
   "Use short lowercase hyphenated checkpoint ids.",
   'When a requirement compares dynamic browser values, use two live checkpoints, never hardcode the observed starting value. Give the first live: {op:"read-text"} and the next live: {op:"same-text",against:"first-id"} or changed-text. For a displayed whole number use read-integer then integer-change with against and an exact signed delta. For the number of matching visible elements use read-count and count-change. A delta of 0 checks preservation. Use for relative checks on the page rather than fixed values, prices or editable inputs.',

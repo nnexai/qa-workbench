@@ -1431,6 +1431,14 @@ legend small {
 .notice svg {
   margin-top: 1px;
 }
+.correction-link {
+  display: block;
+  width: fit-content;
+  margin-top: 5px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .notice .btn {
   margin-top: 9px;
   display: flex;

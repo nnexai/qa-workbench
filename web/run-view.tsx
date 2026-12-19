@@ -923,6 +923,8 @@ function Detail({
   select: (id?: string) => void
 }) {
   const mark = data.runs.find((a) => a.id === r.id)?.mark
+  const correction = mark?.correction
+  const replacement = correction?.correctedBy && data.runs.find((a) => a.id === correction.correctedBy)
   const [tab, setTab] = useState(
     r.ended && location.hash === "#runs/" + r.id + "/evaluate" ? "Evaluate" : "Checks",
   )
@@ -1001,6 +1003,7 @@ function Detail({
       <div class="report-header">
         <div class="row spread">
           <div class="row wrap statusline">
+            {correction && <strong>Original result</strong>}
             <Badge value={r.verdict} />
             <span class="muted">{displayDate(r.started)}</span>
           </div>
@@ -1022,7 +1025,7 @@ function Detail({
                 }
               >
                 <Icon name="refresh" size={15} />
-                {r.plan.inputKeys?.length ? "New run" : "Run again"}
+                {correction ? "Run original test" : r.plan.inputKeys?.length ? "New run" : "Run again"}
               </button>
             )}
             {r.ended && (
@@ -1040,6 +1043,21 @@ function Detail({
           </div>
         </div>
         <Requirement goal={r.plan.goal} label={mark?.title} />
+        {correction && (
+          <Notice kind="warn">
+            <strong>Test expectation withdrawn.</strong> Check the corrected expectation before filing an
+            issue.{" "}
+            {replacement ? (
+              <a class="correction-link" href={"#runs/" + replacement.id}>
+                {replacement.mark?.correction ? "Review the next correction" : "Open corrected run"}
+              </a>
+            ) : correction.correctedBy ? (
+              "The linked run is unavailable."
+            ) : (
+              ""
+            )}
+          </Notice>
+        )}
         {!!r.dataUsed?.length && (
           <p class="data-used">
             Data referenced · {r.dataUsed.map((name) => (env ? selectedTitle(env, name) : name)).join(", ")}
@@ -1368,11 +1386,13 @@ function RunList({
             <div class="goal">{r.mark?.title || requirementTitle(r.goal)}</div>
             <div class="item-info">
               <span title={`${r.coverage.reached} of ${r.coverage.required} required observations reached`}>
-                {r.verdict === "fail" && r.counts?.fail
-                  ? count(r.counts.fail, "failure")
-                  : r.verdict === "review"
-                    ? "Needs review"
-                    : statuses[r.verdict]}
+                {r.mark?.correction
+                  ? "Expectation withdrawn"
+                  : r.verdict === "fail" && r.counts?.fail
+                    ? count(r.counts.fail, "failure")
+                    : r.verdict === "review"
+                      ? "Needs review"
+                      : statuses[r.verdict]}
                 {r.verdict === "running" && ` · ${r.coverage.reached}/${r.coverage.required}`}
               </span>
               <span>

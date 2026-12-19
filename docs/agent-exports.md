@@ -20,6 +20,8 @@ Resolve each finding by its complete reference. Browser observations have a widt
 
 Use [the evaluation CLI](evaluating-tests.md) separately when the task calls for human ratings or independent model opinions. Keep private evaluation notes out of external tickets by default.
 
+Check for `correction.reason` before proposing a ticket. The value `wrong-expectation` means a reviewer has withdrawn the test expectation. Read `correction.correctedBy` separately when present. The original measurements remain evidence of what happened, and the original verdict describes the original test. A correction alone establishes neither a defect nor a fix.
+
 The CLI works with the web server stopped. Replace `RUN_ID` with a run ID from `list`. The special argument `latest` selects the newest completed run. Prefer an explicit ID when handing off a specific result.
 
 ```sh

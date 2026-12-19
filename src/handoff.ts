@@ -8,6 +8,7 @@ import { join, resolve } from "node:path"
 import { zipSync } from "fflate"
 import { z } from "zod"
 import { runPath, write } from "./local.ts"
+import { correctionSchema, getMarker } from "./marker.ts"
 import { InputError, regionsSchema, wordingReview, type Finding, type Run } from "./model.ts"
 import { redact } from "./pi.ts"
 import { groupHeading, groups, followUps, wordingLabels } from "./results.ts"
@@ -110,6 +111,11 @@ const groupSchema = z.strictObject({
 })
 export const handoffSchema = z.strictObject({
   format: z.literal("qa-workbench/v1"),
+  correction: correctionSchema
+    .optional()
+    .describe(
+      "This test used a withdrawn expectation. Keep the original result for traceability. Check the linked run independently before filing an issue.",
+    ),
   browserTimings: z
     .array(
       z.strictObject({
@@ -279,6 +285,12 @@ export function handoff(r: Run): Handoff {
     "Review means manual verification is needed. Missing observations and inconclusive results cannot establish a pass.",
     "Review text and images for sensitive information before sharing.",
   ]
+  const correction = getMarker(r.id)?.correction
+  if (correction)
+    cautions.unshift(
+      "Test expectation withdrawn. Do not file a product defect from this result alone." +
+        (correction.correctedBy ? " See corrected run " + correction.correctedBy + "." : ""),
+    )
   if (p.effect === "commit")
     cautions.push(
       "This run was allowed to submit. Do not repeat a submission or infer the number of orders from a receipt.",
@@ -301,6 +313,7 @@ export function handoff(r: Run): Handoff {
   }
   return handoffSchema.parse({
     format: "qa-workbench/v1",
+    ...(correction ? { correction } : {}),
     ...(delta
       ? { recheck: { ...delta, items: delta.items.map((item) => ({ ...item, title: clean(item.title) })) } }
       : {}),

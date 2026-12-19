@@ -174,7 +174,7 @@ export function Organize({ data, item, refresh }: Shared & { item: CollectionIte
         <Icon name={inGroups.length ? "edit" : "folder"} size={14} />
         {inGroups.length ? "Organize" : "Add to collection"}
       </button>
-      {run?.ended && <RunMark run={run} refresh={refresh} />}
+      {run?.ended && <RunMark run={run} runs={data.runs} refresh={refresh} />}
       {show && <Assign item={item} data={data} refresh={refresh} close={() => set(false)} />}
     </div>
   )
@@ -514,6 +514,7 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
                           {widthsLabel(item.widths)}
                           {mode && (!earlier || item.mark?.title) && " · " + mode}
                           {item.durationMs !== undefined && " · " + duration(item.durationMs)}
+                          {item.mark?.correction && " · Expectation withdrawn"}
                           {!earlier && r.runs > 1 && " · Latest of " + r.runs}
                         </p>
                       </div>
@@ -576,6 +577,7 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
                 <strong>{r.mark?.title || requirementTitle(r.goal)}</strong>
                 <p>
                   {targetLabel(r.target)} · {widthsLabel(r.widths)}
+                  {r.mark?.correction && " · Expectation withdrawn"}
                 </p>
               </div>
               <time>{displayDate(r.started)}</time>

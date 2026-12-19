@@ -68,6 +68,8 @@ const help = `QA Workbench
   qa data remove ENV NAME            Preview removal, then repeat with --confirm REVISION
   qa account forget ENV NAME         Preview forgetting a local sign-in, then use --confirm REVISION
   qa mark ID [--title TEXT] [--note TEXT] [--pin|--unpin]   Read or edit local run details
+  qa mark ID --wrong-expectation [--corrected-by RUN]       Flag a test assumption in new exports
+  qa mark ID --clear-correction                            Undo that flag
   qa show ID                         Read a raw result
   qa summarize ID|latest             Ask the reporter for a fresh summary without rerunning the test
   qa lab --help                      Evaluate a test or compare reviewers on fixed evidence
@@ -121,6 +123,9 @@ async function cli() {
       note: { type: "string" },
       pin: { type: "boolean" },
       unpin: { type: "boolean" },
+      "wrong-expectation": { type: "boolean" },
+      "corrected-by": { type: "string" },
+      "clear-correction": { type: "boolean" },
       visual: { type: "boolean" },
       fresh: { type: "boolean" },
       recheck: { type: "boolean" },
@@ -169,6 +174,16 @@ async function cli() {
     },
   })
   const [cmd, ...args] = pos
+  const flag = v["wrong-expectation"],
+    undo = v["clear-correction"],
+    replacement = v["corrected-by"]
+  if (
+    (flag || undo || replacement !== undefined) &&
+    (cmd !== "mark" || (flag && undo) || (!flag && replacement !== undefined))
+  )
+    throw new InputError(
+      "Use mark ID --wrong-expectation [--corrected-by RUN] or mark ID --clear-correction.",
+    )
   if (v["accept-wording"] && cmd !== "promote")
     throw new InputError("Use --accept-wording only when promoting a recorded test.")
   if (v.recheck && (cmd !== "collection" || args[0] !== "run"))
@@ -486,12 +501,22 @@ async function cli() {
     if (args.length !== 1 || (v.pin && v.unpin))
       throw new InputError("Choose one run and only one pin setting.")
     const id = getId(args[0])
-    if (v.title === undefined && v.note === undefined && !v.pin && !v.unpin) {
+    if (v.title === undefined && v.note === undefined && !v.pin && !v.unpin && !flag && !undo) {
       getRun(id)
       return print(getMarker(id) ?? null)
     }
     return print(
-      editMarker({ id, title: v.title, note: v.note, pinned: v.pin ? true : v.unpin ? false : undefined }),
+      editMarker({
+        id,
+        title: v.title,
+        note: v.note,
+        pinned: v.pin ? true : v.unpin ? false : undefined,
+        correction: undo
+          ? null
+          : flag
+            ? { reason: "wrong-expectation", correctedBy: replacement }
+            : undefined,
+      }),
     )
   }
   if (cmd === "show") return print(getRun(getId(args[0])))
