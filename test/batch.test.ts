@@ -8,13 +8,14 @@ import { plan, frozen } from "../src/plan.ts"
 import { configSchema } from "../src/model.ts"
 import { active, history } from "../src/run.ts"
 import { editCollection, storeTest, getCollection, saveBatch } from "../src/collections.ts"
-import { beginBatch } from "../src/batch.ts"
+import { beginBatch, previewBatch } from "../src/batch.ts"
 import { serve } from "../src/server.ts"
 
 init()
 const id = "drafts"
 editCollection({ op: "create", title: "Drafts" })
 const cfg = configSchema.parse({
+  models: { executor: { model: "example/test", thinking: "low" } },
   environments: {
     preview: {
       url: "https://preview.invalid",
@@ -40,7 +41,36 @@ for (const target of ["sample", "control"]) {
 }
 const publish = await plan({ target: "preview", goal: "Publish", checks: ["publish"] })
 const submitting = storeTest(["submit", frozen(publish), publish.revision], [id])
-const paid = storeTest(["paid", { target: "preview", goal: "Review the draft", usePi: true }, "unused"], [id])
+const agent = await plan({
+  target: "sample",
+  goal: "Review the draft",
+  usePi: true,
+  scripts: false,
+  agentPlan: {
+    strategy: "Check the title",
+    steps: ["Check Save."],
+    checkpoints: [
+      { id: "save", title: "Save", expected: "Save is enabled.", requirement: "Review the draft" },
+    ],
+  },
+})
+const paid = storeTest(["paid", frozen(agent), agent.revision], [id])
+
+test("a read-only preview separates model calls and submissions without opening a page", async () => {
+  const before = history().length
+  const result = await previewBatch(id)
+  assert.deepEqual(
+    result.tests.map((t) => [t.name, t.status]),
+    [
+      ["sample", "ready"],
+      ["control", "ready"],
+      ["submit", "separate"],
+      ["paid", "agent"],
+    ],
+  )
+  assert.equal(history().length, before)
+  assert.equal(getCollection(id).batch, undefined)
+})
 
 test("a batch validates the whole selection before visiting and cannot approve submissions", async () => {
   for (const entry of [submitting, paid]) {
@@ -105,7 +135,7 @@ test("collection UI lets a human select a local subset and follow the result", a
   await paid.check()
   await modal.getByText(/send the request/).waitFor()
   await paid.uncheck()
-  await modal.getByRole("checkbox", { name: /sample/ }).uncheck()
+  await modal.getByRole("checkbox", { name: /^sample ·/ }).uncheck()
   await modal.getByRole("button", { name: "Start 1 test", exact: true }).click()
   await modal.waitFor({ state: "hidden" })
   await page.getByText("1 of 1 passed").waitFor()

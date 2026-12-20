@@ -725,6 +725,10 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
           refresh={refresh}
           close={close}
           recheck={editing === "recheck"}
+          review={(saved) => {
+            close()
+            open({ saved, collections: [group.id] })
+          }}
         />
       )}
       {editing === "info" && <Info group={group} close={close} refresh={refresh} />}

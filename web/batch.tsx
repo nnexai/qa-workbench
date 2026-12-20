@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import type { Catalog } from "../src/model.ts"
+import type { BatchReadiness } from "../src/batch.ts"
 import { requirementExcerpt, testOutcomes } from "../src/overview.ts"
 import { count, usageLabel } from "./agent-work.tsx"
 import {
@@ -23,7 +24,8 @@ export function StartBatch({
   refresh,
   close,
   recheck,
-}: Props & { close: () => void; recheck: boolean }) {
+  review,
+}: Props & { close: () => void; recheck: boolean; review: (name: string) => void }) {
   // Freeze the list shown for approval. The server verifies both membership
   // and saved test revisions again before opening the first page.
   const [revision] = useState(group.revision)
@@ -46,8 +48,26 @@ export function StartBatch({
     }),
   )
   const [ids, set] = useState(() => choices.filter((t) => !t.separate && !t.models).map((t) => t.name))
+  const [checked, check] = useState<Map<string, BatchReadiness>>()
   const [busy, waiting] = useState(false)
   const [error, setError] = useState("")
+  useEffect(() => {
+    const controller = new AbortController()
+    void api<{ tests: BatchReadiness[] }>("batch/preview", { id: group.id, revision }, controller.signal)
+      .then(({ tests }) => {
+        if (controller.signal.aborted) return
+        const byName = new Map(tests.map((t) => [t.name, t]))
+        if (choices.some((t) => t.updated !== byName.get(t.name)?.updated))
+          throw new Error("A saved test changed. Reopen this collection to review the latest versions.")
+        set(choices.filter((t) => byName.get(t.name)?.status === "ready").map((t) => t.name))
+        check(byName)
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(message(e))
+      })
+    return () => controller.abort()
+  }, [])
+  const reviewable = choices.filter((t) => checked?.get(t.name)?.status === "review")
   const selected = choices.filter((t) => ids.includes(t.name))
   const allowModels = selected.some((t) => t.models)
   async function begin() {
@@ -76,32 +96,57 @@ export function StartBatch({
             : "Run the selected tests in order. A failure keeps the remaining tests in the queue. Stopping a run also stops the queue."}
         </p>
         <div class="pick-list">
-          {choices.map((t) => (
-            <label key={t.name}>
-              <input
-                type="checkbox"
-                checked={ids.includes(t.name)}
-                disabled={busy || t.separate}
-                onChange={(e) =>
-                  set(e.currentTarget.checked ? [...ids, t.name] : ids.filter((id) => id !== t.name))
-                }
-              />
-              <span>
-                {t.name} · {targetLabel(t.request.target)}
-                <small>{requirementExcerpt(t.request.goal)}</small>
-                <small>
-                  {t.latest && <>{statuses[t.latest.verdict]} · </>}
-                  {t.separate
-                    ? "Run separately with submission approval"
-                    : t.models
-                      ? "Agent test · may incur charges"
-                      : "No model calls"}
-                  {t.request.account && " · Account " + t.request.account}
-                </small>
-              </span>
-            </label>
-          ))}
+          {choices
+            .filter((t) => !reviewable.includes(t))
+            .map((t) => (
+              <label key={t.name}>
+                <input
+                  type="checkbox"
+                  checked={ids.includes(t.name)}
+                  disabled={busy || !checked || t.separate || checked.get(t.name)?.status === "separate"}
+                  onChange={(e) =>
+                    set(e.currentTarget.checked ? [...ids, t.name] : ids.filter((id) => id !== t.name))
+                  }
+                />
+                <span>
+                  {t.name} · {targetLabel(t.request.target)}
+                  <small>{requirementExcerpt(t.request.goal)}</small>
+                  <small>
+                    {t.latest && <>{statuses[t.latest.verdict]} · </>}
+                    {t.separate || checked?.get(t.name)?.status === "separate"
+                      ? "Run separately with submission approval"
+                      : t.models
+                        ? "Agent test · may incur charges"
+                        : "No model calls"}
+                    {t.request.account && " · Account " + t.request.account}
+                  </small>
+                  {checked?.get(t.name)?.simulated && <small class="simulated-batch">Simulated setup</small>}
+                </span>
+              </label>
+            ))}
         </div>
+        {!checked && !error && <p role="status">Checking saved plans…</p>}
+        {!!reviewable.length && (
+          <div class="needs-review">
+            <strong>Review before running</strong>
+            <p>
+              {reviewable.length === choices.length
+                ? "Open a plan to review its setup."
+                : "These tests are excluded from this run."}
+            </p>
+            {reviewable.map((t) => (
+              <div key={t.name}>
+                <b>
+                  {t.name} · {targetLabel(t.request.target)}
+                </b>
+                <small>{checked?.get(t.name)?.reason}</small>
+                <button type="button" class="link" disabled={busy} onClick={() => review(t.name)}>
+                  Review plan<span class="sr-only"> for {t.name}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {allowModels && (
           <Notice>
             Selected agent tests can send the request and visible page content to your configured provider.
@@ -112,7 +157,11 @@ export function StartBatch({
           <button class="btn" onClick={close}>
             Cancel
           </button>
-          <button class="btn primary" disabled={!selected.length || busy || !!data.active} onClick={begin}>
+          <button
+            class="btn primary"
+            disabled={!checked || !selected.length || busy || !!data.active}
+            onClick={begin}
+          >
             <Icon name="play" size={15} />
             {busy ? "Starting…" : "Start " + count(selected.length, "test")}
           </button>

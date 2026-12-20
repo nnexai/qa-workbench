@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { getCollection, saveBatch } from "./collections.ts"
 import { config, loadCase } from "./local.ts"
-import { explain, InputError, type Batch, type Plan, type SavedCase } from "./model.ts"
+import { explain, InputError, type Batch, type Config, type Plan, type SavedCase } from "./model.ts"
 import { plan, resolve } from "./plan.ts"
 import { active, history, start } from "./run.ts"
 import { caseHistory } from "./case-history.ts"
@@ -32,6 +32,77 @@ function outstanding(group: ReturnType<typeof getCollection>, tests?: SavedCase[
       open.set(name, { run: latest.id, verdict: latest.verdict })
   }
   return open
+}
+
+function batchOptions(test: SavedCase, cfg: Config) {
+  const req = test.request
+  const site = resolve(req.target, cfg)
+  const separate =
+    test.requiresCommit || site.env.checks.some((c) => req.checks?.includes(c.id) && c.effect === "commit")
+  const models = req.agentPlan || req.usePi || req.checks?.includes("agent")
+  const simulated = (req.skills ?? req.agentPlan?.skills)?.some((use) =>
+    site.env.skills?.some((s) => s.name === use.name && s.kind === "simulated"),
+  )
+  return {
+    status: separate ? "separate" : models ? "agent" : "ready",
+    ...(simulated ? { simulated: true as const } : {}),
+  } as const
+}
+
+class ReviewNeeded extends InputError {
+  reason: string
+  constructor(name: string, reason: string) {
+    super(name + " needs a fresh review. " + reason + " Preview it separately before running the collection.")
+    this.reason = reason
+  }
+}
+
+// Only rebuild an existing plan. Never ask a model to fill gaps or execute
+// a lookup, sign-in or browser action while inspecting the collection.
+async function batchPlan(test: SavedCase, models: boolean, cfg: Config) {
+  const { request, name } = test
+  if (models && !request.agentPlan) throw new ReviewNeeded(name, "This test needs a saved agent plan.")
+  const p = await plan({ ...request, usePi: models }, cfg, undefined, { prepared: test.prepared })
+  if (p.effect === "commit") throw new ReviewNeeded(name, "Submission now requires approval.")
+  if (p.coverageGaps.length)
+    throw new ReviewNeeded(name, "The current plan cannot cover every required check.")
+  if (p.revision !== test.revision)
+    throw new ReviewNeeded(name, "The setup has changed since this test was saved.")
+  return p
+}
+
+export type BatchReadiness = {
+  name: string
+  updated?: string
+  status: "ready" | "agent" | "separate" | "review" | "unavailable"
+  reason?: string
+  simulated?: true
+}
+
+export async function previewBatch(id: string, revision?: string) {
+  const group = getCollection(id)
+  if (revision && group.revision !== revision)
+    throw new InputError("The collection changed. Reopen it and choose the tests again.")
+  const cfg = config()
+  const tests: BatchReadiness[] = []
+  for (const name of group.tests) {
+    let updated: string | undefined
+    try {
+      const test = loadCase(name)
+      updated = test.updated
+      const options = batchOptions(test, cfg)
+      if (options.status !== "separate") await batchPlan(test, options.status === "agent", cfg)
+      tests.push({ name, updated, ...options })
+    } catch (error) {
+      tests.push({
+        name,
+        updated,
+        status: updated ? "review" : "unavailable",
+        reason: error instanceof ReviewNeeded ? error.reason : explain(error),
+      })
+    }
+  }
+  return { format: "qa.collection.preview/v1", collection: id, revision: group.revision, tests }
 }
 
 // Build the complete queue before opening a page. Only saved plans can run
@@ -67,28 +138,19 @@ export async function beginBatch(selection: BatchSelection) {
     const test = loadCase(name)
     if (choice.updated !== undefined && test.updated !== choice.updated)
       throw new InputError("A selected test changed. Review the current selection.")
-    const req = test.request
-    const site = resolve(req.target, cfg)
-    const model = !!(req.agentPlan || req.usePi || req.checks?.includes("agent"))
-    const submission =
-      test.requiresCommit || site.env.checks.some((c) => req.checks?.includes(c.id) && c.effect === "commit")
-    const reason = submission
-      ? "Submissions must be run separately."
-      : model && !selection.allowModels
-        ? "Enable agent tests to include model calls."
-        : undefined
+    const { status: mode } = batchOptions(test, cfg)
+    const reason =
+      mode === "separate"
+        ? "Submissions must be run separately."
+        : mode === "agent" && !selection.allowModels
+          ? "Enable agent tests to include model calls."
+          : undefined
     if (reason) {
       if (selection.tests) throw new InputError(name + " · " + reason)
       skipped.push({ name, reason })
       continue
     }
-    if (model && !req.agentPlan)
-      throw new InputError(name + " needs a saved agent plan. Preview it separately.")
-    const p = await plan({ ...req, usePi: model }, cfg, undefined, { prepared: test.prepared })
-    if (p.effect === "commit" || p.coverageGaps.length || p.revision !== test.revision)
-      throw new InputError(
-        name + " needs a fresh review. Preview it separately before running the collection.",
-      )
+    const p = await batchPlan(test, mode === "agent", cfg)
     queue.set(name, { p, test })
   }
   if (!queue.size)

@@ -36,14 +36,14 @@ import {
   type Catalog,
   type Plan,
 } from "./model.ts"
-import { environments, frozen, plan, sampleRequest } from "./plan.ts"
+import { environments, frozen, plan, resolve, revision, sampleRequest } from "./plan.ts"
 import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts"
 import { hasPi, piDefault } from "./pi.ts"
 import { localUsage } from "./meter.ts"
 import { changeSummary } from "./insights.ts"
 import { Preparations } from "./preparation.ts"
 import { visualJob } from "./visual-job.ts"
-import { beginBatch } from "./batch.ts"
+import { beginBatch, previewBatch } from "./batch.ts"
 import { caseHistory } from "./case-history.ts"
 import { editMarker, getMarker } from "./marker.ts"
 import { active, cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
@@ -166,7 +166,7 @@ function json(res: ServerResponse, data: unknown, status = 200) {
   res.end(JSON.stringify(data))
 }
 
-type Pending = { plan: Plan; previous?: string; saved?: string; expires: number }
+type Pending = { plan: Plan; previous?: string; saved?: string; reviewVersion?: string; expires: number }
 export async function serve(port: number, signIn = new SignIn()) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new InputError("Invalid port.")
   init()
@@ -197,7 +197,7 @@ export async function serve(port: number, signIn = new SignIn()) {
   let url = ""
   let current: ReturnType<typeof start> | undefined
   let batch: Awaited<ReturnType<typeof beginBatch>> | undefined
-  function remember(p: Plan, previous?: string, saved?: string) {
+  function remember(p: Plan, previous?: string, saved?: string, reviewVersion?: string) {
     for (const [token, item] of previews)
       if (item.expires < Date.now()) {
         previews.delete(token)
@@ -209,7 +209,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       preparations.consumed(oldest)
     }
     const token = randomUUID()
-    previews.set(token, { plan: p, previous, saved, expires: Date.now() + 900000 })
+    previews.set(token, { plan: p, previous, saved, reviewVersion, expires: Date.now() + 900000 })
     return token
   }
   function launch(task: ReturnType<typeof start>) {
@@ -395,6 +395,10 @@ export async function serve(port: number, signIn = new SignIn()) {
       return json(res, { ok: true })
     }
     if (path === "/api/collections") return json(res, editCollection(raw))
+    if (path === "/api/batch/preview") {
+      const { id, revision } = z.strictObject({ id: key, revision: z.uuidv4() }).parse(raw)
+      return json(res, await previewBatch(id, revision))
+    }
     if (path === "/api/batch") {
       const input = z
         .strictObject({
@@ -468,9 +472,14 @@ export async function serve(port: number, signIn = new SignIn()) {
           allowCommit: saved ? saved.requiresCommit : input.allowCommit,
         })
       if (controller.signal.aborted) return
-      if (saved && p.revision !== saved.revision)
+      const review = saved && p.revision !== saved.revision ? saved : undefined
+      if (review)
         p.warnings.unshift("This environment has changed since the test was saved. Review the new plan.")
-      return json(res, { token: remember(p, input.previous, input.saved), plan: p })
+      return json(res, {
+        token: remember(p, input.previous, input.saved, review?.updated),
+        plan: p,
+        update: review?.name,
+      })
     }
     if (path === "/api/start" || path === "/api/save") {
       const {
@@ -497,6 +506,15 @@ export async function serve(port: number, signIn = new SignIn()) {
         throw new InputError("The plan expired or was already used. Preview it again.")
       if (path === "/api/save") {
         if (!name) throw new InputError("Name your saved test.")
+        if (overwrite) {
+          const p = preview.plan
+          if (!preview.reviewVersion || name !== preview.saved)
+            throw new InputError("Open the saved test to review its changed setup before updating it.")
+          if (p.coverageGaps.length || p.revision !== revision(resolve(p.target), p.checks, p))
+            throw new InputError(
+              "The setup changed or a required check is missing. Preview the saved test again.",
+            )
+        }
         if (!overwrite && hasCase(name))
           throw new InputError("That test name already exists. Choose another.")
         const saved = storeTest(
@@ -509,8 +527,10 @@ export async function serve(port: number, signIn = new SignIn()) {
           ],
           ids,
           preview.previous ? { run: preview.previous } : preview.saved ? { test: preview.saved } : undefined,
+          overwrite ? preview.reviewVersion : undefined,
         )
         preview.saved = saved.name
+        preview.reviewVersion = undefined
         return json(res, { name: saved.name })
       }
       const plannedRetest = preview.plan.retestFrom

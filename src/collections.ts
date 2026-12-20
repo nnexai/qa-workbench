@@ -222,7 +222,21 @@ function organized<T>(
 export function organize(entry: CollectionItem, ids?: string[], source?: CollectionItem) {
   organized(entry, ids, source, () => {})
 }
-export function storeTest(args: Parameters<typeof saveCase>, ids?: string[], source?: CollectionItem) {
+export function storeTest(
+  args: Parameters<typeof saveCase>,
+  ids?: string[],
+  source?: CollectionItem,
+  reviewed?: string,
+) {
+  if (reviewed) {
+    // Replace only the version that was previewed. Membership may have
+    // changed while the plan was open, so leave it exactly as it is now.
+    return change(() => {
+      if (loadCase(args[0]).updated !== reviewed)
+        throw new InputError("The saved test changed. Preview it again before updating.")
+      return saveCase(...args)
+    })
+  }
   return organized({ test: args[0] }, ids, source, () => saveCase(...args))
 }
 export function forgetTest(name: string) {

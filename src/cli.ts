@@ -48,6 +48,7 @@ const help = `QA Workbench
   qa collection create "Search"      Start a collection and get its ID
   qa collection list                 Show collections
   qa collection show ID              Read a collection and its run summaries
+  qa collection preview ID           Check saved plans without running them
   qa collection status ID            Show the last two matching results per saved test
   qa collection export ID            Latest by requirement and target. Supports --json or --out PATH
   qa collection run ID [--agent]     Run saved tests in order. Add --agent for model calls
@@ -363,6 +364,10 @@ async function cli() {
       return print(editCollection({ op: "create", title: id, description: v.description }))
     if (action === "status" && id && args.length === 2 && Object.keys(v).every((k) => k === "json"))
       return print(caseHistory(history()).status(getCollection(id)))
+    if (action === "preview" && id && args.length === 2 && Object.keys(v).every((k) => k === "json")) {
+      const { previewBatch } = await import("./batch.ts")
+      return print(await previewBatch(id))
+    }
     if (action === "run" && id && args.length === 2) {
       if (Object.keys(v).some((k) => !["json", "agent", "recheck"].includes(k)))
         throw new InputError(
@@ -422,7 +427,7 @@ async function cli() {
       return print(editCollection({ op: action, id, item }))
     }
     throw new InputError(
-      "Use collection create NAME, list, show ID, status ID, export ID, run ID, or add/remove ID with --case NAME or --run ID.",
+      "Use collection create NAME, list, show ID, status ID, preview ID, export ID, run ID, or add/remove ID with --case NAME or --run ID.",
     )
   }
   if (cmd === "ui") {

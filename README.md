@@ -132,12 +132,14 @@ Open **Collections** to group related work by requirement, feature or release. A
 - Expand **Run insights** to find repeated failures and quality findings, jump to the latest observation and compare time and model usage across execution modes.
 - **By requirement** links to the most recent earlier result for each different outcome. It also links to the nearest earlier run that planned screen sizes missing from the latest run. A passing phone replay leaves earlier desktop evidence separate. Agents get the same links in `collection show` under `requirements[].latest[].otherResults` and `earlierWidths`.
 - Choose **Run saved tests** to review and start a batch. Select agent tests explicitly. The queue checks all selected plans before starting, then runs one at a time. A failed test leaves the remaining tests in the queue. Stopping a test stops the batch. Submissions always need an individual preview and approval.
+- If setup changed, choose **Review plan** on the affected test. Check its target, permissions, data and skills. **Update saved test** keeps the original name and collection memberships. Earlier runs remain available. The new version needs its own result. Other eligible tests can still run while you review it.
 - After a fix, choose **Recheck** to repeat just the failed, inconclusive or review results. Each new result links to the earlier evidence. The summary uses the latest completed run of each saved test in this collection. The full request, environment revision and prepared files must match. Running a saved test by name counts only for that test, even when another saved test has the same instructions. Cancelled or running attempts leave the prior result in place. A test with no matching result is untested.
 
 ```sh
 node src/cli.ts collection create "Search and filters"
 node src/cli.ts smoke control --save opening --collection search-and-filters
 node src/cli.ts collection add search-and-filters --run latest
+node src/cli.ts collection preview search-and-filters --json
 node src/cli.ts collection run search-and-filters --json
 node src/cli.ts collection status search-and-filters --json
 node src/cli.ts collection run search-and-filters --recheck --json

@@ -1981,6 +1981,7 @@ legend small {
 .agent-choice p {
   margin: 8px 0 12px;
 }
+.agent-choice strong { overflow-wrap: anywhere; }
 .agent-choice .inline-field {
   display: flex;
   flex-direction: row;
@@ -2526,7 +2527,28 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
 .pick-list input { width: 16px; height: 16px; margin: 0; accent-color: var(--purple); }
 .pick-list label > span:first-of-type { flex: 1 1 auto; min-width: 0; }
 .pick-list small { font-size: 12px; color: var(--muted); display: block; margin-top: 2px; font-weight: 400; }
+.pick-list .simulated-batch { font-weight: 600; color: #804308; }
 .member-search { margin: 0; }
+.needs-review {
+  margin: 14px 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: #fff7e8;
+  color: #804308;
+  overflow-wrap: anywhere;
+}
+.needs-review > p, .needs-review small {
+  display: block;
+  margin: 4px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.needs-review > div {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #eddbbd;
+}
+.needs-review .link { padding: 6px 0; }
 .remove-group { color: #b6343e; }
 @media (max-width: 680px) {
   .group-panel { padding: 17px 15px 3px; }

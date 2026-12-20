@@ -128,6 +128,8 @@ For an explicit selection, include this property in a [request](agent-runs.md). 
 
 A saved test retains its skill names and arguments. Setup runs again on every replay. A live lookup can return a different item, so prefer a saved agent plan or comparisons bound to fields. Replaying a recording repeats its literal expectations. A change to a selected skill requires reviewing the plan again.
 
+Use `node src/cli.ts collection preview ID --json` to check a collection without calling a model, opening the site or running setup. Each test is marked `ready`, `agent` (needs model calls), `separate` (requires individual submission approval), `review` or `unavailable`. For a changed skill, inspect the current instructions and `node src/cli.ts plan --case NAME --json`. After review, `node src/cli.ts plan --case NAME --save NAME --json` updates the saved plan. A recording keeps its existing actions. To explore a different workflow, start a new agent run.
+
 ## Test a web view with a simulated host
 
 Choose `live` for a current lookup, `supplied` when adapting existing data and `simulated` for a stand-in. Only a simulated package can load an optional `scripts/init.js` before the application starts. It runs in the top-level page at the configured origin. Use it to supply the narrow part of a host API the web view needs.

@@ -15,7 +15,7 @@ import { PlanInfo } from "./run-view.tsx"
 import { hasOneRun, OneRunDetails, oneRunValues, type OneRun } from "./one-run.tsx"
 import { api, Icon, message, Modal, Notice, targetLabel, type OpenTest, type Refresh } from "./ui.tsx"
 
-export type Preview = { token: string; plan: Plan }
+export type Preview = { token: string; plan: Plan; update?: string }
 const toName = (s: string) =>
   s
     .toLowerCase()
@@ -369,19 +369,23 @@ export function Composer({
     clean()
     setPreview(undefined)
   }
-  async function action(kind: "start" | "save") {
+  async function action(kind: "start" | "save" | "update") {
     setBusy(true)
     setErr("")
     try {
-      const result = await api(kind, {
+      const result = await api(kind === "update" ? "save" : kind, {
         token: preview!.token,
         collections: chosen,
         allowCommit: kind === "start" && preview!.plan.effect === "commit" && allow,
         allowSimulation: kind === "start" && preview!.plan.pendingSimulation && allow,
         fresh: preview!.plan.retestFrom && !reuse ? true : undefined,
-        ...(kind === "save" ? { name: saveName } : {}),
+        ...(kind === "save"
+          ? { name: saveName }
+          : kind === "update"
+            ? { name: preview!.update, overwrite: true }
+            : {}),
       })
-      if (kind === "save") {
+      if (kind !== "start") {
         setSaved(result.name)
         setSaving(false)
         await refresh()
@@ -506,6 +510,18 @@ export function Composer({
                 authorize one submission for this run.
               </label>
             )}
+            {preview?.update && !saved && !saving && !p.coverageGaps.length && !p.pendingSimulation && (
+              <div class="agent-choice">
+                <strong>Use this setup for {preview.update}</strong>
+                <p>
+                  Keep the name, collections and previous results. The updated test will need a new run to
+                  verify it.
+                </p>
+                <button class="btn" disabled={busy} onClick={() => action("update")}>
+                  Update saved test
+                </button>
+              </div>
+            )}
             {saving && (
               <div class="row wrap savebox">
                 <label>
@@ -523,7 +539,7 @@ export function Composer({
             )}
             {saved && (
               <Notice>
-                Saved as <strong>{saved}</strong>.{" "}
+                {preview?.update === saved ? "Updated" : "Saved as"} <strong>{saved}</strong>.{" "}
                 {p.agent
                   ? "Future runs use this plan with the configured models."
                   : "Future runs use these checks without a model."}
