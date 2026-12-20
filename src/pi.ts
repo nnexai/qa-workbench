@@ -141,7 +141,9 @@ export function tool<T>(
   const { $schema, ...parameters } = z.toJSONSchema(schema, { io: "input", target: "draft-7" })
   return { name: "qa_" + name, description, parameters, run: async (raw) => handler(schema.parse(raw)) }
 }
-export class LimitReached extends InputError {}
+// Failure in the harness that retrying this tool or role cannot recover from.
+export class RoleStop extends InputError {}
+export class LimitReached extends RoleStop {}
 type RoleOptions = {
   tools?: RoleTool[]
   signal?: AbortSignal
@@ -313,7 +315,7 @@ export async function askPiWithPrompt<T>(
             })
           }
         } catch (error) {
-          if (error instanceof LimitReached || signal?.aborted) throw error
+          if (error instanceof RoleStop || signal?.aborted) throw error
           reply({ id: m.id, error: toolError(error) })
         }
         idle = watchdog()
@@ -404,14 +406,16 @@ export async function askPiWithPrompt<T>(
           ? "cancelled"
           : error instanceof LimitReached
             ? "limit"
-            : error instanceof SyntaxError || error instanceof z.ZodError
-              ? "invalid_reply"
-              : error instanceof InputError
-                ? "timeout"
-                : "provider"
+            : error instanceof RoleStop
+              ? "browser"
+              : error instanceof SyntaxError || error instanceof z.ZodError
+                ? "invalid_reply"
+                : error instanceof InputError
+                  ? "timeout"
+                  : "provider"
         record({ kind: "role", at, ms: Date.now() - at, ok: false, problem })
         signal?.throwIfAborted()
-        if (error instanceof LimitReached) throw error
+        if (error instanceof RoleStop) throw error
         if (i === attempts - 1) break
         opts.warn?.(
           "Retrying the " +

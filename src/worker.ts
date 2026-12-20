@@ -1,4 +1,4 @@
-import { prepareSkills, StartupError } from "./skill-runtime.ts"
+import { checkHost, HostBlocked, prepareSkills } from "./skill-runtime.ts"
 import { selectSkills } from "./skills.ts"
 import { blocker } from "./skill-spec.ts"
 import { executeSources } from "./source-checks.ts"
@@ -253,7 +253,10 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             },
             record: (finding) => record(finding),
             issue: (finding, from) => record(finding, from ?? "observed"),
-            settle: () => settle(page),
+            settle: async () => {
+              await settle(page)
+              await checkHost(page, resolved.prepared)
+            },
             capture: async (options = {}) => {
               if (!p.screenshots || shot >= 48) return undefined
               const file = `shot-${++shot}.png`
@@ -347,6 +350,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
                 try {
                   await session.dispatch(a, recording.anchors?.[index])
                 } catch (e) {
+                  if (e instanceof HostBlocked) throw e
                   const checkpoint = "id" in a && recording.checkpoints.find((c) => c.id === a.id)
                   const { description, ...capture } = await session.stoppedReplay(a)
                   stopped = capture
@@ -388,7 +392,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
       if (!seen.has("unreached"))
         record({
           id: "unreached",
-          blockedBy: e instanceof StartupError ? "setup" : undefined,
+          blockedBy: e instanceof HostBlocked ? "setup" : undefined,
           ...stopped,
           title: (lastStep || check.title).slice(0, 240),
           status: "inconclusive",

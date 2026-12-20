@@ -153,7 +153,9 @@ window.previewHost = {
 }
 ```
 
-During initial loading, `block(key)` reports a missing capability with the owner's declared message. A script error or unknown key produces a generic setup blocker. Never invent authentication, identity verification or a successful server response. A simulated test cannot submit transactions. Results describe only what happened with those inputs. The real host remains unverified.
+`block(key)` reports a missing capability with the owner's declared message. Workbench checks for it during page startup and between browser actions. If the page asks for an unavailable feature after a click, earlier evidence is kept and dependent checks stop. A local recipe using the page directly should call `await kit.settle()` after interactions and before recording evidence. A script error or unknown key produces a generic setup blocker.
+
+Never invent authentication, identity verification or a successful server response. A simulated test cannot submit transactions. Results describe only what happened with those inputs. The real host remains unverified.
 
 On a new request, the planner can propose a stand-in. Workbench pauses before starting that test. Review the proposed inputs and select **Allow simulated setup for this test** to continue with the same plan. If a necessary skill needs restricted data, Workbench can direct you to **Test setup** to choose what to include. The planner receives only the name, description and kind of a skill waiting for data.
 

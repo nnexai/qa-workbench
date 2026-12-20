@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { HostBlocked } from "./skill-runtime.ts"
 import { browserAims, probes } from "./scopes.ts"
 import { dataContext, optionalDataInstructions } from "./test-data.ts"
 import {
@@ -472,6 +473,7 @@ export async function executeAgent(
     }
   } catch (e) {
     signal.throwIfAborted()
+    if (e instanceof HostBlocked) throw e
     const detail =
       e instanceof InputError ? e.message : "The agent stopped before completing the requested evidence."
     event(detail, true)

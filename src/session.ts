@@ -32,7 +32,8 @@ import {
 import { Observation } from "./observation.ts"
 import { clickPoint, textControl } from "./pointer.ts"
 import { beforeTab, blockedEdit, type DigitEntry } from "./field-edit.ts"
-import { LimitReached, tool, type RoleTool } from "./pi.ts"
+import { LimitReached, RoleStop, tool, type RoleTool } from "./pi.ts"
+import { checkHost } from "./skill-runtime.ts"
 import type { Resolved } from "./plan.ts"
 import type { Scratch } from "./scratch.ts"
 
@@ -719,6 +720,7 @@ export class BrowserSession {
         ? this.targets.collect(kit.page, screenshotMasks(res.profile, plan), clean, capture)
         : capture())),
     }
+    await checkHost(kit.page, res.prepared)
     if (
       !planned &&
       (a.op === "observe" || ((a.op === "audit" || a.op === "checkpoint") && data.status === "review")) &&
@@ -1034,7 +1036,7 @@ export class BrowserSession {
     return createHash("sha256").update(JSON.stringify(shape)).digest("hex").slice(0, 24)
   }
   async dispatch(raw: unknown, expectedAnchor?: string | null): Promise<unknown> {
-    const { signal, kit } = this.options
+    const { signal, kit, res } = this.options
     signal.throwIfAborted()
     const parsed = actionSchema.safeParse(raw)
     if (!parsed.success) {
@@ -1060,7 +1062,10 @@ export class BrowserSession {
     try {
       // Back or a denied navigation may land on a browser error page.
       // Only a reset to the configured entry can recover without reading it.
-      if (a.op !== "reset" || this.options.plan.effect === "commit") this.view.assertScope()
+      if (a.op !== "reset" || this.options.plan.effect === "commit") {
+        this.view.assertScope()
+        await checkHost(kit.page, res.prepared)
+      }
       if ("from" in a && a.from) this.options.reference?.(a.from)
       const canonical = await this.canonical(a)
       const anchor = await this.anchor(a)
@@ -1086,6 +1091,7 @@ export class BrowserSession {
       if (a.op !== "look" && a.op !== "wait") this.initialVisit = false
       if (!["look", "live", "checkpoint", "audit", "observe"].includes(a.op)) this.live.advanced()
       this.view.assertScope()
+      await checkHost(kit.page, res.prepared)
       if (this.options.quality && !signal.aborted) {
         const image = "id" in a ? this.findings.find((f) => f.id === a.id)?.evidence : undefined
         if (a.op !== "look") {
@@ -1112,8 +1118,15 @@ export class BrowserSession {
       ok = true
       return result
     } catch (error) {
+      // The app may have asked for the companion while we waited for a control.
+      if (!(error instanceof RoleStop) && !signal.aborted && res.prepared?.scripts.length)
+        try {
+          await checkHost(kit.page, res.prepared)
+        } catch (hostError) {
+          if (hostError instanceof RoleStop) error = hostError
+        }
       this.log(a.op, safeError(error), true)
-      if (error instanceof LimitReached || signal.aborted) throw error
+      if (error instanceof RoleStop || signal.aborted) throw error
       throw new InputError(safeError(error))
     } finally {
       await edit?.dispose()
@@ -1139,7 +1152,7 @@ export class BrowserSession {
         const r = await this.dispatch(action, anchors?.[results.length])
         results.push(["look", "fresh_guest", "guest_tab"].includes(action.op) ? { inspected: true } : r)
       } catch (e) {
-        if (e instanceof LimitReached || this.options.signal.aborted) throw e
+        if (e instanceof RoleStop || this.options.signal.aborted) throw e
         return { results, stoppedAt: results.length, error: safeError(e) }
       }
     }

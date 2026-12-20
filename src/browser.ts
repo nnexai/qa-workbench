@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url"
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
 import { root } from "./local.ts"
 import { testSession } from "./account-session.ts"
-import { checkStartup } from "./skill-runtime.ts"
+import { checkHost } from "./skill-runtime.ts"
 import { InputError, type Check, type Plan } from "./model.ts"
 import type { BrowserTiming } from "./metrics.ts"
 import { GuestTabs } from "./guest-tabs.ts"
@@ -294,7 +294,7 @@ export async function openPage(
       if ((check.id === "render" || check.id === "smoke") && !plan.account) return { page, context, traffic }
       throw new InputError(`Initial navigation returned HTTP ${response.status()}.`)
     }
-    await checkStartup(page, r.prepared)
+    await checkHost(page, r.prepared)
     try {
       const ready = r.prepared?.address ? undefined : profile.ready
       const measureEntry = !ready && !plan.account && (check.id === "render" || check.id === "smoke")
@@ -330,7 +330,7 @@ export async function openPage(
       await settle(page)
     } finally {
       // A host can report missing context while the app is loading, including on an otherwise empty page.
-      await checkStartup(page, r.prepared)
+      await checkHost(page, r.prepared)
     }
     if (check.id === "agent" || check.id === "recording") {
       // Unlike framenavigated in Playwright, CDP splits pushState/hash

@@ -40,7 +40,7 @@ export const skillManifest = z
         message: "Declare up to 20 inputs and list only those in required and references.",
       })
     if (m.blockers && (m.kind !== "simulated" || Object.keys(m.blockers).length > 20))
-      ctx.addIssue({ code: "custom", message: "Only a simulated host can declare startup blockers." })
+      ctx.addIssue({ code: "custom", message: "Only a simulated host can declare host blockers." })
   })
 export const skillUse = z.strictObject({
   name: key,

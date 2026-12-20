@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto"
 import { z } from "zod"
 import type { Browser, BrowserContext, Page } from "playwright-core"
 import { blocker, type SkillResult, type SkillUse } from "./skill-spec.ts"
-import { InputError, key, type Profile } from "./model.ts"
+import { key, type Profile } from "./model.ts"
 import { type LoadedSkill } from "./skills.ts"
-import { scrubber } from "./pi.ts"
+import { RoleStop, scrubber } from "./pi.ts"
 
 const note = z.string().trim().min(1).max(1300)
 const hostData = z.record(key, z.string().max(8192)).refine((v) => Object.keys(v).length <= 20)
@@ -19,6 +19,7 @@ const response = z.union([
   }),
 ])
 export type Prepared = {
+  origin: string
   address?: string
   values: Record<string, string>
   redact: (text: string) => string
@@ -34,14 +35,17 @@ export type Prepared = {
 
 // Only an owner-declared reason can appear in the report. There is no
 // callable binding back into Node and a page can never signal a pass.
-export class StartupError extends InputError {}
-export async function checkStartup(page: Page, prepared?: Prepared) {
-  for (const { slot, blockers } of prepared?.scripts ?? []) {
+export class HostBlocked extends RoleStop {}
+export async function checkHost(page: Page, prepared?: Prepared) {
+  if (!prepared?.scripts.length || page.isClosed() || new URL(page.url()).origin !== prepared.origin) return
+  for (const { slot, blockers } of prepared.scripts) {
     const reason = await page.evaluate((id) => Reflect.get(window, id), slot)
     if (reason === null) continue
     if (typeof reason === "string" && blockers && Object.hasOwn(blockers, reason))
-      throw new StartupError(blockers[reason]!)
-    throw new StartupError("The simulated host could not start. Check its local initialization script.")
+      throw new HostBlocked(blockers[reason]!)
+    throw new HostBlocked(
+      "The simulated host could not start or respond. Check its local initialization script.",
+    )
   }
 }
 
@@ -194,7 +198,13 @@ export async function prepareSkills(
   report: (r: SkillResult) => void,
 ): Promise<Prepared | undefined> {
   const hostValues: string[] = []
-  const state: Prepared = { scripts: [], values: {}, guidance: [], redact: (s) => s }
+  const state: Prepared = {
+    origin: new URL(profile.url).origin,
+    scripts: [],
+    values: {},
+    guidance: [],
+    redact: (s) => s,
+  }
   for (const [i, pkg] of packages.entries()) {
     const at = performance.now()
     const { name, kind } = pkg.info
@@ -228,7 +238,7 @@ export async function prepareSkills(
         // Keep the host payload separate from check fields in both directions.
         // Only this skill's script gets its payload, before page code starts.
         hostValues.push(...Object.values(answer.host ?? {}))
-        const origin = JSON.stringify(new URL(profile.url).origin)
+        const origin = JSON.stringify(state.origin)
         const slot = "__qa_" + randomUUID()
         const content = `if(window===window.top && location.origin===${origin}){
           let reason = null

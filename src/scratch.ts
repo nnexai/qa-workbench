@@ -16,7 +16,7 @@ import { receipt } from "./meter.ts"
 import type { Span, RecordSpan } from "./metrics.ts"
 import { root, runPath, read, write } from "./local.ts"
 import { InputError, explain, type Activity, type Role, type Plan } from "./model.ts"
-import { tool, type RoleTool, LimitReached } from "./pi.ts"
+import { tool, type RoleTool, LimitReached, RoleStop } from "./pi.ts"
 
 const fileKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,89}$/)
 const managed = new Set([
@@ -192,7 +192,7 @@ export async function runScript(
           const reply = await dispatch(packet.action)
           child.stdin.write(JSON.stringify({ value: reply }) + "\n")
         } catch (e) {
-          if (e instanceof LimitReached || signal?.aborted) throw e
+          if (e instanceof RoleStop || signal?.aborted) throw e
           child.stdin.write(JSON.stringify({ error: explain(e).slice(0, 512) }) + "\n")
         }
       } else if (packet.result && !output) {

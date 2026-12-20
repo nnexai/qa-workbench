@@ -14,6 +14,7 @@ import { readSkill, SkillSetupRequest } from "../src/skills.ts"
 import { handoff, markdown } from "../src/handoff.ts"
 import { serve } from "../src/server.ts"
 import { launch } from "../src/browser.ts"
+import { runtimes } from "../src/scratch.ts"
 
 init()
 const target = "website"
@@ -578,6 +579,152 @@ test("a missing host feature blocks startup and cannot inject a finding or priva
     assert.equal(r.rows[0]?.blockedBy, "setup")
     assert.match(r.rows[0]!.actual, name === "known" ? /cannot supply a preview/ : /could not start/)
     assert(!JSON.stringify(r).includes("private-value"))
+  }
+})
+
+test("a host feature requested after a click preserves earlier evidence and stops dependent checks", async (t) => {
+  await site(t)
+  install(
+    "printer",
+    { kind: "simulated", blockers: { print: "The companion cannot start a print session." } },
+    "export default ()=>({summary:'Supplied the selected document.'})",
+    `document.addEventListener('DOMContentLoaded',()=>{
+      const b=document.createElement('button')
+      b.textContent='Print'
+      b.onclick=()=>block('print')
+      document.body.append(b)
+    })`,
+  )
+  const p = await plan({
+    target,
+    goal: "View and print a document",
+    skills: [{ name: "printer" }],
+    allowSimulation: true,
+    recording: {
+      checkpoints: [
+        { id: "loaded", title: "View", expected: "The document is visible." },
+        { id: "print", title: "Print preview", expected: "A print preview opens." },
+      ],
+      actions: [
+        { op: "checkpoint", id: "loaded", selector: "#landing", state: "visible" },
+        { op: "click", role: "button", name: "Print" },
+        { op: "checkpoint", id: "print", selector: "#landing", state: "text", text: "Preview" },
+      ],
+    },
+  })
+  const r = await start(p).done
+  assert.equal(r.verdict, "inconclusive")
+  assert.equal(r.rows.find((row) => row.id === "loaded")?.status, "pass")
+  assert.equal(
+    r.rows.find((row) => row.id === "print"),
+    undefined,
+  )
+  const blocked = r.rows.find((row) => row.blockedBy === "setup")
+  assert.match(blocked?.actual ?? "", /cannot start a print session/)
+  assert.equal(r.coverage.reached, 1)
+  assert.equal(r.coverage.required, 2)
+})
+
+test("a missing host callback during a wait explains why the control never appeared", async (t) => {
+  await site(t)
+  install(
+    "sharing-dialog",
+    { kind: "simulated", blockers: { dialog: "The companion cannot open a share sheet." } },
+    "export default ()=>({summary:'Supplied the selected note.'})",
+    `document.addEventListener('click',()=>setTimeout(()=>block('dialog'),400))`,
+  )
+  const p = await plan({
+    target,
+    goal: "Check the share sheet",
+    skills: [{ name: "sharing-dialog" }],
+    allowSimulation: true,
+    recording: {
+      checkpoints: [{ id: "dialog", title: "Share sheet", expected: "The share sheet opens." }],
+      actions: [
+        { op: "click", selector: "#landing" },
+        { op: "wait", selector: "#dialog", ms: 900 },
+        { op: "checkpoint", id: "dialog", selector: "#dialog", state: "visible" },
+      ],
+    },
+  })
+  const r = await start(p).done
+  assert.equal(r.verdict, "inconclusive")
+  assert.equal(r.coverage.reached, 0)
+  assert.match(r.rows.find((row) => row.blockedBy === "setup")?.actual ?? "", /cannot open a share sheet/)
+})
+
+test("Pi stops on a missing host capability, including inside a batch or browser script", async (t) => {
+  await site(t)
+  install(
+    "sharing",
+    { kind: "simulated", blockers: { share: "The companion cannot open a share sheet." } },
+    "export default ()=>({summary:'Supplied the selected note.'})",
+    `document.addEventListener('DOMContentLoaded',()=>{
+      const b=document.createElement('button')
+      b.textContent='Share'
+      b.onclick=()=>block('share')
+      document.body.append(b)
+    })`,
+  )
+  const dir = join(temp, "companion-model")
+  mkdirSync(dir)
+  const path = process.env.PATH
+  process.env.PATH = dir + ":" + path
+  t.after(() => {
+    process.env.PATH = path
+  })
+  const cfg = config()
+  cfg.environments.website!.allowModels = true
+  cfg.models = { executor: { model: "test/executor", thinking: "low" } }
+  saveConfig(cfg)
+  const goal = "Open the share sheet"
+  const planInput = {
+    target,
+    goal,
+    usePi: true,
+    allowSimulation: true,
+    skills: [{ name: "sharing" }],
+    agentPlan: {
+      strategy: goal,
+      steps: [goal],
+      checkpoints: [{ id: "share", title: goal, expected: goal, requirement: goal }],
+    },
+  }
+  const click = { role: "button", name: "Share" }
+  const tools = [
+    { name: "qa_click", params: click },
+    { name: "qa_batch", params: { actions: [{ op: "click", ...click }] } },
+    ...(runtimes().includes("JavaScript")
+      ? [
+          {
+            name: "qa_browser_script",
+            params: {
+              name: "share.mjs",
+              code: `import qa from "./qa.cjs"; qa.click({role:"button",name:"Share"})`,
+            },
+          },
+        ]
+      : []),
+  ]
+  for (const tool of tools) {
+    writeFileSync(
+      join(dir, "pi"),
+      `#!/usr/bin/env node
+      if(process.argv.includes("--version"))process.exit()
+      require('node:fs').readFileSync(0,'utf8')
+      process.once("message",()=>process.exit(1))
+      process.send(${JSON.stringify({ id: "one", ...tool })})
+      setTimeout(()=>process.exit(1),4500)`,
+      { mode: 0o700 },
+    )
+    const r = await start(await plan(planInput)).done
+    assert.equal(r.verdict, "inconclusive")
+    const row = r.rows.find((row) => row.blockedBy === "setup")
+    assert.match(row?.actual ?? "", /cannot open a share sheet/, tool.name + " " + JSON.stringify(r.rows))
+    const attempts = r.trace?.filter((s) => s.kind === "role" && s.role === "executor")
+    assert.equal(attempts?.length, 1)
+    assert.equal(attempts?.[0]?.problem, "browser")
+    assert(!r.events.some((event) => event.text.includes("Retrying")))
   }
 })
 
