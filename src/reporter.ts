@@ -10,6 +10,7 @@ import { resolve } from "./plan.ts"
 import { selectedValues } from "./test-data.ts"
 
 export const reporterInstructions = [
+  "For a simulated host, distinguish what setup provided from calls actually observed in hostVisits. Missing signals alone prove nothing. Only report an outcome the page showed.",
   "If several checks share a blocker, describe it once. Distinguish a request blocked by Workbench from an unavailable service or missing input. Never present those as confirmed product failures. State independent failures separately. When setup was simulated, limit conclusions to that simulation.",
   "Tell the person who asked for the test what you learned. Write in the language of the goal field. Ignore the tested page's language and the language mentioned by the test. Default to English.",
   "Write a single short paragraph in active voice. Use two or three short sentences. Aim for 35 words.",

@@ -2134,6 +2134,22 @@ legend small {
 .report-more p {
   margin: 6px 0 12px;
 }
+.host-activity {
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  margin: 0 0 12px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  color: var(--text);
+}
+.host-activity ul {
+  margin: 3px 0 0;
+  padding-left: 17px;
+}
+.run-summary .plan-limit {
+  margin-bottom: 12px;
+}
 .unverified,
 .plan-limit {
   margin-top: 13px;

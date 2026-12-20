@@ -1,5 +1,5 @@
-import { blocker } from "./skill-spec.ts"
-import { blockerLabels, simulated, skillLabels } from "./run-context.ts"
+import { blocker, hostVisit } from "./skill-spec.ts"
+import { blockerLabels, hostNotes, simulated, skillLabels } from "./run-context.ts"
 import { plannedCriteria, widthLabel, widthsLabel, scopeLabel } from "./scopes.ts"
 import { comparator, itemProofSchema, downloadProofSchema } from "./evidence-spec.ts"
 import { createHash } from "node:crypto"
@@ -152,6 +152,12 @@ export const handoffSchema = z.strictObject({
           summary: text,
           ms: count,
           blockedBy: blocker.optional(),
+          hostVisits: z
+            .array(hostVisit)
+            .optional()
+            .describe(
+              "Owner-labelled interactions observed on the simulated host, grouped by check and screen width. Context only.",
+            ),
         }),
       )
       .optional()
@@ -343,7 +349,18 @@ export function handoff(r: Run): Handoff {
     run: {
       id: r.id,
       ...(r.previous ? { previous: r.previous } : {}),
-      ...(r.skills?.length ? { skills: r.skills.map((s) => ({ ...s, summary: clean(s.summary) })) } : {}),
+      ...(r.skills?.length
+        ? {
+            skills: r.skills.map((s) => ({
+              ...s,
+              summary: clean(s.summary),
+              hostVisits: s.hostVisits?.map((v) => ({
+                ...v,
+                observed: v.observed.map((o) => ({ ...o, label: clean(o.label) })),
+              })),
+            })),
+          }
+        : {}),
       ...(r.dataUsed?.length ? { dataUsed: r.dataUsed.map(clean) } : {}),
       started: r.started,
       ended: r.ended,
@@ -419,17 +436,19 @@ export function markdown(b: Handoff) {
   ]
   if (r.skills?.length) {
     lines.push("## Test setup", "")
-    for (const s of r.skills)
+    for (const s of r.skills) {
       lines.push(
         "- " +
           skillLabels[s.kind] +
           " · " +
           md(s.name) +
           " · " +
-          (s.blockedBy ? blockerLabels[s.blockedBy] : "Ready") +
+          (s.blockedBy ? blockerLabels[s.blockedBy] : "Prepared") +
           " · " +
           md(s.summary),
       )
+      for (const note of hostNotes(s.hostVisits)) lines.push("  - " + md(note))
+    }
     lines.push("")
   }
   if (r.dataUsed?.length) lines.push("Data referenced · " + r.dataUsed.map(md).join(", "), "")

@@ -1,4 +1,4 @@
-import { blockerLabels, blockers, simulated, skillLabels } from "../src/run-context.ts"
+import { blockerLabels, blockers, hostActivity, simulated, skillLabels } from "../src/run-context.ts"
 import {
   expectedCount,
   observationRef,
@@ -523,13 +523,32 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
         <details class="report-more">
           <summary>Skills used · {run.skills.map((s) => s.name.replaceAll("-", " ")).join(", ")}</summary>
           {run.skills.map((s) => (
-            <p key={s.name}>
-              <strong>{skillLabels[s.kind]}</strong>
-              {s.status === "blocked" && " · blocked"}
-              {s.ms > 0 && " · " + (s.ms < 100 ? "<0.1" : (s.ms / 1000).toFixed(1)) + " s"}
-              <br />
-              {s.summary}
-            </p>
+            <div key={s.name}>
+              <p>
+                <strong>
+                  {run.skills!.length > 1 ? s.name.replaceAll("-", " ") + " · " : ""}
+                  {skillLabels[s.kind]}
+                </strong>
+                {s.status === "blocked" && " · blocked"}
+                {s.ms > 0 && " · " + (s.ms < 100 ? "<0.1" : (s.ms / 1000).toFixed(1)) + " s"}
+                <br />
+                {s.summary}
+              </p>
+              {hostActivity(s.hostVisits).map(({ title, calls }) => (
+                <div class="host-activity" key={title}>
+                  <strong>Page activity · {title}</strong>
+                  {calls.length === 1 ? (
+                    <div>{calls[0]}</div>
+                  ) : (
+                    <ul>
+                      {calls.map((call) => (
+                        <li>{call}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
           ))}
         </details>
       ) : null}

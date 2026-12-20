@@ -404,6 +404,20 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
               : undefined,
         })
     } finally {
+      // Keep calls distinct for each check and width, including blocked loads.
+      // A prepared host may never have been contacted by the page.
+      for (const script of resolved.prepared?.scripts ?? []) {
+        if (!script.signals || !script.observed) continue
+        const skill = setup.find((s) => s.name === script.name)!
+        const observed = Array.from(script.observed, (name) => ({
+          name,
+          label: clean(script.signals![name]!),
+        }))
+        script.observed = undefined
+        const visit = { check: check.id, width, observed }
+        ;(skill.hostVisits ??= []).push(visit)
+        send({ type: "host", name: script.name, visit })
+      }
       send({
         type: "span",
         span: {

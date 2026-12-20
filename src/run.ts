@@ -322,6 +322,10 @@ export function start(plan: Plan, opts: Options = {}) {
   const update = (m: Message) => {
     if (m.type === "span") (r.trace ??= []).push(m.span)
     if (m.type === "skill") (r.skills ??= []).push(m.result)
+    if (m.type === "host") {
+      const skill = r.skills?.find((s) => s.name === m.name)
+      if (skill) (skill.hostVisits ??= []).push(m.visit)
+    }
     if (m.type === "data") {
       if (!r.dataUsed?.includes(m.name)) (r.dataUsed ??= []).push(m.name)
       r.dataRevision = m.revision

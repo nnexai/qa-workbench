@@ -1,4 +1,4 @@
-import { blockers, blockerLabels, simulated, skillLabels } from "./run-context.ts"
+import { blockers, blockerLabels, hostNotes, simulated, skillLabels } from "./run-context.ts"
 import { scopeLabel, plannedCriteria } from "./scopes.ts"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -104,7 +104,30 @@ export function report(r: Run, correction?: Marker["correction"]) {
   ${blockers(r)
     .map((k) => "<strong>" + esc(blockerLabels[k]) + "</strong>")
     .join(" · ")}
-  ${r.skills?.length ? details("Skills used", r.skills.map((s) => "<p><b>" + esc(s.name) + "</b> · " + skillLabels[s.kind] + " · " + esc(s.status) + "<br>" + esc(s.summary) + "</p>").join("")) : ""}
+  ${
+    r.skills?.length
+      ? details(
+          "Skills used",
+          r.skills
+            .map(
+              (s) =>
+                "<p><b>" +
+                esc(s.name) +
+                "</b> · " +
+                skillLabels[s.kind] +
+                " · " +
+                (s.status === "ready" ? "prepared" : "blocked") +
+                "<br>" +
+                esc(s.summary) +
+                hostNotes(s.hostVisits)
+                  .map((v) => "<br>" + esc(v))
+                  .join("") +
+                "</p>",
+            )
+            .join(""),
+        )
+      : ""
+  }
   ${lead || fallback ? `<h2>${lead ? "Reporter summary" : "What happened"}</h2><p>${esc(lead || fallback)}</p>` : ""}
   ${rest ? details("More from the reporter", `<p>${esc(rest)}</p>`) : ""}
   ${journey ? `<p>Requested behavior · <b class="${esc(journey.behavior)}">${esc(journey.behavior)}</b>${journey.planned ? ` · ${journey.passed} of ${journey.planned} planned checks passed` : ""}<br>${esc(journey.headline)}</p>${details("What was checked?", `<p>${esc(journey.detail)}</p>`)}` : ""}

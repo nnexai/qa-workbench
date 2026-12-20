@@ -29,6 +29,7 @@ export const skillManifest = z
     fields: names.default([]),
     data: names.default([]),
     blockers: z.record(key, note).optional(),
+    signals: z.record(key, z.string().trim().min(1).max(240)).optional(),
   })
   .superRefine((m, ctx) => {
     if (
@@ -41,6 +42,14 @@ export const skillManifest = z
       })
     if (m.blockers && (m.kind !== "simulated" || Object.keys(m.blockers).length > 20))
       ctx.addIssue({ code: "custom", message: "Only a simulated host can declare host blockers." })
+    if (
+      m.signals &&
+      (m.kind !== "simulated" || !Object.keys(m.signals).length || Object.keys(m.signals).length > 20)
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "A simulated host can declare one to twenty interaction labels.",
+      })
   })
 export const skillUse = z.strictObject({
   name: key,
@@ -76,6 +85,12 @@ export type SkillInfo = {
   editable?: true
   hasNote?: true
 }
+export const hostVisit = z.strictObject({
+  check: z.string(),
+  width: z.number().int().min(1),
+  observed: z.array(z.strictObject({ name: key, label: z.string() })).max(20),
+})
+export type HostVisit = z.infer<typeof hostVisit>
 export type SkillResult = {
   name: string
   kind: SkillKind
@@ -83,4 +98,5 @@ export type SkillResult = {
   summary: string
   ms: number
   blockedBy?: Blocker
+  hostVisits?: HostVisit[]
 }

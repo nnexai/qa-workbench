@@ -17,6 +17,7 @@ export type LoadedSkill = {
   file?: string
   init?: string
   blockers?: Record<string, string>
+  signals?: Record<string, string>
 }
 function localFile(dir: string, file: string) {
   const path = join(dir, file)
@@ -59,7 +60,7 @@ export function readSkill(profile: Profile, name: string): LoadedSkill {
         version: digest.digest("hex"),
       }
     const manifest = localFile(dir, "workbench.json")
-    const { blockers, ...spec } = skillManifest.parse(JSON.parse(manifest))
+    const { blockers, signals, ...spec } = skillManifest.parse(JSON.parse(manifest))
     const scripts = join(dir, "scripts")
     if (!lstatSync(scripts).isDirectory()) throw new Error()
     const prepare = localFile(scripts, "prepare.mjs")
@@ -67,7 +68,7 @@ export function readSkill(profile: Profile, name: string): LoadedSkill {
       spec.kind === "simulated" && existsSync(join(scripts, "init.js"))
         ? localFile(scripts, "init.js")
         : undefined
-    if (blockers && !init) throw new Error()
+    if ((blockers || signals) && !init) throw new Error()
     digest.update(JSON.stringify([manifest, prepare, init]))
     return {
       info: { ...info, ...spec },
@@ -76,6 +77,7 @@ export function readSkill(profile: Profile, name: string): LoadedSkill {
       file: join(scripts, "prepare.mjs"),
       init,
       blockers,
+      signals,
       version: digest.digest("hex"),
     }
   } catch {

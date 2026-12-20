@@ -144,16 +144,21 @@ return {
 }
 ```
 
-In `scripts/init.js`, supply only the host response. Let the web view fetch and display the document.
+In `scripts/init.js`, supply only the host response. Let the web view fetch and display the document. To see whether the page actually asks for the selection, add `"signals": {"selection": "The page requested the selected document."}` to the manifest and call `observe` inside the method.
 
 ```js
 window.previewHost = {
-  currentDocument: () => host.document,
+  currentDocument() {
+    observe("selection")
+    return host.document
+  },
   startSigning: () => block("signature")
 }
 ```
 
-`block(key)` reports a missing capability with the owner's declared message. Workbench checks for it during page startup and between browser actions. If the page asks for an unavailable feature after a click, earlier evidence is kept and dependent checks stop. A local recipe using the page directly should call `await kit.settle()` after interactions and before recording evidence. A script error or unknown key produces a generic setup blocker.
+`observe(key)` records the first occurrence of a declared interaction per check and width. The **Skills used** section and agent export show only the labels supplied by the owner. Unknown signals are ignored. Keep labels public. Do not pass arguments or returned data as signal names. Workbench samples at page startup and browser action boundaries, so an immediate redirect can erase an interaction before it is read. An interaction shows use of the simulated host. It cannot satisfy a test requirement.
+
+`block(key)` reports a missing capability with the owner's declared message. Workbench checks for it during page startup and between browser actions. If the page asks for an unavailable feature after a click, earlier evidence is kept and dependent checks stop. A local recipe using the page directly should call `await kit.settle()` after interactions and before recording evidence. A script error or unknown blocker key produces a generic setup blocker.
 
 Never invent authentication, identity verification or a successful server response. A simulated test cannot submit transactions. Results describe only what happened with those inputs. The real host remains unverified.
 

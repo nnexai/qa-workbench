@@ -23,7 +23,14 @@ export type Prepared = {
   address?: string
   values: Record<string, string>
   redact: (text: string) => string
-  scripts: { content: string; slot: string; blockers?: Record<string, string> }[]
+  scripts: {
+    name: string
+    content: string
+    slot: string
+    blockers?: Record<string, string>
+    signals?: Record<string, string>
+    observed?: Set<string>
+  }[]
   guidance: {
     name: string
     instructions: string
@@ -38,15 +45,24 @@ export type Prepared = {
 export class HostBlocked extends RoleStop {}
 export async function checkHost(page: Page, prepared?: Prepared) {
   if (!prepared?.scripts.length || page.isClosed() || new URL(page.url()).origin !== prepared.origin) return
-  for (const { slot, blockers } of prepared.scripts) {
-    const reason = await page.evaluate((id) => Reflect.get(window, id), slot)
+  let blocked: HostBlocked | undefined
+  for (const script of prepared.scripts) {
+    const { slot, blockers, signals } = script
+    const state = await page.evaluate((id) => Reflect.get(window, id), slot)
+    if (signals && Array.isArray(state?.observed)) {
+      const observed = (script.observed ??= new Set())
+      for (const name of state.observed)
+        if (typeof name === "string" && Object.hasOwn(signals, name)) observed.add(name)
+    }
+    const reason = state?.reason
     if (reason === null) continue
-    if (typeof reason === "string" && blockers && Object.hasOwn(blockers, reason))
-      throw new HostBlocked(blockers[reason]!)
-    throw new HostBlocked(
-      "The simulated host could not start or respond. Check its local initialization script.",
+    blocked ??= new HostBlocked(
+      typeof reason === "string" && blockers && Object.hasOwn(blockers, reason)
+        ? blockers[reason]!
+        : "The simulated host could not start or respond. Check its local initialization script.",
     )
   }
+  if (blocked) throw blocked
 }
 
 class SetupIssue extends Error {}
@@ -242,14 +258,17 @@ export async function prepareSkills(
         const slot = "__qa_" + randomUUID()
         const content = `if(window===window.top && location.origin===${origin}){
           let reason = null
-          Object.defineProperty(window, ${JSON.stringify(slot)}, {get: () => reason})
+          const observed = new Set()
+          const allowed = new Set(${JSON.stringify(Object.keys(pkg.signals ?? {}))})
+          Object.defineProperty(window, ${JSON.stringify(slot)}, {get: () => ({ reason, observed: [...observed] })})
           try {
-            ((host, block) => {
+            ((host, block, observe) => {
               ${pkg.init}
-            })(${JSON.stringify(answer.host ?? {})}, key => { reason ??= typeof key === 'string' ? key : false })
+            })(${JSON.stringify(answer.host ?? {})}, key => { reason ??= typeof key === 'string' ? key : false },
+              key => { if (allowed.has(key)) observed.add(key) })
           } catch { reason = false }
         }`
-        state.scripts.push({ content, slot, blockers: pkg.blockers })
+        state.scripts.push({ name, content, slot, blockers: pkg.blockers, signals: pkg.signals })
       }
       state.guidance.push({
         name,

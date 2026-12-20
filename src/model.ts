@@ -2,6 +2,7 @@ import {
   skillSettings,
   skillUses,
   type Blocker,
+  type HostVisit,
   type SkillInfo,
   type SkillUse,
   type SkillResult,
@@ -724,6 +725,7 @@ export type Catalog = {
 export type Message =
   | { type: "span"; span: Span }
   | { type: "skill"; result: SkillResult }
+  | { type: "host"; name: string; visit: HostVisit }
   | { type: "data"; name: string; revision: string }
   | { type: "recording"; width: number; recording: Recording }
   | { type: "activity"; activity: Activity }

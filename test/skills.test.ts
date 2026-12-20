@@ -12,6 +12,7 @@ import { start, replay } from "../src/run.ts"
 import { editSkill, packageCommand } from "../src/skill-setup.ts"
 import { readSkill, SkillSetupRequest } from "../src/skills.ts"
 import { handoff, markdown } from "../src/handoff.ts"
+import { report } from "../src/report.ts"
 import { serve } from "../src/server.ts"
 import { launch } from "../src/browser.ts"
 import { runtimes } from "../src/scratch.ts"
@@ -369,6 +370,52 @@ test("a simulation is explicit, starts before page code and does not carry into 
   assert.equal(natural.verdict, "pass")
 })
 
+test("the report distinguishes installing a host from a page calling it, per browser", async (t) => {
+  await site(t)
+  const label = "Requested the selected document."
+  install(
+    "document-host",
+    { kind: "simulated", signals: { document: label, other: "Unused feature." } },
+    "export default ()=>({host:{id:'private-selection'},summary:'Supplied a document.'})",
+    `window.host={getLabel(){
+      if(innerWidth<500){
+        observe("document")
+        observe("document")
+        observe(host.id)
+        observe("constructor")
+        observe("untrusted-label")
+      }
+      return "Library"
+    }}`,
+  )
+  const r = await start(
+    await plan({
+      target,
+      goal: "Check the embedded view",
+      widths: [390, 1280],
+      skills: [{ name: "document-host" }],
+      allowSimulation: true,
+      assertions: [{ title: "Heading", selector: "#landing", text: "Library" }],
+    }),
+  ).done
+  assert.equal(r.verdict, "pass")
+  const b = handoff(r)
+  const visits = b.run.skills?.[0]?.hostVisits
+  assert.deepEqual(
+    visits?.map((v) => ({ width: v.width, observed: v.observed })),
+    [
+      { width: 390, observed: [{ name: "document", label }] },
+      { width: 1280, observed: [] },
+    ],
+  )
+  assert.deepEqual(visits, r.skills?.[0]?.hostVisits)
+  for (const text of [markdown(b), report(r)]) {
+    assert.match(text, /390 px · Requested the selected document/)
+    assert.match(text, /1280 px · No calls to the simulated host were recorded/)
+  }
+  assert.doesNotMatch(JSON.stringify([b, r]), /private-selection|untrusted-label|Unused feature/)
+})
+
 test("a model can propose a stand-in but cannot start it, save it or release restricted inputs", async (t) => {
   await site(t)
   const dir = join(temp, "skill-model")
@@ -586,12 +633,16 @@ test("a host feature requested after a click preserves earlier evidence and stop
   await site(t)
   install(
     "printer",
-    { kind: "simulated", blockers: { print: "The companion cannot start a print session." } },
+    {
+      kind: "simulated",
+      blockers: { print: "The companion cannot start a print session." },
+      signals: { print: "Requested printing." },
+    },
     "export default ()=>({summary:'Supplied the selected document.'})",
     `document.addEventListener('DOMContentLoaded',()=>{
       const b=document.createElement('button')
       b.textContent='Print'
-      b.onclick=()=>block('print')
+      b.onclick=()=>{observe('print');block('print')}
       document.body.append(b)
     })`,
   )
@@ -621,6 +672,9 @@ test("a host feature requested after a click preserves earlier evidence and stop
   )
   const blocked = r.rows.find((row) => row.blockedBy === "setup")
   assert.match(blocked?.actual ?? "", /cannot start a print session/)
+  assert.deepEqual(r.skills?.[0]?.hostVisits, [
+    { check: "recording", width: 390, observed: [{ name: "print", label: "Requested printing." }] },
+  ])
   assert.equal(r.coverage.reached, 1)
   assert.equal(r.coverage.required, 2)
 })
