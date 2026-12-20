@@ -174,6 +174,8 @@ Use an ordinary [test account](configuration.md#use-a-short-lived-sign-in) for t
 
 Keep any supported handoff inside the reviewed, site-specific package. Limit it to the intended page and the current test account. Keep credentials and session material out of arguments, environment data, prepared values, host payloads, labels and logs. If a valid session is unavailable, call `block` with a declared reason. An independent check should confirm that the embedded site actually recognizes the account.
 
+When a skill opens a page directly, Workbench checks the configured signed-in indicator on that page before testing with the selected account. A successful sign-in during setup and a reply from the host can both appear alongside **Setup incomplete**. Check whether the page accepted the sign-in and whether the indicator is visible in the embedded layout. Workbench leaves the requested behavior unverified until it can confirm the account.
+
 For a flow that starts on a signed-in screen, a local journey can visit the embedded view after verifying that screen. Register observers before opening the view and compare the selected data in memory. Report what changed, such as a removed item still appearing in a request. If another operation later fails, record it separately. Only repeat a read when the scenario calls for it and the earlier attempt did not submit anything.
 
 ## Read the result

@@ -99,6 +99,8 @@ test("only a selected account can run a local sign-in and only the site session 
   create('throw new Error("never-persist-this-secret")')
   const failure = await start(await plan(request)).done
   assert.notEqual(failure.verdict, "pass")
+  assert.equal(failure.rows[0]?.blockedBy, "setup")
+  assert.equal(failure.coverage.reached, 0)
   assert(!JSON.stringify(failure).includes("never-persist-this-secret"))
   assert.match(JSON.stringify(failure), /Automatic sign-in failed/)
   const removal = { target: "preview", kind: "account", name: "reader" }

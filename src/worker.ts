@@ -19,7 +19,7 @@ import { join } from "node:path"
 import { writeFileSync } from "node:fs"
 import { z } from "zod"
 import type { Browser } from "playwright-core"
-import { entry, launch, openPage, settle, newTraffic, httpSummary } from "./browser.ts"
+import { AccountBlocked, entry, launch, openPage, settle, newTraffic, httpSummary } from "./browser.ts"
 import { captureFor, screenshotMasks } from "./regions.ts"
 import { smoke } from "./smoke.ts"
 import { QualityMonitor } from "./quality.ts"
@@ -392,7 +392,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
       if (!seen.has("unreached"))
         record({
           id: "unreached",
-          blockedBy: e instanceof HostBlocked ? "setup" : undefined,
+          blockedBy: e instanceof HostBlocked || e instanceof AccountBlocked ? "setup" : undefined,
           ...stopped,
           title: (lastStep || check.title).slice(0, 240),
           status: "inconclusive",

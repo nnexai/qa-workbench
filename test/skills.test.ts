@@ -6,7 +6,7 @@ import { createServer } from "node:http"
 import { join } from "node:path"
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs"
 import { configSchema } from "../src/model.ts"
-import { config, init, skillDir, saveConfig, runPath } from "../src/local.ts"
+import { authDir, config, init, skillDir, saveConfig, runPath } from "../src/local.ts"
 import { plan, resolve, frozen } from "../src/plan.ts"
 import { start, replay } from "../src/run.ts"
 import { editSkill, packageCommand } from "../src/skill-setup.ts"
@@ -49,7 +49,19 @@ async function site(t: TestContext) {
       return
     }
     res.setHeader("Content-type", "text/html; charset=utf-8")
-    if (u.pathname === "/draft") {
+    if (u.pathname === "/reader-signin") {
+      const visit = hits.filter((h) => h.startsWith("/reader-signin ")).length
+      res.end(`<main id="member">Signed in</main>
+        <script>localStorage.setItem("card","test-card-${visit}")</script>`)
+    } else if (u.pathname === "/shelf") {
+      const visit = hits.filter((h) => h.startsWith("/reader-signin ")).length
+      res.end(`<main>Opening the shelf</main><script>
+        window.reader.requestCard(card => {
+          document.body.innerHTML = card === "test-card-${visit}"
+            ? "<main id='member'>Your reading list</main>" : "<main>Sign in</main>"
+        })
+      </script>`)
+    } else if (u.pathname === "/draft") {
       res.end('<main id="draft">Draft ' + u.searchParams.get("item") + "</main>")
     } else if (u.pathname === "/estimate") {
       res.end('<article><h2>Printing</h2><p id="estimate">12,15 €</p></article>')
@@ -368,6 +380,65 @@ test("a simulation is explicit, starts before page code and does not carry into 
     }),
   ).done
   assert.equal(natural.verdict, "pass")
+})
+
+test("the embedded page must recognize each fresh sign-in independently of a host reply", async (t) => {
+  const { url, hits } = await site(t)
+  const cfg = config()
+  const profile = cfg.environments.website!
+  profile.accounts = { reader: "reader.mjs" }
+  profile.accountReady = "#member"
+  writeFileSync(
+    join(authDir, "reader.mjs"),
+    `export const origin=${JSON.stringify(url)}
+    export default async ({page,url})=>{
+      await page.goto(new URL('/reader-signin',url).href)
+      if(await page.evaluate(()=>!!window.reader)) throw Error('Host installed during sign-in')
+    }`,
+  )
+  saveConfig(cfg)
+  const host = (accept: boolean) =>
+    install(
+      "reader-host",
+      {
+        kind: "simulated",
+        signals: { reply: "The reader answered." },
+        blockers: { account: "Choose a reader account." },
+      },
+      "export default ({target})=>({open:target+'/shelf',summary:'Opened the shelf.'})",
+      `window.reader={requestCard(done){
+        const card=localStorage.getItem('card')
+        if(!card) return block('account')
+        queueMicrotask(()=>{observe('reply');done(${accept ? "card" : "'outdated'"})})
+      }}`,
+    )
+  host(true)
+  const req = {
+    target,
+    goal: "The member can open the reading list",
+    skills: [{ name: "reader-host" }],
+    allowSimulation: true,
+    assertions: [{ title: "Reading list", selector: "#member", text: "Your reading list" }],
+  }
+  const signed = { ...req, account: "reader" }
+  const run = await start(await plan({ ...signed, widths: [390, 1280] })).done
+  assert.equal(run.verdict, "pass")
+  assert.equal(hits.filter((h) => h.startsWith("/reader-signin ")).length, 2)
+  assert.equal(run.skills?.[0]?.hostVisits?.length, 2)
+  assert.equal(run.plan.screenshots, false)
+  const guest = await start(await plan(req)).done
+  assert.equal(guest.rows[0]?.actual, "Choose a reader account.")
+  assert.equal(guest.rows[0]?.blockedBy, "setup")
+  host(false)
+  const unverified = await start(await plan(signed)).done
+  assert.equal(unverified.skills?.[0]?.hostVisits?.[0]?.observed[0]?.name, "reply")
+  assert.equal(unverified.verdict, "inconclusive")
+  assert.equal(unverified.coverage.reached, 0)
+  assert.equal(unverified.rows[0]?.blockedBy, "setup")
+  assert.match(report(unverified), /Sign-in succeeded during setup.*could not verify the account/)
+  for (const result of [run, guest, unverified]) {
+    assert.doesNotMatch(JSON.stringify([result, handoff(result), report(result)]), /test-card-/)
+  }
 })
 
 test("the report distinguishes installing a host from a page calling it, per browser", async (t) => {

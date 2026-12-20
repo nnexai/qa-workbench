@@ -12,6 +12,8 @@ import { watchTiming } from "./timing.ts"
 import { trackResponses, type NetworkContext, type ResponseIssue } from "./http-observations.ts"
 import type { Resolved } from "./plan.ts"
 
+export class AccountBlocked extends InputError {}
+
 export function chrome() {
   if (process.env.CHROME) {
     if (!existsSync(process.env.CHROME))
@@ -137,7 +139,11 @@ export async function openPage(
     reducedMotion: "reduce",
     serviceWorkers: "block",
     acceptDownloads: false,
-    storageState: plan.account ? await testSession(browser, profile, plan.account) : plan.verifying,
+    storageState: plan.account
+      ? await testSession(browser, profile, plan.account).catch((e: unknown) => {
+          throw new AccountBlocked(e instanceof InputError ? e.message : "The test account could not sign in.")
+        })
+      : plan.verifying,
   })
   function deny(method: string, url: string) {
     traffic.denied++
@@ -324,7 +330,17 @@ export async function openPage(
             : page.locator(profile.accountReady!)
           await marker.filter({ visible: true }).first().waitFor({ state: "visible" })
         } catch {
-          throw new InputError("The signed-in state was not verified. Refresh the selected account.")
+          const fresh = profile.accounts[plan.account]?.endsWith(".mjs")
+          if (r.prepared?.address)
+            throw new AccountBlocked(
+              (fresh ? "Sign-in succeeded during setup. " : "") +
+                "Workbench could not verify the account on the page opened by the skill. Check how that page receives and displays the account.",
+            )
+          throw new AccountBlocked(
+            fresh
+              ? "Sign-in succeeded during setup. Workbench could not verify the account in a fresh browser. Check whether the session carries over."
+              : "The signed-in state was not verified. Refresh the selected account.",
+          )
         }
       }
       await settle(page)
