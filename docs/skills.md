@@ -168,6 +168,14 @@ On a new request, the planner can propose a stand-in. Workbench pauses before st
 
 The CLI reports `pendingSimulation` on a proposed plan. Use `--allow-simulation` with a new request or set `"allowSimulation": true` in the input to approve the setup in advance. Use `"allowSimulation": false` to exclude stand-ins. Turning off optional environment data excludes all skills. A saved regression based on an approved simulated run retains its simulation settings.
 
+### When a web view asks the host to sign in
+
+Use an ordinary [test account](configuration.md#use-a-short-lived-sign-in) for the application. Some web views switch sign-in methods as soon as they detect a host. An account menu in the regular site only proves that the regular site signed in.
+
+Keep any supported handoff inside the reviewed, site-specific package. Limit it to the intended page and the current test account. Keep credentials and session material out of arguments, environment data, prepared values, host payloads, labels and logs. If a valid session is unavailable, call `block` with a declared reason. An independent check should confirm that the embedded site actually recognizes the account.
+
+For a flow that starts on a signed-in screen, a local journey can visit the embedded view after verifying that screen. Register observers before opening the view and compare the selected data in memory. Report what changed, such as a removed item still appearing in a request. If another operation later fails, record it separately. Only repeat a read when the scenario calls for it and the earlier attempt did not submit anything.
+
 ## Read the result
 
 **Skills used** shows the kind, preparation time and outcome. Preparation never counts toward acceptance coverage. A helper can return `{ "blocked": "input", "summary": "Choose a section with an existing draft." }`. Workbench then stops before opening a fallback page. Use `input` for missing data, `setup` for missing capabilities, `dependency` for unavailable services and `workbench` for a runner limitation. See [agent exports](agent-exports.md) for the machine-readable result.

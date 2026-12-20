@@ -37,7 +37,14 @@ import { EnvironmentEditor, type Setup } from "./environment.tsx"
 import { isAddress } from "../src/request.ts"
 import { Organize, CollectionFilter, applies } from "./collections.tsx"
 import { browserTimings, measures } from "../src/metrics.ts"
-import { diagnostic, journeyOverview, overview, requirementTitle, smokeRun } from "../src/overview.ts"
+import {
+  diagnostic,
+  journeyOverview,
+  overview,
+  requirementTitle,
+  separateBlockers,
+  smokeRun,
+} from "../src/overview.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
 import { VisualCompare } from "./visual.tsx"
 import { Screenshot, Storyboard, Viewer } from "./storyboard.tsx"
@@ -482,9 +489,13 @@ function TimingTable({ run }: { run: Run }) {
 function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
   const journey = journeyOverview(run)
   const { lead, rest, fallback, gaps, count: missing, byWidth } = overview(run)
+  const separate = separateBlockers(run)
+  const reasons = separate.length ? [] : blockers(run)
   if (
     !run.skills?.length &&
     !journey &&
+    !separate.length &&
+    !reasons.length &&
     !lead &&
     !fallback &&
     !gaps.length &&
@@ -499,18 +510,16 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
           <strong>Simulated setup</strong> · This result covers the web view with simulated inputs.
         </p>
       )}
-      {(lead || fallback || blockers(run).length > 0) && (
+      {(lead || fallback || reasons.length > 0) && (
         <>
           <h3>
-            {blockers(run).length
-              ? blockers(run)
-                  .map((k) => blockerLabels[k])
-                  .join(" · ")
+            {reasons.length
+              ? reasons.map((k) => blockerLabels[k]).join(" · ")
               : lead
                 ? "Reporter summary"
                 : "What happened"}
           </h3>
-          <p class="lead">{lead || fallback}</p>
+          {(lead || fallback) && <p class="lead">{lead || fallback}</p>}
           {rest && (
             <details class="report-more">
               <summary>More from the reporter</summary>
@@ -519,6 +528,17 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
           )}
         </>
       )}
+      {separate.map(({ label, detail }) => (
+        <p key={label} class="plan-limit">
+          <strong>Also blocked · {label}</strong>
+          {detail && (
+            <>
+              <br />
+              {detail}
+            </>
+          )}
+        </p>
+      ))}
       {run.skills?.length ? (
         <details class="report-more">
           <summary>Skills used · {run.skills.map((s) => s.name.replaceAll("-", " ")).join(", ")}</summary>

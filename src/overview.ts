@@ -4,6 +4,7 @@ import { behaviorVerdict, qualityStats } from "./metrics.ts"
 import { plannedCriteria } from "./scopes.ts"
 import { interruption } from "./interruption.ts"
 import { networkHighlight } from "./network-summary.ts"
+import { blockers, blockerLabels } from "./run-context.ts"
 
 // Keep review status for triage. Distinguish a measured success with
 // incidental findings from required behavior that still needs a decision.
@@ -198,6 +199,41 @@ function recordedFailures(failed: Row[]) {
   return message.length > 520 ? message.slice(0, 515).replace(/\s+\S*$/, "") + "…" : message
 }
 
+// A local check can fail and a later step can still be blocked. Keep those
+// observations separate. Only attribute identical readings to several widths.
+function reading(r: Run, row: Row) {
+  const group = r.rows.filter(
+    (other) =>
+      other.check === row.check &&
+      other.id === row.id &&
+      other.status === row.status &&
+      other.blockedBy === row.blockedBy,
+  )
+  const widths = new Set<string>()
+  const other = new Set<string>()
+  for (const item of group) {
+    if (item.width === undefined) continue
+    const sizes = item.actual === row.actual ? widths : other
+    sizes.add(String(item.width))
+  }
+  const list = new Intl.ListFormat("en")
+  const label = widths.size ? list.format(widths) + " px · " : ""
+  const text = row.actual.trim().replace(/\s+/g, " ")
+  const example = text.length <= 420 ? text : text.slice(0, 415).replace(/\s+\S*$/, "") + "…"
+  const more = [...other].filter((width) => !widths.has(width))
+  if (!more.length || row.status !== "fail") return label + example
+  const punctuation = /[.!?…”]$/u.test(example) ? "" : "."
+  return label + example + punctuation + " The same check also failed at " + list.format(more) + " px."
+}
+
+export function separateBlockers(r: Run) {
+  if (r.verdict !== "fail" || !r.ended) return []
+  return blockers(r).map((reason) => {
+    const row = r.rows.find((item) => item.blockedBy === reason && !diagnostic(item))
+    return { label: blockerLabels[reason], detail: row ? reading(r, row) : "" }
+  })
+}
+
 export function overview(r: Run) {
   const { plan } = r
   const stop = interruption(r)
@@ -275,7 +311,8 @@ export function overview(r: Run) {
     if (!fallback && r.plan.checks.some((c) => c.scope === "run")) {
       const observed = r.rows.filter((row) => row.proof)
       const bad =
-        observed.find((o) => o.status === "fail") ?? observed.find((o) => o.status === "inconclusive")
+        observed.find((o) => o.status === "fail") ??
+        (r.verdict !== "fail" ? observed.find((o) => o.status === "inconclusive") : undefined)
       if (bad)
         fallback =
           bad.title +
@@ -292,6 +329,12 @@ export function overview(r: Run) {
           (n === 1 ? observed[0]!.proof!.title : n + " independent sources") +
           "."
       }
+    }
+    if (!fallback && r.verdict === "fail") {
+      const failed = r.rows.find(
+        (row) => row.status === "fail" && !row.quality && !row.blockedBy && !diagnostic(row),
+      )
+      if (failed) fallback = reading(r, failed)
     }
     if (!fallback && r.verdict === "inconclusive") {
       const blocked = r.rows.some((row) => row.id === "restricted" && row.title === "Network scope")

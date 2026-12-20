@@ -12,7 +12,7 @@ import { saveData } from "../src/setup.ts"
 import { serve } from "../src/server.ts"
 import { compare } from "../src/metrics.ts"
 import { changeSummary } from "../src/insights.ts"
-import { overview } from "../src/overview.ts"
+import { overview, separateBlockers } from "../src/overview.ts"
 import { report } from "../src/report.ts"
 import { handoff, markdown } from "../src/handoff.ts"
 
@@ -74,6 +74,69 @@ test("replay summaries group the same failure without claiming it happened at an
   run.notes.reporter = "A short, reviewed summary."
   assert.equal(overview(run).lead, run.notes.reporter)
   assert.equal(overview(run).fallback, "")
+})
+
+test("a later service error stays separate from a measured failure in the summary", async () => {
+  const p = await plan({
+    target: "sample",
+    goal: "Review the editor",
+    widths: [320, 1280],
+    checks: ["layout"],
+  })
+  const failed: Row = {
+    check: "layout",
+    id: "layout",
+    width: 320,
+    title: "Editor layout",
+    status: "fail",
+    expected: "Keep both controls visible.",
+    actual: "The toolbar covered Save.",
+    time: 1,
+  }
+  const blocked: Row = {
+    ...failed,
+    id: "preview",
+    title: "Preview",
+    status: "inconclusive",
+    blockedBy: "dependency",
+    expected: "The preview loads.",
+    actual: "The preview returned HTTP 500.",
+    time: 2,
+  }
+  const at = new Date().toISOString()
+  const run: Run = {
+    id: "example",
+    started: at,
+    ended: at,
+    plan: p,
+    verdict: "fail",
+    events: [],
+    notes: {},
+    coverage: { required: 4, reached: 2, missing: ["layout/preview @ 320px", "layout/preview @ 1280px"] },
+    rows: [
+      failed,
+      blocked,
+      { ...failed, width: 1280, actual: "The toolbar covered Cancel." },
+      { ...blocked, width: 1280 },
+    ],
+  }
+  assert.equal(
+    overview(run).fallback,
+    "320 px · The toolbar covered Save. The same check also failed at 1280 px.",
+  )
+  assert.deepEqual(
+    separateBlockers(run).map((b) => b.detail),
+    ["320 and 1280 px · The preview returned HTTP 500."],
+  )
+  const html = report(run)
+  assert(html.indexOf("toolbar covered Save") < html.indexOf("Also blocked"))
+  assert(html.includes("Also blocked"))
+  run.rows[2]!.actual = failed.actual
+  assert.equal(overview(run).fallback, "320 and 1280 px · The toolbar covered Save.")
+  run.notes.reporter = "The toolbar covers an action."
+  assert.equal(overview(run).lead, run.notes.reporter)
+  assert.equal(overview(run).fallback, "")
+  assert.equal(separateBlockers({ ...run, verdict: "inconclusive" }).length, 0)
 })
 
 test("rechecks require matching evidence, the same test data, and the same expectation at each width", async () => {

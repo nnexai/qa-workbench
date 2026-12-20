@@ -9,7 +9,7 @@ export const skillLabels: Record<SkillKind, string> = {
 }
 export const blockerLabels: Record<Blocker, string> = {
   workbench: "Blocked by Workbench",
-  dependency: "Service unavailable",
+  dependency: "Service issue",
   input: "Input needed",
   setup: "Setup incomplete",
 }

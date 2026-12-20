@@ -7,7 +7,7 @@ import type { Run } from "./model.ts"
 import type { Marker } from "./marker.ts"
 import { regionStyle } from "./regions.ts"
 import { findingHeading, groups, wordingLabels } from "./results.ts"
-import { diagnostic, journeyOverview, overview, requirementTitle } from "./overview.ts"
+import { diagnostic, journeyOverview, overview, requirementTitle, separateBlockers } from "./overview.ts"
 import { measures, timingSummary } from "./metrics.ts"
 
 function esc(s: string | number) {
@@ -24,6 +24,7 @@ export function report(r: Run, correction?: Marker["correction"]) {
   const { lead, rest, fallback, gaps, count, byWidth } = overview(r)
   const title = requirementTitle(p.goal)
   const journey = journeyOverview(r)
+  const separate = separateBlockers(r)
   const details = (summary: string, content: string) =>
     `<details><summary>${esc(summary)}</summary>${content}</details>`
   const unverified = Array.from(
@@ -101,7 +102,7 @@ export function report(r: Run, correction?: Marker["correction"]) {
   ${title !== p.goal ? details("Full requirement", `<p>${esc(p.goal)}</p>`) : ""}
   <b class="${esc(r.verdict)}">${esc(r.verdict)}</b> · ${c.reached} of ${c.required} required observations reached
   ${simulated(r) ? '<p class="review"><b>Simulated setup</b> · This run covers the web view with a simulated host or input.</p>' : ""}
-  ${blockers(r)
+  ${(separate.length ? [] : blockers(r))
     .map((k) => "<strong>" + esc(blockerLabels[k]) + "</strong>")
     .join(" · ")}
   ${
@@ -130,6 +131,7 @@ export function report(r: Run, correction?: Marker["correction"]) {
   }
   ${lead || fallback ? `<h2>${lead ? "Reporter summary" : "What happened"}</h2><p>${esc(lead || fallback)}</p>` : ""}
   ${rest ? details("More from the reporter", `<p>${esc(rest)}</p>`) : ""}
+  ${separate.map(({ label, detail }) => `<p class="review"><b>Also blocked · ${esc(label)}</b>${detail ? "<br>" + esc(detail) : ""}</p>`).join("")}
   ${journey ? `<p>Requested behavior · <b class="${esc(journey.behavior)}">${esc(journey.behavior)}</b>${journey.planned ? ` · ${journey.passed} of ${journey.planned} planned checks passed` : ""}<br>${esc(journey.headline)}</p>${details("What was checked?", `<p>${esc(journey.detail)}</p>`)}` : ""}
   ${gaps.map((gap) => `<p>${esc(gap)}</p>`).join("")}
   ${count ? details(`${count} unverified observation${count === 1 ? "" : "s"}`, unverified) : ""}
