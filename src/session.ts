@@ -2,6 +2,7 @@ import { z } from "zod"
 import { browserAims, condition } from "./scopes.ts"
 import { downloadGroup, receiveDownload, measureDownload } from "./download.ts"
 import { createHash } from "node:crypto"
+import { replayClick } from "./replay-click.ts"
 import { watchReload } from "./watch-reload.ts"
 import { reverseReplies, orderingResult } from "./response-order.ts"
 import { dismissTarget } from "./focus.ts"
@@ -1051,7 +1052,11 @@ export class BrowserSession {
         this.digitEntry = undefined
       }
       const previousSteps = this.history.length
-      const result = await this.perform(a)
+      const replaying = expectedAnchor !== undefined || this.options.plan.request.recording
+      const result =
+        replaying && !this.submissions && (a.op === "click" || a.op === "click_text")
+          ? await replayClick(kit.page, signal, () => this.perform(a))
+          : await this.perform(a)
       if (context && this.history.length > previousSteps) context.step = this.history.length
       if (a.op !== "look" && a.op !== "wait") this.initialVisit = false
       if (!["look", "live", "checkpoint", "audit", "observe"].includes(a.op)) this.live.advanced()
