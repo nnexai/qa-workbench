@@ -1,5 +1,6 @@
 import type { Locator, Page } from "playwright-core"
 import type { Target } from "./actions.ts"
+import type { Box } from "./regions.ts"
 import type { Resolved } from "./plan.ts"
 import { entry } from "./browser.ts"
 import { displayedPrice } from "./prices.ts"
@@ -28,7 +29,9 @@ export function assertScope(page: Page, res: Resolved, allowCommit = false, appr
 const controls =
   "button,a[href],input:not([type=hidden]),select,textarea,summary,dialog,[role]:not([role=presentation]),[contenteditable=true],[tabindex],[draggable=true],[onclick],h1,h2,h3,time,article,li:has(time,button),ul[aria-label]>li,ol[aria-label]>li,tr:has(td),[class*=picker i],[class*=wheel i],[class*=drum i],[class*=slider i]"
 type Signature = { path: string; tag: string; type?: string; name: string; role?: string }
-export type TextPart = { start: number; end: number; context: string }
+export type TextRange = { start: number; end: number; box?: Box }
+export type TextPart = TextRange & { context: string }
+type ComparisonText = { text: string; truncated: boolean; contexts?: TextPart[]; ranges?: TextRange[] }
 export class Observation {
   private last = 0
   private refs = new Map<number, Signature>()
@@ -56,11 +59,11 @@ export class Observation {
     this.indices.clear()
     this.assertScope()
   }
-  private async readPage(offset = 0, withContext = false) {
+  private async readPage(offset = 0, withContext = false, withBoxes = false) {
     this.assertScope()
     const masks = this.res.profile.masks
     const raw = await this.page.locator(controls).evaluateAll(
-      (nodes, { masks, offset, pricePattern, withContext }) => {
+      (nodes, { masks, offset, pricePattern, withContext, withBoxes }) => {
         const tidy = (s: string | null | undefined) => s?.replace(/\s+/g, " ").trim().slice(0, 140) ?? ""
         const mask = masks.length ? masks.join(",") : null
         const hidden = (e: Element) => {
@@ -103,8 +106,15 @@ export class Observation {
             if (!t || hidden(p)) continue
             if (track && contexts.length < 200) {
               const end = position + t.replace(/\s+/g, " ").length
-              const kind = roots.find(([selector]) => p.closest(selector))?.[1]
-              if (kind && end <= limit) contexts.push({ start: position, end, context: kind })
+              const root = roots.find(([selector]) => p.closest(selector))
+              if (root && end <= limit) {
+                const part: TextPart = { start: position, end, context: root[1] }
+                if (withBoxes) {
+                  const { x, y, width, height } = p.closest(root[0])!.getBoundingClientRect()
+                  part.box = { x, y, width, height }
+                }
+                contexts.push(part)
+              }
               position = end + 1
             }
             parts.push(t)
@@ -260,7 +270,7 @@ export class Observation {
           results,
         }
       },
-      { masks, offset, pricePattern: displayedPrice.source, withContext },
+      { masks, offset, pricePattern: displayedPrice.source, withContext, withBoxes },
     )
     this.assertScope()
     return raw
@@ -535,20 +545,47 @@ export class Observation {
     return { labels: normalized, boxes }
   }
   // Only for comparisons inside the browser host. Never expose the raw text to tools or scripts.
-  async comparisonText(el?: Locator): Promise<{ text: string; truncated: boolean; contexts?: TextPart[] }> {
+  async comparisonText(el?: Locator, withBoxes = false): Promise<ComparisonText> {
     if (!el) {
-      const { text, contexts } = await this.readPage(0, true)
-      return { text, contexts, truncated: text.length >= 5000 }
+      const { text, contexts } = await this.readPage(0, true, withBoxes)
+      return { text, contexts, ranges: withBoxes ? contexts : undefined, truncated: text.length >= 5000 }
     }
-    const text = await el.evaluate((e, masks) => {
-      if (masks.length && e.closest(masks.join(","))) return null
-      if (e.matches("html,body")) return false
-      if (masks.length && e.querySelector(masks.join(","))) return null
-      if (e.matches("input,textarea,[contenteditable=true]")) return null
-      return (e as HTMLElement).innerText?.trim().slice(0, 5001) ?? ""
-    }, this.res.profile.masks)
-    if (text === false) return this.comparisonText()
-    if (text === null) throw new InputError("Text is masked. Use a fixture comparison or a state check.")
-    return { text, truncated: text.length > 5000 }
+    const result = await el.evaluate(
+      (e, { masks, withBoxes }) => {
+        if (masks.length && e.closest(masks.join(","))) return null
+        if (e.matches("html,body")) return false
+        if (masks.length && e.querySelector(masks.join(","))) return null
+        if (e.matches("input,textarea,[contenteditable=true]")) return null
+        const text = (e as HTMLElement).innerText?.trim().slice(0, 5001) ?? ""
+        const ranges: TextRange[] = []
+        // Never send the expected phrase into the page or collect additional
+        // strings. Point into the measured text only for unambiguous blocks.
+        if (withBoxes && text && text.length <= 5000) {
+          const blocks = e.querySelectorAll<HTMLElement>(
+            "li,[role=listitem],td,th,[role=cell],[role=gridcell],tr,[role=row],article,[role=article],p,[role=status],[role=alert]",
+          )
+          for (let i = 0; i < Math.min(blocks.length, 200); i++) {
+            const block = blocks[i]!
+            if (
+              block.closest("[hidden],[inert],[contenteditable=true]") ||
+              !block.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+            )
+              continue
+            const part = block.innerText?.trim()
+            if (!part) continue
+            const start = text.indexOf(part)
+            if (start < 0 || text.lastIndexOf(part) !== start) continue
+            const { x, y, width, height } = block.getBoundingClientRect()
+            if (width > 0 && height > 0)
+              ranges.push({ start, end: start + part.length, box: { x, y, width, height } })
+          }
+        }
+        return { text, ranges, truncated: text.length > 5000 }
+      },
+      { masks: this.res.profile.masks, withBoxes },
+    )
+    if (result === false) return this.comparisonText(undefined, withBoxes)
+    if (result === null) throw new InputError("Text is masked. Use a fixture comparison or a state check.")
+    return result
   }
 }

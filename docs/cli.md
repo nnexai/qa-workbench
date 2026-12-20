@@ -106,6 +106,8 @@ Setup values travel through stdin or a local file. A data entry can be a string,
 
 Use `--by-requirement` when deciding what to retest. It checks the latest completed result per requirement and target, then applies the status filter. An earlier failure stays linked in `otherResults` after a pass. Open the linked run to check its widths and evidence. A narrower retest only covers the widths it actually checked.
 
+For a unique public phrase, Workbench can highlight the matching row or cell inside a larger element. Repeated or protected text keeps the original target. The CLI, web viewer and HTML report use the same recorded regions. `--annotate` writes a copy and leaves the original screenshot untouched.
+
 ## Hand off to another tool
 
 `qa export ID --json` is the versioned interchange format. See `qa export --schema`. Start with `run.verdict`, `coverage`, `cautions`, `findings` and `passed`. When the plan defines acceptance criteria, `criteria[].results` links them to observations. Local checks can omit `criteria`. A group in `findings` can contain a pass at one width and a failure or an inconclusive result at another. Check each observation, width, unresolved gap and correction. Keep supplemental quality findings distinct from failures of the requirement. A blocked observation or a review request alone cannot establish a product defect.

@@ -4,7 +4,7 @@ import { priceBreakdown, type Prices } from "./prices.ts"
 import type { Box } from "./regions.ts"
 import type { PriceProof, SumProof } from "./actions.ts"
 import { clockTime, priceStates, type Assertion, type Target } from "./actions.ts"
-import type { Observation, TextPart } from "./observation.ts"
+import type { Observation, TextPart, TextRange } from "./observation.ts"
 import { InputError, type Outcome } from "./model.ts"
 import { hits } from "./checks.ts"
 
@@ -130,6 +130,21 @@ export async function measure(
   const normalize = (text: string) =>
     s.caseSensitive ? text : text.toLowerCase().replace(/\s+/g, " ").trim()
   const includes = (actual: string, part: string) => containsPhrase(normalize(actual), normalize(part))
+  const markPhrase = (state === "contains" || state === "excludes") && !s.from && publicMessage(s.text)
+  const highlightMatch = (text: string, ranges?: TextRange[]) => {
+    if (!markPhrase || !ranges?.length || clean(text) !== text) return
+    const phrase = normalize(s.text!)
+    const whole = normalize(text)
+    // Keep the original target when more than one occurrence could explain
+    // the observation. Nested matches favour the smallest visible block.
+    if (!containsPhrase(whole, phrase) || whole.indexOf(phrase) !== whole.lastIndexOf(phrase)) return
+    let best: Box | undefined
+    for (const { start, end, box } of ranges) {
+      if (!box || !includes(text.slice(start, end), phrase)) continue
+      if (!best || box.width * box.height < best.width * best.height) best = box
+    }
+    return best ? [best] : undefined
+  }
   // Keep the matched words and their context in the evidence. Clean the
   // entire string before cutting it to avoid exposing a partial secret.
   const excerpt = (text: string, expected: string) => {
@@ -197,13 +212,13 @@ export async function measure(
   if (!hasTarget(s)) {
     if (state === "contains" || state === "excludes") {
       if (!value().trim()) throw new InputError("Use a nonempty comparison.")
-      const page = await o.comparisonText()
+      const page = await o.comparisonText(undefined, markPhrase)
       const present = includes(page.text, value())
       if (!present && page.truncated)
         throw new InputError(
           "The visible text was truncated. Retry this id on a smaller target. No result was recorded.",
         )
-      return result(
+      const measured = result(
         present === (state === "contains"),
         (present ? "Found " : "Did not find ") +
           (s.from ? "the supplied " + s.from.replaceAll("-", " ") : JSON.stringify(clean(value()))) +
@@ -213,6 +228,7 @@ export async function measure(
             : "") +
           (present ? matchLocation(page.text, page.contexts) : ""),
       )
+      return { ...measured, highlight: highlightMatch(page.text, page.ranges) }
     }
     throw new InputError("Supply a target for this checkpoint.")
   }
@@ -497,7 +513,7 @@ export async function measure(
       priceProof: visible ? priceProof : undefined,
     }
   }
-  const { text: observed, truncated, contexts } = await o.comparisonText(el)
+  const { text: observed, truncated, contexts, ranges } = await o.comparisonText(el, markPhrase)
   if (state === "blocking-message") {
     if (s.from || !publicMessage(s.text))
       throw new InputError("Provide the exact short public failure message on a specific visible target.")
@@ -555,7 +571,7 @@ export async function measure(
       "The phrase occurs elsewhere on this page. Choose the correct ref, omit the target to check all visible text, or set strictTarget=true to require this exact element. No result was recorded.",
     )
   if (state === "text" && !s.from) return wording(observed)
-  return compare(observed, false, contexts)
+  return { ...compare(observed, false, contexts), highlight: highlightMatch(observed, ranges) }
 }
 
 // Track activations across single actions, batches and scripts in this one

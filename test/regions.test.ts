@@ -10,7 +10,10 @@ import { captureFor, regionLimit, regions, regionStyle } from "../src/regions.ts
 import { init, runPath, write } from "../src/local.ts"
 import { handoff } from "../src/handoff.ts"
 import { regionsSchema } from "../src/model.ts"
-import { plan } from "../src/plan.ts"
+import { plan, resolve } from "../src/plan.ts"
+import { measure } from "../src/measure.ts"
+import { Observation } from "../src/observation.ts"
+import { Prices } from "../src/prices.ts"
 import { start } from "../src/run.ts"
 import { serve } from "../src/server.ts"
 import { report } from "../src/report.ts"
@@ -67,6 +70,65 @@ test("capture measures the current viewport without moving it or exposing select
   const layout = await probe(page, "layout", newTraffic())
   assert.equal(layout.boxes?.[0]?.y, 300)
   assert.equal(await page.evaluate(() => scrollY), 800)
+})
+
+test("a unique public phrase highlights its row or cell and private or ambiguous matches retain the target", async (t) => {
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } })
+  const url = "https://evidence.invalid/"
+  await page.route(url, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<ul><li hidden>Orchid</li><li>Elm, planned</li>
+        <li id="row"><strong>Orchid</strong> in bloom</li><li>Oak, planned</li></ul>
+        <table><tr><td>Stock</td><td id="cell">Available</td></tr></table>`,
+    }),
+  )
+  await page.goto(url)
+  const clean = (s: string) => s.replaceAll("Private label", "[fixture item]")
+  const view = new Observation(page, resolve(url), clean)
+  const check = (selector: string | undefined, text: string, privateField = false) =>
+    measure(
+      {
+        op: "checkpoint",
+        id: "absent",
+        selector,
+        state: "excludes",
+        ...(privateField ? { from: "item" } : { text }),
+      },
+      view,
+      privateField ? { item: text } : {},
+      clean,
+      new Prices(),
+    )
+  const row = await page.locator("#row").boundingBox()
+  for (const selector of ["ul", "body", undefined]) {
+    const found = await check(selector, "orCHid")
+    assert.equal(found.status, "fail")
+    assert.deepEqual(found.highlight, [row])
+  }
+  assert.deepEqual((await check("table", "Available")).highlight, [await page.locator("#cell").boundingBox()])
+  assert.equal((await check("ul", "planned")).highlight, undefined)
+  assert.equal((await check("ul", "absent")).status, "pass")
+  const restricted = await check("ul", "Orchid", true)
+  assert.equal(restricted.status, "fail")
+  assert.equal(restricted.highlight, undefined)
+  assert(!restricted.actual.includes("Orchid"))
+  await page.locator("#row").evaluate((el) => {
+    el.textContent = "Private label"
+  })
+  const fragment = await check("ul", "label")
+  assert.equal(fragment.status, "fail")
+  assert.equal(fragment.highlight, undefined)
+  assert(!fragment.actual.includes("Private label"))
+  await page.locator("#row").evaluate((el) => {
+    el.textContent = "12 items"
+  })
+  const partial = await check("ul", "2 items")
+  assert.equal(partial.status, "pass")
+  assert.equal(partial.highlight, undefined)
+  assert.equal(await page.evaluate(() => scrollY), 0)
 })
 
 test("one screenshot can show different elements, fit, zoom, hide and export without altering the PNG", async (t) => {
