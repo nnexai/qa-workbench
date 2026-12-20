@@ -131,6 +131,14 @@ export const liveRuleSchema = z
       "same-list",
     ]),
     order: listOrder.optional(),
+    equals: z
+      .int()
+      .min(-1000000000)
+      .max(1000000000)
+      .optional()
+      .describe(
+        "For read-integer or read-count only. Require a specific starting value explicitly stated by the user.",
+      ),
     against: key.optional().describe("For comparisons, the earlier read checkpoint id at this width."),
     delta: z
       .number()
@@ -141,6 +149,15 @@ export const liveRuleSchema = z
       .describe("For count-change or integer-change, the exact signed change. Zero means unchanged."),
   })
   .superRefine((rule, ctx) => {
+    if (
+      rule.equals !== undefined &&
+      ((rule.op !== "read-integer" && rule.op !== "read-count") ||
+        (rule.op === "read-count" && rule.equals < 0))
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Only initial integers and nonnegative counts can specify equals.",
+      })
     if ((rule.op === "same-list") !== (rule.order !== undefined))
       ctx.addIssue({ code: "custom", message: "Only same-list needs an explicit order of same or any." })
     if (rule.op.startsWith("read-") === !!rule.against)
@@ -174,7 +191,19 @@ export const actionSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("look"), offset: z.number().int().min(0).max(5000).optional() }),
   target.extend({ op: z.literal("click") }),
   target.extend({ op: z.literal("download"), id: key }),
-  target.extend({ op: z.literal("live"), ...point }),
+  target.extend({
+    op: z.literal("live"),
+    ...point,
+    part: z
+      .strictObject({
+        separator: z.enum(["|", "·", "•", ";", "‧", "∙", "¦"]),
+        index: z.int().min(0).max(19),
+      })
+      .optional()
+      .describe(
+        "For text or integer only. Select one field in a visibly separated line by its literal divider and zero-based index.",
+      ),
+  }),
   target.extend({ op: z.literal("focus") }),
   target.extend({ op: z.literal("hover") }),
   z.strictObject({
@@ -250,6 +279,7 @@ export const actionSchema = z.discriminatedUnion("op", [
       "blocking-message",
       "digits",
       "value",
+      "different-value",
       "selected",
       "accessible-name",
       "count",
@@ -304,7 +334,7 @@ export function stepCost(a: Action) {
 export type Target = z.infer<typeof target>
 export type Assertion = Extract<Action, { op: "checkpoint" }>
 export const descriptions: Record<Action["op"], string> = {
-  live: "Measure a planned live checkpoint by id. Use a stable target independent of its value. For text or integer select one field. For a count or list use a selector or role for all matching visible rows without name, nth or ref. For a list select one text label per entry. The runner compares fresh values at this width.",
+  live: 'Measure a planned live checkpoint by id. Use a stable target independent of its value. For text or integer select one field. If a line contains multiple fields separated by a divider, use part, for example {"separator":"|","index":0} for the first field. For a count or list use a selector or role for all matching visible rows without name, nth or ref. For a list select one text label per entry. The runner compares fresh values at this width.',
   download:
     "Click the single export control for a planned download id. All comparisons for that file run together. Give one planned id and the triggering control. Do not first click or repeat that export.",
   overlap:
@@ -342,6 +372,7 @@ export const descriptions: Record<Action["op"], string> = {
     "To check arithmetic use price-sum on the displayed total, with linePrices as a list of refs for the visible line amounts or one CSS selector matching them all. " +
     "Use text for the message inside an alert or status region and accessible-name for a control's computed name. Omit the comparison operand to capture the words for review. " +
     "Use digits on a text field with text or from when a mask may insert spaces, slashes, dots or hyphens but must preserve every digit, including leading zeroes. Use value for exact formatting. " +
+    "State value requires equality. For a nonempty field that must differ from a supplied field use different-value with from. A failed equality assertion is a failure, never proof of a successful difference. " +
     "For a known success control use visible with that target and optional failureText for an exact public error. If you have only an explicit blocking error use blocking-message with the planned id, the error target and its exact short public text. An absent error never proves success. " +
     "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. For tab, filter or link selection use active or inactive on a control exposing aria-selected, aria-pressed or aria-current. No text. For a native select use selected with text or from to match the chosen option. For dynamic content, clock-time finds a valid H:MM or HH:MM and has-text requires non-blank visible text. Both need a specific element and no comparison text. For prices use state price on a single price including currency. Compare to an earlier price with lower-price, higher-price or same-price and against set to that checkpoint id. Optional currency accepts an ISO code or symbol. Price checks never take text. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",
   audit:

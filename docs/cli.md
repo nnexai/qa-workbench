@@ -31,7 +31,7 @@ qa compare "$RUN_ID" "$RETEST_ID"
 
 A new test can load the same requirement elsewhere with `qa run OTHER_ENV --from-run ID --agent --summary`. The earlier account, prepared files and submission permissions stay behind. Use `qa smoke URL --summary` for a page check without any models. Use `qa run URL --response --summary` for a guest HTTP status check.
 
-`--summary` emits a compact `qa.run-status/v1` receipt. `--json` on a run returns the entire local result. `--jsonl` streams events, ending with a result or error. For completed work, exit 0 means pass, 1 fail, 2 incomplete or error, 3 review and 130 cancelled. A read such as `qa show ID` succeeds independently of the test verdict. An invalid command with `--json` returns an `error` field and exits 2.
+`--summary` emits a compact `qa.run-status/v1` receipt with the verdict, coverage, usage, a short summary when available and a relative `view` link for the web app. `--json` on a run returns the entire local result. `--jsonl` streams events, ending with a result or error. For completed work, exit 0 means pass, 1 fail, 2 incomplete or error, 3 review and 130 cancelled. A read such as `qa show ID` succeeds independently of the test verdict. An invalid command with `--json` returns an `error` field and exits 2.
 
 ## Read and control live work
 

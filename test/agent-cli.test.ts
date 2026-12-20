@@ -165,6 +165,8 @@ test("a UI preview can be inspected, saved, started once and inspected as eviden
   const finished = await cli(["wait", id], undefined, 1)
   assert.equal(finished.verdict, "fail")
   assert.equal(finished.format, "qa.run-status/v1")
+  assert.equal(finished.view, "#runs/" + id)
+  assert(finished.summary)
   assert.equal(finished.coverage.missing.length, 0)
   assert.match((await cli(["start", token], undefined, 2)).error, /already used/)
   const state = await cli(["state", id, "--full"])

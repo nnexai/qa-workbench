@@ -1,3 +1,4 @@
+import { containsPhrase, phraseIndex } from "./phrases.ts"
 import type { Locator } from "playwright-core"
 import { priceBreakdown, type Prices } from "./prices.ts"
 import type { Box } from "./regions.ts"
@@ -126,17 +127,16 @@ export async function measure(
       actual: actual + (matches ? "" : " Expected " + expected + "."),
     }
   }
-  const includes = (actual: string, part: string) => {
-    const normalize = (text: string) =>
-      s.caseSensitive ? text : text.toLowerCase().replace(/\s+/g, " ").trim()
-    return normalize(actual).includes(normalize(part))
-  }
+  const normalize = (text: string) =>
+    s.caseSensitive ? text : text.toLowerCase().replace(/\s+/g, " ").trim()
+  const includes = (actual: string, part: string) => containsPhrase(normalize(actual), normalize(part))
   // Keep the matched words and their context in the evidence. Clean the
   // entire string before cutting it to avoid exposing a partial secret.
   const excerpt = (text: string, expected: string) => {
     const full = clean(text).replace(/\s+/g, " ").trim()
     const phrase = clean(expected).replace(/\s+/g, " ").trim()
-    const offset = full.toLowerCase().indexOf(phrase.toLowerCase())
+    const match = phraseIndex(normalize(full), normalize(phrase))
+    const offset = match >= 0 ? match : normalize(full).indexOf(normalize(phrase))
     const start = Math.max(0, Math.min(offset - 80, full.length - 320))
     return JSON.stringify(
       (start ? "…" : "") + full.slice(start, start + 320) + (start + 320 < full.length ? "…" : ""),
@@ -208,7 +208,9 @@ export async function measure(
         (present ? "Found " : "Did not find ") +
           (s.from ? "the supplied " + s.from.replaceAll("-", " ") : JSON.stringify(clean(value()))) +
           " in visible text." +
-          (present && !s.from ? " Observed " + excerpt(page.text, value()) : "") +
+          (!s.from && (present || normalize(page.text).includes(normalize(value())))
+            ? " Observed " + excerpt(page.text, value())
+            : "") +
           (present ? matchLocation(page.text, page.contexts) : ""),
       )
     }
@@ -367,7 +369,13 @@ export async function measure(
       field + (invalid ? " was marked invalid." : " was marked valid."),
     )
   }
-  if (state === "empty" || state === "nonempty" || state === "value" || state === "digits") {
+  if (
+    state === "empty" ||
+    state === "nonempty" ||
+    state === "value" ||
+    state === "different-value" ||
+    state === "digits"
+  ) {
     if (await el.evaluate((e) => e.matches("input[type=password],input[type=file]")))
       throw new InputError("Private fields cannot be inspected.")
     if (state === "digits") {
@@ -398,6 +406,18 @@ export async function measure(
       )
     }
     const current = await el.inputValue()
+    if (state === "different-value") {
+      const expected = value()
+      if (!expected.trim()) throw new InputError("Provide a nonempty comparison value.")
+      if (!current.trim()) return reading(false, "The field was empty.")
+      const different = current !== expected
+      return reading(
+        different,
+        different
+          ? "The nonempty field differed from the comparison value."
+          : "The field still matched the comparison value.",
+      )
+    }
     if (state === "value") return compare(current, true)
     return reading(
       (current.length === 0) === (state === "empty"),

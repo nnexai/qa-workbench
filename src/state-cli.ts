@@ -85,9 +85,12 @@ async function workspace(port?: string, full = false, last?: string) {
 export function receipt(run: Run) {
   const { goal, ...item } = summary(run)
   const mark = getMarker(run.id)
+  const display = run.ended ? overview(withSummary(run)) : undefined
   return {
     format: "qa.run-status/v1",
     ...item,
+    summary: display && (display.lead || display.fallback || display.rest || undefined),
+    view: "#runs/" + run.id,
     title: mark?.title,
     correction: mark?.correction,
     collections: memberships({ run: run.id }),

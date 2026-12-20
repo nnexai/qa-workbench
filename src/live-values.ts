@@ -8,7 +8,7 @@ type Target = Extract<Action, { op: "live" }>
 type Reading =
   | { kind: "list"; value: string[] }
   | { kind: "text"; value: string }
-  | { kind: "integer" | "count"; value: number }
+  | { kind: "integer" | "count"; value: number; caption?: string }
 
 function wholeNumber(text: string) {
   // Avoid turning a date, currency, range, formatted decimal or several
@@ -19,7 +19,7 @@ function wholeNumber(text: string) {
   const value = Number(part?.[1]?.replace("−", "-"))
   if (!Number.isSafeInteger(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER / 2)
     throw new InputError(
-      "Select just one unambiguous whole number, optionally with a label. No measurement was recorded.",
+      "Select just one unambiguous whole number, optionally with a label. For a combined line, pass part with its separator and zero-based index. No measurement was recorded.",
     )
   return value
 }
@@ -36,6 +36,8 @@ async function observe(
   el: Locator,
   clean: (s: string) => string,
 ): Promise<Reading> {
+  if (target.part && /count|list/.test(rule.op))
+    throw new InputError("For counts and lists, select the complete set of entries without part.")
   if (rule.op === "read-list" || rule.op === "same-list") {
     if (
       target.nth !== undefined ||
@@ -63,11 +65,24 @@ async function observe(
   if (await el.evaluate((e) => e.matches("html,body") || (e as HTMLElement).isContentEditable))
     throw new InputError("Select a single non-editable field, not the whole page.")
   const { text: raw, truncated } = await view.comparisonText(el)
-  const value = raw.replace(/\s+/gu, " ").trim().normalize("NFC")
+  let value = raw.replace(/\s+/gu, " ").trim().normalize("NFC")
   if (clean(raw) !== raw || clean(value) !== value)
     throw new InputError("The live field contains protected data. Use a supplied value or a state check.")
   if (truncated || value.length > 2000)
     throw new InputError("The live field is too long. Select a smaller element.")
+  if (target.part) {
+    // Check masking and truncation on the entire field before narrowing it.
+    // Never use a regular expression or discard blanks and shift the index.
+    const { separator, index } = target.part
+    const fields = value.split(separator)
+    const parts = fields.map((s) => s.trim())
+    if (parts.length < 2 || parts.length > 20 || !parts[index] || parts.some((s) => !s))
+      throw new InputError("Choose a visible divider and a zero-based field index in a complete line.")
+    if (fields.some((s, i) => i > 0 && /\p{N}$/u.test(fields[i - 1]!) && /^\p{N}/u.test(s)))
+      throw new InputError("Do not split an unbroken numeric expression. Choose an unambiguous field.")
+    value = parts[index]
+    if (clean(value) !== value) throw new InputError("This field contains protected data.")
+  }
   if (
     (target.name && !target.role) ||
     /:(?:text|has-text)\b/i.test(target.selector ?? "") ||
@@ -75,14 +90,21 @@ async function observe(
   )
     throw new InputError("Choose a stable locator independent of the value being compared.")
   if (rule.op === "read-integer" || rule.op === "integer-change")
-    return { kind: "integer", value: wholeNumber(value) }
+    return {
+      kind: "integer",
+      value: wholeNumber(value),
+      caption: target.part ? literal(value, clean) : undefined,
+    }
   return { kind: "text", value }
 }
 
 // One instance per session and width. A reusable recording contains only
 // the rule, the locator and the earlier checkpoint id, never a frozen value.
 export class LiveReadings {
-  private readings = new Map<string, { value: Reading; field: Locator; step: number }>()
+  private readings = new Map<
+    string,
+    { value: Reading; field: Locator; step: number; part?: Target["part"] }
+  >()
   private step = 0
   advanced() {
     this.step++
@@ -116,6 +138,12 @@ export class LiveReadings {
     if (
       baseline &&
       baseline.step === this.step &&
+      !(
+        baseline.part &&
+        target.part &&
+        baseline.part.separator === target.part.separator &&
+        baseline.part.index !== target.part.index
+      ) &&
       (rule.op === "same-text" || rule.op === "same-list" || rule.delta === 0)
     ) {
       const n = await field.count()
@@ -126,12 +154,17 @@ export class LiveReadings {
     }
     const result = (ok: boolean, actual: string) => ({
       status: ok ? ("pass" as const) : ("fail" as const),
-      actual: clean(actual),
+      actual: clean(
+        actual +
+          (current.kind === "integer" && current.caption
+            ? " The selected field showed " + current.caption + "."
+            : ""),
+      ),
       live: rule,
     })
     if (!base) {
       if (current.kind === "text" && !current.value) return result(false, "The field was blank.")
-      this.readings.set(target.id, { value: current, field, step: this.step })
+      this.readings.set(target.id, { value: current, field, step: this.step, part: target.part })
       if (current.kind === "list")
         return result(
           true,
@@ -139,10 +172,14 @@ export class LiveReadings {
         )
       if (current.kind === "text")
         return result(true, "The starting text was " + literal(current.value, clean) + ".")
-      if (current.kind === "integer") return result(true, "The starting number was " + current.value + ".")
+      const matches = rule.equals === undefined || current.value === rule.equals
+      const mismatch = matches ? "" : " Expected " + rule.equals + "."
+      if (current.kind === "integer")
+        return result(matches, "The starting number was " + current.value + "." + mismatch)
       return result(
-        true,
-        current.value === 1 ? "One visible item matched." : current.value + " visible items matched.",
+        matches,
+        (current.value === 1 ? "One visible item matched." : current.value + " visible items matched.") +
+          mismatch,
       )
     }
     if (base.kind === "list" || current.kind === "list") {

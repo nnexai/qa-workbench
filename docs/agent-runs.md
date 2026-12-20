@@ -186,6 +186,14 @@ An agent calls `qa_live` for those same IDs. The runner resolves `against` local
 
 To compare two lists, choose a stable locator for one public text label per entry. Use a first checkpoint with `live: { "op": "read-list" }` and a later one with `live: { "op": "same-list", "against": "first-id", "order": "same" }`. You can also [compare a downloaded column with the page](independent-checks.md#compare-a-file-with-the-current-page). The measurements refer to the current session and width. A different set of labels on the next visit is fine.
 
+### Check the number and the change
+
+An initial `read-integer` or `read-count` measures what is there. Add `"equals": 2` to that initial rule when the requirement also specifies a starting number of two. A later `delta` of zero checks preservation separately. If the page starts at twelve and stays at twelve, the initial check fails and the preservation check passes.
+
+When one element presents several fields, a text or integer action can select a part. For a line such as “2 items | Pending | 11:00”, use `"part": { "separator": "|", "index": 0 }` to read the first field. The index starts at zero. The same action can use index 2 to read the time as text. Use a visible divider from the action schema. An absent divider, blank component, protected line or ambiguous integer cannot establish a measurement.
+
+Text comparisons with `contains` or `excludes` respect numeric boundaries. “12 items” cannot satisfy “2 items”. Use a price check for arithmetic and currency. On form fields, `value` requires equality. Use `different-value` with `from` for a nonempty field required to differ from a supplied reference. These comparisons do not reveal the field contents.
+
 ### Out-of-order responses
 
 For a guest page, describe the two values and the result that should remain visible. For example, “Type maple, then birch in the search box. Even if the maple response arrives last, the results heading must still say Results for birch.”

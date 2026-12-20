@@ -141,6 +141,7 @@ const executionInstructions =
     "Use saved fields directly for choices as well as forms. For example, qa.select(ref=4,from_='item-id') selects the label in that field, and qa.click_text(from_='item-name') clicks the saved text. Use by='value' only for a native option value. Check the selection with state selected and from.",
     "A reported failure is valuable evidence.",
     "Do not re-use ids.",
+    "State value means exact equality. To prove two filled inputs differ, verify the first against its fixture key with value, then use different-value on the second with the first key. Use separate value checks to verify each field against its own key. Do not record a deliberately failing assertion to prove a negative.",
     "Use observed text, not guessed wording.",
     "For meaning or language, use state text on the specific message, alert or status region by ref. Use accessible-name for the computed name of a control or when a name is explicitly required. Omit text and from to capture the words for review. Only use a literal operand for required copy. Never copy current wording or an illustrative example into an equality check.",
     "For live content without an exact requested value, use state clock-time on one row for a displayed time (H:MM or HH:MM) or has-text on a field for non-blank text. Do not hard-code today's live values. Neither state takes text.",
@@ -251,7 +252,7 @@ export async function executeAgent(
       executionInstructions +
         scope +
         (agent.checkpoints.some((c) => c.live)
-          ? " For every planned live check, call qa_live with its id and the relevant field. Measure the baseline first. Use a stable selector or ref independent of the value. Counts and lists need a selector for all matching visible items. For read-list and same-list select exactly one public text label per item with a stable repeating selector (no ref, nth or name). Capture read-list before any download using it. Integer checks need one unambiguous whole number. Never use a literal from the current page as the expectation. Wait until the action has settled before comparing."
+          ? " For every planned live check, call qa_live with its id and the relevant field. Measure the baseline first. Use a stable selector or ref independent of the value. Counts and lists need a selector for all matching visible items. For read-list and same-list select exactly one public text label per item with a stable repeating selector (no ref, nth or name). Capture read-list before any download using it. Integer checks need one unambiguous whole number. For a combined label such as Quantity 2 | Ready 10:30, use qa_live with part {separator:'|',index:0} for the first field and index:1 for the second. Use the actual visible delimiter. Never use a literal from the current page as the expectation. Wait until the action has settled before comparing."
           : "") +
         (agent.checkpoints.some((c) => c.download)
           ? " For a planned download, use qa_download ONCE with the first file checkpoint id and the triggering control. The runner clicks, downloads and verifies every comparison in its group from one file. Do not separately click the export or repeat it. Never substitute a page indication for the file."

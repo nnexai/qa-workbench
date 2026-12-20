@@ -26,6 +26,15 @@ export function followUps(r: Pick<Run, "plan" | "activity">) {
     return [{ width: a.width, checkpoint: a.checkpoint }]
   })
 }
+// A measured initial number can be wrong and still be valid evidence for
+// a later comparison. A failed attempt to read it cannot establish a base.
+export function measuredBaseline(row: Pick<Row, "status" | "live">) {
+  return (
+    !!row.live?.op.startsWith("read-") &&
+    (row.status === "pass" || (row.status === "fail" && row.live.equals !== undefined))
+  )
+}
+
 export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
   const expected = scheduled(r.plan).flatMap(({ check, width }) =>
     check.required.map((id) => coverageRef(check.id, id, width)),
@@ -52,10 +61,10 @@ export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
               base.id === against &&
               base.check === row.check &&
               base.width === row.width &&
-              base.status === "pass" &&
+              measuredBaseline(base) &&
               base.source === "browser" &&
-              base.live?.op.startsWith("read-") &&
-              base.live.op === criteria.get(base.id)?.live?.op,
+              base.live?.equals === criteria.get(base.id)?.live?.equals &&
+              base.live?.op === criteria.get(base.id)?.live?.op,
           )
         )
           return false
@@ -76,6 +85,7 @@ export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
             !row.live ||
             row.live.op !== live.op ||
             row.live.delta !== live.delta ||
+            row.live.equals !== live.equals ||
             row.live.order !== live.order ||
             row.live.against !== live.against
           )

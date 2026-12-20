@@ -1,3 +1,4 @@
+import { containsPhrase } from "./phrases.ts"
 import { captureFor, type Box } from "./regions.ts"
 import axe from "axe-core"
 import { setTimeout as delay } from "node:timers/promises"
@@ -414,7 +415,7 @@ export async function runSteps(kit: Kit, steps: Step[]) {
               : s.state === "checked"
                 ? await el.isChecked()
                 : s.state === "contains"
-                  ? (await el.innerText()).includes(value!)
+                  ? containsPhrase(await el.innerText(), value!)
                   : s.state === "value"
                     ? (await el.inputValue()) === value
                     : await el.isVisible()
@@ -513,7 +514,7 @@ export async function runBuiltin(kit: Kit, id: string, title: string, plan: Plan
       let pass = false
       do {
         visible = await el.isVisible()
-        pass = visible && (!expectedText || (await el.innerText({ timeout: 1000 })).includes(expectedText))
+        pass = visible && (!expectedText || containsPhrase(await el.innerText({ timeout: 1000 }), expectedText))
         if (pass || Date.now() >= end) break
         await delay(100)
       } while (true)

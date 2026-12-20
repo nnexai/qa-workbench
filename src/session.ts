@@ -33,6 +33,7 @@ import { Observation } from "./observation.ts"
 import { clickPoint, textControl } from "./pointer.ts"
 import { beforeTab, blockedEdit, type DigitEntry } from "./field-edit.ts"
 import { LimitReached, RoleStop, tool, type RoleTool } from "./pi.ts"
+import { measuredBaseline } from "./results.ts"
 import { checkHost } from "./skill-runtime.ts"
 import type { Resolved } from "./plan.ts"
 import type { Scratch } from "./scratch.ts"
@@ -463,7 +464,7 @@ export class BrowserSession {
     >
     if (a.op === "live") {
       const rule = planned!.live!
-      if (rule.against && !this.findings.some((f) => f.id === rule.against && f.live && f.status === "pass"))
+      if (rule.against && !this.findings.some((f) => f.id === rule.against && measuredBaseline(f)))
         throw new InputError("Measure the baseline first with qa_live in this session.")
       data = { source: "browser", ...(await this.live.check(this.view, a, rule, clean)) }
     } else if (a.op === "overlap") {
@@ -676,7 +677,8 @@ export class BrowserSession {
                 ? " " + JSON.stringify(clean(a.text))
                 : "")
         : a.op === "live"
-          ? (planned?.live?.against ? "Compare " : "Measure ") + title
+          ? (planned?.live?.against ? "Compare " : "Measure ") + title +
+            (a.part ? " · field " + (a.part.index + 1) + " separated by “" + a.part.separator + "”" : "")
           : a.op === "overlap"
             ? "Hold the earlier reply until the latest one finishes, then check " +
               this.view.describe(a.result)
