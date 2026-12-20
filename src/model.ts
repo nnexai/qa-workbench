@@ -176,7 +176,7 @@ export const profileSchema = z
         dataDetails.extend({ kind: z.string().optional() }).transform(({ kind, ...entry }) => entry),
       )
       .optional(),
-    accounts: z.record(key, z.string().regex(/^[a-z0-9_-]+\.json$/)).default({}),
+    accounts: z.record(key, z.string().regex(/^[a-z0-9_-]+\.(?:json|mjs)$/)).default({}),
     accountInfo: z.record(key, accountDetails).optional(),
     recipes: z.record(key, recipeSchema).default({}),
     screenshots: z.boolean().default(false),
@@ -480,6 +480,7 @@ export type Environment = {
   dataInfo?: Record<string, DataDetails>
   accounts: string[]
   accountNames?: Record<string, string>
+  automaticAccounts?: string[]
   journeys: string[]
   checks: Check[]
   screenshots: boolean

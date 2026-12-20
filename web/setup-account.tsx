@@ -49,6 +49,22 @@ export function AccountEntry({ env, id, back, saved, remove }: EntryProps) {
       setBusy(false)
     }
   }
+  if (id && env.automaticAccounts?.includes(id))
+    return (
+      <Modal title="Manage sign-in" onClose={back}>
+        <div class="modal-body setup-editor">
+          <h3>{title}</h3>
+          <p>
+            A local script signs in when a test uses this account. Workbench checks the signed-in page before
+            collecting evidence. Forgetting the account leaves the script on this computer.
+          </p>
+          <div class="footer">
+            <button type="button" class="link danger" onClick={remove}>Forget sign-in</button>
+            <button type="button" class="btn" onClick={back}>Close</button>
+          </div>
+        </div>
+      </Modal>
+    )
   return (
     <Modal title={id ? "Manage sign-in" : "Add account"} onClose={back}>
       <form

@@ -2,7 +2,8 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
-import { authDir, root } from "./local.ts"
+import { root } from "./local.ts"
+import { testSession } from "./account-session.ts"
 import { InputError, type Check, type Plan } from "./model.ts"
 import type { BrowserTiming } from "./metrics.ts"
 import { GuestTabs } from "./guest-tabs.ts"
@@ -134,7 +135,7 @@ export async function openPage(
     reducedMotion: "reduce",
     serviceWorkers: "block",
     acceptDownloads: false,
-    storageState: plan.account ? join(authDir, profile.accounts[plan.account]!) : plan.verifying,
+    storageState: plan.account ? await testSession(browser, profile, plan.account) : plan.verifying,
   })
   function deny(method: string, url: string) {
     traffic.denied++

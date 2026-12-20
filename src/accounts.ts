@@ -2,6 +2,7 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { chromium, type BrowserContext } from "playwright-core"
 import { chrome } from "./browser.ts"
+import { accountState } from "./account-session.ts"
 import { authDir, config, saveConfig, write } from "./local.ts"
 import { InputError, key } from "./model.ts"
 
@@ -10,6 +11,8 @@ export function accountStorage(target: string, alias: string, replace = false) {
   const profile = environments[key.parse(target)]
   if (!profile) throw new InputError("Choose a configured environment, not a pasted URL or offline example.")
   const file = target + "_" + key.parse(alias) + ".json"
+  if (replace && profile.accounts[alias]?.endsWith(".mjs"))
+    throw new InputError("This sign-in is managed by a local script. Forget it before adding a manual sign-in.")
   if (!replace && (profile.accounts[alias] || existsSync(join(authDir, file))))
     throw new InputError("That account already exists. Choose another name or refresh the existing sign-in.")
   if (
@@ -27,20 +30,6 @@ export function accountTarget(target: string, alias: string, ready?: string, rep
   if (ready && ready.trim() !== marker)
     throw new InputError("Use the configured signed-in selector for this environment.")
   return { file, marker, url: profile.url }
-}
-// Keep target-origin web storage and cookies applicable to that host.
-// Credentials for an intermediate identity provider stay in the temporary context.
-export async function accountState(context: BrowserContext, site: URL) {
-  const state = await context.storageState({ indexedDB: true })
-  state.origins = state.origins.filter((o) => o.origin === site.origin)
-  state.cookies = state.cookies.filter(
-    (c) =>
-      c.domain === site.hostname ||
-      (c.domain.startsWith(".") && (site.hostname === c.domain.slice(1) || site.hostname.endsWith(c.domain))),
-  )
-  if (!state.origins.length && !state.cookies.length)
-    throw new InputError("No reusable cookies or local storage were found.")
-  return state
 }
 export async function saveAccount(
   context: BrowserContext,

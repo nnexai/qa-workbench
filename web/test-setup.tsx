@@ -230,6 +230,7 @@ export function TestSetup({
                     {env.accounts.map((name) => (
                       <option key={name} value={name}>
                         {env.accountNames?.[name] || name}
+                        {env.automaticAccounts?.includes(name) ? " · automatic" : ""}
                       </option>
                     ))}
                   </select>

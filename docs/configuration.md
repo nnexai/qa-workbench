@@ -181,3 +181,22 @@ export default async function ({ page, fixture, step, record, capture }) {
 ```
 
 The module receives a fresh Playwright page and the [Kit interface](../src/checks.ts). Call `record` for every required observation. Stopping early leaves a coverage gap. Only install modules you trust. They execute with your local Node privileges and can bypass browser-level limits. The web app and Pi cannot upload or generate executable modules.
+
+### Use a short-lived sign-in
+
+For sessions that expire quickly, a workspace owner can install a local sign-in module next to the saved account files. Set the account filename in the environment to the module, for example `"accounts": {"reader": "reader.mjs"}`, and set `accountReady` to a selector that only appears when signed in. Choose the account in **Test setup** or pass `--account reader`. A guest run never invokes the script.
+
+```js
+// accounts/reader.mjs
+export const origin = "https://staging.example.org"
+export default async function ({ page, url }) {
+  await page.goto(url)
+  if (new URL(page.url()).origin !== origin) throw new Error("Unexpected site")
+  await page.getByRole("button", { name: "Use test account" }).click()
+  await page.locator("#signed-in").waitFor()
+}
+```
+
+The runner opens an isolated sign-in window before each test browser, including live planning. The module must return on the configured origin within 45 seconds. Workbench checks the signed-in marker, copies only that site's storage and applicable cookies into a fresh browser context, checks the marker again and discards the temporary state. It does not retry an interrupted purchase. Plan a fresh run if a session expires during a long test.
+
+Only install modules you trust. Like local journeys, they run with your Node privileges. Keep credentials in a local secret store, verify the site before entering anything, and avoid logging sensitive data. The module filename, code and session data stay out of agent inputs. The UI can disconnect a scripted sign-in and leaves the file on disk.

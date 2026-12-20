@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { signInVersion } from "./account-session.ts"
 import { downloadGroup } from "./download.ts"
 import {
   availableEntries,
@@ -300,6 +301,7 @@ export function resolve(target: string, cfg = config()): Resolved {
     fixtureFields: dataFields(profile),
     dataInfo: profile.dataInfo,
     accounts: Object.keys(profile.accounts),
+    automaticAccounts: Object.keys(profile.accounts).filter((name) => profile.accounts[name]!.endsWith(".mjs")),
     accountNames:
       profile.accountInfo &&
       Object.fromEntries(Object.entries(profile.accountInfo).map(([name, info]) => [name, info.title])),
@@ -372,6 +374,8 @@ export function revision(
   const hash = createHash("sha256").update(
     JSON.stringify([1, fixtureApp, profileSchema.parse(scope), checks]),
   )
+  for (const file of Object.values(scope.accounts))
+    if (file.endsWith(".mjs")) hash.update(signInVersion(file))
   for (const [id, source] of Object.entries(scope.sources ?? {}))
     if (source.kind === "adapter") hash.update(JSON.stringify([id, adapterVersion(source)]))
   // Bind the preview to the actual data offered at planning time. Never
@@ -719,6 +723,9 @@ export async function plan(
   )
     throw new InputError("That account has no saved sign-in here. Add or refresh it in Test setup.")
   const verifiedAccount = profile.accountReady || (req.account && profile.accountInfo?.[req.account]?.text)
+  const automatic = req.account && profile.accounts[req.account]?.endsWith(".mjs")
+  if (automatic && !verifiedAccount)
+    throw new InputError("Set a signed-in marker for this local sign-in script.")
   if (wantsAgent && req.account && !verifiedAccount)
     throw new InputError("Refresh this account in Test setup so Workbench can verify the sign-in.")
   if (!wantsAgent && !req.checks && !req.assertions?.length && !req.probes) {
@@ -1086,7 +1093,9 @@ export async function plan(
     warnings.push("This test uses temporary data. Screenshots, saving and automatic replay are disabled.")
   if (req.readPaths?.length)
     warnings.push("Read-only POST paths on this URL: " + req.readPaths.join(", ") + ".")
-  if (req.account) warnings.push("Uses your saved sign-in. Screenshots are off for signed-in tests.")
+  if (automatic)
+    warnings.push("A trusted local script signs in before testing. Screenshots are off for signed-in tests.")
+  else if (req.account) warnings.push("Uses your saved sign-in. Screenshots are off for signed-in tests.")
   if (restricted && !req.account) warnings.push("Screenshots are off because you included restricted data.")
   const result: Plan = {
     version: 1,
