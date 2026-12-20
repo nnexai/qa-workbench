@@ -20,13 +20,22 @@ qa --skill
 2. Pipe the requirement and acceptance criteria as text or Markdown. Keep private comments and credentials out of the brief. If the caller already has a formal request, use `qa plan --schema` and `qa run --file - --summary`.
 3. Read the receipt even on a nonzero exit. Store its exact `id` and call `qa export ID --json`. Use the actual ID when multiple people or agents use the workspace.
 
+This shell example uses `jq` to capture the ID, including when Workbench found a failure. Replace `staging` with the chosen environment.
+
 ```sh
 qa state
 qa env show staging
-qa run staging --requirement - --agent --summary < ticket.md
-qa export "$RUN_ID" --json
-qa replay "$RUN_ID" --summary
-qa compare "$RUN_ID" "$RETEST_ID"
+receipt=$(qa run staging --requirement - --agent --summary < ticket.md) || printf 'QA exit %s\n' "$?" >&2
+printf '%s\n' "$receipt"
+RUN_ID=$(printf '%s\n' "$receipt" | jq -er '.id') && qa export "$RUN_ID" --json
+```
+
+If no ID was returned, inspect the error and setup information. Once a fix is available, repeat the saved plan and compare the two runs.
+
+```sh
+retest=$(qa replay "$RUN_ID" --summary) || printf 'QA exit %s\n' "$?" >&2
+printf '%s\n' "$retest"
+RETEST_ID=$(printf '%s\n' "$retest" | jq -er '.id') && qa compare "$RUN_ID" "$RETEST_ID"
 ```
 
 A new test can load the same requirement elsewhere with `qa run OTHER_ENV --from-run ID --agent --summary`. The earlier account, prepared files and submission permissions stay behind. Use `qa smoke URL --summary` for a page check without any models. Use `qa run URL --response --summary` for a guest HTTP status check.
@@ -75,7 +84,9 @@ Setup values travel through stdin or a local file. A data entry can be a string,
 
 | Goal | Command |
 | --- | --- |
-| Search history and requirements | `qa list --query TEXT --target ENV --status fail --json`, `qa list --by-requirement` |
+| Read Run history with pins first | `qa history --query TEXT --target ENV`, `qa history --unassigned`, `qa history --status attention` |
+| Find requirements that still need attention | `qa history --by-requirement --status attention --collection ID` |
+| Find individual failing attempts, newest first | `qa list --query TEXT --target ENV --status fail --json` |
 | Inspect evidence | `qa show ID --section checks`, `qa show ID --finding REF`, `qa show ID --section quality`, `qa scratch ID` |
 | Inspect the report or plan | `qa show ID --section summary`, `qa show ID --section plan`, `qa show ID --section activity`, `qa show ID --section timeline` |
 | Download a standalone report | `qa report ID --out report.html --include-images` |
@@ -93,8 +104,10 @@ Setup values travel through stdin or a local file. A data entry can be a string,
 | Inspect cost, coverage and timing | `qa usage --days 30`, `qa metrics --collection ID`, `qa diagnose ID` |
 | Remove work | `qa case remove NAME`, `qa collection delete ID`, `qa remove ID`. Review first and repeat with `--confirm`. |
 
+Use `--by-requirement` when deciding what to retest. It checks the latest completed result per requirement and target, then applies the status filter. An earlier failure stays linked in `otherResults` after a pass. Open the linked run to check its widths and evidence. A narrower retest only covers the widths it actually checked.
+
 ## Hand off to another tool
 
-`qa export ID --json` is the versioned interchange format. See `qa export --schema`. Check each criterion, width, unresolved gap and correction. Keep supplemental quality findings distinct from failures of the requirement. A blocked observation or a review request alone cannot establish a product defect.
+`qa export ID --json` is the versioned interchange format. See `qa export --schema`. Start with `run.verdict`, `coverage`, `cautions`, `findings` and `passed`. When the plan defines acceptance criteria, `criteria[].results` links them to observations. Local checks can omit `criteria`. A group in `findings` can contain a pass at one width and a failure or an inconclusive result at another. Check each observation, width, unresolved gap and correction. Keep supplemental quality findings distinct from failures of the requirement. A blocked observation or a review request alone cannot establish a product defect.
 
 Use `qa export ID --out bundle.zip` or `qa collection export ID --out folder` for Markdown, JSON and schemas. Screenshots are opt-in with `--include-images`. Check the content before sharing. Workspace state, native reports, scratch files, screen captures and raw run JSON can contain sensitive information.

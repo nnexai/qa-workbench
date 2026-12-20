@@ -2,6 +2,7 @@ import { widthsLabel } from "../src/scopes.ts"
 import { useState } from "preact/hooks"
 import type { Catalog, Collection, CollectionItem } from "../src/model.ts"
 import { acceptanceItems } from "../src/criteria.ts"
+import { needsAttention } from "../src/history-view.ts"
 import { byRequirement } from "../src/requirements.ts"
 import { requirementTitle, requirementExcerpt, testOutcomes } from "../src/overview.ts"
 import { ExportDialog } from "./export.tsx"
@@ -422,8 +423,7 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
   const hints = distinguish(requirements.map((g) => g.goal))
   const overlap = requirements.some((g) => g.latest.length > 1 || g.latest[0]!.runs > 1)
   const byGoal = requirements.length > 0 && (grouped ?? (overlap && runs.every((r) => !!r.ended)))
-  const include = (r: Pick<Catalog["runs"][number], "verdict">) =>
-    !attention || ["fail", "review", "inconclusive"].includes(r.verdict)
+  const include = (r: Pick<Catalog["runs"][number], "verdict">) => !attention || needsAttention(r.verdict)
   const recent = runs.filter(include)
   const briefs = requirements
     .map((g) => ({ ...g, latest: g.latest.filter(include) }))

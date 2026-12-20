@@ -1,5 +1,6 @@
 import { type ComponentChildren } from "preact"
 import { useEffect, useRef } from "preact/hooks"
+import { statuses } from "../src/history-view.ts"
 import type { Verdict, Plan, CollectionItem } from "../src/model.ts"
 
 const paths = {
@@ -67,14 +68,7 @@ export function Icon({ name, size = 17 }: { name: IconName; size?: number }) {
     </svg>
   )
 }
-export const statuses: Record<Verdict, string> = {
-  pass: "Passed",
-  fail: "Failed",
-  review: "Review",
-  inconclusive: "Inconclusive",
-  running: "Running",
-  cancelled: "Cancelled",
-}
+export { statuses }
 export function Mark({ value, decorative = false }: { value: Verdict; decorative?: boolean }) {
   return (
     <span

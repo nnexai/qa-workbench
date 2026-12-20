@@ -1,3 +1,4 @@
+import { matchesCase } from "../src/history-view.ts"
 import { render } from "preact"
 import { useCallback, useEffect, useState } from "preact/hooks"
 import type { Catalog, Models, Role } from "../src/model.ts"
@@ -33,15 +34,13 @@ function Saved({ data, open, refresh }: Shared) {
   const [target, setTarget] = useState("")
   const targets = [...new Set(data.cases.map((c) => c.request.target))].sort()
   const scope = targets.includes(target) ? target : ""
-  const terms = query.toLowerCase().trim().split(/\s+/)
-  const list = data.cases.filter(({ name, request }) => {
-    if (!applies(data.collections, collection, { test: name }) || (scope && request.target !== scope))
-      return false
-    const text = [name, targetLabel(request.target), request.goal, ...(request.checks ?? [])]
-      .join(" ")
-      .toLowerCase()
-    return terms.every((t) => text.includes(t))
-  })
+  const matches = matchesCase(query)
+  const list = data.cases.filter(
+    (c) =>
+      applies(data.collections, collection, { test: c.name }) &&
+      (!scope || c.request.target === scope) &&
+      matches(c),
+  )
   return (
     <section class="page">
       <h1>Saved tests</h1>

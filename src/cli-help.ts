@@ -6,7 +6,7 @@ import { sourceUsage } from "./source-cli.ts"
 import { usage as labUsage } from "./lab-cli.ts"
 
 const topics = {
-  Inspect: ["state", "status", "list", "show", "events", "wait", "doctor"],
+  Inspect: ["state", "status", "history", "list", "show", "events", "wait", "doctor"],
   "Set up": ["env", "account", "data", "skill", "source", "journey", "models", "login"],
   Test: ["run", "plan", "smoke", "replay", "test", "demo"],
   "Live work": ["ui", "launch", "planning", "preview", "save", "start", "allow-origin", "cancel"],
@@ -71,6 +71,13 @@ const run =
 For run, --allow-commit also authorizes execution. Review the plan before submitting.
 ` +
   runOutput
+const historyFilters = `Query matches all words in any order across the target, requirement, ID, test,
+title, notes, mode and status. Status is all, attention, running, pass, fail,
+review, cancelled or inconclusive. Attention includes failed, review and
+inconclusive results. --unassigned finds work outside collections.
+--by-requirement applies filters to the latest completed result per target
+and keeps links to earlier results. --last limits the number of groups.`
+
 const manual: Record<string, string> = {
   run,
   test: "Alias for qa run.\n" + run,
@@ -155,14 +162,22 @@ qa status with a test exit code. Exit 2 for approval or timeout leaves work runn
 
 Read the recorded timeline as JSON Lines, or one array with --json.
 Follow through completion with --follow.`,
-  list: `  qa list [--target ENV] [--collection ID] [--query TEXT] [--status VERDICT] [--pinned] [--last N] [--json]
-  qa list --by-requirement [--collection ID]
+  history: `  qa history [--target ENV] [--collection ID | --unassigned] [--query TEXT] [--status VERDICT] [--pinned] [--last N]
+  qa history --by-requirement [--status attention] [--collection ID]
+
+Read JSON in the Run history order with pinned runs first. Use qa list for
+chronological order. Use qa state for current work.
+
+${historyFilters}`,
+  list: `  qa list [--target ENV] [--collection ID | --unassigned] [--query TEXT] [--status VERDICT] [--pinned] [--last N] [--json]
+  qa list --by-requirement [--status attention] [--collection ID]
   qa list environments
-  qa list cases [--collection ID]
+  qa list cases [--collection ID | --unassigned]
   qa list collections
 
-History is newest first. Query searches goals, targets, titles and notes.
-Use qa case list for saved tests and qa state for current work.`,
+History is newest first. Use qa history for the UI order and qa case list for saved tests.
+
+${historyFilters}`,
   show: `  qa show ID|latest [--section SECTION | --finding REF]
 
 Read raw local JSON or one section. Choose plan, checks, quality, summary,
@@ -252,7 +267,7 @@ over the runner default. Model access is per environment.`,
   source: sourceUsage,
   lab: labUsage,
   case:
-    `  qa case list [--target ENV] [--collection ID] [--query TEXT]
+    `  qa case list [--target ENV] [--collection ID | --unassigned] [--query TEXT]
   qa case show NAME
   qa case remove NAME [--confirm REVISION]
 
@@ -311,8 +326,9 @@ Preview deletion, then confirm the exact ID to delete the result and local evide
   export: `  qa export ID|latest [--json | --out PATH [--include-images]]
   qa export --schema
 
-Default output is a Markdown brief. JSON includes requirement results and
-observation references. A new directory or zip bundles both with a schema.
+Default output is a Markdown brief. JSON includes run.verdict, coverage,
+cautions, findings and passed. Read criteria[].results for plans that have
+acceptance criteria. A new directory or zip bundles both with a schema.
 Images are private and opt-in. Review content before external sharing.`,
   evidence: `  qa evidence ID [--shot FILE | --finding REF] [--out FILE.png] [--annotate]
 

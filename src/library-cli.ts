@@ -5,7 +5,8 @@ import { cliArgs, csv, objectInput } from "./cli-input.ts"
 import { collections, editCollection, forgetTest, getCollection, memberships } from "./collections.ts"
 import { connect, live } from "./live.ts"
 import { init, loadCase } from "./local.ts"
-import { InputError, type Batch } from "./model.ts"
+import { matchesCase } from "./history-view.ts"
+import { InputError, type Batch, type Collection } from "./model.ts"
 import { byRequirement } from "./requirements.ts"
 import { cancel, history } from "./run.ts"
 
@@ -15,27 +16,31 @@ export function runId(id?: string) {
   return value
 }
 
+export function collectionScope(group?: Collection, unassigned?: boolean) {
+  if (group && unassigned) throw new InputError("Use either --collection ID or --unassigned.")
+  const groups = unassigned ? collections() : group ? [group] : []
+  const inScope = (key: "runs" | "tests") => {
+    const ids = new Set(groups.flatMap((g) => g[key]))
+    return (id: string) => (unassigned ? !ids.has(id) : !group || ids.has(id))
+  }
+  return { run: inScope("runs"), test: inScope("tests") }
+}
+
 export function caseCommand(args: string[]) {
-  const { p, v, only } = cliArgs(args, ["collection", "query", "target", "confirm"], [])
+  const { p, v, only } = cliArgs(args, ["collection", "query", "target", "confirm"], ["unassigned"])
   const [op, name] = p
   init()
   if ((!op || op === "list") && p.length <= 1) {
-    only("collection", "query", "target")
+    only("collection", "query", "target", "unassigned")
     const group = v.collection === undefined ? undefined : getCollection(v.collection)
     const saved = caseHistory(history())
-    const matches = (name: string) => !group || group.tests.includes(name)
+    const scope = collectionScope(group, v.unassigned)
+    const matches = matchesCase(v.query)
     return {
       cases: saved.cases.filter(
-        (c) =>
-          matches(c.name) &&
-          (v.target === undefined || c.request.target === v.target) &&
-          (!v.query ||
-            [c.name, c.request.target, c.request.goal]
-              .join(" ")
-              .toLowerCase()
-              .includes(v.query.toLowerCase())),
+        (c) => scope.test(c.name) && (v.target === undefined || c.request.target === v.target) && matches(c),
       ),
-      unavailable: saved.unavailable.filter(matches),
+      unavailable: saved.unavailable.filter(scope.test),
     }
   }
   if (name && p.length === 2 && (op === "show" || op === "remove")) {

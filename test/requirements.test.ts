@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { launch } from "../src/browser.ts"
 import { byRequirement } from "../src/requirements.ts"
+import { selectRequirements, selectRuns } from "../src/history-view.ts"
 import { init, getRun, root } from "../src/local.ts"
 import type { Listing } from "../src/model.ts"
 import { editCollection, memberships, storeTest } from "../src/collections.ts"
@@ -68,6 +69,68 @@ test("group full requirements and link only the latest finished evidence at each
   assert.deepEqual(narrow[1]!.otherResults, {})
   assert.equal(narrow[1]!.earlierWidths, undefined)
   assert.equal(results[0]!.id, "1")
+})
+
+test("history filters current evidence without reviving an earlier failure after a narrower fix", () => {
+  const current: Listing = {
+    id: "4",
+    started: "4",
+    ended: "4",
+    target: "one",
+    goal: "Search the catalog",
+    verdict: "pass",
+    widths: [390],
+    effect: "inspect",
+    previous: "1",
+    coverage: { required: 1, reached: 1, missing: [] },
+    counts: { pass: 1, review: 0, fail: 0, inconclusive: 0 },
+  }
+  const earlier: Listing = {
+    ...current,
+    id: "1",
+    started: "1",
+    ended: "1",
+    verdict: "fail",
+    widths: [390, 1280],
+    previous: undefined,
+    mark: { title: "Initial", note: "paused", pinned: true, revision: "v1" },
+  }
+  const another: Listing = {
+    ...current,
+    id: "2",
+    started: "2",
+    ended: "2",
+    target: "two",
+    verdict: "review",
+    previous: undefined,
+  }
+  const runs: Listing[] = [
+    current,
+    { ...earlier, id: "3", started: "3", verdict: "cancelled", mark: undefined },
+    another,
+    earlier,
+  ]
+  assert.deepEqual(
+    selectRuns(runs, {}, true).map((r) => r.id),
+    ["1", "4", "3", "2"],
+  )
+  assert.deepEqual(selectRuns(runs, { query: "  PASSED   recheck   catalog  " }), [current])
+  const attention = selectRuns(runs, { status: "attention" })
+  assert.deepEqual(attention, [another, earlier])
+  const remaining = selectRequirements(runs, attention)
+  assert.deepEqual(
+    remaining[0]!.latest.map((r) => r.id),
+    ["2"],
+  )
+  assert.deepEqual(selectRequirements(runs, selectRuns(runs, { status: "fail" })), [])
+  const passed = selectRequirements(runs, selectRuns(runs, { status: "pass" }))[0]!.latest[0]!
+  assert.equal(passed.id, "4")
+  assert.deepEqual(passed.otherResults, { fail: "1" })
+  assert.deepEqual(passed.earlierWidths, { id: "1", widths: [1280] })
+  assert.deepEqual(
+    runs.map((r) => r.id),
+    ["4", "3", "2", "1"],
+  )
 })
 
 test("reuse the description and its collection from a run or saved test, with fresh destination settings", async (t) => {

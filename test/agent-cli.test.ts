@@ -176,6 +176,18 @@ test("a UI preview can be inspected, saved, started once and inspected as eviden
   await cli(["mark", id, "--title", "Sentinel title", "--pin", "--revision", "null"])
   assert.equal((await cli(["list", "--pinned", "--query", "sentinel", "--last", "1"]))[0].id, id)
   assert.equal((await cli(["list", "--status", "pass", "--target", "sample"])).length, 0)
+  const search = await cli(["history", "--status", "attention", "--query", "failed   SeNtiNel sample"])
+  assert.deepEqual(
+    search.map((r: any) => r.id),
+    [id],
+  )
+  const open = await cli(["history", "--by-requirement", "--status", "attention", "--collection", a.id])
+  assert.equal(open[0].latest[0].id, id)
+  assert(!(await cli(["history", "--unassigned"])).some((r: any) => r.id === id))
+  assert(!(await cli(["case", "list", "--unassigned"])).cases.some((c: any) => c.name === "dialog"))
+  assert.equal((await cli(["case", "list", "--query", "dialog sample"])).cases[0].name, "dialog")
+  await cli(["history", "--unassigned", "--collection", a.id], undefined, 2)
+  await cli(["history", "--status", "pending"], undefined, 2)
   const { screenshots } = await cli(["evidence", id])
   const ref = screenshots[0].observations.find((r: any) => r.regions?.length).ref
   assert.equal((await cli(["show", id, "--finding", ref])).rows.length, 1)

@@ -4,14 +4,14 @@ import { count as limit, csv, jsonInput, onlyOptions, readText } from "./cli-inp
 import { cliHelp } from "./cli-help.ts"
 import { environmentCommand } from "./environment-cli.ts"
 import { accountCommand, dataCommand, modelsCommand, skillCommand } from "./setup-cli.ts"
-import { caseCommand, collectionCommand, runId as getId } from "./library-cli.ts"
+import { caseCommand, collectionCommand, collectionScope, runId as getId } from "./library-cli.ts"
 import { evidenceCommand } from "./evidence-cli.ts"
 import { receipt, sessionCommand, stateCommand } from "./state-cli.ts"
 import { live } from "./live.ts"
 import { parseArgs } from "node:util"
 import { setTimeout as delay } from "node:timers/promises"
 import { editMarker, getMarker } from "./marker.ts"
-import { byRequirement } from "./requirements.ts"
+import { selectRequirements, selectRuns, statuses } from "./history-view.ts"
 import { findingDraft } from "./draft.ts"
 import { diagnose } from "./insights.ts"
 import { aggregate, measures } from "./metrics.ts"
@@ -85,6 +85,7 @@ async function cli() {
       "clear-correction": { type: "boolean" },
       summary: { type: "boolean" },
       pinned: { type: "boolean" },
+      unassigned: { type: "boolean" },
       "by-requirement": { type: "boolean" },
       query: { type: "string" },
       status: { type: "string" },
@@ -130,7 +131,10 @@ async function cli() {
       "accept-wording": { type: "string", multiple: true },
     },
   })
-  const [cmd, ...args] = pos
+  const [operation, ...args] = pos
+  const cmd = operation === "history" ? "list" : operation
+  if (operation === "history" && args.length)
+    throw new InputError("Use qa history with filters. See qa history --help.")
   if (!cmd) return cliHelp(argv)
   if (v.schema) {
     if (
@@ -149,7 +153,7 @@ async function cli() {
     draft: ["finding"],
     collection: ["out", "include-images"],
     export: ["out", "include-images"],
-    list: ["target", "query", "pinned", "status", "last", "collection", "by-requirement"],
+    list: ["target", "query", "pinned", "status", "last", "collection", "unassigned", "by-requirement"],
     summarize: [],
     events: ["follow"],
     diagnose: [],
@@ -258,7 +262,10 @@ async function cli() {
     throw new InputError("Check the arguments with qa " + cmd + " --help.")
   const source = fromTest ? { test: fromTest } : fromRun ? { run: getId(fromRun) } : undefined
   const selectedGroups = grouped ? grouped.map((g) => g.id) : source ? memberships(source) : undefined
-  const filterHistory = () => history().filter((r) => !group || group.runs.includes(r.id))
+  const filterHistory = () => {
+    const scope = collectionScope(group, v.unassigned)
+    return history().filter((r) => scope.run(r.id))
+  }
   if (cmd === "draft") {
     if (args.length !== 1 || !v.finding || Object.keys(v).some((k) => !["json", "finding"].includes(k)))
       throw new InputError("Use draft ID --finding REF. Get an observation ref from export ID --json.")
@@ -347,38 +354,29 @@ async function cli() {
     if (args[0] === "environments" || args[0] === "collections") onlyOptions(v, [])
     if (args[0] === "environments") return print(environments())
     if (args[0] === "cases") {
-      onlyOptions(v, ["collection"])
+      onlyOptions(v, ["collection", "unassigned"])
+      const scope = collectionScope(group, v.unassigned)
       const { available, unavailable } = caseInventory()
-      const hidden = unavailable.filter((name) => !group || group.tests.includes(name))
+      const hidden = unavailable.filter(scope.test)
       if (hidden.length) {
         process.exitCode = 2
         console.error("Unavailable saved tests: " + hidden.join(", ") + ". Run qa doctor for details.")
       }
-      return print(
-        available.filter((t) => !group || group.tests.includes(t.name)).map(({ prepared, ...item }) => item),
-      )
+      return print(available.filter((t) => scope.test(t.name)).map(({ prepared, ...item }) => item))
     }
     if (args[0] === "collections") return print(collections())
     if (
       v.status !== undefined &&
-      !["running", "pass", "fail", "review", "cancelled", "inconclusive"].includes(v.status)
+      !Object.hasOwn(statuses, v.status) &&
+      !["all", "attention"].includes(v.status)
     )
-      throw new InputError("Choose running, pass, fail, review, cancelled or inconclusive.")
-    const all = filterHistory()
-      .filter(
-        (r) =>
-          (v.target === undefined || r.target === v.target) &&
-          (v.status === undefined || r.verdict === v.status) &&
-          (!v.pinned || r.mark?.pinned) &&
-          (!v.query ||
-            [r.goal, r.target, r.id, r.saved, r.mark?.title, r.mark?.note]
-              .join(" ")
-              .toLowerCase()
-              .includes(v.query.toLowerCase())),
-      )
-      .slice(0, v.last === undefined ? undefined : limit(v.last, 30, 500))
-    if (v["by-requirement"]) return print(byRequirement(all))
-    if (v.json) return print(all)
+      throw new InputError("Choose all, attention, running, pass, fail, review, cancelled or inconclusive.")
+    const runs = filterHistory()
+    const matches = selectRuns(runs, v, operation === "history")
+    const end = v.last === undefined ? undefined : limit(v.last, 30, 500)
+    if (v["by-requirement"]) return print(selectRequirements(runs, matches).slice(0, end))
+    const all = matches.slice(0, end)
+    if (v.json || operation === "history") return print(all)
     for (const run of all) console.log(`${run.id}  ${run.verdict.padEnd(12)}  ${run.target}  ${run.goal}`)
     return
   }

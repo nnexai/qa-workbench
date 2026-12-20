@@ -14,7 +14,8 @@ import { selectedNames, selectedTitle } from "../src/data-selection.ts"
 import { ExportDialog } from "./export.tsx"
 import { Comparison } from "./comparison.tsx"
 import { Evaluate, EvaluationNotice } from "./evaluation.tsx"
-import type { Catalog, Listing, Outcome, Plan, Row, Run, RunMode } from "../src/model.ts"
+import type { Catalog, Listing, Outcome, Plan, Row, Run } from "../src/model.ts"
+import { modes, selectRuns } from "../src/history-view.ts"
 import {
   api,
   Badge,
@@ -59,13 +60,6 @@ import {
   wordingLabels,
   type Group,
 } from "../src/results.ts"
-
-const modes: Record<RunMode, string> = {
-  checks: "Checks",
-  agent: "Agent",
-  recording: "Recording",
-  retest: "Recheck",
-}
 
 export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][number] }) {
   const total = expectedCount(p)
@@ -1321,26 +1315,11 @@ function RunList({
   const [filter, setFilter] = useState("")
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("all")
-  const terms = query.trim().toLowerCase().split(/\s+/)
-  const list = runs
-    .filter((r) => {
-      if (!applies(collections, filter, { run: r.id })) return false
-      if (scope === "attention" && !["fail", "review", "inconclusive"].includes(r.verdict)) return false
-      if (scope === "pass" && r.verdict !== "pass") return false
-      const text = [
-        r.target,
-        r.goal,
-        r.mark?.title,
-        r.mark?.note,
-        statuses[r.verdict],
-        r.mode && modes[r.mode],
-        r.previous && "Recheck",
-      ]
-        .join(" ")
-        .toLowerCase()
-      return terms.every((t) => text.includes(t))
-    })
-    .sort((a, b) => Number(!!b.mark?.pinned) - Number(!!a.mark?.pinned))
+  const list = selectRuns(
+    runs.filter((r) => applies(collections, filter, { run: r.id })),
+    { query, status: scope },
+    true,
+  )
   return (
     <aside>
       <div class="row spread">
