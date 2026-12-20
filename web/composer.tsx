@@ -56,7 +56,9 @@ export function Composer({
   const [text, setText] = useState(initial.goal)
   const [screenshots, setScreenshots] = useState(req?.screenshots ?? true)
   const [json, setJson] = useState(req ? JSON.stringify(req, null, 2) : "")
-  const [advanced, setAdvanced] = useState(!!req && !opts.describe && !opts.inputKeys?.length)
+  const [advanced, setAdvanced] = useState(
+    !!req && (!opts.describe || !!req.skills?.length) && !opts.inputKeys?.length,
+  )
   const [widths, setWidths] = useState(req?.widths?.join(", ") || "")
   const [setupOpen, setSetupOpen] = useState(false)
   const [fixture, setFixture] = useState(req?.fixture || "")
@@ -72,6 +74,9 @@ export function Composer({
   const [stepLimit, setStepLimit] = useState(req?.maxSteps?.toString() || "")
   const [planning, setPlanning] = useState(false)
   const [oneRun, setOneRun] = useState<OneRun>({ requested: opts.inputKeys })
+  // One-run inputs can only be supplied in Describe. Retain the selected
+  // skills when reopening one of these requests to supply fresh values.
+  const [pairedSkills, pair] = useState(opts.inputKeys?.length ? req?.skills : undefined)
   const temporary = hasOneRun(oneRun)
   const [paths, setPaths] = useState(req?.readPaths?.join("\n") || "")
   const pending = useRef<AbortController>()
@@ -127,6 +132,7 @@ export function Composer({
       setScripts(true)
       setPaths("")
       setOneRun({})
+      pair(undefined)
       setWidths("")
       setStepLimit("")
     }
@@ -150,6 +156,8 @@ export function Composer({
     if (!chosenSite) throw new Error("Choose a saved environment or paste the address of a page.")
     if (quick && account)
       throw new Error("Clear the account to run a guest smoke test, or enter a requirement.")
+    if (pairedSkills?.length && (quick || responseOnly))
+      throw new Error("Clear the selected skills or describe a browser test.")
     if (env?.localOnly && !text.trim()) throw new Error("Describe what the source should contain.")
     if (responseOnly)
       return {
@@ -169,6 +177,7 @@ export function Composer({
       fixture: fixture || undefined,
       environmentData,
       allowSimulation: quick ? undefined : allowSimulation,
+      skills: pairedSkills,
       usePi: pi && !ids.length,
       scripts: pi && !ids.length ? scripts : undefined,
       readPaths: !env && paths.trim() ? paths.trim().split(/\s+/) : undefined,
@@ -342,10 +351,12 @@ export function Composer({
     setFixture(p.request.fixture || "")
     setEnvironmentData(p.request.environmentData)
     setAllowSimulation(p.request.allowSimulation)
+    pair(temporary ? p.request.skills : undefined)
     setAdvanced(
       !!(
         p.request.assertions?.length ||
         p.request.recording ||
+        (p.request.skills?.length && !temporary) ||
         p.request.agentPlan ||
         p.request.probes?.length
       ),
@@ -813,6 +824,14 @@ export function Composer({
                     </button>
                   </div>
                 )}
+                {!!pairedSkills?.length && (
+                  <div class="row wrap">
+                    <span class="minor">Selected skills · {pairedSkills.map((s) => s.name).join(", ")}</span>
+                    <button class="link" onClick={() => pair(undefined)}>
+                      Clear selection
+                    </button>
+                  </div>
+                )}
                 {env && !env.builtin && (
                   <button type="button" class="setup-band" onClick={() => setSetupOpen(true)}>
                     <Icon name="controls" size={19} />
@@ -828,6 +847,7 @@ export function Composer({
                     </span>
                     <strong>
                       {env.fixtures.length ||
+                      (!responseOnly && env.skills?.length) ||
                       (!responseOnly && env.accounts.length) ||
                       env.localOnly ||
                       (!responseOnly && (env.sources?.length ?? 0) > 1)

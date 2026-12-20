@@ -1,13 +1,20 @@
 import { z } from "zod"
 import { config, configPath, saveConfig, withLocalEdit } from "./local.ts"
 import { key, InputError, type Profile } from "./model.ts"
-import { guidance } from "./skill-spec.ts"
+import { guidance, isInstalled, skillNote } from "./skill-spec.ts"
 import { setupKey } from "./data-selection.ts"
 import { readSkill, describeSkills } from "./skills.ts"
 import { checkTestData } from "./test-data.ts"
 
 const edit = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("get"), target: key, name: key }),
+  z.strictObject({
+    op: z.literal("note"),
+    target: key,
+    name: key,
+    revision: z.string().min(1),
+    note: skillNote,
+  }),
   z.strictObject({
     op: z.literal("save"),
     target: key,
@@ -28,15 +35,30 @@ export function editSkill(raw: unknown) {
     requireSite(profile)
     if (input.op === "get") {
       const value = profile.skills?.[input.name]
-      if (!value || value === "local") throw new InputError("Choose an editable skill.")
-      return { value, revision: readSkill(profile, input.name).version }
+      const { version: revision, original, info } = readSkill(profile, input.name)
+      if (isInstalled(value))
+        return {
+          revision,
+          value: { description: info.description, instructions: original },
+          note: value === "local" ? "" : value.note,
+        }
+      return { value, revision }
     }
     const name = key.parse(
       input.name ??
         (input.op === "save" ? setupKey(input.value.title || input.value.description, "skill") : ""),
     )
     const old = profile.skills?.[name]
-    if (old === "local") throw new InputError("Update this installed skill on disk.")
+    if (input.op === "note") {
+      if (!isInstalled(old)) throw new InputError("Only an installed skill can have an environment note.")
+      if (readSkill(profile, name).version !== input.revision)
+        throw new InputError("This skill changed. Reopen it before making another edit.")
+      checkTestData({ note: input.note })
+      profile.skills![name] = input.note ? { local: true, note: input.note } : "local"
+      saveConfig(cfg)
+      return { name }
+    }
+    if (isInstalled(old)) throw new InputError("Update this installed skill on disk.")
     if (old && !input.revision)
       throw new InputError("A skill with this name exists. Choose a different name.")
     if (input.revision && (!old || readSkill(profile, name).version !== input.revision))
@@ -73,7 +95,7 @@ export function packageCommand(args: string[]) {
     requireSite(profile)
     profile.skills ??= {}
     const old = profile.skills[name]
-    if (old && old !== "local") throw new InputError("A guidance skill already uses this name.")
+    if (old && !isInstalled(old)) throw new InputError("A guidance skill already uses this name.")
     if (op === "disable") {
       if (!old) throw new InputError("The package is not enabled for this environment.")
       delete profile.skills[name]
@@ -81,7 +103,7 @@ export function packageCommand(args: string[]) {
       saveConfig(cfg)
       return { name, enabled: false }
     }
-    profile.skills[name] = "local"
+    profile.skills[name] ??= "local"
     const pkg = readSkill(profile, name)
     saveConfig(cfg)
     return { name, kind: pkg.info.kind, enabled: true }

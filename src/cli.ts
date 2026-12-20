@@ -66,6 +66,8 @@ const help = `QA Workbench
   qa list [environments|cases]       List recent runs, environments or tests
   qa data list ENV                   Show reusable test data and field names, without values
   qa skill list ENV                 List guidance and installed skills for a site
+  qa skill show ENV NAME            Read the instructions and any environment note
+  qa skill note ENV NAME --file FILE  Set an installed skill's note from a text file
   qa skill enable ENV NAME          Enable a reviewed local skill package
   qa skill disable ENV NAME         Disconnect a package without deleting it
   qa skill add ENV NAME --file FILE  Add instructions as JSON, without installing code
@@ -215,6 +217,14 @@ async function cli() {
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2))
   if (v.help || !cmd || cmd === "help") return console.log(help)
   if (cmd === "skill") {
+    if (args.length === 3 && (args[0] === "show" || args[0] === "note")) {
+      const [, target, name] = args
+      const current = editSkill({ op: "get", target, name })
+      if (args[0] === "show") return print(current)
+      if (!v.file) throw new InputError("Provide the note using --file. An empty file clears the note.")
+      const note = readFileSync(v.file === "-" ? 0 : v.file, "utf8")
+      return print(editSkill({ op: "note", target, name, revision: current.revision, note }))
+    }
     if (args[0] === "add" && args.length === 3 && v.file) {
       let value
       try {

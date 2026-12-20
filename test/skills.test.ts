@@ -10,6 +10,7 @@ import { config, init, skillDir, saveConfig, runPath } from "../src/local.ts"
 import { plan, resolve, frozen } from "../src/plan.ts"
 import { start, replay } from "../src/run.ts"
 import { editSkill, packageCommand } from "../src/skill-setup.ts"
+import { readSkill } from "../src/skills.ts"
 import { handoff, markdown } from "../src/handoff.ts"
 import { serve } from "../src/server.ts"
 import { launch } from "../src/browser.ts"
@@ -301,6 +302,40 @@ test("skills have typed inputs, require opted-in data, and cannot install code t
   assert(!JSON.stringify(guide).includes("Look up an existing draft."))
 })
 
+test("notes belong to one installation and can only change a plan using that skill", async () => {
+  make("https://example.invalid/")
+  const name = "draft-viewer"
+  const file = install(name, { kind: "live" }, "export default ()=>({summary:'Ready'})")
+  const cfg = config()
+  cfg.environments.other = structuredClone(cfg.environments.website!)
+  saveConfig(cfg)
+  const request = { target, goal: "Look at the draft", checks: ["render"] }
+  const use = { ...request, skills: [{ name }] }
+  const before = await plan(use)
+  const plain = await plan(request)
+  const revision = editSkill({ op: "get", target, name }).revision
+  const save = { op: "note", target, name, revision, note: "Choose an item from the Science section." }
+  assert.throws(() => editSkill({ ...save, note: "password=unsafe" }), /passwords/)
+  assert.throws(() => editSkill({ ...save, script: "ignored" }))
+  assert.throws(() => editSkill({ ...save, name: "uninstalled" }), /installed/)
+  editSkill(save)
+  packageCommand(["enable", target, name])
+  const withNote = readSkill(config().environments.website!, name)
+  assert(withNote.info.hasNote)
+  assert.match(withNote.instructions, /visible draft title[\s\S]*Science section/)
+  assert(!readSkill(config().environments.other!, name).instructions.includes(save.note))
+  assert(!JSON.stringify(resolve(target).env).includes(save.note))
+  assert(!JSON.stringify(editSkill({ op: "get", target, name })).includes("export default"))
+  assert.throws(() => start(before), /changed/)
+  assert.throws(() => editSkill(save), /changed/)
+  assert.equal((await plan(request)).revision, plain.revision)
+  assert.notEqual((await plan(use)).revision, before.revision)
+  editSkill({ ...save, revision: withNote.version, note: "" })
+  assert.equal((await plan(use)).revision, before.revision)
+  writeFileSync(file, "export default ()=>({summary:'New behavior'})")
+  assert.throws(() => editSkill(save), /changed/)
+})
+
 test("a simulation is explicit, starts before page code and does not carry into another run", async (t) => {
   await site(t)
   install(
@@ -467,6 +502,7 @@ test("a missing setup blocks only the browser and dependent evidence, leaving in
 
 test("a person can add, edit and remove a guidance skill on a phone", async (t) => {
   make("https://site.invalid/")
+  install("lookup-guide", { kind: "live" }, "export default ()=>({summary:'Ready'})")
   const ui = await serve(0)
   t.after(() => ui.close())
   const b = await launch()
@@ -475,6 +511,16 @@ test("a person can add, edit and remove a guidance skill on a phone", async (t) 
   p.setDefaultTimeout(5000)
   await p.goto(ui.url + "/#environments/website")
   const button = (name: string) => p.getByRole("button", { name, exact: true })
+  await button("Notes for lookup-guide").click()
+  await p.getByText("Read installed instructions", { exact: true }).click()
+  await p.getByText("Check the visible draft title.", { exact: true }).waitFor()
+  const note = p.getByLabel("Notes for website")
+  await note.fill("Only draft editors have access here.")
+  await button("Save notes").click()
+  await button("Notes for lookup-guide").click()
+  await p.getByText("Check the visible draft title.", { exact: true }).waitFor({ state: "attached" })
+  assert.equal(await note.inputValue(), "Only draft editors have access here.")
+  await button("Cancel").click()
   await button("Add skill").click()
   await p.getByLabel("Name", { exact: true }).fill("Draft guide")
   await p.getByLabel("When to use it").fill("Find a draft item")
@@ -495,7 +541,36 @@ test("a person can add, edit and remove a guidance skill on a phone", async (t) 
   await button("Remove skill").click()
   await button("Remove skill").click()
   await button("Add skill").waitFor()
-  assert.equal(config().environments.website!.skills, undefined)
+  assert.deepEqual(Object.keys(config().environments.website!.skills!), ["lookup-guide"])
+})
+
+test("editing a preview retains explicit setup and its arguments", async (t) => {
+  make("https://site.invalid/")
+  install(
+    "selection",
+    { kind: "supplied", inputs: { section: "Draft section" } },
+    "export default ()=>({summary:'Ready'})",
+  )
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const b = await launch()
+  t.after(() => b.close())
+  const p = await b.newPage({ viewport: { width: 390, height: 844 } })
+  p.setDefaultTimeout(5000)
+  await p.goto(ui.url)
+  await p.locator("header").getByRole("button", { name: "New test" }).click()
+  const modal = p.getByRole("dialog")
+  const button = (name: string) => modal.getByRole("button", { name, exact: true })
+  const skills = [{ name: "selection", args: { section: "Culture" } }]
+  await button("JSON").click()
+  const input = modal.getByLabel("Structured request")
+  await input.fill(JSON.stringify({ target, goal: "View the current draft", checks: ["render"], skills }))
+  await button("Preview plan").click()
+  await modal.getByText("section · Culture", { exact: true }).waitFor()
+  await button("Edit").click()
+  assert.deepEqual(JSON.parse(await input.inputValue()).skills, skills)
+  await button("Preview plan").click()
+  await modal.getByText("section · Culture", { exact: true }).waitFor()
 })
 
 test("do not multiply one interrupted load into application failures or hide a real rejection", async (t) => {

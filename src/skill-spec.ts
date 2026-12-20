@@ -7,7 +7,14 @@ export const guidance = z.strictObject({
   description: note,
   instructions: z.string().trim().min(1).max(12000),
 })
-export const skillSettings = z.record(key, z.union([z.literal("local"), guidance]))
+export const skillNote = z.string().trim().max(4000)
+const installed = z.union([z.literal("local"), z.strictObject({ local: z.literal(true), note: skillNote })])
+export const skillSettings = z.record(key, z.union([installed, guidance]))
+export function isInstalled(
+  value: z.infer<typeof skillSettings>[string] | undefined,
+): value is z.infer<typeof installed> {
+  return value === "local" || (!!value && "local" in value)
+}
 const names = z
   .array(key)
   .max(20)
@@ -24,8 +31,14 @@ export const skillManifest = z
     blockers: z.record(key, note).optional(),
   })
   .superRefine((m, ctx) => {
-    if (Object.keys(m.inputs).length > 20 || [...m.required, ...m.references].some((k) => !Object.hasOwn(m.inputs, k)))
-      ctx.addIssue({ code: "custom", message: "Declare up to 20 inputs and list only those in required and references." })
+    if (
+      Object.keys(m.inputs).length > 20 ||
+      [...m.required, ...m.references].some((k) => !Object.hasOwn(m.inputs, k))
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Declare up to 20 inputs and list only those in required and references.",
+      })
     if (m.blockers && (m.kind !== "simulated" || Object.keys(m.blockers).length > 20))
       ctx.addIssue({ code: "custom", message: "Only a simulated host can declare startup blockers." })
   })
@@ -61,6 +74,7 @@ export type SkillInfo = {
   data?: string[]
   unavailable?: true
   editable?: true
+  hasNote?: true
 }
 export type SkillResult = {
   name: string

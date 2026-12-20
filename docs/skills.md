@@ -95,6 +95,19 @@ node src/cli.ts skill list staging --json
 node src/cli.ts skill disable staging current-draft
 ```
 
+## Explain a difference between environments
+
+Open **Test setup → Skills** and select the pencil beside an installed skill. Review its instructions and add a short note for this environment. For example, “The staging editor only has drafts for Culture. If the requested section is empty, report the missing data.” The planner sees the note when it reads the skill. The executor receives it when the skill is selected. Other environments using the same package keep their own instructions.
+
+The CLI can read the instructions and replace the note. Use a plain text file, or an empty file to clear it.
+
+```sh
+node src/cli.ts skill show staging current-draft
+node src/cli.ts skill note staging current-draft --file note.txt
+```
+
+Keep the note free of secrets. It cannot change permissions or add code. Saving a change requires a fresh preview for tests using the skill. Disconnecting the package from an environment also removes its note.
+
 ## Control inputs and decide what to repeat
 
 - **Public arguments** come from the request. The manifest lists input names and descriptions. `required` names mandatory inputs. Omit optional ones. Arguments are saved with the test.

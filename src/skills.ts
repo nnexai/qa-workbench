@@ -6,12 +6,13 @@ import { z } from "zod"
 import { skillDir } from "./local.ts"
 import { selectedNames, available } from "./data-selection.ts"
 import { checkTestData } from "./test-data.ts"
-import { skillManifest, type SkillInfo, type SkillUse } from "./skill-spec.ts"
+import { isInstalled, skillManifest, type SkillInfo, type SkillUse } from "./skill-spec.ts"
 import { InputError, key, type Profile, type DataSelection } from "./model.ts"
 
 export type LoadedSkill = {
   info: SkillInfo
   instructions: string
+  original?: string
   version: string
   file?: string
   init?: string
@@ -28,7 +29,7 @@ export function readSkill(profile: Profile, name: string): LoadedSkill {
   const configured = profile.skills?.[key.parse(name)]
   if (!configured) throw new InputError("Choose a skill enabled for this environment.")
   const digest = createHash("sha256")
-  if (configured !== "local") {
+  if (!isInstalled(configured)) {
     const { description, instructions } = configured
     return {
       info: { name, description, title: configured.title, kind: "guidance", editable: true },
@@ -44,12 +45,16 @@ export function readSkill(profile: Profile, name: string): LoadedSkill {
     const m = doc.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
     if (!m) throw new Error()
     const meta = metadata.parse(parseYaml(m[1]!, { maxAliasCount: 0, logLevel: "silent" }))
-    const instructions = doc.slice(m[0].length).trim()
-    if (meta.name !== name || !instructions || instructions.length > 16000) throw new Error()
-    const description = meta.description
+    const original = doc.slice(m[0].length).trim()
+    if (meta.name !== name || !original || original.length > 16000) throw new Error()
+    const note = configured === "local" ? "" : configured.note
+    if (note) digest.update(JSON.stringify(["environment-note", note]))
+    const instructions = note ? original + "\n\nNotes for this environment\n" + note : original
+    const info = { name, description: meta.description, ...(note ? { hasNote: true as const } : {}) }
     if (!existsSync(join(dir, "workbench.json")))
       return {
-        info: { name, description, kind: "guidance" },
+        info: { ...info, kind: "guidance" },
+        original,
         instructions,
         version: digest.digest("hex"),
       }
@@ -65,7 +70,8 @@ export function readSkill(profile: Profile, name: string): LoadedSkill {
     if (blockers && !init) throw new Error()
     digest.update(JSON.stringify([manifest, prepare, init]))
     return {
-      info: { name, description, ...spec },
+      info: { ...info, ...spec },
+      original,
       instructions,
       file: join(scripts, "prepare.mjs"),
       init,
