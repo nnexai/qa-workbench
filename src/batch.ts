@@ -85,7 +85,7 @@ export async function beginBatch(selection: BatchSelection) {
     if (model && !req.agentPlan)
       throw new InputError(name + " needs a saved agent plan. Preview it separately.")
     const p = await plan({ ...req, usePi: model }, cfg, undefined, { prepared: test.prepared })
-    if (p.effect === "commit" || p.coverageGaps.length || (p.caseRevision ?? p.revision) !== test.revision)
+    if (p.effect === "commit" || p.coverageGaps.length || p.revision !== test.revision)
       throw new InputError(
         name + " needs a fresh review. Preview it separately before running the collection.",
       )

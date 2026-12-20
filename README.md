@@ -78,10 +78,6 @@ Use a sample draft. Stop before publishing.
 
 [Agent runs](docs/agent-runs.md) covers planning, tools, scripts, models, the review loop and costs. [Configuration](docs/configuration.md) explains data, permissions, accounts and local journeys.
 
-### Start where another app left off
-
-A search result, invitation or draft can open halfway through a workflow. Save a non-secret link under **Test setup → Starting page**, select it by name and describe what should happen next. [Starting links](docs/configuration.md#open-a-link-from-another-app) can expire and be replaced without editing the test. For a short-lived sign-in, a workspace owner can install a [local account script](docs/configuration.md#use-a-short-lived-sign-in).
-
 ### Make a discovery a required check
 
 An exploratory review can miss an issue on the next run. Open a quality finding or a failed smoke check and choose **Add to requirement**. Edit the highlighted expectation to name the control and the precise outcome. The workbench starts a new plan at that width when you run it. The original result and saved tests stay unchanged. Choose any account and test data again.

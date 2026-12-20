@@ -293,7 +293,7 @@ export async function serve(port: number, signIn = new SignIn()) {
           models: c.models,
           pi,
           runtimes: runtimes(),
-          defaultModel: pi ? (c.runnerModel ?? piModel) : undefined,
+          defaultModel: pi ? c.runnerModel ?? piModel : undefined,
           runnerModel: c.runnerModel,
           piModel,
           exampleRequest: sampleRequest,
@@ -467,7 +467,7 @@ export async function serve(port: number, signIn = new SignIn()) {
           allowCommit: saved ? saved.requiresCommit : input.allowCommit,
         })
       if (controller.signal.aborted) return
-      if (saved && (p.caseRevision ?? p.revision) !== saved.revision)
+      if (saved && p.revision !== saved.revision)
         p.warnings.unshift("This environment has changed since the test was saved. Review the new plan.")
       return json(res, { token: remember(p, input.previous, input.saved), plan: p })
     }
@@ -500,7 +500,7 @@ export async function serve(port: number, signIn = new SignIn()) {
           [
             name,
             frozen(preview.plan),
-            preview.plan.caseRevision ?? preview.plan.revision,
+            preview.plan.revision,
             preparedFiles(preview.plan),
             preview.plan.effect === "commit",
           ],
@@ -574,12 +574,10 @@ export async function serve(port: number, signIn = new SignIn()) {
     if (path === "/api/models") {
       const c = config()
       if (raw && typeof raw === "object" && "models" in raw) {
-        const settings = z
-          .strictObject({
-            models: modelsSchema,
-            runnerModel: roleSchema.shape.model.nullable(),
-          })
-          .parse(raw)
+        const settings = z.strictObject({
+          models: modelsSchema,
+          runnerModel: roleSchema.shape.model.nullable(),
+        }).parse(raw)
         c.runnerModel = settings.runnerModel ?? undefined
         c.models = settings.models
       } else c.models = modelsSchema.parse(raw)

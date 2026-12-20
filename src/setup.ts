@@ -2,7 +2,7 @@ import { rmSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { z } from "zod"
 import { authDir, cases, config, configPath, saveConfig, withLocalEdit } from "./local.ts"
-import { dataDetails, InputError, key, startLink, type DataDetails, type Profile } from "./model.ts"
+import { dataDetails, InputError, key, type DataDetails, type Profile } from "./model.ts"
 import { checkTestData, fieldsFor } from "./test-data.ts"
 import { available, selectedNames, setupKey } from "./data-selection.ts"
 
@@ -11,7 +11,6 @@ const schema = z.strictObject({
   target: key,
   name: key.optional(),
   info: dataDetails,
-  link: startLink.partial({ url: true }).optional(),
   value: z.string().max(4096).optional(),
   values: fields.optional(),
   replace: z.boolean().optional(),
@@ -25,7 +24,6 @@ function summary(profile: Profile, name: string) {
     access: available(profile.dataInfo?.[name], name === profile.fixture) ? "available" : "restricted",
     note: profile.dataInfo?.[name]?.note,
     fields: Object.keys(fieldsFor(profile, name)),
-    ...(profile.startLinks?.[name] && { startLink: true, useBefore: profile.startLinks[name].useBefore }),
   }
 }
 
@@ -76,8 +74,6 @@ export function removeEntry(raw: unknown) {
       if (!Object.keys(profile.accountInfo ?? {}).length) delete profile.accountInfo
     } else {
       delete profile.fixtures[name]
-      delete profile.startLinks?.[name]
-      if (!Object.keys(profile.startLinks ?? {}).length) delete profile.startLinks
       delete profile.dataInfo?.[name]
       if (!Object.keys(profile.dataInfo ?? {}).length) delete profile.dataInfo
       if (profile.fixture === name) delete profile.fixture
@@ -119,7 +115,7 @@ function validate(info: DataDetails, values: Record<string, string>) {
 // An edit sends changed fields and the names of retained fields. Values do
 // not need to be sent back to the UI for editing or printed by the CLI.
 export function saveData(raw: unknown) {
-  const { name: id, target, info, value, values, keep, replace, link } = schema.parse(raw)
+  const { name: id, target, info, value, values, keep, replace } = schema.parse(raw)
   return withLocalEdit(configPath, "test data", () => {
     const cfg = config()
     const profile = cfg.environments[target]
@@ -151,25 +147,14 @@ export function saveData(raw: unknown) {
         throw new InputError("The saved fields changed. Open the entry again.")
       next[field] = previous[field]!
     }
-    if (replace && !!profile.startLinks?.[name] !== !!link)
-      throw new InputError("Keep the entry type when editing. Add a new entry to use a different type.")
-    if (link) {
-      if (Object.keys(next).length)
-        throw new InputError("Save the starting link separately from field values.")
-      const url = link.url || profile.startLinks?.[name]?.url
-      if (!url || !profile.url || new URL(profile.url).origin !== new URL(url).origin)
-        throw new InputError("Paste a starting link on the same site as this environment.")
-      checkTestData({}, info)
-      profile.startLinks ??= {}
-      profile.startLinks[name] = { url, useBefore: link.useBefore }
-    } else validate(info, next)
+    validate(info, next)
     profile.fixtures[name] = next
     profile.dataInfo ??= {}
     // Editing an older, opt-in entry cannot silently grant access.
     const previousAccess = available(profile.dataInfo[name], profile.fixture === name)
       ? "available"
       : "restricted"
-    const access = link ? "restricted" : (info.access ?? (replace ? previousAccess : "available"))
+    const access = info.access ?? (replace ? previousAccess : "available")
     profile.dataInfo[name] = { ...info, access }
     if (profile.fixture === name) delete profile.fixture
     saveConfig(cfg)

@@ -56,9 +56,10 @@ export const widths = z
   .min(1)
   .max(5)
   .refine((a) => new Set(a).size === a.length, "Remove duplicate widths.")
-const plainAddress = z
+export const httpUrl = z
   .string()
   .trim()
+  .max(2048)
   .refine((raw) => {
     try {
       const url = new URL(raw)
@@ -75,24 +76,6 @@ const plainAddress = z
       return false
     }
   }, "Use a plain HTTP(S) URL without credentials or access tokens.")
-export const httpUrl = plainAddress.max(2048)
-export const startingAddress = plainAddress.max(16384).refine((value) => {
-  if (!URL.canParse(value)) return false
-  const url = new URL(value)
-  // Starting links carry navigation data only. Do not retain sign-in links.
-  return (
-    !url.hash &&
-    ![...url.searchParams].some(
-      ([key, data]) =>
-        /^(?:sig|pwd|pass|jwt|bearer|assertion|credential|ticketkey|samlresponse)$/i.test(key) ||
-        /(?:^|[?&#])(?:[^&=]*(?:password|secret|signature|token|session|auth)|key|sig|code)=/i.test(data),
-    )
-  )
-}, "Use a starting link without a fragment or sign-in credentials.")
-export const startLink = z.strictObject({
-  url: startingAddress,
-  useBefore: z.iso.date().optional(),
-})
 export const roles = ["planner", "executor", "reviewer", "reporter"] as const
 export type Role = (typeof roles)[number]
 export const roleSchema = z.strictObject({
@@ -180,7 +163,6 @@ export const profileSchema = z
     description: z.string().trim().max(200).default(""),
     ready: selector.optional(),
     accountReady: selector.optional(),
-    startLinks: z.record(key, startLink).optional(),
     locale: z.string().min(2).max(35).default("en-GB"),
     timezone: z.string().min(1).max(80).default("UTC"),
     widths: widths.default([390, 1280]),
@@ -222,23 +204,6 @@ export const profileSchema = z
       .default([]),
   })
   .superRefine((env, ctx) => {
-    for (const [name, link] of Object.entries(env.startLinks ?? {})) {
-      if (
-        !URL.canParse(env.url) ||
-        !URL.canParse(link.url) ||
-        new URL(env.url).origin !== new URL(link.url).origin
-      )
-        ctx.addIssue({ code: "custom", message: "Use a starting link on the same site as this environment." })
-      if (
-        !env.fixtures[name] ||
-        Object.keys(env.fixtures[name]).length ||
-        env.dataInfo?.[name]?.access !== "restricted"
-      )
-        ctx.addIssue({
-          code: "custom",
-          message: "Starting links must be separate, explicitly chosen entries.",
-        })
-    }
     const sources = Object.values(env.sources ?? {})
     if (sources.length > 40)
       ctx.addIssue({ code: "custom", message: "Use up to 40 evidence sources per environment." })
@@ -512,7 +477,6 @@ export type Environment = {
   widths: number[]
   fixtures: string[]
   fixtureFields: Record<string, string[]>
-  startLinks?: Record<string, { useBefore?: string }>
   dataInfo?: Record<string, DataDetails>
   accounts: string[]
   accountNames?: Record<string, string>
@@ -547,7 +511,6 @@ export type Plan = {
   coverageGaps: string[]
   revision: string
   contextRevision?: string
-  caseRevision?: string
   models: Models
   agent?: AgentPlan
   maxSteps?: number
