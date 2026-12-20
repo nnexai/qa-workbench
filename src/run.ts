@@ -261,6 +261,7 @@ export async function promote(
 }
 export type Options = {
   allowCommit?: boolean
+  allowSimulation?: boolean
   previous?: string
   saved?: string
   collections?: string[]
@@ -288,6 +289,10 @@ export function timeoutFor(plan: Plan) {
 }
 export function start(plan: Plan, opts: Options = {}) {
   const submitting = plan.checks.some((check) => check.effect === "commit")
+  if (plan.pendingSimulation && (!opts.allowSimulation || submitting))
+    throw new InputError(
+      "The plan needs simulated setup. Review the skill and allow simulation for this test or use --allow-simulation.",
+    )
   if (
     submitting !== (plan.effect === "commit") ||
     (submitting && (plan.widths.length !== 1 || plan.checks.length !== 1 || !!plan.retestFrom))
@@ -303,7 +308,9 @@ export function start(plan: Plan, opts: Options = {}) {
   const dir = runPath(id)
   const r: Run = {
     id,
-    plan,
+    plan: plan.pendingSimulation
+      ? { ...plan, pendingSimulation: undefined, request: { ...plan.request, allowSimulation: true } }
+      : plan,
     previous: opts.previous,
     started: new Date().toISOString(),
     verdict: "running",
@@ -435,7 +442,7 @@ export function start(plan: Plan, opts: Options = {}) {
       }
     })
   })
-  child.send({ id, plan, inputs })
+  child.send({ id, plan: r.plan, inputs })
   return { id, done, stop }
 }
 export async function* changes(id: string, signal: AbortSignal) {

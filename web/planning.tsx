@@ -80,19 +80,21 @@ export function Planning({
                     ? "inconclusive"
                     : stage === "cancelled"
                       ? "cancelled"
-                      : stage === "review"
+                      : stage === "review" || stage === "setup"
                         ? "review"
                         : "running"
                 }
               />
               <strong>
-                {stage === "review"
-                  ? "Plan ready"
-                  : stage === "cancelled"
-                    ? "Planning cancelled"
-                    : stage === "failed"
-                      ? "Couldn’t prepare this test"
-                      : "Preparing test"}
+                {stage === "setup"
+                  ? "Test setup needed"
+                  : stage === "review"
+                    ? "Plan ready"
+                    : stage === "cancelled"
+                      ? "Planning cancelled"
+                      : stage === "failed"
+                        ? "Couldn’t prepare this test"
+                        : "Preparing test"}
               </strong>
               <span class="muted">{elapsed}</span>
             </div>
@@ -108,17 +110,19 @@ export function Planning({
             <div class="prep-now" role="status">
               <b>{stage === "inspecting" ? "Inspecting the starting page" : "Planning acceptance checks"}</b>
               <p>
-                You can browse other results or refresh this page. The test starts automatically once
-                the plan covers the requirement.
+                You can browse other results or refresh this page. The test starts automatically once the plan
+                covers the requirement.
               </p>
             </div>
           )}
-          {job.error && <Notice kind="error">{job.error}</Notice>}
+          {job.error && <Notice kind={stage === "setup" ? "warn" : "error"}>{job.error}</Notice>}
           {stage === "review" && (
             <Notice>
-              {job.preview?.plan.coverageGaps.length
-                ? "Some requirements need review before the test can start."
-                : "Another test is running. Start this plan when it finishes."}
+              {job.preview?.plan.pendingSimulation
+                ? "This plan proposes a simulated setup. Review what it would supply before running."
+                : job.preview?.plan.coverageGaps.length
+                  ? "Some requirements need review before the test can start."
+                  : "Another test is running. Start this plan when it finishes."}
             </Notice>
           )}
           {!!job.activity.length && (
@@ -155,18 +159,19 @@ export function Planning({
             )}
             {job.ended && !job.run && (
               <button
-                class="btn"
+                class={stage === "setup" ? "btn primary" : "btn"}
                 onClick={() =>
                   open({
                     input: job.request,
                     describe: true,
+                    configureSetup: stage === "setup",
                     collections: job.collections,
                     inputKeys: job.inputKeys,
                   })
                 }
               >
                 <Icon name="edit" size={14} />
-                Edit request
+                {stage === "setup" ? "Open test setup" : "Edit request"}
               </button>
             )}
             {job.run && (

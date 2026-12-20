@@ -189,6 +189,7 @@ export function reuseRequirement({ target, goal }: { target: string; goal: strin
 }
 export type OpenTest = {
   reviewHint?: string
+  configureSetup?: boolean
   reuse?: { target: string; goal: string; source: CollectionItem }
   addedCriterion?: boolean
   describe?: boolean

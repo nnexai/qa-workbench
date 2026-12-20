@@ -60,7 +60,7 @@ export function Composer({
     !!req && (!opts.describe || !!req.skills?.length) && !opts.inputKeys?.length,
   )
   const [widths, setWidths] = useState(req?.widths?.join(", ") || "")
-  const [setupOpen, setSetupOpen] = useState(false)
+  const [setupOpen, setSetupOpen] = useState(!!opts.configureSetup)
   const [fixture, setFixture] = useState(req?.fixture || "")
   const [allowSimulation, setAllowSimulation] = useState(req?.allowSimulation)
   const [environmentData, setEnvironmentData] = useState(req?.environmentData)
@@ -269,6 +269,7 @@ export function Composer({
       if (controller.signal.aborted) return
       if (
         run &&
+        !result.plan.pendingSimulation &&
         !result.plan.coverageGaps.length &&
         ((result.plan.agent && result.plan.effect !== "commit") ||
           (result.plan.checks.length === 1 &&
@@ -375,7 +376,8 @@ export function Composer({
       const result = await api(kind, {
         token: preview!.token,
         collections: chosen,
-        allowCommit: kind === "start" && allow,
+        allowCommit: kind === "start" && preview!.plan.effect === "commit" && allow,
+        allowSimulation: kind === "start" && preview!.plan.pendingSimulation && allow,
         fresh: preview!.plan.retestFrom && !reuse ? true : undefined,
         ...(kind === "save" ? { name: saveName } : {}),
       })
@@ -454,6 +456,26 @@ export function Composer({
         {p ? (
           <>
             <h3 class="plan-goal">{p.goal}</h3>
+            {p.pendingSimulation && (
+              <div class="agent-choice">
+                <strong>Simulated setup proposed</strong>
+                {p.skills?.map(({ name }) => {
+                  const skill = data.environments
+                    .find((e) => e.name === p.target)
+                    ?.skills?.find((s) => s.name === name)
+                  return skill?.kind === "simulated" && <p key={name}>{skill.description}</p>
+                })}
+                <p>The result will cover the page with simulated inputs. No transactions can be submitted.</p>
+                <label class="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={allow}
+                    onChange={(e) => setAllow(e.currentTarget.checked)}
+                  />
+                  Allow simulated setup for this test
+                </label>
+              </div>
+            )}
             {opts.previous && (
               <p class="setup-hint">
                 Repeat the same checks against the current site. Workbench keeps the original result and
@@ -1050,15 +1072,21 @@ export function Composer({
                 Edit
               </button>
               <div class="grow" />
-              {!saving && !saved && !p.inputKeys?.length && !p.coverageGaps.length && (
-                <button class="btn" onClick={() => setSaving(true)} disabled={busy}>
-                  <Icon name="save" size={15} />
-                  Save as test
-                </button>
-              )}
+              {!saving &&
+                !saved &&
+                !p.inputKeys?.length &&
+                !p.coverageGaps.length &&
+                !p.pendingSimulation && (
+                  <button class="btn" onClick={() => setSaving(true)} disabled={busy}>
+                    <Icon name="save" size={15} />
+                    Save as test
+                  </button>
+                )}
               <button
                 class="btn primary"
-                disabled={busy || !!data.active || (p.effect === "commit" && !allow)}
+                disabled={
+                  busy || !!data.active || ((p.effect === "commit" || !!p.pendingSimulation) && !allow)
+                }
                 onClick={() => action("start")}
               >
                 <Icon name="play" size={15} />

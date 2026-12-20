@@ -6,6 +6,7 @@ import { usageTotals, type Span } from "./metrics.ts"
 import { InputError, explain, requestSchema, type Request, type Plan, type Activity } from "./model.ts"
 import { fixtureValues, plan } from "./plan.ts"
 import { active } from "./run.ts"
+import { SkillSetupRequest } from "./skills.ts"
 
 export type Preparation = {
   id: string
@@ -16,7 +17,7 @@ export type Preparation = {
   collections?: string[]
   activity: Activity[]
   usage?: ReturnType<typeof usageTotals>
-  stage: "inspecting" | "planning" | "review" | "started" | "failed" | "cancelled"
+  stage: "inspecting" | "planning" | "review" | "setup" | "started" | "failed" | "cancelled"
   preview?: { plan: Plan; token: string }
   run?: string
   error?: string
@@ -75,7 +76,7 @@ export class Preparations {
       })
       signal.throwIfAborted()
       if (!p.agent || p.effect === "commit") throw new InputError("Preview this request before running it.")
-      if (p.coverageGaps.length || active()) {
+      if (p.pendingSimulation || p.coverageGaps.length || active()) {
         state.preview = { plan: p, token: this.remember(p) }
         state.stage = "review"
       } else {
@@ -83,7 +84,7 @@ export class Preparations {
         state.stage = "started"
       }
     } catch (e) {
-      state.stage = signal.aborted ? "cancelled" : "failed"
+      state.stage = signal.aborted ? "cancelled" : e instanceof SkillSetupRequest ? "setup" : "failed"
       if (!signal.aborted) state.error = explain(e)
     } finally {
       state.ended = Date.now()

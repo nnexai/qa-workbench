@@ -153,7 +153,11 @@ window.previewHost = {
 }
 ```
 
-During initial loading, `block(key)` reports a missing capability with the owner's declared message. A script error or unknown key produces a generic setup blocker. Never invent authentication, identity verification or a successful server response. Simulated tests require **Allow simulated setup for this test** or `"allowSimulation": true`. They cannot submit transactions. Results describe only what happened with those inputs. The real host remains unverified.
+During initial loading, `block(key)` reports a missing capability with the owner's declared message. A script error or unknown key produces a generic setup blocker. Never invent authentication, identity verification or a successful server response. A simulated test cannot submit transactions. Results describe only what happened with those inputs. The real host remains unverified.
+
+On a new request, the planner can propose a stand-in. Workbench pauses before starting that test. Review the proposed inputs and select **Allow simulated setup for this test** to continue with the same plan. If a necessary skill needs restricted data, Workbench can direct you to **Test setup** to choose what to include. The planner receives only the name, description and kind of a skill waiting for data.
+
+The CLI reports `pendingSimulation` on a proposed plan. Use `--allow-simulation` with a new request or set `"allowSimulation": true` in the input to approve the setup in advance. Use `"allowSimulation": false` to exclude stand-ins. Turning off optional environment data excludes all skills. A saved regression based on an approved simulated run retains its simulation settings.
 
 ## Read the result
 

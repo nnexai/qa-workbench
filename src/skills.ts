@@ -106,13 +106,47 @@ export function eligibleSkill(
   simulate = false,
 ) {
   if (info.unavailable || (info.kind === "simulated" && !simulate)) return false
+  return !missingData(profile, info, selected, allowed).length
+}
+
+function missingData(profile: Profile, info: SkillInfo, selected?: DataSelection, allowed?: string[]) {
   const fixed = new Set(selectedNames(selected))
-  return (info.data ?? []).every(
+  return (info.data ?? []).filter(
     (k) =>
-      profile.fixtures[k] &&
-      (fixed.has(k) ||
-        ((!allowed || allowed.includes(k)) && available(profile.dataInfo?.[k], profile.fixture === k))),
+      !profile.fixtures[k] ||
+      (!fixed.has(k) &&
+        ((!!allowed && !allowed.includes(k)) || !available(profile.dataInfo?.[k], profile.fixture === k))),
   )
+}
+
+// Report what the person can supply. These names stay out of the model's
+// description of the locked skill.
+export class SkillSetupRequest extends InputError {
+  setup: { skill: string; data: string[]; references: string[]; simulation: boolean }
+  constructor(profile: Profile, info: SkillInfo, selected?: DataSelection, simulate = false) {
+    const data = missingData(profile, info, selected)
+    const references = (info.references ?? []).filter((k) => info.required?.includes(k))
+    const simulation = info.kind === "simulated" && !simulate
+    const names = data.map((key) => "“" + (profile.dataInfo?.[key]?.title ?? key) + "”").join(", ")
+    const fields = references
+      .map((key) => {
+        const label = "“" + key.replaceAll("-", " ") + "”"
+        const hint = info.inputs?.[key]?.replace(/\.$/, "")
+        return hint ? label + " (" + hint + ")" : label
+      })
+      .join(", ")
+    super(
+      [
+        "The " + (info.title ?? info.name.replaceAll("-", " ")) + " skill needs test data.",
+        names && "In Test setup, include or add " + names + ".",
+        fields && "Choose saved data for " + fields + ".",
+        simulation && "Allow simulated setup for this test if appropriate.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    )
+    this.setup = { skill: info.name, data, references, simulation }
+  }
 }
 
 export function selectSkills(

@@ -1,4 +1,11 @@
-import { describeSkills, eligibleSkill, readSkill, selectSkills, skillVersion } from "./skills.ts"
+import {
+  describeSkills,
+  eligibleSkill,
+  readSkill,
+  selectSkills,
+  skillVersion,
+  SkillSetupRequest,
+} from "./skills.ts"
 import type { Prepared } from "./skill-runtime.ts"
 import { z } from "zod"
 import { signInVersion } from "./account-session.ts"
@@ -640,13 +647,30 @@ export async function plan(
       ...Object.keys(extraValues ?? {}),
     ],
   }
+  // A new plan may propose a simulation. The runner still requires explicit
+  // permission. Replays, explicit choices and submissions cannot expand scope.
+  const canSuggest = wantsAgent && !submitting && !supplied && !req.agentPlan && !skillOptions.disabled
+  const canPropose = canSuggest && req.allowSimulation === undefined
+  const planningOptions = { ...skillOptions, simulate: skillOptions.simulate || canPropose }
   const offeredSkills = skillOptions.disabled
     ? []
     : (env.skills ?? []).filter(
         (info) =>
-          eligibleSkill(profile, info, chosen, req.availableData, skillOptions.simulate) &&
+          eligibleSkill(profile, info, chosen, req.availableData, planningOptions.simulate) &&
+          (!canSuggest ||
+            skillOptions.keys.length > 0 ||
+            !info.references?.some((k) => info.required?.includes(k))) &&
           (!req.skills || req.skills.some((use) => use.name === info.name)),
       )
+  const lockedSkills =
+    canSuggest && !req.availableData
+      ? (env.skills ?? []).filter(
+          (s) =>
+            !s.unavailable &&
+            (s.kind !== "simulated" || planningOptions.simulate) &&
+            !offeredSkills.includes(s),
+        )
+      : []
   const suppliedPackages = selectSkills(profile, supplied, skillOptions)
   const preparedFields = suppliedPackages.flatMap((pkg) => pkg.info.fields ?? [])
   if (submitting) {
@@ -825,6 +849,13 @@ export async function plan(
           }))
         : undefined,
       requestedSkills: req.skills,
+      skillsNeedingData: lockedSkills.length
+        ? lockedSkills.map(({ name, description, kind }) => ({
+            name,
+            description: cleanPage(description),
+            kind,
+          }))
+        : undefined,
       ...dataContext(
         profile,
         chosen,
@@ -875,6 +906,12 @@ export async function plan(
           (offeredSkills.length
             ? " For relevant availableSkills, call qa_skill to read their instructions first. In your plan include skills as an array of {name,args} for just those you need. Use the user’s request for public arguments. For inputs listed in references, use an available data field name. Never use a private value. Omit unspecified optional parameters. Do not select unrelated skills. The runner performs setup once after planning, before testing. A successful setup is never proof of a requirement. A simulated host only establishes behavior under that simulation. Respect requestedSkills when supplied."
             : "") +
+          (canPropose && offeredSkills.some((s) => s.kind === "simulated")
+            ? " Select a simulated skill only if the requested interaction needs a stand-in. The user will be asked for permission before it runs. If the user wants a real integration or behavior without a host, do not simulate it."
+            : "") +
+          (lockedSkills.length
+            ? " If an essential skill appears in skillsNeedingData, put just its name in skills as [{name}] and omit args. Workbench will ask the user to choose the missing data before running. Do not use qa_skill for these locked skills, guess the inputs, or request unrelated setup."
+            : "") +
           (evidenceSources?.length ? " " + sourceInstructions : "") +
           (noPage ? " No browser is available. Every checkpoint needs read." : "") +
           (req.responseOnly
@@ -886,7 +923,9 @@ export async function plan(
         { ...request, entry },
         groundedPlanSchema(request.goal).superRefine((draft, ctx) => {
           try {
-            selectSkills(profile, req.skills ?? draft.skills, skillOptions)
+            const choices = req.skills ?? draft.skills
+            if (!lockedSkills.some((info) => choices?.some((choice) => choice.name === info.name)))
+              selectSkills(profile, choices, planningOptions)
           } catch (e) {
             ctx.addIssue({
               code: "custom",
@@ -967,6 +1006,8 @@ export async function plan(
           warn: (text) => scratch!.log({ role: "planner", tool: "retry", description: text }),
         },
       )
+      const needsData = lockedSkills.find((info) => draft.skills?.some((choice) => choice.name === info.name))
+      if (needsData) throw new SkillSetupRequest(profile, needsData, chosen, skillOptions.simulate)
       agent = agentPlanSchema.parse({
         ...draft,
         strategy: clean(draft.strategy),
@@ -1034,7 +1075,7 @@ export async function plan(
   const selections = req.skills ?? agent?.skills
   const skills = selections?.length ? selections : undefined
   const packages = selectSkills(profile, skills, {
-    ...skillOptions,
+    ...planningOptions,
     disabled: skillOptions.disabled || !hasBrowser,
   })
   const skillFields = packages.flatMap((pkg) => pkg.info.fields ?? [])
@@ -1229,6 +1270,7 @@ export async function plan(
   if (assisted && !req.account) warnings.push("Screenshots are off for privately prepared test data.")
   const result: Plan = {
     skills,
+    pendingSimulation: canPropose && packages.some((pkg) => pkg.info.kind === "simulated") ? true : undefined,
     version: 1,
     agent,
     maxSteps: agent ? (req.maxSteps ?? MAX_STEPS) : undefined,
@@ -1277,6 +1319,10 @@ export async function plan(
   return result
 }
 export function frozen(p: Plan): Request {
+  if (p.pendingSimulation)
+    throw new InputError(
+      "Review the simulated setup before saving. Enable it in Test setup or save after an approved run.",
+    )
   if (p.inputKeys?.length)
     throw new InputError(
       "Use saved data from Test setup to save this test. Temporary data stays with this run.",

@@ -476,6 +476,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       const {
         token,
         allowCommit,
+        allowSimulation,
         name,
         overwrite,
         fresh,
@@ -484,6 +485,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         .strictObject({
           token: z.string().uuid(),
           allowCommit: z.boolean().optional(),
+          allowSimulation: z.boolean().optional(),
           fresh: z.boolean().optional(),
           name: key.optional(),
           overwrite: z.boolean().optional(),
@@ -516,6 +518,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       try {
         current = start(preview.plan, {
           allowCommit,
+          allowSimulation,
           previous: preview.previous,
           saved: preview.saved,
           collections: ids,

@@ -525,6 +525,7 @@ export type Plan = {
   revision: string
   contextRevision?: string
   skills?: SkillUse[]
+  pendingSimulation?: true
   models: Models
   agent?: AgentPlan
   maxSteps?: number

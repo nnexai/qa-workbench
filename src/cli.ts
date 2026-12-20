@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { setTimeout as delay } from "node:timers/promises"
 import { editMarker, getMarker } from "./marker.ts"
+import { SkillSetupRequest } from "./skills.ts"
 import { findingDraft } from "./draft.ts"
 import { byRequirement } from "./requirements.ts"
 import { caseHistory } from "./case-history.ts"
@@ -104,6 +105,7 @@ const help = `QA Workbench
   --widths 390,1280       One to five viewport widths
   --fixture NAME[,NAME]   Include specific saved entries, including restricted data
   --no-environment-data   Do not offer optional data for this test
+  --allow-simulation      Permit a simulated setup for this non-submitting browser test
   --data FILE             One-run JSON fixture values for an agent test
   --read-paths /a,/b      Allow known read-only POSTs for this pasted URL
   --account NAME          Use the saved account state for this environment
@@ -159,6 +161,7 @@ async function cli() {
       label: { type: "string" },
       restricted: { type: "boolean" },
       "no-environment-data": { type: "boolean" },
+      "allow-simulation": { type: "boolean" },
       data: { type: "string" },
       "read-paths": { type: "string" },
       pi: { type: "boolean" },
@@ -199,6 +202,11 @@ async function cli() {
     throw new InputError("Use --recheck with collection run ID.")
   if (v.response && (!["plan", "test", "run"].includes(cmd ?? "") || v.case))
     throw new InputError("Use --response with a new request to run or plan.")
+  if (
+    v["allow-simulation"] &&
+    (!["plan", "test", "run"].includes(cmd ?? "") || v.case || v.response || v["allow-commit"])
+  )
+    throw new InputError("Use --allow-simulation only for a new non-submitting browser test.")
   if (v.finding !== undefined && cmd !== "draft") throw new InputError("Use --finding with draft.")
   if (
     cmd !== "mark" &&
@@ -716,6 +724,7 @@ async function cli() {
   if (v.widths) req.widths = v.widths.split(",").map(Number)
   if (v.account) req.account = v.account
   if (v["no-environment-data"]) req.environmentData = false
+  if (v["allow-simulation"]) req.allowSimulation = true
   if (v.fixture) req.fixture = selection(v.fixture.split(",").map((s) => s.trim()))
   if ((v.agent || v.pi) && v["no-agent"]) throw new InputError("Choose one execution mode.")
   if (v.pi || v.agent) req.usePi = true
@@ -763,8 +772,9 @@ cli().catch((error) => {
     (error as NodeJS.ErrnoException).code === "EADDRINUSE"
       ? "That port is in use. Choose another with --port."
       : explain(error)
-  if (process.argv.includes("--jsonl")) console.log(JSON.stringify({ type: "error", error: message }))
-  else if (process.argv.includes("--json")) console.log(JSON.stringify({ error: message }))
+  const setup = error instanceof SkillSetupRequest ? error.setup : undefined
+  if (process.argv.includes("--jsonl")) console.log(JSON.stringify({ type: "error", error: message, setup }))
+  else if (process.argv.includes("--json")) console.log(JSON.stringify({ error: message, setup }))
   else console.error(message)
   process.exitCode = 2
 })

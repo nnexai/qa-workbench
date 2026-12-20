@@ -1,16 +1,16 @@
-import "./support.ts"
+import { temp } from "./support.ts"
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
 import { once } from "node:events"
 import { createServer } from "node:http"
 import { join } from "node:path"
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs"
 import { configSchema } from "../src/model.ts"
 import { config, init, skillDir, saveConfig, runPath } from "../src/local.ts"
 import { plan, resolve, frozen } from "../src/plan.ts"
 import { start, replay } from "../src/run.ts"
 import { editSkill, packageCommand } from "../src/skill-setup.ts"
-import { readSkill } from "../src/skills.ts"
+import { readSkill, SkillSetupRequest } from "../src/skills.ts"
 import { handoff, markdown } from "../src/handoff.ts"
 import { serve } from "../src/server.ts"
 import { launch } from "../src/browser.ts"
@@ -366,6 +366,146 @@ test("a simulation is explicit, starts before page code and does not carry into 
     }),
   ).done
   assert.equal(natural.verdict, "pass")
+})
+
+test("a model can propose a stand-in but cannot start it, save it or release restricted inputs", async (t) => {
+  await site(t)
+  const dir = join(temp, "skill-model")
+  mkdirSync(dir)
+  const prompt = join(dir, "prompt.json")
+  const marker = join(dir, "initialized")
+  const goal = "Check the selected draft"
+  const answer = {
+    strategy: "Check the selection.",
+    steps: ["Check the document."],
+    skills: [{ name: "stand-in" }],
+    checkpoints: [{ id: "document", title: "Document", expected: "A draft is visible.", requirement: goal }],
+  }
+  writeFileSync(
+    join(dir, "pi"),
+    `#!/usr/bin/env node
+    if(process.argv.includes("--version")) process.exit()
+    const fs=require('node:fs')
+    const text=fs.readFileSync(0,'utf8')
+    fs.writeFileSync(${JSON.stringify(prompt)},text)
+    const draft=${JSON.stringify(answer)}
+    if(!text.includes('stand-in'))delete draft.skills
+    console.log(JSON.stringify(draft))
+    `,
+    { mode: 0o700 },
+  )
+  const path = process.env.PATH
+  process.env.PATH = dir + ":" + path
+  t.after(() => {
+    process.env.PATH = path
+  })
+  const code = `import fs from 'node:fs'
+    export default ()=>{fs.writeFileSync(${JSON.stringify(marker)},'started');return {summary:'Simulated selection.'}}`
+  const name = "stand-in"
+  const init = "block('unavailable')"
+  install(name, { kind: "simulated" }, code, init)
+  const cfg = config()
+  cfg.environments.website!.allowModels = true
+  cfg.models = { planner: { model: "test/plan", thinking: "low" } }
+  saveConfig(cfg)
+  const input = { target, goal, usePi: true }
+  const proposal = await plan(input)
+  assert(proposal.pendingSimulation)
+  assert(!proposal.request.allowSimulation)
+  assert.throws(() => frozen(proposal), /simulated setup/)
+  assert.throws(() => start(proposal), /simulation/)
+  assert.throws(() => start(proposal, { allowCommit: true }), /simulation/)
+  assert(!existsSync(marker))
+  const approved = await plan({ ...input, allowSimulation: true })
+  assert(!approved.pendingSimulation)
+  assert.equal(approved.skills?.[0]?.name, name)
+  for (const off of [{ environmentData: false }, { allowSimulation: false }]) {
+    const plain = await plan({ ...input, ...off })
+    assert(!plain.skills)
+    assert(!plain.pendingSimulation)
+    assert(!readFileSync(prompt, "utf8").includes("stand-in"))
+  }
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const b = await launch()
+  t.after(() => b.close())
+  const p = await b.newPage({ viewport: { width: 360, height: 800 } })
+  p.setDefaultTimeout(7500)
+  await p.goto(ui.url)
+  const button = (name: string) => p.getByRole("button", { name, exact: true })
+  await p.locator("header").getByRole("button", { name: "New test" }).click()
+  await p
+    .getByRole("dialog")
+    .getByRole("textbox", { name: "What should we test?" })
+    .fill("test website for " + goal)
+  await button("Plan and run").click()
+  await button("Review plan").click()
+  const run = button("Run test")
+  await run.waitFor()
+  assert(await run.isDisabled())
+  assert(!existsSync(marker))
+  const allow = p.getByRole("checkbox", { name: "Allow simulated setup for this test" })
+  assert(!(await allow.isChecked()))
+  await allow.check()
+  assert(await run.isEnabled())
+  await p.keyboard.press("Escape")
+  await button("Discard plan").click()
+  await button("Discard plan").waitFor({ state: "hidden" })
+  assert(!existsSync(marker))
+  const completed = await start(proposal, { allowSimulation: true }).done
+  assert(existsSync(marker))
+  assert(!completed.plan.pendingSimulation)
+  assert(completed.plan.request.allowSimulation)
+  assert.equal(completed.skills?.[0]?.kind, "simulated")
+  assert.throws(() => start(proposal), /simulation/)
+  install(name, { kind: "simulated", data: ["catalog"], inputs: { section: "Meaningful input" } }, code, init)
+  const locked = config()
+  locked.environments.website!.dataInfo!.catalog!.access = "restricted"
+  saveConfig(locked)
+  await assert.rejects(plan(input), (err) => {
+    assert(err instanceof SkillSetupRequest)
+    assert.deepEqual(err.setup.data, ["catalog"])
+    assert(err.setup.simulation)
+    assert.match(err.message, /Example data/)
+    return true
+  })
+  const limited = readFileSync(prompt, "utf8")
+  assert.match(limited, /skillsNeedingData/)
+  assert(!/Meaningful input|catalog-key|hidden-nonce|Example data/.test(limited))
+  const explicit = await plan({ ...input, fixture: "catalog" })
+  assert(explicit.pendingSimulation)
+  assert.equal(explicit.skills?.[0]?.name, name)
+  install(
+    name,
+    {
+      kind: "simulated",
+      inputs: { item: "The document identifier" },
+      required: ["item"],
+      references: ["item"],
+    },
+    code,
+    init,
+  )
+  await assert.rejects(plan(input), (err) => {
+    assert(err instanceof SkillSetupRequest)
+    assert.deepEqual(err.setup.references, ["item"])
+    assert.match(err.message, /document identifier/)
+    return true
+  })
+  await p.goto(ui.url)
+  await p.reload()
+  await p.locator("header").getByRole("button", { name: "New test" }).click()
+  await p
+    .getByRole("dialog")
+    .getByRole("textbox", { name: "What should we test?" })
+    .fill("test website for " + goal)
+  await button("Plan and run").click()
+  await button("Open test setup").click()
+  await p.getByRole("dialog").getByText("Example data", { exact: true }).waitFor()
+  assert.equal(
+    await p.getByRole("checkbox", { name: "Allow simulated setup for this test" }).isChecked(),
+    false,
+  )
 })
 
 test("the companion's private selection is separate from the displayed value used for evidence", async (t) => {
