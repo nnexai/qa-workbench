@@ -50,8 +50,9 @@ export const dataDetails = z.strictObject({
 export type DataDetails = z.infer<typeof dataDetails>
 export const accountDetails = z.strictObject({
   title: setupName,
-  text: z.string().trim().min(1).max(160),
-})
+  text: z.string().trim().min(1).max(160).optional(),
+  credential: z.uuidv4().optional(),
+}).refine((info) => !!info.text !== !!info.credential, "Choose one sign-in method.")
 const dataSelection = z.union([
   key,
   z
@@ -172,6 +173,7 @@ export const profileSchema = z
     description: z.string().trim().max(200).default(""),
     ready: selector.optional(),
     accountReady: selector.optional(),
+    signInHelper: z.string().regex(/^[a-z0-9_-]+\.mjs$/).optional(),
     locale: z.string().min(2).max(35).default("en-GB"),
     timezone: z.string().min(1).max(80).default("UTC"),
     widths: widths.default([390, 1280]),
@@ -215,6 +217,9 @@ export const profileSchema = z
   })
   .superRefine((env, ctx) => {
     const sources = Object.values(env.sources ?? {})
+    for (const [name, info] of Object.entries(env.accountInfo ?? {}))
+      if (info.credential && (!env.accounts[name]?.endsWith(".mjs") || !env.accountReady))
+        ctx.addIssue({ code: "custom", message: "A stored login needs a local helper and a signed-in marker." })
     if (sources.length > 40)
       ctx.addIssue({ code: "custom", message: "Use up to 40 evidence sources per environment." })
     if (
@@ -495,6 +500,8 @@ export type Environment = {
   accounts: string[]
   accountNames?: Record<string, string>
   automaticAccounts?: string[]
+  canSaveLogin?: boolean
+  loginAccounts?: string[]
   journeys: string[]
   checks: Check[]
   screenshots: boolean

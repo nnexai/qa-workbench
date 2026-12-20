@@ -3,6 +3,9 @@ import type { EntryProps } from "./setup-values.tsx"
 import { api, Icon, message, Modal, Notice } from "./ui.tsx"
 
 export function AccountEntry({ env, id, back, saved, remove }: EntryProps) {
+  const canSave = env.canSaveLogin && window.isSecureContext
+  const stored = !!id && env.loginAccounts?.includes(id)
+  const [fresh, setFresh] = useState(!id && !!canSave)
   const [title, setTitle] = useState(id ? env.accountNames?.[id] || id : "")
   const [proof, setProof] = useState("")
   const [session, setSession] = useState("")
@@ -18,12 +21,24 @@ export function AccountEntry({ env, id, back, saved, remove }: EntryProps) {
     },
     [],
   )
-  async function submit() {
+  async function submit(form: HTMLFormElement) {
     if (busy) return
     setBusy(true)
     setErr("")
     try {
-      if (!session) {
+      if (fresh) {
+        const data = new FormData(form)
+        form.querySelector<HTMLInputElement>('input[type="password"]')!.value = ""
+        const result = await api<{ name: string }>("sign-in/credentials", {
+          target: env.name,
+          title,
+          name: id,
+          replace: !!id,
+          username: data.get("username"),
+          password: data.get("password"),
+        })
+        if (mounted.current) await saved(result.name)
+      } else if (!session) {
         const { id: token } = await api<{ id: string }>("sign-in/open", {
           target: env.name,
           title,
@@ -49,29 +64,44 @@ export function AccountEntry({ env, id, back, saved, remove }: EntryProps) {
       setBusy(false)
     }
   }
-  if (id && env.automaticAccounts?.includes(id))
+  if (id && env.automaticAccounts?.includes(id) && !fresh)
     return (
       <Modal title="Manage sign-in" onClose={back}>
         <div class="modal-body setup-editor">
           <h3>{title}</h3>
           <p>
-            A local script signs in when a test uses this account. Workbench checks the signed-in page before
-            collecting evidence. Forgetting the account leaves the script on this computer.
+            {stored
+              ? "Workbench uses the runner’s credential store to sign in for each new test browser. After replacing the login, review saved tests that use this account."
+              : "A local script signs in when a test uses this account. Workbench checks the signed-in page before collecting evidence. Forgetting the account leaves the script on this computer."}
           </p>
+          {stored && canSave && (
+            <button type="button" class="btn" onClick={() => setFresh(true)}>
+              Replace credentials
+            </button>
+          )}
           <div class="footer">
-            <button type="button" class="link danger" onClick={remove}>Forget sign-in</button>
-            <button type="button" class="btn" onClick={back}>Close</button>
+            <button type="button" class="link danger" onClick={remove}>
+              Forget sign-in
+            </button>
+            <button type="button" class="btn" onClick={back}>
+              Close
+            </button>
           </div>
         </div>
       </Modal>
     )
   return (
-    <Modal title={id ? "Manage sign-in" : "Add account"} onClose={back}>
+    <Modal
+      title={id ? (fresh ? "Replace credentials" : "Manage sign-in") : "Add account"}
+      onClose={() => {
+        if (!busy || (!fresh && !session)) back()
+      }}
+    >
       <form
         class="modal-body setup-editor"
         onSubmit={(e) => {
           e.preventDefault()
-          void submit()
+          void submit(e.currentTarget)
         }}
       >
         <div class="setup-intro">
@@ -124,30 +154,80 @@ export function AccountEntry({ env, id, back, saved, remove }: EntryProps) {
                 autoComplete="off"
                 required
                 maxLength={80}
+                disabled={busy}
                 value={title}
                 placeholder="For example, Returning customer"
                 onInput={(e) => setTitle(e.currentTarget.value)}
               />
             </label>
-            <div class="setup-steps">
-              <div>
-                <Icon name="screen" />
-                <p>
-                  <strong>Sign in on the test site</strong>Chrome will open on the computer running Workbench.
-                  Use a test account there, then come back here.
+            {!id && canSave && (
+              <label>
+                Sign-in method
+                <select
+                  value={fresh ? "fresh" : "manual"}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setFresh(e.currentTarget.value === "fresh")
+                    setErr("")
+                  }}
+                >
+                  <option value="fresh">Sign in before each test</option>
+                  <option value="manual">Save a browser session</option>
+                </select>
+              </label>
+            )}
+            {fresh ? (
+              <>
+                <label>
+                  Username or email
+                  <input
+                    name="username"
+                    required
+                    maxLength={320}
+                    autoComplete="off"
+                    disabled={busy}
+                    autoCapitalize="none"
+                    spellcheck={false}
+                  />
+                </label>
+                <label>
+                  Password
+                  <input
+                    name="password"
+                    type="password"
+                    required
+                    maxLength={4096}
+                    autoComplete="new-password"
+                    disabled={busy}
+                  />
+                </label>
+                <p class="setup-hint">
+                  Use a test account. The installed helper signs in and checks that the session works. The
+                  computer running Workbench keeps the login in its credential store. Only the account name
+                  appears in test setup.
                 </p>
+              </>
+            ) : (
+              <div class="setup-steps">
+                <div>
+                  <Icon name="screen" />
+                  <p>
+                    <strong>Sign in on the test site</strong>Chrome will open on the computer running
+                    Workbench. Use a test account there, then come back here.
+                  </p>
+                </div>
+                <div>
+                  <Icon name="lock" />
+                  <p>
+                    <strong>Save the session locally</strong>Workbench reopens the site to check the session.
+                    Your password stays with the site. Screenshots are off for signed-in tests.
+                  </p>
+                </div>
               </div>
-              <div>
-                <Icon name="lock" />
-                <p>
-                  <strong>Save the session locally</strong>Workbench reopens the site to check the session.
-                  Your password stays with the site. Screenshots are off for signed-in tests.
-                </p>
-              </div>
-            </div>
+            )}
           </>
         )}
-        {id && !session && (
+        {id && !session && !fresh && (
           <button class="link remove-group" type="button" onClick={remove} disabled={busy}>
             <Icon name="trash" size={16} />
             Forget sign-in
@@ -155,11 +235,11 @@ export function AccountEntry({ env, id, back, saved, remove }: EntryProps) {
         )}
         {err && <Notice kind="error">{err}</Notice>}
         <div class="footer">
-          <button class="btn ghost" type="button" onClick={back} disabled={busy && !!session}>
+          <button class="btn ghost" type="button" onClick={back} disabled={busy && (!!session || fresh)}>
             Cancel
           </button>
           <button class="btn primary" disabled={busy || !title.trim()}>
-            {session
+            {session || fresh
               ? busy
                 ? "Verifying…"
                 : "Verify and save"

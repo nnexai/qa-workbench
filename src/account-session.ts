@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { Browser, BrowserContext } from "playwright-core"
 import { authDir } from "./local.ts"
+import { savedLogin, type Credentials } from "./login-store.ts"
 import { InputError, type Profile } from "./model.ts"
 
 // Keep target-origin web storage and cookies applicable to that host.
@@ -33,11 +34,22 @@ export function signInVersion(file: string) {
   }
 }
 
-export async function testSession(browser: Browser, profile: Profile, account: string) {
+export async function testSession(
+  browser: Browser,
+  profile: Profile,
+  account: string,
+  trial?: { credentials: Credentials; version: string },
+) {
   const file = profile.accounts[account]
   if (!file) throw new InputError("Choose an existing account.")
   if (file.endsWith(".json")) return join(authDir, file)
   const site = new URL(profile.url)
+  const version = signInVersion(file)
+  if (trial && trial.version !== version) throw new InputError("The sign-in helper changed. Start again.")
+  const id = profile.accountInfo?.[account]?.credential
+  const credentials =
+    trial?.credentials ??
+    (id ? savedLogin(id, { url: site.href, helper: file, version, account }) : undefined)
   const signIn = await browser.newContext({
     locale: profile.locale,
     timezoneId: profile.timezone,
@@ -48,13 +60,17 @@ export async function testSession(browser: Browser, profile: Profile, account: s
   try {
     const run = async () => {
       const location = pathToFileURL(join(authDir, file))
-      location.searchParams.set("version", signInVersion(file))
+      location.searchParams.set("version", version)
       const module = await import(location.href)
-      if (module.origin !== site.origin || typeof module.default !== "function")
+      if (
+        module.origin !== site.origin ||
+        typeof module.default !== "function" ||
+        signInVersion(file) !== version
+      )
         throw new Error("Unmatched sign-in script")
       const page = await signIn.newPage()
       page.setDefaultTimeout(15_000)
-      await module.default({ page, url: site.href, account })
+      await module.default({ page, url: site.href, account, credentials })
       if (new URL(page.url()).origin !== site.origin) throw new Error("Not back on the test site")
       const text = profile.accountInfo?.[account]?.text
       const marker = text ? page.getByText(text, { exact: true }) : page.locator(profile.accountReady!)

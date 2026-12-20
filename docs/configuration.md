@@ -58,7 +58,7 @@ For a single agent test, open **Test data for this run → Enter values**. Or us
 
 In **Test setup**, choose **Edit** beside a saved entry. Leave a saved value blank to keep it. Use the remove button beside a value to clear it. **Remove saved data** shows how many saved tests and journeys may be affected before you confirm. Previous results and saved tests stay in place. Update any affected tests before running them again.
 
-To update an account, choose it under **Sign in as**, then open **Manage sign-in**. Choose **Refresh sign-in** to sign in again, or **Forget sign-in** to disconnect it from this environment. Workbench deletes its own local browser session unless another account uses it. Shared and separately managed files stay on disk. Your account on the site is unchanged.
+To update an account, choose it under **Sign in as**, then open **Manage sign-in**. Choose **Refresh sign-in** for a browser session or **Replace credentials** for a stored login. **Forget sign-in** removes Workbench’s local session or credential unless another account uses it. Shared files and installed helpers stay on disk. Your account on the site is unchanged.
 
 ### Manage data from the CLI
 
@@ -109,7 +109,7 @@ Try `test staging for title validation`. Use `--fixture` or **Test setup** to su
 
 ### Sign in with an isolated account
 
-Choose **Test setup → Add account**, give the account a name and choose **Open sign-in window**. Chrome opens on the computer running Workbench, even when you start from a phone. Sign in directly on the site with a test identity. Return to Workbench with the window open and choose **Verify and save** within five minutes.
+Choose **Test setup → Add account** and give the account a display name. If the site has a [sign-in helper](#use-a-short-lived-sign-in), choose **Save a browser session** for manual sign-in. Choose **Open sign-in window**. Chrome opens on the computer running Workbench, even when you start from a phone. Sign in directly on the site with a test identity. Return to Workbench with the window open and choose **Verify and save** within five minutes.
 
 Workbench reopens the starting page in a fresh browser. It looks for a sign-out link or text such as “My bookings” that you supply. The same text must be absent in a new guest session. Use text visible at the test widths. If the site requires a menu to reveal its sign-out link, choose another visible label. When the session expires, select the account and choose **Refresh sign-in**.
 
@@ -138,7 +138,8 @@ Saving changes leaves the prior evidence intact. Choose **Test with these settin
 | `locale`, `timezone`, `widths` | Browser environment. Defaults are English (UK), UTC and 390 / 1280 CSS pixels. |
 | `fixture`, `fixtures`, `dataInfo` | Journey default, reusable field values, names, notes and access settings. |
 | `skills` | Optional guidance or reviewed local packages available in this environment. |
-| `accounts`, `accountInfo` | Local session filenames, display names and signed-in verification text. |
+| `accounts`, `accountInfo` | Local session or script filenames, display names, and verification text or an opaque reference to the computer’s credential store. |
+| `signInHelper` | Owner-installed module in `accounts/` for adding logins to an HTTPS or loopback site. Also set `accountReady`. |
 | `recipes` | Named browser journeys. Use a step list or a trusted module. |
 | `resources` | Extra permitted origins for non-navigation GET and HEAD resources. Enter each trusted origin without a path. |
 | `readPaths` | Verified read-only, same-origin POST endpoints such as SPA bootstrap and search. Applies to non-navigation requests in all modes. |
@@ -189,18 +190,27 @@ The module receives a fresh Playwright page and the [Kit interface](../src/check
 
 ### Use a short-lived sign-in
 
-For sessions that expire quickly, a workspace owner can install a local sign-in module next to the saved account files. Set the account filename in the environment to the module, for example `"accounts": {"reader": "reader.mjs"}`, and set `accountReady` to a selector that only appears when signed in. Choose the account in **Test setup** or pass `--account reader`. A guest run never invokes the script.
+Install a local sign-in helper once for the site, in the `accounts/` directory beside `workspace.json`. Set `"signInHelper": "reader.mjs"` and `"accountReady": "#signed-in"` in the environment. Adapt the example to the site's real login form. For a separate identity provider, verify its exact origin and sign-in page before entering either field.
 
 ```js
 // accounts/reader.mjs
 export const origin = "https://staging.example.org"
-export default async function ({ page, url }) {
+export default async function ({ page, url, credentials }) {
   await page.goto(url)
   if (new URL(page.url()).origin !== origin) throw new Error("Unexpected site")
-  await page.getByRole("button", { name: "Use test account" }).click()
+  await page.getByLabel("Username").fill(credentials.username)
+  if (new URL(page.url()).origin !== origin) throw new Error("Unexpected site")
+  await page.getByLabel("Password").fill(credentials.password)
+  await page.getByRole("button", { name: "Sign in" }).click()
   await page.locator("#signed-in").waitFor()
 }
 ```
+
+Choose **Test setup → Add account → Sign in before each test**. Enter a separate display name and test credentials. Workbench checks the signed-in marker in a new browser and confirms it is absent for a guest before saving. Choose the account on the tests that need it. Guest tests never call the helper.
+
+From the CLI, pipe an object containing just `username` and `password` from your secret manager into `node src/cli.ts account credentials staging reader --file -`. Use `--label` for a public display name, `--replace` to update an automatic sign-in and `--account reader` to use it. Keep credentials out of arguments and shell history.
+
+The login is stored with [the optional keyring binding](https://github.com/Brooooooklyn/keyring-node) on the computer running Workbench. Linux requires an unlocked Secret Service. There is no plaintext fallback. The workspace holds an opaque reference. Moving workspaces to another computer, changing the site address or editing the helper may require replacing credentials and reviewing affected saved tests. Keep helper dependencies trusted too. If a local module already manages sign-in itself, set `"accounts": {"reader": "reader.mjs"}` and `accountReady` directly. Such a module receives no credentials from Workbench.
 
 The runner opens an isolated sign-in window before each test browser, including live planning. The module must return on the configured origin within 45 seconds. Workbench checks the signed-in marker, copies only that site's storage and applicable cookies into a fresh browser context, checks the marker again and discards the temporary state. It does not retry an interrupted purchase. Plan a fresh run if a session expires during a long test.
 

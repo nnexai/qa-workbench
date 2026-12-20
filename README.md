@@ -194,7 +194,7 @@ Paste a URL or choose an environment, describe the behavior and run the test. A 
 
 **Test setup → Add data** saves a named value, a note for agents or both. The agent can use relevant information on that site without adding checks to the request. Choose **Only for tests I choose** for entries that need explicit selection. **Test data for this run** works without a saved environment.
 
-**Add account** opens Chrome on the computer running Workbench. Enter credentials on the test site itself. Keep secrets out of test data and use fictional values. See the [setup guide](docs/configuration.md#test-data-accounts-skills-and-journeys) for details and CLI examples.
+**Add account** can save a browser session after you sign in on the test site. For short-lived sessions, install a [local sign-in helper](docs/configuration.md#use-a-short-lived-sign-in) once and choose **Sign in before each test**. Workbench verifies the login and uses the runner’s credential store. Use test accounts and keep secrets out of test data.
 
 ## Repeat a useful test
 

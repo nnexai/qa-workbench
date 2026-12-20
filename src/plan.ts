@@ -9,6 +9,7 @@ import {
 import type { Prepared } from "./skill-runtime.ts"
 import { z } from "zod"
 import { signInVersion } from "./account-session.ts"
+import { trustedSite } from "./login-store.ts"
 import { downloadGroup } from "./download.ts"
 import {
   availableEntries,
@@ -320,6 +321,9 @@ export function resolve(target: string, cfg = config()): Resolved {
     automaticAccounts: Object.keys(profile.accounts).filter((name) =>
       profile.accounts[name]!.endsWith(".mjs"),
     ),
+    canSaveLogin: !!(profile.url && trustedSite(profile.url) && profile.signInHelper && profile.accountReady &&
+      existsSync(join(authDir, profile.signInHelper))) || undefined,
+    loginAccounts: Object.keys(profile.accounts).filter((name) => profile.accountInfo?.[name]?.credential),
     accountNames:
       profile.accountInfo &&
       Object.fromEntries(Object.entries(profile.accountInfo).map(([name, info]) => [name, info.title])),
@@ -386,6 +390,7 @@ export function revision(
   )
   const scope = {
     ...profile,
+    signInHelper: undefined,
     skills: undefined,
     recipes: journeys ?? {},
     writePaths: journeys ? profile.writePaths : [],

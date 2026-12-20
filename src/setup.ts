@@ -5,6 +5,7 @@ import { authDir, cases, config, configPath, saveConfig, withLocalEdit } from ".
 import { dataDetails, InputError, key, type DataDetails, type Profile } from "./model.ts"
 import { checkTestData, fieldsFor } from "./test-data.ts"
 import { available, selectedNames, setupKey } from "./data-selection.ts"
+import { inUse, loginStore } from "./login-store.ts"
 
 const fields = z.record(key, z.string().max(4096))
 const schema = z.strictObject({
@@ -53,6 +54,7 @@ export function removeEntry(raw: unknown) {
     const stamp = statSync(configPath, { bigint: true })
     const title = (account ? profile.accountInfo?.[name]?.title : profile.dataInfo?.[name]?.title) ?? name
     const file = account ? profile.accounts[name] : undefined
+    const credential = account ? profile.accountInfo?.[name]?.credential : undefined
     const uses = cases().filter(
       ({ request: r }) =>
         r.target === target &&
@@ -81,10 +83,19 @@ export function removeEntry(raw: unknown) {
     const shared =
       file && Object.values(cfg.environments).some((env) => Object.values(env.accounts).includes(file))
     const removeFile = !!path && !shared
-    const info = { target, name, title, kind, uses, journeys, removeFile }
+    const removeCredential = credential && !inUse(cfg, credential) ? true : undefined
+    const info = { target, name, title, kind, uses, journeys, removeFile, ...(removeCredential && { removeCredential }) }
     if (revision === undefined) return { ...info, revision: version, removed: false } as const
     if (revision !== version) throw new InputError("Test setup changed. Cancel and review the entry again.")
     saveConfig(cfg)
+    if (credential && removeCredential && original) {
+      try {
+        loginStore.forget(credential)
+      } catch {
+        saveConfig(original)
+        throw new InputError("The stored login could not be removed. Unlock the credential store and try again.")
+      }
+    }
     if (path && removeFile && original) {
       try {
         rmSync(path, { force: true })

@@ -12,6 +12,7 @@ import { labView, startReview, cancelReview, reviewPacket } from "./lab.ts"
 import { rateLab } from "./lab-store.ts"
 import { evaluationHint, labSummary } from "./lab-summary.ts"
 import { SignIn } from "./sign-in.ts"
+import { saveLogin } from "./credential-setup.ts"
 import { z } from "zod"
 import { aggregate } from "./metrics.ts"
 import {
@@ -590,6 +591,7 @@ export async function serve(port: number, signIn = new SignIn()) {
     if (path === "/api/sources/remove") return json(res, removeSource(raw))
     if (path === "/api/test-setup/remove") return json(res, removeEntry(raw))
     if (path === "/api/sign-in/open") return json(res, await signIn.open(raw))
+    if (path === "/api/sign-in/credentials") return json(res, await saveLogin(raw))
     if (path === "/api/sign-in/save") return json(res, await signIn.save(raw))
     if (path === "/api/sign-in/cancel") {
       const { id } = z.strictObject({ id: z.uuidv4() }).parse(raw)

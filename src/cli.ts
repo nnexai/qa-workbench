@@ -17,6 +17,8 @@ import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
 import { collections, getCollection, editCollection, memberships, storeTest } from "./collections.ts"
 import { listData, removeEntry, saveData } from "./setup.ts"
+import { saveLogin } from "./credential-setup.ts"
+import { loginFields } from "./login-store.ts"
 import { packageCommand, editSkill } from "./skill-setup.ts"
 import { sourceCommand } from "./source-cli.ts"
 import { labCommand } from "./lab-cli.ts"
@@ -77,6 +79,8 @@ const help = `QA Workbench
   qa data add ENV NAME [--file FILE] [--note TEXT] [--label TITLE] [--restricted] [--replace]
                                       JSON string or object. Use - for stdin. Optional --label or --replace.
   qa data remove ENV NAME            Preview removal, then repeat with --confirm REVISION
+  qa account credentials ENV NAME --file - [--replace]
+                                      Verify and store a test login from stdin JSON (username, password)
   qa account forget ENV NAME         Preview forgetting a local sign-in, then use --confirm REVISION
   qa mark ID [--title TEXT] [--note TEXT] [--pin|--unpin]   Read or edit local run details
   qa mark ID --wrong-expectation [--corrected-by RUN]       Flag a test assumption in new exports
@@ -255,6 +259,20 @@ async function cli() {
     return print(cmd === "plan" ? requestDocument() : schemaDocument())
   }
   init()
+  if (cmd === "account" && args[0] === "credentials") {
+    if (args.length !== 3 || v.file !== "-" || process.stdin.isTTY ||
+      Object.keys(v).some((k) => !["json", "file", "replace", "label"].includes(k)))
+      throw new InputError("Pipe a test login into account credentials ENV NAME --file - [--label TITLE] [--replace].")
+    let fields
+    try {
+      fields = loginFields.parse(JSON.parse(readFileSync(0, "utf8")))
+    } catch {
+      throw new InputError("Use stdin JSON with just username and password.")
+    }
+    return print(await saveLogin({
+      target: args[1], name: args[2], title: v.label || args[2], replace: v.replace, ...fields,
+    }))
+  }
   if ((cmd === "data" && args[0] === "remove") || (cmd === "account" && args[0] === "forget")) {
     if (args.length !== 3 || Object.keys(v).some((k) => k !== "json" && k !== "confirm"))
       throw new InputError("Choose an environment and one entry name to remove.")

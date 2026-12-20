@@ -261,8 +261,9 @@ export function TestSetup({
               </div>
             ) : (
               <p class="setup-hint">
-                Tests start as a guest. Sign in on the site to reuse a session without entering passwords
-                here.
+                {env.canSaveLogin
+                  ? "Tests start as a guest. Add a test account to sign in automatically or save a browser session."
+                  : "Tests start as a guest. Sign in on the site to save a browser session."}
               </p>
             )}
           </section>

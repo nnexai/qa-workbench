@@ -55,9 +55,11 @@ export function ConfirmRemoval({
             </p>
             {account && (
               <p>
-                {info.removeFile
-                  ? "Workbench will delete its saved browser session."
-                  : "The session file is shared or managed separately and will stay on disk."}{" "}
+                {info.removeCredential
+                  ? "Workbench will delete the stored username and password. The sign-in helper stays on this computer."
+                  : info.removeFile
+                    ? "Workbench will delete its saved browser session."
+                    : "Shared files and local scripts will stay on this computer."}{" "}
                 Your account on the site stays active.
               </p>
             )}
