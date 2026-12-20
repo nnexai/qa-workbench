@@ -26,7 +26,7 @@ function recorded(r: Listing) {
     const { plan } = getRun(r.id)
     const file = join(runPath(r.id), "prepared.json")
     const value = signature({
-      revision: plan.revision,
+      revision: plan.caseRevision ?? plan.revision,
       request: frozen(plan),
       prepared: existsSync(file) ? read(file) : undefined,
     })

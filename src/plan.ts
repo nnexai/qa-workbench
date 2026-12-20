@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { startingLink, linkShape, linkRedactor } from "./start-link.ts"
 import { signInVersion } from "./account-session.ts"
 import { downloadGroup } from "./download.ts"
 import {
@@ -207,7 +208,12 @@ const keywords: Record<string, string[]> = {
   dialog: ["keyboard", "dialog", "modal", "preferences", "escape", "focus"],
   explore: ["bombadil", "exploration", "explore"],
 }
-export type Resolved = { env: Environment; profile: Profile; fixtureApp?: "sample" | "control" | "workshop" }
+export type Resolved = {
+  env: Environment
+  profile: Profile
+  startAddress?: string
+  fixtureApp?: "sample" | "control" | "workshop"
+}
 export const isSample = (s: string): s is "sample" | "control" | "workshop" =>
   s === "sample" || s === "control" || s === "workshop"
 export const isEditor = (res: Resolved) => res.fixtureApp === "sample" || res.fixtureApp === "control"
@@ -299,9 +305,16 @@ export function resolve(target: string, cfg = config()): Resolved {
     timezone: profile.timezone,
     fixtures: Object.keys(profile.fixtures),
     fixtureFields: dataFields(profile),
+    startLinks:
+      profile.startLinks &&
+      Object.fromEntries(
+        Object.entries(profile.startLinks).map(([name, link]) => [name, { useBefore: link.useBefore }]),
+      ),
     dataInfo: profile.dataInfo,
     accounts: Object.keys(profile.accounts),
-    automaticAccounts: Object.keys(profile.accounts).filter((name) => profile.accounts[name]!.endsWith(".mjs")),
+    automaticAccounts: Object.keys(profile.accounts).filter((name) =>
+      profile.accounts[name]!.endsWith(".mjs"),
+    ),
     accountNames:
       profile.accountInfo &&
       Object.fromEntries(Object.entries(profile.accountInfo).map(([name, info]) => [name, info.title])),
@@ -349,19 +362,25 @@ export function revision(
   checks: Check[],
   using: Pick<Plan, "account" | "fixture" | "availableData">,
   sourceNames = probes({ checks }).map((p) => p.read.source),
+  forSavedTest = false,
 ) {
   const { profile, fixtureApp } = resolved
   // Adding a data entry or sign-in must not invalidate unrelated tests.
   // Keep the entire permission scope and all selected data in the revision.
   const names = selectedNames(using.fixture)
   const users = using.account ? [using.account] : []
+  const link = startingLink(profile, using.fixture)
   function subset<T>(entries: Record<string, T> | undefined, names: string[]) {
     if (!entries) return
     const pairs = Object.entries(entries).filter(([id]) => names.includes(id))
     return pairs.length ? Object.fromEntries(pairs) : undefined
   }
+  const journeys = subset(profile.recipes, checks.map((c) => c.id))
   const scope = {
     ...profile,
+    startLinks: undefined,
+    recipes: journeys ?? {},
+    writePaths: journeys ? profile.writePaths : [],
     sources: subset(profile.sources, sourceNames) ?? (profile.url ? undefined : {}),
     fixture: typeof using.fixture === "string" ? using.fixture : undefined,
     // Hash the effective values. Display-only changes do not affect selected fields.
@@ -374,6 +393,7 @@ export function revision(
   const hash = createHash("sha256").update(
     JSON.stringify([1, fixtureApp, profileSchema.parse(scope), checks]),
   )
+  if (link) hash.update(JSON.stringify(forSavedTest ? [link.name, linkShape(link.url)] : link))
   for (const file of Object.values(scope.accounts))
     if (file.endsWith(".mjs")) hash.update(signInVersion(file))
   for (const [id, source] of Object.entries(scope.sources ?? {}))
@@ -502,6 +522,9 @@ export async function plan(
   const { profile, env } = res
   const adHoc = httpUrl.safeParse(req.target).success
   const noPage = req.responseOnly || env.localOnly
+  const chosenLink = startingLink(profile, req.fixture)
+  if (chosenLink && noPage) throw new InputError("Choose a browser test to use a starting link.")
+  if (chosenLink) res.startAddress = chosenLink.url
   const evidenceSources = req.responseOnly ? env.sources?.filter((s) => s.name === "entry") : env.sources
   if (req.responseOnly) {
     if (env.builtin || !profile.url || !evidenceSources?.length)
@@ -757,7 +780,9 @@ export async function plan(
     models.executor ??= preferred!
     const fixture = { ...selectedValues(profile, chosen), ...extraValues }
     const clean = requirementScrubber(fixture, req.goal)
-    const cleanPage = scrubber(fixture)
+    const redactLink = linkRedactor(res.startAddress)
+    const cleanValues = scrubber(fixture)
+    const cleanPage = (text: string) => cleanValues(redactLink(text))
     const request = {
       goal: clean(req.goal),
       acceptanceItems: acceptanceItems(clean(req.goal)),
@@ -1045,6 +1070,15 @@ export async function plan(
     )
   const fixture = req.fixture ?? defaults[0] ?? (env.builtin || recipes.length ? profile.fixture : undefined)
   const values = selectedValues(profile, fixture)
+  const initial = startingLink(profile, fixture)
+  if (initial) {
+    if (!hasBrowser) throw new InputError("Choose a browser test to use a starting link.")
+    if (!req.fixture) throw new InputError("Choose the starting link explicitly in Test setup.")
+    const title = profile.dataInfo?.[initial.name]?.title || initial.name
+    warnings.push(
+      "Start at “" + title + "”" + (initial.useBefore ? " before " + initial.useBefore : "") + ".",
+    )
+  }
   const restricted =
     !env.builtin &&
     selectedNames(fixture).some((name) => !available(profile.dataInfo?.[name], name === profile.fixture))
@@ -1130,6 +1164,9 @@ export async function plan(
     account: req.account,
     models,
     revision: revision(res, checks, { fixture, account: req.account, availableData }),
+    caseRevision: initial
+      ? revision(res, checks, { fixture, account: req.account, availableData }, undefined, true)
+      : undefined,
     contextRevision: revision(
       res,
       [],

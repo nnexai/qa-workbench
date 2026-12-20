@@ -3,11 +3,11 @@ import type { DataSelection, Environment } from "../src/model.ts"
 import { availableNames, selectedNames, selectedTitle, selection, conflict } from "../src/data-selection.ts"
 import { AccountEntry } from "./setup-account.tsx"
 import { ConfirmRemoval, type RemovedEntry } from "./setup-remove.tsx"
-import { DataEntry, type EntryProps } from "./setup-values.tsx"
+import { DataEntry, StartingLink, type EntryProps } from "./setup-values.tsx"
 import { NewSource, SourceList } from "./setup-sources.tsx"
 import { api, Icon, Modal, Notice, message, type Refresh } from "./ui.tsx"
 
-type Step = { kind: "data" | "account" | "journey" | "source"; id?: string }
+type Step = { kind: "data" | "link" | "account" | "journey" | "source"; id?: string }
 export type ChosenSetup = { fixture?: DataSelection; account?: string; environmentData?: boolean }
 
 export function selectionSummary(
@@ -50,6 +50,11 @@ export function TestSetup({
   const [account, setAccount] = useState(initial?.account || "")
   const [notice, setNotice] = useState("")
   const [removing, setRemoving] = useState(false)
+  const starts = env.startLinks ?? {}
+  const start = chosen.find((id) => starts[id]) ?? ""
+  const selectStart = (id: string) =>
+    setChosen([...chosen.filter((name) => !starts[name]), ...(id ? [id] : [])])
+  const entries = env.fixtures.filter((name) => !starts[name])
   const shared = {
     env,
     id: step?.id,
@@ -58,14 +63,17 @@ export function TestSetup({
     saved: async (name: string) => {
       await refresh()
       if (step?.kind === "account") setAccount(name)
+      if (step?.kind === "link") selectStart(name)
       setNotice(
         step?.kind === "account"
           ? "Sign-in verified and saved."
-          : step?.kind === "source"
-            ? "Evidence source added."
-            : step?.kind === "journey"
-              ? "Journey added."
-              : "Data saved for " + env.name + ".",
+          : step?.kind === "link"
+            ? "Starting link saved."
+            : step?.kind === "source"
+              ? "Evidence source added."
+              : step?.kind === "journey"
+                ? "Journey added."
+                : "Data saved for " + env.name + ".",
       )
       edit(undefined)
     },
@@ -75,7 +83,13 @@ export function TestSetup({
   if (step)
     return (
       <>
-        {step.kind === "account" ? <AccountEntry {...shared} /> : <DataEntry {...shared} />}
+        {step.kind === "account" ? (
+          <AccountEntry {...shared} />
+        ) : step.kind === "link" ? (
+          <StartingLink {...shared} />
+        ) : (
+          <DataEntry {...shared} />
+        )}
         {removing && step.id && (
           <ConfirmRemoval
             entry={{ target: env.name, name: step.id, kind: step.kind === "account" ? "account" : "data" }}
@@ -121,9 +135,9 @@ export function TestSetup({
               {notice}
             </p>
           )}
-          {env.fixtures.length > 0 && (
+          {entries.length > 0 && (
             <div class="saved-choices">
-              {env.fixtures.map((name) => {
+              {entries.map((name) => {
                 const title = selectedTitle(env, name)
                 const info = env.dataInfo?.[name]
                 const included = chosen.includes(name)
@@ -213,6 +227,46 @@ export function TestSetup({
           )}
           {chosen.length > 12 && <Notice kind="error">Choose up to 12 entries for this test.</Notice>}
         </section>
+        {!env.localOnly && !dataOnly && (
+          <section class="setup-saved-items">
+            <div class="row spread wrap setup-section">
+              <h3>Starting page</h3>
+              <button type="button" class="btn small" onClick={() => edit({ kind: "link" })}>
+                <Icon name="plus" size={15} /> Add link
+              </button>
+            </div>
+            {Object.keys(starts).length ? (
+              <>
+                <div class="row setup-account">
+                  <label>
+                    Open first
+                    <select value={start} onChange={(e) => selectStart(e.currentTarget.value)}>
+                      <option value="">Environment address</option>
+                      {Object.keys(starts).map((id) => (
+                        <option key={id} value={id}>
+                          {selectedTitle(env, id)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {start && (
+                    <button type="button" class="link" onClick={() => edit({ kind: "link", id: start })}>
+                      <Icon name="edit" size={15} /> Edit link
+                    </button>
+                  )}
+                </div>
+                {start && (
+                  <p class="setup-hint">
+                    {starts[start]?.useBefore && "Use before " + starts[start]!.useBefore + " · "}
+                    {env.dataInfo?.[start]?.note || "Only tests that select this link will open it."}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p class="setup-hint">Start partway through a task with a link from another app.</p>
+            )}
+          </section>
+        )}
         {!env.localOnly && !dataOnly && (
           <section class="setup-saved-items">
             <div class="row spread wrap setup-section">

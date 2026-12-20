@@ -37,6 +37,22 @@ Paste this into **New test → JSON**, or put a file outside the checkout and pa
 
 Start with a URL or an environment and describe the behavior you want to test. No test data is required. An environment gives a site a short name and holds its permissions, optional information and saved sign-ins. A journey is an optional sequence of browser actions and checks.
 
+### Open a link from another app
+
+Choose **Test setup → Starting page → Add link**. Paste a URL on the environment’s own site and give it a name. You can set **Use before** for time-limited data. A run stops before visiting an expired link, using the start of that date in the environment’s time zone. Leave the date blank for an ordinary page.
+
+Choose one starting link under **Open first**, then optionally add a sign-in or other test data. Leaving **Environment address** selected starts at the usual URL. A link is private navigation data, never an optional field the agent can type into a form. Only the name, note and expiration are shown in setup. The link stays on this computer and the browser sends it to the site. Visible page content may still be shared with a configured model. Screenshots are off. Keep secrets, authentication links and personal data out of URLs.
+
+For the CLI, supply a plain text URL through standard input or a private file. The request names the data entry. A saved test can therefore follow a refreshed link without containing its values.
+
+```sh
+node src/cli.ts data add staging ready --label "Draft awaiting review" --start-link --file "$HOME/start.txt"
+node src/cli.ts run staging "Check whether the draft can be opened" --fixture ready --agent
+node src/cli.ts data add staging ready --label "Draft awaiting review" --start-link --file "$HOME/new-start.txt" --replace
+```
+
+Add `--use-before YYYY-MM-DD` to enforce an expiry. When replacing a link, set its next expiry or omit it to clear the limit. A saved test can use fresh query values on the same origin, path and parameter names. Changing the route or parameter names requires review. An open preview or replay of an old run keeps the exact link revision. Reopen the saved test after updating a link. A URL may contain up to 16,384 characters and must not contain a fragment. A response-only check always uses the environment address.
+
 ### Give tests useful context
 
 Choose **Test setup → Add data** in **Environments** or while writing a test. Your draft stays open. Use the same form for any site.

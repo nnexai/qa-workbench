@@ -216,7 +216,11 @@ export async function promote(
     // Validate the same scope as a fresh replay. Only the original planner's
     // files belong in a saved plan, never the executor's scratch or answers.
     const next = replay(id, true)
-    return storeTest([name, frozen(next), next.revision, preparedFiles(next)], undefined, { run: id })
+    return storeTest(
+      [name, frozen(next), next.caseRevision ?? next.revision, preparedFiles(next)],
+      undefined,
+      { run: id },
+    )
   }
   const widthKey = width ?? Number(Object.keys(run.recordings ?? {})[0])
   const recording = sourceOnly ? undefined : run.recordings?.[widthKey]
@@ -255,7 +259,7 @@ export async function promote(
     availableData: p.availableData ?? [],
     usePi: false,
   })
-  return storeTest([name, frozen(next), next.revision], undefined, { run: id })
+  return storeTest([name, frozen(next), next.caseRevision ?? next.revision], undefined, { run: id })
 }
 export type Options = {
   allowCommit?: boolean

@@ -1,3 +1,4 @@
+import { linkRedactor, startingLink } from "./start-link.ts"
 import { executeSources } from "./source-checks.ts"
 import {
   liveRuleSchema,
@@ -105,6 +106,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   if (p.revision !== revision(resolved, p.checks, p))
     throw new InputError("The environment changed. Review a new plan before running.")
   const { profile } = resolved
+  resolved.startAddress = startingLink(profile, p.fixture)?.url
   if (p.request.readPaths?.length && !resolved.fixtureApp && /^https?:/i.test(p.target))
     profile.readPaths = p.request.readPaths
   const rows: Row[] = []
@@ -115,7 +117,8 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   // references them. Unused data must not mask unrelated page evidence.
   let scrub = scrubber(values)
   let brief = requirementScrubber(values, p.goal)
-  const clean = (s: string) => scrub(s)
+  const redactLink = linkRedactor(resolved.startAddress)
+  const clean = (s: string) => scrub(redactLink(s))
   function resolveField(key: string) {
     const ref = refs.get(key)
     if (!ref) return values[key]

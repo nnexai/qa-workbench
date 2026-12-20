@@ -44,7 +44,7 @@ export function entry(r: Resolved) {
       ).href +
         "?" +
         r.fixtureApp
-    : r.profile.url
+    : r.startAddress ?? r.profile.url
 }
 export function permitted(url: string, method: string, navigation: boolean, r: Resolved, c: Check) {
   if (r.fixtureApp) return url === entry(r) && method === "GET"
@@ -276,12 +276,14 @@ export async function openPage(
       if ((check.id === "render" || check.id === "smoke") && !plan.account) return { page, context, traffic }
       throw new InputError(`Initial navigation returned HTTP ${response.status()}.`)
     }
-    const measureEntry = !profile.ready && !plan.account && (check.id === "render" || check.id === "smoke")
+    // A handoff can skip the environment's landing page entirely.
+    const ready = r.startAddress ? undefined : profile.ready
+    const measureEntry = !ready && !plan.account && (check.id === "render" || check.id === "smoke")
     await page
-      .locator(profile.ready || "body")
+      .locator(ready || "body")
       .first()
       .waitFor({ state: measureEntry ? "attached" : "visible" })
-    if (!profile.ready) {
+    if (!ready) {
       try {
         await page.waitForFunction(
           () => !!document.body?.innerText.trim() || !!document.querySelector("canvas,svg,img,input,button"),

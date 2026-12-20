@@ -95,6 +95,8 @@ const help = `QA Workbench
   --screenshots           Save local captures for a pasted URL
   --no-screenshots        Disable screenshots for this test
   --widths 390,1280       One to five viewport widths
+  --start-link            Store a starting URL from a plain text file with data add
+  --use-before YYYY-MM-DD Stop using a starting link on this date in the environment time zone
   --fixture NAME[,NAME]   Include specific saved entries, including restricted data
   --no-environment-data   Do not offer optional data for this test
   --data FILE             One-run JSON fixture values for an agent test
@@ -151,6 +153,8 @@ async function cli() {
       fixture: { type: "string" },
       label: { type: "string" },
       restricted: { type: "boolean" },
+      "start-link": { type: "boolean" },
+      "use-before": { type: "string" },
       "no-environment-data": { type: "boolean" },
       data: { type: "string" },
       "read-paths": { type: "string" },
@@ -235,15 +239,21 @@ async function cli() {
       !name ||
       args.length !== 3 ||
       (!v.file && !v.note) ||
-      Object.keys(v).some((k) => !["note", "file", "label", "restricted", "replace", "json"].includes(k))
+      Object.keys(v).some(
+        (k) =>
+          !["note", "file", "label", "restricted", "replace", "json", "start-link", "use-before"].includes(k),
+      )
     )
       throw new InputError("Use data list ENV or data add ENV NAME with --file FILE or --note TEXT.")
-    const values = v.file ? JSON.parse(readFileSync(v.file === "-" ? 0 : v.file, "utf8")) : {}
+    if (v["use-before"] && !v["start-link"]) throw new InputError("Use --use-before with --start-link.")
+    const content = v.file ? readFileSync(v.file === "-" ? 0 : v.file, "utf8") : undefined
+    const values = content !== undefined && !v["start-link"] ? JSON.parse(content) : {}
     return print(
       saveData({
         target,
         name,
         ...(typeof values === "string" ? { value: values } : { values }),
+        link: v["start-link"] ? { url: content?.trim(), useBefore: v["use-before"] } : undefined,
         info: {
           title: v.label || name,
           note: v.note,
@@ -253,7 +263,8 @@ async function cli() {
       }),
     )
   }
-  if (v.label || v.restricted) throw new InputError("Use data add to save test data.")
+  if (v.label || v.restricted || v["start-link"] || v["use-before"])
+    throw new InputError("Use data add to save test data.")
   if (
     v.collection !== undefined &&
     !["run", "replay", "smoke", "test", "list", "metrics", "plan"].includes(cmd)
@@ -720,11 +731,11 @@ async function cli() {
     process.off("SIGINT", abort)
     process.off("SIGTERM", abort)
   })
-  if (saved && p.revision !== saved.revision && cmd !== "plan")
+  if (saved && (p.caseRevision ?? p.revision) !== saved.revision && cmd !== "plan")
     throw new InputError("The saved test or environment has changed. Review the plan before saving again.")
   if (v.save)
     storeTest(
-      [v.save, frozen(p), p.revision, preparedFiles(p), p.effect === "commit"],
+      [v.save, frozen(p), p.caseRevision ?? p.revision, preparedFiles(p), p.effect === "commit"],
       selectedGroups,
       saved ? { test: saved.name } : undefined,
     )
