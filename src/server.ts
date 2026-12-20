@@ -1,3 +1,7 @@
+import { registerService } from "./live.ts"
+import { SkillSetupRequest } from "./skills.ts"
+import { catalog, setModels } from "./workspace.ts"
+import { addJourney, newEnvironment, permissions } from "./environment-setup.ts"
 import { editSkill } from "./skill-setup.ts"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { once } from "node:events"
@@ -23,110 +27,23 @@ import {
   forgetTest,
   getCollection,
 } from "./collections.ts"
-import { hasCase, config, getRun, init, loadCase, root, runPath, saveConfig } from "./local.ts"
-import {
-  InputError,
-  explain,
-  httpUrl,
-  key,
-  modelsSchema,
-  roleSchema,
-  profileSchema,
-  recipeSchema,
-  widths,
-  type Catalog,
-  type Plan,
-} from "./model.ts"
-import { environments, frozen, plan, resolve, revision, sampleRequest } from "./plan.ts"
-import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts"
-import { hasPi, piDefault } from "./pi.ts"
+import { hasCase, config, getRun, init, loadCase, root, runPath } from "./local.ts"
+import { InputError, explain, key, type Plan } from "./model.ts"
+import { frozen, plan, resolve, revision } from "./plan.ts"
+import { readScratch, scratchFiles, preparedFiles } from "./scratch.ts"
+import { hasPi } from "./pi.ts"
 import { localUsage } from "./meter.ts"
 import { changeSummary } from "./insights.ts"
 import { Preparations } from "./preparation.ts"
 import { visualJob } from "./visual-job.ts"
 import { beginBatch, previewBatch } from "./batch.ts"
-import { caseHistory } from "./case-history.ts"
 import { editMarker, getMarker } from "./marker.ts"
-import { active, cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
+import { cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
 import { report } from "./report.ts"
 import { handoff, withScreenshots } from "./handoff.ts"
 import { collectionHandoff, exportArchive, exportMarkdown, type ExportReport } from "./collection-handoff.ts"
 
-const envDraft = z.strictObject({
-  name: key,
-  url: httpUrl,
-  description: z.string().max(200).optional(),
-  widths: widths.optional(),
-  locale: z.string().optional(),
-  timezone: z.string().optional(),
-  ready: z.string().optional(),
-  allowModels: z.boolean().optional(),
-  allowScripts: z.boolean().optional(),
-  resources: z
-    .array(
-      httpUrl.refine(
-        (s) => URL.canParse(s) && new URL(s).origin === s,
-        "Enter an exact resource origin without a path or trailing slash.",
-      ),
-    )
-    .max(12)
-    .optional(),
-  readPaths: profileSchema.shape.readPaths,
-  agentWritePaths: profileSchema.shape.agentWritePaths,
-  agentCommitPaths: profileSchema.shape.agentCommitPaths,
-  commitOrigins: profileSchema.shape.commitOrigins,
-  screenshots: z.boolean().optional(),
-})
-function newEnvironment(raw: unknown) {
-  const { name, ...input } = envDraft.parse(raw)
-  const c = config()
-  if (environments(c).some((e) => e.name === name)) throw new InputError("That name is already in use.")
-  const env = profileSchema.parse(input)
-  try {
-    new Intl.DateTimeFormat(env.locale, { timeZone: env.timezone }).format()
-  } catch {
-    throw new InputError("Check the locale and time zone.")
-  }
-  c.environments[name] = env
-  saveConfig(c)
-  return { name }
-}
-function permissions(raw: unknown) {
-  const { name, ...updates } = envDraft
-    .pick({
-      name: true,
-      allowModels: true,
-      allowScripts: true,
-      resources: true,
-      readPaths: true,
-      agentWritePaths: true,
-      agentCommitPaths: true,
-      commitOrigins: true,
-      screenshots: true,
-    })
-    .parse(raw)
-  const c = config()
-  if (!Object.hasOwn(c.environments, name)) throw new InputError("Choose a local environment.")
-  c.environments[name] = profileSchema.parse({ ...c.environments[name], ...updates })
-  saveConfig(c)
-  return { name }
-}
-function addJourney(raw: unknown) {
-  const { target, name, journey } = z
-    .strictObject({ target: key, name: key, journey: recipeSchema })
-    .parse(raw)
-  const c = config()
-  const profile = c.environments[target]
-  if (!profile) throw new InputError("Choose a local environment.")
-  if (journey.module || !journey.steps)
-    throw new InputError("Use a list of steps in the web app. Register trusted modules on disk.")
-  if (name in profile.recipes) throw new InputError("That journey already exists.")
-  profile.recipes[name] = journey
-  environments(c)
-  saveConfig(c)
-  return { name }
-}
 async function body(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = []
   let size = 0
@@ -167,7 +84,14 @@ function json(res: ServerResponse, data: unknown, status = 200) {
   res.end(JSON.stringify(data))
 }
 
-type Pending = { plan: Plan; previous?: string; saved?: string; reviewVersion?: string; expires: number }
+type Pending = {
+  plan: Plan
+  previous?: string
+  saved?: string
+  reviewVersion?: string
+  expires: number
+  collections?: string[]
+}
 export async function serve(port: number, signIn = new SignIn()) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new InputError("Invalid port.")
   init()
@@ -198,19 +122,22 @@ export async function serve(port: number, signIn = new SignIn()) {
   let url = ""
   let current: ReturnType<typeof start> | undefined
   let batch: Awaited<ReturnType<typeof beginBatch>> | undefined
-  function remember(p: Plan, previous?: string, saved?: string, reviewVersion?: string) {
+  function expire() {
     for (const [token, item] of previews)
       if (item.expires < Date.now()) {
         previews.delete(token)
         preparations.consumed(token)
       }
+  }
+  function remember(p: Plan, metadata: Omit<Pending, "plan" | "expires"> = {}) {
+    expire()
     if (previews.size >= 120) {
       const oldest = previews.keys().next().value!
       previews.delete(oldest)
       preparations.consumed(oldest)
     }
     const token = randomUUID()
-    previews.set(token, { plan: p, previous, saved, reviewVersion, expires: Date.now() + 900000 })
+    previews.set(token, { plan: p, ...metadata, expires: Date.now() + 900000 })
     return token
   }
   function launch(task: ReturnType<typeof start>) {
@@ -222,8 +149,9 @@ export async function serve(port: number, signIn = new SignIn()) {
       })
     return task.id
   }
-  const preparations: Preparations = new Preparations(remember, (p, ids) =>
-    launch(start(p, { collections: ids })),
+  const preparations: Preparations = new Preparations(
+    (p, ids) => remember(p, { collections: ids }),
+    (p, ids) => launch(start(p, { collections: ids })),
   )
   const server = createServer((req, res) => {
     res.setHeader("Cache-Control", "no-store")
@@ -236,7 +164,8 @@ export async function serve(port: number, signIn = new SignIn()) {
       "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'",
     )
     void handle(req, res).catch((e) => {
-      if (!res.headersSent) json(res, { error: explain(e) }, 400)
+      if (!res.headersSent)
+        json(res, { error: explain(e), setup: e instanceof SkillSetupRequest ? e.setup : undefined }, 400)
       else res.end()
     })
   })
@@ -279,28 +208,40 @@ export async function serve(port: number, signIn = new SignIn()) {
           .slice(0, 30)
         return json(res, aggregate(recent.map((r) => getRun(r.id))))
       }
-      if (path === "/api/catalog") {
-        const c = config()
-        const runs = history()
-        const saved = caseHistory(runs)
-        const piModel = pi ? piDefault() : undefined
-        const data: Catalog = {
-          environments: environments(c),
-          cases: saved.cases,
-          unavailableCases: saved.unavailable,
-          collections: collections().map((group) => ({ ...group, status: saved.status(group) })),
-          planning: preparations.planning,
-          runs,
-          active: active(),
-          models: c.models,
-          pi,
-          runtimes: runtimes(),
-          defaultModel: pi ? (c.runnerModel ?? piModel) : undefined,
-          runnerModel: c.runnerModel,
-          piModel,
-          exampleRequest: sampleRequest,
-        }
-        return json(res, data)
+      if (path === "/api/catalog") return json(res, catalog(preparations.planning, pi))
+      if (path === "/api/state") {
+        expire()
+        return json(res, {
+          catalog: catalog(preparations.planning, pi),
+          sessions: preparations.sessions,
+          signIn: signIn.status,
+          reviews: Array.from(reviews, ({ id, review }) => ({ id, review })),
+          batch: batch?.id,
+          previews: Array.from(previews, ([token, { expires, plan, saved, previous }]) => ({
+            token,
+            expires,
+            target: plan.target,
+            saved,
+            previous,
+          })),
+        })
+      }
+      const pending = path.match(/^\/api\/previews\/([0-9a-f-]+)$/)
+      if (pending) {
+        expire()
+        const token = pending[1]!
+        const view = previews.get(token)
+        if (!view) throw new InputError("The plan expired or was already used. Preview it again.")
+        const { plan, expires, previous, saved, reviewVersion, collections } = view
+        return json(res, {
+          token,
+          plan,
+          expires,
+          previous,
+          saved,
+          collections,
+          update: reviewVersion ? saved : undefined,
+        })
       }
       const match = path.match(/^\/api\/runs\/([0-9a-f-]+)(?:\/([a-z0-9.-]+))?$/)
       if (!match) return json(res, { error: "Unknown resource." }, 404)
@@ -388,6 +329,12 @@ export async function serve(port: number, signIn = new SignIn()) {
       cancelReview(raw)
       return json(res, { ok: true })
     }
+    if (path === "/api/discard") {
+      const { token } = z.strictObject({ token: z.uuidv4() }).parse(raw)
+      if (!previews.delete(token)) throw new InputError("That preview is no longer available.")
+      preparations.consumed(token)
+      return json(res, { ok: true })
+    }
     if (path === "/api/launch") return json(res, preparations.launch(raw), 202)
     if (path === "/api/stop-planning") {
       const { id } = z.strictObject({ id: z.uuidv4() }).parse(raw)
@@ -401,16 +348,24 @@ export async function serve(port: number, signIn = new SignIn()) {
       return json(res, await previewBatch(id, revision))
     }
     if (path === "/api/batch") {
+      const fields = {
+        id: key,
+        revision: z.uuidv4(),
+        recheck: z.boolean().optional(),
+        allowModels: z.boolean(),
+      }
       const input = z
-        .strictObject({
-          id: key,
-          revision: z.uuidv4(),
-          tests: z
-            .array(z.strictObject({ name: key, updated: z.iso.datetime(), previous: z.uuidv4().optional() }))
-            .min(1),
-          recheck: z.boolean().optional(),
-          allowModels: z.boolean(),
-        })
+        .union([
+          z.strictObject({
+            ...fields,
+            tests: z
+              .array(
+                z.strictObject({ name: key, updated: z.iso.datetime(), previous: z.uuidv4().optional() }),
+              )
+              .min(1),
+          }),
+          z.strictObject({ ...fields, all: z.literal(true) }),
+        ])
         .parse(raw)
       const task = await beginBatch(input)
       batch = task
@@ -477,7 +432,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       if (review)
         p.warnings.unshift("This environment has changed since the test was saved. Review the new plan.")
       return json(res, {
-        token: remember(p, input.previous, input.saved, review?.updated),
+        token: remember(p, { previous: input.previous, saved: input.saved, reviewVersion: review?.updated }),
         plan: p,
         update: review?.name,
       })
@@ -526,11 +481,12 @@ export async function serve(port: number, signIn = new SignIn()) {
             preparedFiles(preview.plan),
             preview.plan.effect === "commit",
           ],
-          ids,
+          ids ?? preview.collections,
           preview.previous ? { run: preview.previous } : preview.saved ? { test: preview.saved } : undefined,
-          overwrite ? preview.reviewVersion : undefined,
+          overwrite ? preview.reviewVersion : null,
         )
         preview.saved = saved.name
+        preview.collections = ids ?? preview.collections
         preview.reviewVersion = undefined
         return json(res, { name: saved.name })
       }
@@ -542,7 +498,7 @@ export async function serve(port: number, signIn = new SignIn()) {
           allowSimulation,
           previous: preview.previous,
           saved: preview.saved,
-          collections: ids,
+          collections: ids ?? preview.collections,
         })
       } catch (error) {
         if (plannedRetest) preview.plan.retestFrom = plannedRetest
@@ -598,21 +554,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       await signIn.cancel(id)
       return json(res, { ok: true })
     }
-    if (path === "/api/models") {
-      const c = config()
-      if (raw && typeof raw === "object" && "models" in raw) {
-        const settings = z
-          .strictObject({
-            models: modelsSchema,
-            runnerModel: roleSchema.shape.model.nullable(),
-          })
-          .parse(raw)
-        c.runnerModel = settings.runnerModel ?? undefined
-        c.models = settings.models
-      } else c.models = modelsSchema.parse(raw)
-      saveConfig(c)
-      return json(res, c.models)
-    }
+    if (path === "/api/models") return json(res, setModels(raw))
     json(res, { error: "Unknown operation." }, 404)
   }
   server.listen(port, "127.0.0.1")
@@ -620,11 +562,19 @@ export async function serve(port: number, signIn = new SignIn()) {
   const bound = server.address()
   if (!bound || typeof bound === "string") throw new InputError("Could not bind the local interface.")
   url = "http://127.0.0.1:" + bound.port
+  let unregister: () => void
+  try {
+    unregister = registerService(bound.port, apiKey)
+  } catch (e) {
+    server.close()
+    throw e
+  }
   return {
     url,
     async close() {
       const task = current
       const group = batch
+      unregister()
       server.close()
       server.closeAllConnections()
       for (const task of reviews) task.stop()

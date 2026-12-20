@@ -43,6 +43,11 @@ export class SignIn {
   constructor(openBrowser = interactive) {
     this.openBrowser = openBrowser
   }
+  get status() {
+    if (!this.pending) return
+    const { id, target, name, title, refresh, checking } = this.pending
+    return { id, target, name, title, refresh, checking: !!checking }
+  }
   async open(raw: unknown) {
     if (this.pending) throw new InputError("A sign-in window is already open. Finish it or close it first.")
     const { target, title, refresh } = begin.parse(raw)

@@ -6,10 +6,11 @@ import { InputError } from "./model.ts"
 import { labView, reviewPacket, startReview, cancelReview } from "./lab.ts"
 import { rateLab } from "./lab-store.ts"
 import { labSummary } from "./lab-summary.ts"
+import { live } from "./live.ts"
 
-const usage = `  qa lab show ID                     Read ratings and completed second opinions
+export const usage = `  qa lab show ID                     Read ratings and completed second opinions
   qa lab evidence ID                 Show the redacted input to a second reviewer
-  qa lab review ID [--via ROLE]       Ask a configured model to assess the evidence
+  qa lab review ID [--via ROLE] [--background [--port N]]
   qa lab rate ID RATING [--note TEXT]
   qa lab rate ID RATING --review REVIEW-ID [--note TEXT]
   qa lab cancel ID --review REVIEW-ID
@@ -29,6 +30,8 @@ export async function labCommand(args: string[]) {
       json: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       via: { type: "string" },
+      background: { type: "boolean" },
+      port: { type: "string" },
       review: { type: "string" },
       note: { type: "string" },
       revision: { type: "string" },
@@ -83,18 +86,21 @@ export async function labCommand(args: string[]) {
     return output(labView(id))
   }
   if (action !== "review") throw new InputError(usage)
-  only(2, "via", "revision")
+  only(2, "via", "revision", "background", "port")
+  if (v.port && !v.background) throw new InputError("Use --port with --background.")
   if (view.unavailable || !view.evidence)
     throw new InputError(view.unavailable ?? "This run has no evidence to review.")
   const candidate = v.via !== undefined ? view.choices.find((c) => c.via === v.via) : view.choices[0]
   if (!candidate) throw new InputError("Choose a configured role from qa lab show.")
-  const job = startReview({
+  const input = {
     id,
     ...candidate,
     revision,
     evidenceHash: view.evidence.hash,
     promptHash: view.promptHash,
-  })
+  }
+  if (v.background) return output(await (await live(v.port))("lab/review", input))
+  const job = startReview(input)
   const stop = () => job.stop()
   process.once("SIGINT", stop)
   process.once("SIGTERM", stop)

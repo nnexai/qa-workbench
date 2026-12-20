@@ -1,6 +1,6 @@
 import { blockers, blockerLabels, hostNotes, simulated, skillLabels } from "./run-context.ts"
 import { scopeLabel, plannedCriteria } from "./scopes.ts"
-import { readFileSync } from "node:fs"
+import { lstatSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { runPath } from "./local.ts"
 import type { Run } from "./model.ts"
@@ -19,7 +19,7 @@ function esc(s: string | number) {
     .replaceAll("'", "&#39;")
 }
 // Intentionally self-contained. No executable page content, scripts or external requests.
-export function report(r: Run, correction?: Marker["correction"]) {
+export function report(r: Run, correction?: Marker["correction"], images = true) {
   const { plan: p, coverage: c } = r
   const { lead, rest, fallback, gaps, count, byWidth } = overview(r)
   const title = requirementTitle(p.goal)
@@ -56,9 +56,11 @@ export function report(r: Run, correction?: Marker["correction"]) {
     .flatMap((g) => g.rows)
     .map((row) => {
       let image = ""
-      if (row.evidence && /^shot-\d+\.png$/.test(row.evidence)) {
+      if (images && row.evidence && /^shot-\d+\.png$/.test(row.evidence)) {
         try {
-          const png = readFileSync(join(runPath(r.id), row.evidence)).toString("base64")
+          const path = join(runPath(r.id), row.evidence)
+          if (!lstatSync(path).isFile()) throw new Error("Missing screenshot")
+          const png = readFileSync(path).toString("base64")
           const marks =
             row.regions?.map((box) => `<i aria-hidden="true" style="${regionStyle(box)}"></i>`).join("") ?? ""
           const toggle = marks

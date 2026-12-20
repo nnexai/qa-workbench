@@ -84,7 +84,16 @@ export function removeEntry(raw: unknown) {
       file && Object.values(cfg.environments).some((env) => Object.values(env.accounts).includes(file))
     const removeFile = !!path && !shared
     const removeCredential = credential && !inUse(cfg, credential) ? true : undefined
-    const info = { target, name, title, kind, uses, journeys, removeFile, ...(removeCredential && { removeCredential }) }
+    const info = {
+      target,
+      name,
+      title,
+      kind,
+      uses,
+      journeys,
+      removeFile,
+      ...(removeCredential && { removeCredential }),
+    }
     if (revision === undefined) return { ...info, revision: version, removed: false } as const
     if (revision !== version) throw new InputError("Test setup changed. Cancel and review the entry again.")
     saveConfig(cfg)
@@ -93,7 +102,9 @@ export function removeEntry(raw: unknown) {
         loginStore.forget(credential)
       } catch {
         saveConfig(original)
-        throw new InputError("The stored login could not be removed. Unlock the credential store and try again.")
+        throw new InputError(
+          "The stored login could not be removed. Unlock the credential store and try again.",
+        )
       }
     }
     if (path && removeFile && original) {
@@ -126,49 +137,86 @@ function validate(info: DataDetails, values: Record<string, string>) {
 // An edit sends changed fields and the names of retained fields. Values do
 // not need to be sent back to the UI for editing or printed by the CLI.
 export function saveData(raw: unknown) {
-  const { name: id, target, info, value, values, keep, replace } = schema.parse(raw)
+  const input = schema.parse(raw)
+  return withLocalEdit(configPath, "test data", () => save(input))
+}
+
+const patch = schema.pick({ target: true, value: true, values: true }).extend({
+  name: key,
+  info: dataDetails.partial(),
+  drop: z.array(key).optional(),
+  clearNote: z.boolean().optional(),
+})
+
+// Resolve the retained field names under the same lock as the write. A
+// partial edit never needs to retrieve or re-submit the other values.
+export function updateData(raw: unknown) {
+  const { target, name, info, value, values, drop = [], clearNote } = patch.parse(raw)
   return withLocalEdit(configPath, "test data", () => {
-    const cfg = config()
-    const profile = cfg.environments[target]
-    if (!profile) throw new InputError("Choose a saved environment.")
-    const base = id ?? setupKey(info.title, "data")
-    let name = base
-    // Keep distinct display names usable even when they produce the same key
-    // (for example accented names or titles written without Latin letters).
-    for (let n = 2; !id && Object.hasOwn(profile.fixtures, name); n++) {
-      const suffix = "-" + n
-      name = base.slice(0, 48 - suffix.length) + suffix
-    }
-    key.parse(name)
-    const previous = profile.fixtures[name]
-    if (replace && (!id || !previous)) throw new InputError("This entry is unavailable. Reopen test setup.")
-    if (!replace && previous) throw new InputError("That name is in use. Choose another name.")
-    if (
-      Object.entries(profile.fixtures).some(
-        ([other]) =>
-          other !== name &&
-          (profile.dataInfo?.[other]?.title ?? other).toLowerCase() === info.title.toLowerCase(),
-      )
-    )
-      throw new InputError("Choose a different name for this entry.")
-    if (value !== undefined && values) throw new InputError("Choose a single value or a group of fields.")
-    const next = value === undefined ? { ...values } : { [name]: value }
-    for (const field of keep ?? []) {
-      if (!replace || !previous || !Object.hasOwn(previous, field) || Object.hasOwn(next, field))
-        throw new InputError("The saved fields changed. Open the entry again.")
-      next[field] = previous[field]!
-    }
-    validate(info, next)
-    profile.fixtures[name] = next
-    profile.dataInfo ??= {}
-    // Editing an older, opt-in entry cannot silently grant access.
-    const previousAccess = available(profile.dataInfo[name], profile.fixture === name)
-      ? "available"
-      : "restricted"
-    const access = info.access ?? (replace ? previousAccess : "available")
-    profile.dataInfo[name] = { ...info, access }
-    if (profile.fixture === name) delete profile.fixture
-    saveConfig(cfg)
-    return summary(profile, name)
+    const profile = config().environments[target]
+    const before = profile?.fixtures[name]
+    if (!profile || !before) throw new InputError("Choose an existing data entry.")
+    const current = summary(profile, name)
+    const changes = value === undefined ? (values ?? {}) : { [name]: value }
+    if (drop.some((k) => !Object.hasOwn(before, k) || Object.hasOwn(changes, k)))
+      throw new InputError("Only drop existing fields that are not being updated.")
+    return save({
+      target,
+      name,
+      replace: true,
+      values: changes,
+      keep: Object.keys(before).filter((k) => !drop.includes(k) && !Object.hasOwn(changes, k)),
+      info: {
+        title: info.title ?? current.title,
+        note: clearNote ? undefined : (info.note ?? current.note),
+        access: info.access,
+      },
+    })
   })
+}
+
+function save(input: z.infer<typeof schema>) {
+  const { name: id, target, info, value, values, keep, replace } = input
+  const cfg = config()
+  const profile = cfg.environments[target]
+  if (!profile) throw new InputError("Choose a saved environment.")
+  const base = id ?? setupKey(info.title, "data")
+  let name = base
+  // Keep distinct display names usable even when they produce the same key
+  // (for example accented names or titles written without Latin letters).
+  for (let n = 2; !id && Object.hasOwn(profile.fixtures, name); n++) {
+    const suffix = "-" + n
+    name = base.slice(0, 48 - suffix.length) + suffix
+  }
+  key.parse(name)
+  const previous = profile.fixtures[name]
+  if (replace && (!id || !previous)) throw new InputError("This entry is unavailable. Reopen test setup.")
+  if (!replace && previous) throw new InputError("That name is in use. Choose another name.")
+  if (
+    Object.entries(profile.fixtures).some(
+      ([other]) =>
+        other !== name &&
+        (profile.dataInfo?.[other]?.title ?? other).toLowerCase() === info.title.toLowerCase(),
+    )
+  )
+    throw new InputError("Choose a different name for this entry.")
+  if (value !== undefined && values) throw new InputError("Choose a single value or a group of fields.")
+  const next = value === undefined ? { ...values } : { [name]: value }
+  for (const field of keep ?? []) {
+    if (!replace || !previous || !Object.hasOwn(previous, field) || Object.hasOwn(next, field))
+      throw new InputError("The saved fields changed. Open the entry again.")
+    next[field] = previous[field]!
+  }
+  validate(info, next)
+  profile.fixtures[name] = next
+  profile.dataInfo ??= {}
+  // Editing an older, opt-in entry cannot silently grant access.
+  const previousAccess = available(profile.dataInfo[name], profile.fixture === name)
+    ? "available"
+    : "restricted"
+  const access = info.access ?? (replace ? previousAccess : "available")
+  profile.dataInfo[name] = { ...info, access }
+  if (profile.fixture === name) delete profile.fixture
+  saveConfig(cfg)
+  return summary(profile, name)
 }

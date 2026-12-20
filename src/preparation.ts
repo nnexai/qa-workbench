@@ -21,6 +21,7 @@ export type Preparation = {
   preview?: { plan: Plan; token: string }
   run?: string
   error?: string
+  setup?: SkillSetupRequest["setup"]
 }
 const launchSchema = z.strictObject({
   input: requestSchema,
@@ -34,9 +35,9 @@ const duration = 15 * 60 * 1000
 export class Preparations {
   private states = new Map<string, Preparation>()
   private current?: { state: Preparation; controller: AbortController; done: Promise<void> }
-  private remember: (p: Plan) => string
+  private remember: (p: Plan, ids?: string[]) => string
   private start: (p: Plan, ids?: string[]) => string
-  constructor(remember: (p: Plan) => string, start: (p: Plan, ids?: string[]) => string) {
+  constructor(remember: (p: Plan, ids?: string[]) => string, start: (p: Plan, ids?: string[]) => string) {
     this.remember = remember
     this.start = start
   }
@@ -48,6 +49,16 @@ export class Preparations {
     const value = this.states.get(id)
     if (!value) throw new InputError("This planning session is no longer available. Check recent runs.")
     return value
+  }
+  get sessions() {
+    this.expire()
+    return Array.from(this.states.values(), ({ id, stage, started, ended, run }) => ({
+      id,
+      stage,
+      started,
+      ended,
+      run,
+    }))
   }
   get planning() {
     this.expire()
@@ -77,7 +88,7 @@ export class Preparations {
       signal.throwIfAborted()
       if (!p.agent || p.effect === "commit") throw new InputError("Preview this request before running it.")
       if (p.pendingSimulation || p.coverageGaps.length || active()) {
-        state.preview = { plan: p, token: this.remember(p) }
+        state.preview = { plan: p, token: this.remember(p, state.collections) }
         state.stage = "review"
       } else {
         state.run = this.start(p, state.collections)
@@ -85,7 +96,10 @@ export class Preparations {
       }
     } catch (e) {
       state.stage = signal.aborted ? "cancelled" : e instanceof SkillSetupRequest ? "setup" : "failed"
-      if (!signal.aborted) state.error = explain(e)
+      if (!signal.aborted) {
+        state.error = explain(e)
+        if (e instanceof SkillSetupRequest) state.setup = e.setup
+      }
     } finally {
       state.ended = Date.now()
       if (this.current?.state.id === state.id) this.current = undefined

@@ -25,7 +25,7 @@ export type Visual = {
   warnings: string[]
 }
 const threshold = 0.1
-function evidence(run: Run, row: Row) {
+export function evidence(run: Run, row: Row) {
   const file = row.evidence
   if (!file || !/^shot-\d+\.png$/.test(file)) return
   const path = join(runPath(run.id), file)

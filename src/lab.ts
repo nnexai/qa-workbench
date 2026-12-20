@@ -128,7 +128,7 @@ export function startReview(raw: unknown) {
   const controller = new AbortController()
   live.set(item.id, controller)
   const done = runReview(id, item, snapshot, controller).finally(() => live.delete(item.id))
-  return { review: item.id, done, stop: () => controller.abort() }
+  return { id, review: item.id, done, stop: () => controller.abort() }
 }
 
 async function runReview(

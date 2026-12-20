@@ -1,0 +1,387 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { root } from "./local.ts"
+import { InputError } from "./model.ts"
+import { sourceUsage } from "./source-cli.ts"
+import { usage as labUsage } from "./lab-cli.ts"
+
+const topics = {
+  Inspect: ["state", "status", "list", "show", "events", "wait", "doctor"],
+  "Set up": ["env", "account", "data", "skill", "source", "journey", "models", "login"],
+  Test: ["run", "plan", "smoke", "replay", "test", "demo"],
+  "Live work": ["ui", "launch", "planning", "preview", "save", "start", "allow-origin", "cancel"],
+  Organize: ["case", "collection", "promote", "draft", "mark", "remove"],
+  Evidence: ["export", "evidence", "report", "compare", "scratch", "summarize"],
+  Learn: ["lab", "metrics", "diagnose", "usage"],
+}
+const intro = `QA Workbench
+
+  qa state                                      Inspect this workspace and current work
+  qa env show ENV                               Check permissions, accounts and available data
+  qa run ENV --requirement - --agent --summary  Test a ticket supplied on stdin
+  qa smoke URL --summary                        Quick browser check without models
+  qa export ID --json                           Get criteria, observations and evidence references
+  qa replay ID --summary                        Recheck after a fix
+
+Use qa COMMAND --help for syntax, qa --help --json for discovery, or qa --skill
+for an agent guide. Run from a checkout with node src/cli.ts in place of qa.`
+const exits = { pass: 0, fail: 1, incompleteOrInvalid: 2, review: 3, cancelled: 130 }
+const output = `--json returns one JSON value. Test exits are 0 pass, 1 fail, 2 incomplete or
+invalid, 3 review and 130 cancelled. Read stdout even on a nonzero exit.`
+const live = `Requires qa ui in the same workspace. Use --port N to select a local instance.
+Use qa state to recover IDs. A job ID means accepted. Check its result separately.`
+const confirm = `To remove, first omit --confirm. Review the impact and repeat with the returned revision.`
+const source = `  qa COMMAND ENV|URL "Describe the expected behavior"
+  qa COMMAND ENV|URL --requirement FILE|- [--agent]
+  qa COMMAND --file REQUEST.json|-
+  qa COMMAND ENV|URL --from-test NAME | --from-run ID
+
+--requirement accepts text or Markdown. --file accepts a formal request (qa plan --schema).
+A new target receives only the earlier requirement when using --from-test or --from-run.
+Pipe one input through - at a time. Quoted labels can express a local visibility assertion.`
+const knobs = `--widths 390,1280     One to five CSS viewport widths
+--account NAME        Saved account, guest if omitted
+--fixture A,B         Choose saved data, including any restricted entries
+--no-environment-data Omit optional environment data
+--data FILE|-         One-run JSON object of string fields
+--screenshots | --no-screenshots
+--no-scripts          Disable analysis and browser scripts
+--steps N             Step limit per width, 1 to 200
+--read-paths /a,/b    Allow these read-only POSTs for a pasted URL
+--response            Test an exact URL with a single guest GET
+--allow-simulation    Permit an explicitly approved non-submitting simulation`
+const planned = `--checks ID,...       Pick local checks or journeys from qa env show
+--agent, --pi         Use configured models for planning and execution
+--no-agent            Use local checks only
+--allow-commit        Plan one explicitly authorized sandbox submission`
+const runOutput = `--summary returns a compact JSON receipt with id, verdict, coverage and usage.
+--json returns the full local result. --jsonl streams events ending in result or error.
+--collection ID,... assigns the result. Use qa export ID --json for downstream work.`
+const run =
+  `  qa run --case NAME
+` +
+  source.replaceAll("COMMAND", "run") +
+  "\n\n" +
+  knobs +
+  "\n" +
+  planned +
+  `
+--no-survey           Skip entry-page inspection during planning
+--save NAME           Save a new plan for later runs
+For run, --allow-commit also authorizes execution. Review the plan before submitting.
+` +
+  runOutput
+const manual: Record<string, string> = {
+  run,
+  test: "Alias for qa run.\n" + run,
+  plan:
+    `  qa plan --schema
+  qa plan --case NAME [--save NAME]
+` +
+    source.replaceAll("COMMAND", "plan") +
+    "\n\n" +
+    knobs +
+    "\n" +
+    planned +
+    `
+--save NAME [--collection ID,...] stores the plan. To refresh after a change,
+review qa plan --case NAME, then repeat with --save NAME. A plan may call models.
+Use qa preview to review and start the exact same plan with the local server.`,
+  preview:
+    `  qa preview --case NAME
+  qa preview --previous ID
+  qa preview show TOKEN
+  qa preview discard TOKEN
+` +
+    source.replaceAll("COMMAND", "preview") +
+    "\n\n" +
+    knobs +
+    "\n" +
+    planned +
+    `
+--no-survey skips entry-page inspection. A token lasts 15 minutes. Inspect the plan,
+then use qa save TOKEN NAME or qa start TOKEN. Starting consumes the token.
+` +
+    live,
+  launch:
+    source.replaceAll("COMMAND", "launch") +
+    "\n\n" +
+    knobs +
+    `
+Start a new agent requirement in the background. Use --collection ID,... to group it.
+Use qa planning wait ID next. For saved cases, explicit checks or a submission,
+use qa preview and qa start.
+` +
+    live,
+  planning:
+    `  qa planning show ID
+  qa planning wait ID [--timeout SECONDS]
+  qa planning cancel ID
+
+Wait returns stage started with run, review with preview.token (exit 3), setup or
+failed (exit 2), or cancelled (exit 130). A timeout leaves the job running.
+` + live,
+  start:
+    `  qa start TOKEN [--collection ID,... | --none] [--fresh] [--allow-commit | --allow-simulation]
+
+Starts the exact reviewed preview once. Use --fresh to skip earlier actions on a retest.
+Submissions require explicit approval at start. Follow with qa wait ID.
+` + live,
+  save:
+    `  qa save TOKEN NAME [--collection ID,... | --none] [--replace]
+
+Save an open preview as a reusable test. --replace refreshes only the changed
+saved test just reviewed. The same token can still be started.
+` + live,
+  ui: `  qa ui [--port N] [--json]
+
+Run the local server in the foreground on loopback. Default port 4185 or QA_PORT.
+Port 0 chooses an available port. Use the same QA_WORKBENCH_HOME across processes.`,
+  state: `  qa state [--last N | --full] [--port N]
+  qa state ID [--full]
+
+Read current jobs, approvals, open sign-in, available previews, recent runs and
+model settings. --full includes the UI catalog or a detailed run snapshot.
+With the server offline, saved state still works and server.online is false.`,
+  status: `  qa status [ID|latest] [--full]
+
+Read one run, defaulting to the active one. Includes latest progress, pending
+redirect, coverage, usage, blockers and evaluation. Use qa wait to follow it.`,
+  wait: `  qa wait [ID|latest] [--timeout SECONDS]
+
+Wait for completion, a pending approval or timeout. Returns the same receipt as
+qa status with a test exit code. Exit 2 for approval or timeout leaves work running.`,
+  events: `  qa events ID|latest [--follow]
+
+Read the recorded timeline as JSON Lines, or one array with --json.
+Follow through completion with --follow.`,
+  list: `  qa list [--target ENV] [--collection ID] [--query TEXT] [--status VERDICT] [--pinned] [--last N] [--json]
+  qa list --by-requirement [--collection ID]
+  qa list environments
+  qa list cases [--collection ID]
+  qa list collections
+
+History is newest first. Query searches goals, targets, titles and notes.
+Use qa case list for saved tests and qa state for current work.`,
+  show: `  qa show ID|latest [--section SECTION | --finding REF]
+
+Read raw local JSON or one section. Choose plan, checks, quality, summary,
+timeline, activity, trace, recordings, comparison or evaluation. Use qa export
+for a redacted handoff. Use qa state ID --full for the current browser view.`,
+  doctor: `  qa doctor
+
+Check the browser, model runner, isolated script runtimes, local directories
+and unavailable saved tests. This does not contact a model.`,
+  env: `  qa env list
+  qa env show NAME
+  qa env add NAME URL [--description TEXT] [--enable-models]
+  qa env add NAME --from-run ID
+  qa env add NAME --file FILE|-
+  qa env update NAME [--file FILE|-] [--enable-models | --disable-models]
+  qa env add --schema
+  qa env update --schema
+
+Add and update accept --widths 390,1280, --locale LOCALE, --timezone ZONE,
+--ready SELECTOR, --screenshots or --no-screenshots, --scripts or --no-scripts.
+Use comma-separated values with --read-paths, --write-paths, --commit-paths,
+--resources and --commit-origins. Clear a list using [] in a JSON file.
+--from-run copies a pasted URL, locale, time zone and widths without permissions.
+Only supplied fields change on update. An existing site keeps its URL.
+Use approved test sites. Models may receive page content and guidance.`,
+  account:
+    `  qa account list ENV
+  qa account credentials ENV NAME --file - [--label TITLE] [--replace]
+  qa account open ENV --label TITLE [--refresh NAME] [--port N]
+  qa account save ID [--text "Signed-in indicator"] [--port N]
+  qa account cancel ID [--port N]
+  qa account forget ENV NAME [--confirm REVISION]
+
+Pipe just {"username":"…","password":"…"} from a private source on stdin.
+Credential storage requires a supported OS keyring and local login helper.
+Open, save and cancel use the same isolated browser window as qa ui. A person
+completes interactive sign-in. Use qa state to find its ID. Never log secrets.
+` + confirm,
+  login: `  qa login ENV NAME --ready SELECTOR [--replace]
+
+Open a local browser for sign-in and verify a signed-in selector. See qa account
+for saved credentials and the server's interactive sign-in workflow.`,
+  data:
+    `  qa data list ENV
+  qa data add ENV NAME [--file FILE|-] [--label TITLE] [--note TEXT] [--restricted] [--replace]
+  qa data update ENV NAME [--file FILE|-] [--label TITLE] [--note TEXT | --clear-note]
+                        [--drop FIELD,...] [--restricted | --available]
+  qa data remove ENV NAME [--confirm REVISION]
+
+Supply a JSON string or object of named string fields. A note alone also works.
+Update preserves unmentioned fields and access. Add --replace replaces all fields.
+Restricted data needs explicit --fixture selection. Use accounts for credentials.
+` + confirm,
+  skill:
+    `  qa skill list ENV
+  qa skill show ENV NAME
+  qa skill add ENV NAME --file FILE|-
+  qa skill update ENV NAME --file FILE|- --revision REVISION
+  qa skill remove ENV NAME [--confirm REVISION]
+  qa skill enable ENV NAME
+  qa skill disable ENV NAME
+  qa skill note ENV NAME --file FILE|- [--revision REVISION]
+  qa skill --schema
+
+Guidance JSON needs description and instructions. Use show for its revision.
+Enable and disable connect a reviewed local package. Use a text file for its
+environment note. An empty file clears the note. For the CLI guide use qa --skill.
+` + confirm,
+  journey: `  qa journey list ENV
+  qa journey show ENV NAME
+  qa journey add ENV NAME --file FILE|-
+  qa journey --schema
+
+Define a reusable browser check with a title and declarative steps. Use
+qa plan ENV --checks NAME to inspect it. Keep data separate from steps.`,
+  models: `  qa models show
+  qa models set --default PROVIDER/MODEL
+  qa models set ROLE PROVIDER/MODEL [--thinking LEVEL]
+  qa models clear ROLE|default
+  qa models set --file FILE|-
+  qa models --schema
+
+Roles are planner, executor, reviewer and reporter. Thinking is off, minimal,
+low, medium, high or xhigh. A file replaces all role settings and runnerModel.
+Use null for runnerModel to inherit Pi's default. Role choices take precedence
+over the runner default. Model access is per environment.`,
+  source: sourceUsage,
+  lab: labUsage,
+  case:
+    `  qa case list [--target ENV] [--collection ID] [--query TEXT]
+  qa case show NAME
+  qa case remove NAME [--confirm REVISION]
+
+Create with qa plan ENV --requirement FILE --save NAME or qa save TOKEN NAME.
+Execute with qa run --case NAME. Removal keeps runs.
+` + confirm,
+  collection:
+    `  qa collection list
+  qa collection create TITLE [--id ID] [--description TEXT]
+  qa collection show ID
+  qa collection edit ID [--title TITLE] [--description TEXT] [--revision REVISION]
+  qa collection add|remove ID --case NAME | --run ID
+  qa collection assign --case NAME | --run ID [--collection ID,...] [--create TITLE] [--none]
+  qa collection members ID --file FILE|- [--revision REVISION]
+  qa collection status ID
+  qa collection preview ID [--revision REVISION]
+  qa collection run ID [--tests NAME,...] [--recheck] [--agent] [--revision REVISION] [--background [--port N]]
+  qa collection stop BATCH_ID [--port N]
+  qa collection export ID [--json | --out PATH [--include-images]]
+  qa collection delete ID [--confirm REVISION]
+
+Add/remove changes one membership. Assign sets the item's complete membership.
+Members replaces the group's contents using {"tests":["name"],"runs":["id"]}.
+Preview checks readiness without executing. Recheck repeats unresolved results.
+--agent authorizes model calls. --background needs qa ui. Submissions run separately.
+Deleting a collection keeps tests and runs. ` + confirm,
+  smoke:
+    `  qa smoke ENV|URL [--widths 390,1280] [--no-screenshots] [--read-paths /a,/b] [--save NAME]
+
+Run standard page checks without models. Screenshots are enabled by default.
+` + runOutput,
+  replay:
+    `  qa replay ID|latest [--fresh] [--allow-commit]
+
+Repeat a plan. --fresh skips earlier recorded actions. A submission requires
+new approval. For changed setup review qa preview --previous ID.
+` + runOutput,
+  promote: `  qa promote ID NAME [--widths N] [--accept-wording CHECK_ID]
+  qa promote ID NAME --agent
+
+Save recorded actions at one width or the agent plan at all widths. Repeat
+--accept-wording only for individual quotes explicitly accepted as requirements.`,
+  draft: `  qa draft ID --finding REF
+
+Convert an eligible new quality finding or failed smoke check to editable
+request JSON. Use a reference from qa export ID --json.`,
+  mark: `  qa mark ID [--title TEXT] [--note TEXT] [--pin | --unpin] [--revision REVISION]
+  qa mark ID --wrong-expectation [--corrected-by LATER_ID]
+  qa mark ID --clear-correction
+
+Omit options to read current details. Use an empty title or note to clear it.
+A correction preserves the original verdict and evidence.`,
+  remove: `  qa remove ID [--confirm ID]
+
+Preview deletion, then confirm the exact ID to delete the result and local evidence.`,
+  export: `  qa export ID|latest [--json | --out PATH [--include-images]]
+  qa export --schema
+
+Default output is a Markdown brief. JSON includes requirement results and
+observation references. A new directory or zip bundles both with a schema.
+Images are private and opt-in. Review content before external sharing.`,
+  evidence: `  qa evidence ID [--shot FILE | --finding REF] [--out FILE.png] [--annotate]
+
+Read screenshot names, hashes, observation refs and normalized regions. To
+draw boxes on a copy, use --finding REF --annotate --out FILE.png. The original stays unchanged.`,
+  report: `  qa report ID --out FILE.html [--include-images]
+
+Write a standalone local HTML report. Images with toggleable highlights are opt-in.`,
+  compare: `  qa compare BEFORE AFTER [--visual]
+  qa compare BEFORE AFTER --visual --check KEY --out FILE.png
+
+Inspect checkpoint changes. Use a key from visual.pairs[].checks[] for an overlay.`,
+  scratch: `  qa scratch ID [FILENAME] [--json]
+
+List files shared by roles, or print one text file. Local scratch can contain private material.`,
+  summarize: `  qa summarize ID [--json]
+
+Ask the configured reporter to refresh the display summary. This may incur model cost.`,
+  "allow-origin": `  qa allow-origin ID ORIGIN
+
+Approve the exact pending HTTPS origin for one run only. Verify it first with qa status ID.`,
+  cancel:
+    "  qa cancel ID\n\nRequest cancellation of the exact active test. Use qa planning cancel ID for a plan.",
+  metrics:
+    "  qa metrics [ID|latest]\n  qa metrics [--target ENV] [--collection ID] [--last N]\n\nRead timings, coverage, cost and common issues.",
+  diagnose: "  qa diagnose ID|latest\n\nRead blockers, diagnostic observations and next steps.",
+  usage:
+    "  qa usage [--days N]\n\nRead local token and cost receipts, including previews. Default is 30 days.",
+  demo: "  qa demo\n\nRun the bundled broken and corrected editor checks in this workspace.",
+}
+
+export function cliHelp(args: string[]) {
+  const json = args.includes("--json")
+  const name = args[0] === "--skill" ? "agent" : args.find((s) => !s.startsWith("-") && s !== "help")
+  const skill = name === "agent"
+  if (name && !skill && !Object.hasOwn(manual, name))
+    throw new InputError("Unknown help topic. Use qa --help to list commands.")
+  const content = skill
+    ? readFileSync(join(root, "skills/qa-workbench/SKILL.md"), "utf8").trim()
+    : name
+      ? manual[name]!
+      : intro
+  const commands = Object.values(topics).flat()
+  if (json) {
+    console.log(
+      JSON.stringify(
+        {
+          format: "qa.cli-help/v1",
+          topic: name ?? "qa",
+          commands: name ? undefined : commands,
+          groups: name ? undefined : topics,
+          usage: content
+            .split("\n")
+            .filter((line) => line.trim().startsWith("qa "))
+            .map((s) => s.trim()),
+          text: content,
+          exits,
+        },
+        null,
+        2,
+      ),
+    )
+    return
+  }
+  console.log(content)
+  if (!name) {
+    console.log()
+    for (const [section, list] of Object.entries(topics))
+      console.log("  " + section.padEnd(13) + list.join("  "))
+  }
+  if (!skill) console.log("\n" + output)
+}

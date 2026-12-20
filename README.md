@@ -4,6 +4,8 @@ Give the workbench a requirement and a URL or test environment. It can inspect t
 
 The headless TypeScript runner powers both the local web app and the CLI. Use the app to create tests, inspect failures and compare runs. Use the CLI to run unattended tests, read live events or give structured results to another agent.
 
+**Working from a ticket?** Give your agent the [CLI guide](docs/cli.md) or have it read `qa --skill`. The [portable skill](skills/qa-workbench/SKILL.md) covers setup, evidence and retests. The caller only needs access to the requirement and the authorized environment.
+
 ## Try it locally
 
 Install Node 24 or 26 on Linux or macOS. Browser tests and the demo also need Chrome or Chromium. Run these commands from the checkout.
@@ -170,9 +172,14 @@ See [Tool evaluation](docs/tool-evaluation.md) for what the browser measures and
 
 ## Command line
 
-These examples use `node src/cli.ts` directly. Use `npm run qa --` followed by the same arguments if you prefer.
+These examples use `node src/cli.ts` directly. Use `npm run --silent qa --` followed by the same arguments if you prefer. See the [CLI reference](docs/cli.md) for the UI-to-command map, live state, approved previews, background work and private setup.
 
 ```sh
+node src/cli.ts --skill
+node src/cli.ts state
+node src/cli.ts env add --help
+node src/cli.ts run staging --requirement - --agent --summary < ticket.md
+node src/cli.ts export RUN_ID --json
 node src/cli.ts plan "test sample for mobile layout"
 node src/cli.ts test control for validation
 node src/cli.ts plan --schema
@@ -186,7 +193,7 @@ node src/cli.ts metrics RUN_ID
 node src/cli.ts usage --days 30
 ```
 
-`--json` writes one result to stdout. `--jsonl` streams events and a terminal record for a running test. Exit codes distinguish pass (0), failure (1), invalid or incomplete (2), review (3) and cancellation (130). Run `node src/cli.ts help` for all commands.
+`--summary` gives a compact run receipt. `--json` writes one result to stdout. `--jsonl` streams events and a terminal record for a running test. Exit codes distinguish pass (0), failure (1), invalid or incomplete (2), review (3) and cancellation (130). Use `node src/cli.ts --help --json` to discover commands and `node src/cli.ts help run` for request options.
 
 ## Set up a test
 

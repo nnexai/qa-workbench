@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { chromium, type BrowserContext } from "playwright-core"
 import { chrome } from "./browser.ts"
 import { accountState } from "./account-session.ts"
-import { authDir, config, saveConfig, write } from "./local.ts"
+import { authDir, config, configPath, saveConfig, withLocalEdit, write } from "./local.ts"
 import { InputError, key } from "./model.ts"
 
 export function accountStorage(target: string, alias: string, replace = false) {
@@ -12,7 +12,9 @@ export function accountStorage(target: string, alias: string, replace = false) {
   if (!profile) throw new InputError("Choose a configured environment, not a pasted URL or offline example.")
   const file = target + "_" + key.parse(alias) + ".json"
   if (replace && profile.accounts[alias]?.endsWith(".mjs"))
-    throw new InputError("This sign-in is managed by a local script. Forget it before adding a manual sign-in.")
+    throw new InputError(
+      "This sign-in is managed by a local script. Forget it before adding a manual sign-in.",
+    )
   if (!replace && (profile.accounts[alias] || existsSync(join(authDir, file))))
     throw new InputError("That account already exists. Choose another name or refresh the existing sign-in.")
   if (
@@ -44,14 +46,19 @@ export async function saveAccount(
   if (!page || !(await page.locator(marker).first().isVisible()))
     throw new InputError("No signed-in state was verified on the configured origin.")
   const state = await accountState(context, site)
-  const cfg = config()
-  const env = cfg.environments[target]
-  if (!env || env.url !== url) throw new InputError("The environment changed while signing in.")
-  env.accountReady = marker
-  if (env.accountInfo) delete env.accountInfo[alias]
-  env.accounts[alias] = file
-  write(join(authDir, file), state)
-  saveConfig(cfg)
+  withLocalEdit(configPath, "accounts", () => {
+    // The window can stay open while the UI or another CLI edits this site.
+    const current = accountTarget(target, alias, ready, replace)
+    if (current.url !== url || current.marker !== marker)
+      throw new InputError("The environment changed while signing in.")
+    const cfg = config()
+    const env = cfg.environments[target]!
+    env.accountReady = marker
+    if (env.accountInfo) delete env.accountInfo[alias]
+    env.accounts[alias] = file
+    write(join(authDir, file), state)
+    saveConfig(cfg)
+  })
 }
 export async function login(target: string, alias: string, ready?: string, replace = false) {
   const { url, marker } = accountTarget(target, alias, ready, replace)

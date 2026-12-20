@@ -2,7 +2,17 @@ import { randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { z } from "zod"
-import { dataDir, loadCase, read, runPath, write, saveCase, removeCase, withLocalEdit } from "./local.ts"
+import {
+  dataDir,
+  hasCase,
+  loadCase,
+  read,
+  runPath,
+  write,
+  saveCase,
+  removeCase,
+  withLocalEdit,
+} from "./local.ts"
 import { batchSchema, type Batch, InputError, key, type Collection, type CollectionItem } from "./model.ts"
 
 const file = join(dataDir, "collections.json")
@@ -226,8 +236,17 @@ export function storeTest(
   args: Parameters<typeof saveCase>,
   ids?: string[],
   source?: CollectionItem,
-  reviewed?: string,
+  reviewed?: string | null,
 ) {
+  // An explicit null means this was a new name when the author chose it.
+  // Check again under the same lock that commits the memberships.
+  if (reviewed === null) {
+    return change((all) => {
+      if (hasCase(args[0])) throw new InputError("That test name already exists. Choose another.")
+      place(all, { test: args[0] }, ids ?? (source ? memberships(source, all) : []))
+      return saveCase(...args)
+    })
+  }
   if (reviewed) {
     // Replace only the version that was previewed. Membership may have
     // changed while the plan was open, so leave it exactly as it is now.
@@ -239,6 +258,11 @@ export function storeTest(
   }
   return organized({ test: args[0] }, ids, source, () => saveCase(...args))
 }
-export function forgetTest(name: string) {
-  return organized({ test: name }, [], undefined, () => removeCase(name))
+export function forgetTest(name: string, reviewed?: string) {
+  return change((all) => {
+    if (reviewed !== undefined && loadCase(name).updated !== reviewed)
+      throw new InputError("This test changed. Review it again before removing it.")
+    place(all, { test: name }, [])
+    removeCase(name)
+  })
 }
