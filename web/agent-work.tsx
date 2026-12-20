@@ -276,7 +276,8 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
   const recorded = Object.keys(run.recordings ?? {}).map(Number)
   const widths = recorded.filter((w) => !hasFailureOnlyCheck(run.recordings![w]!))
   const canAdapt = canSaveAgentPlan(run)
-  const [width, setWidth] = useState<number | undefined>(widths[0])
+  const liveSetup = run.skills?.some((s) => s.kind === "live")
+  const [width, setWidth] = useState<number | undefined>(liveSetup && canAdapt ? undefined : widths[0])
   const adaptive = !width && canAdapt
   const [accepted, setAccepted] = useState<string[]>([])
   const wording = wordingChoices(run, width)
@@ -359,6 +360,13 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
               </label>
             )}
             {adaptive && !widths.length && <strong>Agent plan · {widthsLabel(run.plan.widths)}</strong>}
+            {liveSetup && (
+              <p>
+                {adaptive
+                  ? "Each run repeats the lookup. The agent can adjust to the new results."
+                  : "Each run repeats the lookup. Recorded selectors and literal expectations stay fixed. Only comparisons linked to data fields follow the new values."}
+              </p>
+            )}
             {recorded.length > widths.length && (
               <p>
                 Some steps captured an error without reaching a success screen. An agent can check whether the

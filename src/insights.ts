@@ -14,6 +14,9 @@ export function reusableSteps(r: Run, p: Plan, writePaths?: string[]) {
   if (
     !r.ended ||
     interruption(r) ||
+    // The setup can choose a different item on each run. A saved sequence
+    // may contain literal selectors and assertions from the earlier result.
+    r.skills?.some((s) => s.kind === "live") ||
     !["pass", "fail"].includes(behaviorVerdict(r.rows, r.verdict)) ||
     r.coverage.missing.length ||
     r.rows.some((row) => row.status === "inconclusive" || (!row.quality && row.status === "review")) ||

@@ -10,6 +10,7 @@ environment + optional entry survey + planner or explicit scope
 validated plan with required observations and permissions
     ↓
 one child process per run
+    ├─ selected skills prepare fresh inputs once
     ├─ isolated Playwright context per check and width
     ├─ live browser tools, bounded scripts and evidence review
     ├─ optional independent measurements once per run, with no browser required
@@ -21,6 +22,8 @@ live events, local web app, JSON, HTML, Markdown and usage receipts
 ```
 
 ## Where to change things
+
+- [Skills](skills.md) are selected during planning. [skills.ts](../src/skills.ts) loads metadata and checks data access. [skill-runtime.ts](../src/skill-runtime.ts) prepares each selected package in a fresh context. [browser.ts](../src/browser.ts) applies the resulting destination and any explicitly enabled host simulation to the test page.
 
 - [Independent checks](independent-checks.md) use the same plan, runner and verdict as browser observations. The shared scope functions enumerate a check at each browser width or once per run. Source registration, reading and comparison have separate modules. Local adapters emit data and the runner decides the outcome.
 - [Test evaluation](evaluating-tests.md) stores feedback and opinions separately from run evidence. The review service freezes a bounded packet and calls Pi with only a structured answer tool. The CLI and web app share revision checks, cancellation, model selection and usage receipts.

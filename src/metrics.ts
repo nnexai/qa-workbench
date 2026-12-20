@@ -1,3 +1,4 @@
+import { blockers, simulated } from "./run-context.ts"
 import { signals } from "./signals.ts"
 import { recheck } from "./recheck.ts"
 import { interruption } from "./interruption.ts"
@@ -221,6 +222,9 @@ export function measures(r: Run, now = Date.now()) {
     needsReview: unique(r.rows.filter((row) => row.status === "review")),
     unverified: unique(r.rows.filter((row) => row.status === "inconclusive")),
     blocked,
+    blockers: blockers(r),
+    simulated: simulated(r),
+    skills: r.skills?.map(({ name, kind, status, ms }) => ({ name, kind, status, ms })),
     issues: [...new Set(issues)],
     interruption: stop,
     ...(Object.keys(httpErrors).length ? { httpErrors } : {}),
@@ -312,6 +316,13 @@ export function aggregate(runs: Run[]) {
     withRetries: items.filter((s) => s.retries > 0).length,
     withToolErrors: items.filter((s) => s.toolErrors || s.actionErrors).length,
     withNetworkBlocks: items.filter((s) => s.blocked.length).length,
+    withSimulation: items.filter((s) => s.simulated).length,
+    blockedBy: Object.fromEntries(
+      (["workbench", "setup", "input", "dependency"] as const).map((reason) => [
+        reason,
+        items.filter((s) => s.blockers.includes(reason)).length,
+      ]),
+    ),
   })
   return {
     ...metrics(stats),

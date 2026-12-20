@@ -60,6 +60,7 @@ export function Composer({
   const [widths, setWidths] = useState(req?.widths?.join(", ") || "")
   const [setupOpen, setSetupOpen] = useState(false)
   const [fixture, setFixture] = useState(req?.fixture || "")
+  const [allowSimulation, setAllowSimulation] = useState(req?.allowSimulation)
   const [environmentData, setEnvironmentData] = useState(req?.environmentData)
   const [account, setAccount] = useState(req?.account || "")
   const configured = !!(
@@ -121,6 +122,7 @@ export function Composer({
       setAccount("")
       setFixture("")
       setEnvironmentData(undefined)
+      setAllowSimulation(undefined)
       setPi((value) => (value === false ? false : undefined))
       setScripts(true)
       setPaths("")
@@ -166,6 +168,7 @@ export function Composer({
       account: account || undefined,
       fixture: fixture || undefined,
       environmentData,
+      allowSimulation: quick ? undefined : allowSimulation,
       usePi: pi && !ids.length,
       scripts: pi && !ids.length ? scripts : undefined,
       readPaths: !env && paths.trim() ? paths.trim().split(/\s+/) : undefined,
@@ -203,6 +206,8 @@ export function Composer({
         )
       else {
         const value = JSON.parse(json)
+        if (value.skills?.length)
+          throw new Error("Edit explicit skill inputs in JSON mode to keep their values.")
         if (value.agentPlan || value.recording)
           throw new Error("Recorded actions and saved plans can be edited in JSON mode.")
         if (value.probes?.length)
@@ -218,6 +223,7 @@ export function Composer({
         setAccount(value.account || "")
         setFixture(value.fixture || "")
         setEnvironmentData(value.environmentData)
+        setAllowSimulation(value.allowSimulation)
         setPi(value.usePi)
         setScripts(value.scripts !== false)
         setStepLimit(value.maxSteps?.toString() || "")
@@ -335,6 +341,7 @@ export function Composer({
     setAccount(p.request.account || "")
     setFixture(p.request.fixture || "")
     setEnvironmentData(p.request.environmentData)
+    setAllowSimulation(p.request.allowSimulation)
     setAdvanced(
       !!(
         p.request.assertions?.length ||
@@ -814,7 +821,7 @@ export function Composer({
                       <small>
                         {selectionSummary(
                           env,
-                          { account, fixture: fixture || undefined, environmentData },
+                          { account, fixture: fixture || undefined, environmentData, allowSimulation },
                           responseOnly,
                         )}
                       </small>
@@ -1088,7 +1095,7 @@ export function Composer({
         <TestSetup
           env={env}
           dataOnly={responseOnly}
-          initial={{ fixture: fixture || undefined, account, environmentData }}
+          initial={{ fixture: fixture || undefined, account, environmentData, allowSimulation }}
           refresh={refresh}
           close={() => setSetupOpen(false)}
           removed={({ kind, name }) => {
@@ -1100,6 +1107,7 @@ export function Composer({
           use={(selected) => {
             setFixture(selected.fixture ?? "")
             setEnvironmentData(selected.environmentData)
+            setAllowSimulation(selected.allowSimulation)
             setAccount(selected.account ?? "")
             setSubmission(false)
             setAllow(false)

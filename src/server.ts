@@ -1,3 +1,4 @@
+import { editSkill } from "./skill-setup.ts"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { once } from "node:events"
 import { createHash, randomUUID } from "node:crypto"
@@ -293,7 +294,7 @@ export async function serve(port: number, signIn = new SignIn()) {
           models: c.models,
           pi,
           runtimes: runtimes(),
-          defaultModel: pi ? c.runnerModel ?? piModel : undefined,
+          defaultModel: pi ? (c.runnerModel ?? piModel) : undefined,
           runnerModel: c.runnerModel,
           piModel,
           exampleRequest: sampleRequest,
@@ -560,6 +561,7 @@ export async function serve(port: number, signIn = new SignIn()) {
     }
     if (path === "/api/environments") return json(res, newEnvironment(raw))
     if (path === "/api/journeys") return json(res, addJourney(raw))
+    if (path === "/api/skill") return json(res, editSkill(raw))
     if (path === "/api/test-data") return json(res, saveData(raw))
     if (path === "/api/sources") return json(res, addSiteSource(raw))
     if (path === "/api/sources/remove") return json(res, removeSource(raw))
@@ -574,10 +576,12 @@ export async function serve(port: number, signIn = new SignIn()) {
     if (path === "/api/models") {
       const c = config()
       if (raw && typeof raw === "object" && "models" in raw) {
-        const settings = z.strictObject({
-          models: modelsSchema,
-          runnerModel: roleSchema.shape.model.nullable(),
-        }).parse(raw)
+        const settings = z
+          .strictObject({
+            models: modelsSchema,
+            runnerModel: roleSchema.shape.model.nullable(),
+          })
+          .parse(raw)
         c.runnerModel = settings.runnerModel ?? undefined
         c.models = settings.models
       } else c.models = modelsSchema.parse(raw)

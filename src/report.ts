@@ -1,3 +1,4 @@
+import { blockers, blockerLabels, simulated, skillLabels } from "./run-context.ts"
 import { scopeLabel, plannedCriteria } from "./scopes.ts"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -99,6 +100,11 @@ export function report(r: Run, correction?: Marker["correction"]) {
   ${correction ? `<p class="review"><strong>Test expectation withdrawn.</strong> Check the corrected expectation before filing an issue.${correction.correctedBy ? " Corrected run <code>" + esc(correction.correctedBy) + "</code>." : ""}</p>` : ""}
   ${title !== p.goal ? details("Full requirement", `<p>${esc(p.goal)}</p>`) : ""}
   <b class="${esc(r.verdict)}">${esc(r.verdict)}</b> · ${c.reached} of ${c.required} required observations reached
+  ${simulated(r) ? '<p class="review"><b>Simulated setup</b> · This run covers the web view with a simulated host or input.</p>' : ""}
+  ${blockers(r)
+    .map((k) => "<strong>" + esc(blockerLabels[k]) + "</strong>")
+    .join(" · ")}
+  ${r.skills?.length ? details("Skills used", r.skills.map((s) => "<p><b>" + esc(s.name) + "</b> · " + skillLabels[s.kind] + " · " + esc(s.status) + "<br>" + esc(s.summary) + "</p>").join("")) : ""}
   ${lead || fallback ? `<h2>${lead ? "Reporter summary" : "What happened"}</h2><p>${esc(lead || fallback)}</p>` : ""}
   ${rest ? details("More from the reporter", `<p>${esc(rest)}</p>`) : ""}
   ${journey ? `<p>Requested behavior · <b class="${esc(journey.behavior)}">${esc(journey.behavior)}</b>${journey.planned ? ` · ${journey.passed} of ${journey.planned} planned checks passed` : ""}<br>${esc(journey.headline)}</p>${details("What was checked?", `<p>${esc(journey.detail)}</p>`)}` : ""}

@@ -71,6 +71,8 @@ The optional `browserTimings` list carries the peak lab readings at each width. 
 
 ## Reading the record
 
+Read `run.skills` for the optional setup steps, their summaries and durations. For a simulated setup, qualify the conclusion and leave the real integration unverified. A blocked setup or observation can include `blockedBy` with `input`, `setup`, `dependency` or `workbench`. A successful lookup is never a passed application check. The `reference` in a `priceProof` records the field name and the relationship to its current value. See [skills](skills.md) for the setup contract.
+
 For a comparable rerun, `recheck.against` identifies the earlier result. Each item lists a change, title, screen width and the available observation references. Resolve `beforeRef` in the earlier report and `afterRef` in the new report. A missing measurement, changed expectation or different saved input cannot establish that a previous failure is fixed. `run.dataUsed` records the names of saved entries referenced by the browser. A note or unused value adds no coverage obligation.
 
 - Require `format` to equal `qa-workbench/v1`. Check `run.verdict`, `coverage.gaps` and `coverage.missing` before summarizing. A cancelled or incomplete run can contain passing observations.

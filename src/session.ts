@@ -448,6 +448,7 @@ export class BrowserSession {
     let data: Pick<
       Finding,
       | "network"
+      | "blockedBy"
       | "status"
       | "actual"
       | "advice"
@@ -601,6 +602,29 @@ export class BrowserSession {
       )
       highlight = target
       data = { source: "browser", ...measurement }
+      // A visible rejection is meaningful evidence unless the test itself
+      // blocked the load or a service was unavailable on the same step.
+      // Never change a direct comparison, a successful outcome, or a previous step.
+      if (data.status === "fail" && (a.state === "blocking-message" || a.failureText)) {
+        const denied = traffic.deniedData && traffic.deniedData.context === traffic.interaction
+        const offline = traffic.issues?.findLast(
+          (issue) =>
+            issue.context === traffic.interaction &&
+            issue.origin === "entry" &&
+            issue.resource === "data" &&
+            !issue.laterStatus &&
+            [502, 503, 504].includes(issue.status),
+        )
+        if (denied || offline) {
+          data.status = "inconclusive"
+          data.blockedBy = denied ? "workbench" : "dependency"
+          data.actual += denied
+            ? " Workbench blocked a data request during the same step."
+            : " A data request returned HTTP " + offline!.status + " during the same step."
+          data.advice =
+            "Repeat this step with the required data available before attributing the message to the application."
+        }
+      }
       if (interpret && data.status === "review" && data.wording) {
         const accepted = this.options.plan.request.recording?.acceptedWording?.find(
           (c) => c.id === a.id && c.width === kit.width,
@@ -928,7 +952,7 @@ export class BrowserSession {
         this.view.assertScope()
         if (response && !response.ok()) throw new InputError(`Entry returned HTTP ${response.status()}.`)
         await page
-          .locator(res.profile.ready || "body")
+          .locator(res.prepared?.address ? "body" : res.profile.ready || "body")
           .first()
           .waitFor({ state: "visible" })
         detail = "Return to the entry page"

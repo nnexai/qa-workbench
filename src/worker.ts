@@ -1,3 +1,6 @@
+import { prepareSkills, linkRedactor, StartupError } from "./skill-runtime.ts"
+import { selectSkills } from "./skills.ts"
+import { blocker } from "./skill-spec.ts"
 import { executeSources } from "./source-checks.ts"
 import {
   liveRuleSchema,
@@ -62,6 +65,7 @@ const findingSchema = z.strictObject({
   wording: z.string().min(1).max(320).optional(),
   steps: z.array(z.string().max(300)).max(200).optional(),
   source: z.enum(["browser", "audit", "observation", "completion"]).optional(),
+  blockedBy: blocker.optional(),
   blockedDetails: z.array(z.string().max(800)).max(12).optional(),
   network: networkSchema.optional(),
   regions: regionsSchema.optional(),
@@ -115,7 +119,8 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   // references them. Unused data must not mask unrelated page evidence.
   let scrub = scrubber(values)
   let brief = requirementScrubber(values, p.goal)
-  const clean = (s: string) => scrub(s)
+  let redactLink = linkRedactor()
+  const clean = (s: string) => scrub(redactLink(s))
   function resolveField(key: string) {
     const ref = refs.get(key)
     if (!ref) return values[key]
@@ -134,6 +139,18 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   }
 
   const recordRow = (row: Row) => {
+    if (resolved.prepared) {
+      row = {
+        ...row,
+        actual: clean(row.actual),
+        expected: clean(row.expected),
+        title: clean(row.title),
+        steps: row.steps?.map(clean),
+        advice: row.advice && clean(row.advice),
+        wording: row.wording && clean(row.wording),
+        blockedDetails: row.blockedDetails?.map(clean),
+      }
+    }
     rows.push(row)
     send({ type: "row", row })
   }
@@ -141,7 +158,9 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   const notes: Partial<Record<Role, string>> = {}
   let warm: Recording | undefined
   let priorSteps: Record<number, Recording> | undefined
+  const setup: import("./skill-spec.ts").SkillResult[] = []
   const ctx = {
+    setup,
     plan: p,
     signal,
     scratch,
@@ -187,6 +206,8 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
     let quality: QualityMonitor | undefined
     const record = (finding: Finding, incidental?: "quality" | "reviewer" | "observed") => {
       const parsed = findingSchema.parse(finding)
+      if (parsed.blockedBy && parsed.status !== "inconclusive")
+        throw new InputError("Only an unverified check can have a blocker.")
       if (!incidental || incidental === "observed") {
         if (seen.has(parsed.id)) throw new InputError("The recipe reused a checkpoint ID.")
         seen.add(parsed.id)
@@ -218,7 +239,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
           check,
           width,
           (origin) => waitForOrigin(id, origin, signal, (t) => event(t, "warning")),
-          (t) => event(t, "warning"),
+          (t) => event(clean(t), "warning"),
           traffic,
         )
         try {
@@ -228,8 +249,8 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             fixture: { ...values },
             screenshots: p.screenshots,
             step: (text) => {
-              lastStep = text
-              event(text)
+              lastStep = clean(text)
+              event(lastStep)
             },
             record: (finding) => record(finding),
             issue: (finding, from) => record(finding, from ?? "observed"),
@@ -363,11 +384,12 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
       completed = true
     } catch (e) {
       if (signal.aborted) return
-      const actual = safeError(e)
+      const actual = clean(safeError(e))
       event(actual, "warning")
       if (!seen.has("unreached"))
         record({
           id: "unreached",
+          blockedBy: e instanceof StartupError ? "setup" : undefined,
           ...stopped,
           title: (lastStep || check.title).slice(0, 240),
           status: "inconclusive",
@@ -404,7 +426,10 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
         !signal.aborted &&
         traffic.denied &&
         !seen.has("restricted") &&
-        (check.effect === "inspect" || check.id === "agent" || check.id === "recording")
+        (check.effect === "inspect" ||
+          check.id === "agent" ||
+          check.id === "recording" ||
+          !!traffic.deniedData)
       ) {
         record({
           id: "restricted",
@@ -415,6 +440,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             0,
             3950,
           ),
+          blockedBy: "workbench",
           blockedDetails: traffic.blockedDetails,
           advice:
             "Confirm the affected paths. Add only known read-only POST endpoints to readPaths or trusted assets to resources.",
@@ -434,10 +460,71 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
         event("Chrome could not start. Continuing with independent checks.", "warning")
       }
     }
+    const prepareBrowser = async () => {
+      if (!p.skills?.length) return true
+      const packages = selectSkills(profile, p.skills, {
+        selected: p.fixture,
+        allowed: p.availableData,
+        simulate: p.request.allowSimulation === true,
+        disabled: p.request.environmentData === false,
+        keys: [...refs.keys(), ...Object.keys(values)],
+      })
+      const skillBlock = (actual: string, blockedBy: import("./skill-spec.ts").Blocker) => {
+        recordRow({
+          check: "setup",
+          id: "skill",
+          title: "Prepare the test",
+          status: "inconclusive",
+          expected: "Set up the requested state before measuring the application.",
+          actual,
+          blockedBy,
+          time: Date.now(),
+        })
+      }
+      if (!browser) {
+        skillBlock("Chrome did not start. No browser checks were run.", "workbench")
+        return false
+      }
+      event("Preparing this run with " + p.skills.map((u) => u.name).join(", ") + ".", "system")
+      const prepared = await prepareSkills(
+        p.skills,
+        packages,
+        profile,
+        browser,
+        signal,
+        resolveField,
+        (result) => {
+          setup.push(result)
+          send({ type: "skill", result })
+          send({
+            type: "span",
+            span: {
+              kind: "check",
+              at: Date.now() - result.ms,
+              ms: result.ms,
+              name: "skill." + result.name,
+              ok: result.status === "ready",
+              problem: result.status === "blocked" ? "source" : undefined,
+            },
+          })
+          event(result.name + " · " + result.summary, result.status === "blocked" ? "warning" : "system")
+          if (result.status === "blocked") skillBlock(result.summary, result.blockedBy ?? "setup")
+        },
+      )
+      if (!prepared) return false
+      resolved.prepared = prepared
+      redactLink = linkRedactor(prepared.address)
+      Object.assign(values, prepared.values)
+      scrub = scrubber(values)
+      brief = requirementScrubber(values, p.goal)
+      return true
+    }
+    const ready = await prepareBrowser()
     for (const { check, width } of jobs) {
       signal.throwIfAborted()
-      if (width !== undefined) await checkOne(check, width)
-      else
+      if (width !== undefined) {
+        if (ready) await checkOne(check, width)
+      } else
         await executeSources(check, {
           profile,
           plan: p,

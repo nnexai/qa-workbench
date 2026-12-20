@@ -252,6 +252,8 @@ export async function promote(
     account: p.account,
     fixture: p.fixture,
     environmentData: p.request.environmentData,
+    skills: p.skills,
+    allowSimulation: p.request.allowSimulation,
     availableData: p.availableData ?? [],
     usePi: false,
   })
@@ -267,7 +269,9 @@ export type Options = {
   timeoutMs?: number
 }
 export function timeoutFor(plan: Plan) {
-  const reads = plan.checks.reduce((n, c) => n + (c.sources?.length ?? 0), 0) * 10_000
+  const reads =
+    (plan.skills?.length ?? 0) * 60000 +
+    plan.checks.reduce((n, c) => n + (c.sources?.length ?? 0), 0) * 10_000
   if (plan.agent)
     return Math.min(
       4 * 60 * 60 * 1000,
@@ -310,6 +314,7 @@ export function start(plan: Plan, opts: Options = {}) {
   }
   const update = (m: Message) => {
     if (m.type === "span") (r.trace ??= []).push(m.span)
+    if (m.type === "skill") (r.skills ??= []).push(m.result)
     if (m.type === "data") {
       if (!r.dataUsed?.includes(m.name)) (r.dataUsed ??= []).push(m.name)
       r.dataRevision = m.revision

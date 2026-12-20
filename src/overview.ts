@@ -246,7 +246,10 @@ export function overview(r: Run) {
   let fallback = ""
   if (!lead && r.ended) {
     if (r.verdict === "cancelled") fallback = "The run was cancelled before it could finish."
-    else if (r.plan.request.recording) {
+    else if (r.verdict === "inconclusive" && r.rows.some((row) => row.blockedBy && row.id !== "restricted")) {
+      const first = r.rows.find((row) => row.blockedBy && row.id !== "restricted")!
+      fallback = first.actual
+    } else if (r.plan.request.recording) {
       const stopped = r.rows.find(
         (row) =>
           row.check === "recording" &&

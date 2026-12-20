@@ -16,6 +16,7 @@ import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
 import { collections, getCollection, editCollection, memberships, storeTest } from "./collections.ts"
 import { listData, removeEntry, saveData } from "./setup.ts"
+import { packageCommand, editSkill } from "./skill-setup.ts"
 import { sourceCommand } from "./source-cli.ts"
 import { labCommand } from "./lab-cli.ts"
 import { selection } from "./data-selection.ts"
@@ -64,6 +65,10 @@ const help = `QA Workbench
                                       Save a local test sign-in
   qa list [environments|cases]       List recent runs, environments or tests
   qa data list ENV                   Show reusable test data and field names, without values
+  qa skill list ENV                 List guidance and installed skills for a site
+  qa skill enable ENV NAME          Enable a reviewed local skill package
+  qa skill disable ENV NAME         Disconnect a package without deleting it
+  qa skill add ENV NAME --file FILE  Add instructions as JSON, without installing code
   qa source --help                   Register independent HTTP, file or trusted adapter checks
   qa data add ENV NAME [--file FILE] [--note TEXT] [--label TITLE] [--restricted] [--replace]
                                       JSON string or object. Use - for stdin. Optional --label or --replace.
@@ -209,6 +214,18 @@ async function cli() {
     throw new InputError("Use --jsonl with run, test, smoke or replay, on its own.")
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2))
   if (v.help || !cmd || cmd === "help") return console.log(help)
+  if (cmd === "skill") {
+    if (args[0] === "add" && args.length === 3 && v.file) {
+      let value
+      try {
+        value = JSON.parse(readFileSync(v.file === "-" ? 0 : v.file, "utf8"))
+      } catch {
+        throw new InputError("Provide a JSON file with a description and instructions.")
+      }
+      return print(editSkill({ op: "save", target: args[1], name: args[2], value }))
+    }
+    return print(packageCommand(args))
+  }
   if (v.schema) {
     if (
       !["plan", "export"].includes(cmd) ||

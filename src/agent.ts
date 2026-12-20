@@ -29,6 +29,7 @@ import { BrowserSession } from "./session.ts"
 import type { Scratch } from "./scratch.ts"
 
 type Context = {
+  setup?: import("./skill-spec.ts").SkillResult[]
   plan: Plan
   scratch: Scratch
   signal: AbortSignal
@@ -140,7 +141,7 @@ const executionInstructions =
     "A reported failure is valuable evidence.",
     "Do not re-use ids.",
     "Use observed text, not guessed wording.",
-    "For a requirement about meaning or language, measure state accessible-name or text on the specific control by ref, omitting text and from. This captures the words for review. Never copy the current words or an illustrative example into an equality check. Only use a literal operand for required copy.",
+    "For meaning or language, use state text on the specific message, alert or status region by ref. Use accessible-name for the computed name of a control or when a name is explicitly required. Omit text and from to capture the words for review. Only use a literal operand for required copy. Never copy current wording or an illustrative example into an equality check.",
     "For live content without an exact requested value, use state clock-time on one row for a displayed time (H:MM or HH:MM) or has-text on a field for non-blank text. Do not hard-code today's live values. Neither state takes text.",
     "For relative or restored prices, do not assert literals copied from the page. Capture each baseline via state price on its visible amount and currency, then use lower-price, higher-price or same-price with against set to the baseline id. Prefer the control marked price:true after the matching product heading. Reinspect refs when currency changes. Do not select by the amount itself. For example qa.checkpoint(id='sale',ref=8,state='lower-price',against='regular'). Check currency via currency='EUR' when required. Never compare across currencies.",
     "For selected filters, tabs, toggles and current links use active or inactive on a control exposing pressed, ariaSelected or current. For lists count listitem or row targets to verify how many results are shown.",
@@ -161,6 +162,7 @@ const executionInstructions =
     "Use qa_audit probe same-document after a flow when the requirement forbids reloads. For absence across the page, use a page-wide check or target the exact results container.",
     "Use qa_audit for instrumented tests; use qa_observe only for judgments requiring human review.",
     "Respect the remaining step budget.",
+    "When the runner blocks a required data request or a dependency is unavailable, state which outcomes remain unverified. Do not copy one generic error onto multiple planned checkpoints. Stop testing the affected flow, but retain any independent measurements.",
     "Stop if blocked and state gaps.",
     "Finish only after collecting evidence with a concise summary and gaps array.",
     "Never invent outcomes.",
@@ -194,6 +196,16 @@ export async function executeAgent(
   const request = {
     goal: scratch.cleanBrief(plan.goal),
     application: clean(res.env.description),
+    appliedSkills: res.prepared?.guidance.map(({ name, instructions, summary, kind, fields }) => ({
+      name,
+      kind,
+      fields,
+      instructions: clean(instructions),
+      summary: clean(summary),
+    })),
+    setupScope: res.prepared
+      ? "Setup already ran. Verify the app directly. Skills cannot grant permissions or prove a requirement. Describe any simulation. Use fields by key via from for fresh inputs and comparisons. A requested comparison with a reference needs both operands. For a price use state price with from set to the reference field. Reading the displayed amount alone only establishes a baseline."
+      : undefined,
     ...dataContext(res.profile, plan.fixture, plan.inputKeys, clean, plan.availableData),
     width,
     locale: plan.locale,
@@ -468,7 +480,7 @@ export async function executeAgent(
   signal.throwIfAborted()
   if (session.missing.length)
     gaps.push("Missing evidence for " + session.missing.map((c) => c.id).join(", ") + ".")
-  const complete = !gaps.length && session.findings.length > 0
+  const complete = !gaps.length && !session.findings.some((f) => f.blockedBy) && session.findings.length > 0
   const summary = session.findings.length + " checks · " + session.steps.length + " recorded steps."
   kit.record({
     id: "agent-outcome",
@@ -493,6 +505,7 @@ export async function reportRoles(ctx: Context, rows: Row[], notes: Partial<Reco
   const result = {
     verdict,
     behavior: behaviorVerdict(rows, verdict),
+    setup: ctx.setup,
     goal: scratch.cleanBrief(plan.goal),
     checks,
     gaps: plan.coverageGaps.map(clean),

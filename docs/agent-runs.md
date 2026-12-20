@@ -52,6 +52,8 @@ The planner reads the entire story, including Given, When and Then. The runner a
 
 ## What the roles do
 
+An environment can offer [skills](skills.md). The planner reads instructions with `qa_skill` and chooses the ones a request needs. The worker prepares their inputs before execution. The executor receives the selected guidance, summaries and field names, then measures the feature. Set `environmentData` to `false` to exclude both optional data and skills. Simulating a host also requires `allowSimulation`.
+
 | Stage | What happens |
 | --- | --- |
 | Planning | For a direct run, inspect a read-only entry page. Derive a strategy, ordered steps, named expectations and gaps. Each generated check must quote the supporting words from the request. The runner verifies the quote occurs in the request. Human review still matters for interpretation. Prepare a test matrix in shared files when useful. |
@@ -227,6 +229,8 @@ The flag on `plan` prepares a submitting plan without running it. The separate f
 The runner prevents automatic submission retries and excludes payment flows from recorded replay. It restricts browser history after form submissions and closes payment permissions before review follow-ups. A repeated payment control can be blocked even if the previous attempt timed out. Controls, forms and provider behavior vary. Check the provider’s outcome before authorizing another execution.
 
 ## Make the next run cheaper
+
+Live lookups run again. When a selected skill fetches a current item, Workbench gives a replayed agent plan a fresh execution instead of automatically reusing the last action sequence. In a recording, `from` binds a comparison to a field. For example, `{"op":"checkpoint","id":"estimate","state":"price","selector":"#estimate","from":"quoted-price"}` compares the displayed price and currency to a newly prepared value every time.
 
 **Run again** offers to use previous browser steps first for a complete guest run with a reviewer, guarded recordings for every width and no agent write permissions. This reopens the browser, measures each checkpoint and submits the new evidence to the reviewer. A changed control returns the unfinished steps to the executor in the same live session. A measured failure is retained. If the recording compared a literal clock reading absent from the requirement, the executor starts fresh. Newly typed requests never start actions from history.
 

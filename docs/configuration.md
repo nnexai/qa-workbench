@@ -33,7 +33,7 @@ Each assertion waits up to 2.5 seconds after the page readiness check. Configure
 
 Paste this into **New test → JSON**, or put a file outside the checkout and pass it with `run --file`. Explicit check IDs control scope. Each simple assertion inspects the initial rendered page. For multi-step work, choose an agent goal or a journey.
 
-## Test data, accounts and journeys
+## Test data, accounts, skills and journeys
 
 Start with a URL or an environment and describe the behavior you want to test. No test data is required. An environment gives a site a short name and holds its permissions, optional information and saved sign-ins. A journey is an optional sequence of browser actions and checks.
 
@@ -75,6 +75,10 @@ node src/cli.ts plan "test staging for search by title and clearing the search" 
 The API and CLI call a reusable entry a `fixture`. Pass `--fixture draft` to offer a restricted entry explicitly, or `--fixture first,second` for a group. Selected entries need distinct field names. Use `--no-environment-data` to omit optional entries. The equivalent JSON fields are `"fixture": ["draft"]` and `"environmentData": false`. Field and entry IDs use lowercase letters, digits and hyphens and start with a letter. Use `--replace` to replace an entry. The CLI lists names, notes and field IDs without values.
 
 Preview removal with `node src/cli.ts data remove staging draft` or `node src/cli.ts account forget staging reader`. Check the impact, then repeat the command with `--confirm REVISION` using the revision from the preview. If the setup changes, preview it again.
+
+### Explain a workflow
+
+Use **Test setup → Skills → Add skill** to describe when a workflow applies and how to navigate it. Keep values in environment data. A [local skill package](skills.md) can look up a fresh item, resolve selected data or set up an embedded browser view. The runner records what was prepared separately from the evidence that the feature worked.
 
 ### Import a journey
 
@@ -133,6 +137,7 @@ Saving changes leaves the prior evidence intact. Choose **Test with these settin
 | `ready`, `accountReady` | Selectors for the ready page and the signed-in state. |
 | `locale`, `timezone`, `widths` | Browser environment. Defaults are English (UK), UTC and 390 / 1280 CSS pixels. |
 | `fixture`, `fixtures`, `dataInfo` | Journey default, reusable field values, names, notes and access settings. |
+| `skills` | Optional guidance or reviewed local packages available in this environment. |
 | `accounts`, `accountInfo` | Local session filenames, display names and signed-in verification text. |
 | `recipes` | Named browser journeys. Use a step list or a trusted module. |
 | `resources` | Extra permitted origins for non-navigation GET and HEAD resources. Enter each trusted origin without a path. |

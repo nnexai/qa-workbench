@@ -58,6 +58,7 @@ The bundled workshop has a deliberate pricing defect. At 390 px the summary show
 
 - **Paste a URL** into **New test** and describe the requirement. With Pi configured, adding a requirement selects **Run autonomously with AI**. Turn it off to preview local checks only.
 - **Name a target** in **Environments** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Choose **Test setup** to use a saved account or fill in test details.
+- **Explain a workflow once** under **Test setup → Add skill**. [Environment skills](docs/skills.md) can provide plain-language guidance, fetch a fresh item for a request or simulate the part of a host application a web view depends on. A single environment supports different starting points.
 - **Load a requirement** from text or Markdown or submit a [formal JSON request](examples/test.json). Quoted labels such as `test sample for heading "New entry" and button "Save"` also work as local visibility checks.
 
 Describe the outcome in your own words. You can also paste a user story with a list of acceptance criteria. For example, on a configured test site that has a draft editor you could ask for this check.
@@ -191,7 +192,7 @@ Paste a URL or choose an environment, describe the behavior and run the test. A 
 
 **Test setup → Add data** saves a named value, a note for agents or both. The agent can use relevant information on that site without adding checks to the request. Choose **Only for tests I choose** for entries that need explicit selection. **Test data for this run** works without a saved environment.
 
-**Add account** opens Chrome on the computer running Workbench. Enter credentials on the test site itself. Keep secrets out of test data and use fictional values. See the [setup guide](docs/configuration.md#test-data-accounts-and-journeys) for details and CLI examples.
+**Add account** opens Chrome on the computer running Workbench. Enter credentials on the test site itself. Keep secrets out of test data and use fictional values. See the [setup guide](docs/configuration.md#test-data-accounts-skills-and-journeys) for details and CLI examples.
 
 ## Repeat a useful test
 

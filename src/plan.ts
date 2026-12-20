@@ -1,3 +1,5 @@
+import { describeSkills, eligibleSkill, readSkill, selectSkills, skillVersion } from "./skills.ts"
+import type { Prepared } from "./skill-runtime.ts"
 import { z } from "zod"
 import { signInVersion } from "./account-session.ts"
 import { downloadGroup } from "./download.ts"
@@ -16,7 +18,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { authDir, config, moduleDir } from "./local.ts"
-import { askPiWithPrompt, scrubber, requirementScrubber, runnerDefault } from "./pi.ts"
+import { askPiWithPrompt, tool, scrubber, requirementScrubber, runnerDefault } from "./pi.ts"
 import { survey } from "./survey.ts"
 import { acceptanceItems, unmappedItems, wordingExample } from "./criteria.ts"
 import { usageTotals } from "./metrics.ts"
@@ -55,6 +57,7 @@ const planningInstructions = [
   "Cite the exact text of the goal in each checkpoint requirement field.",
   "For each acceptanceItems entry, quote the full entry or a distinctive clause in a matching checkpoint. If an outcome cannot be tested, list the reason in gaps.",
   "Keep incidental quality issues out of the acceptance criteria. The browser will also check for issues during the journey.",
+  "For a question, plan how to observe the answer without assuming which answer is correct. A general invitation to mention confusing details or other issues belongs in the review, unless the user names a specific quality requirement.",
   "If the goal lists output fields, check only the listed fields.",
   "Inputs used to reach a state need not appear in the output.",
   "If the environment explicitly designates saved fields as fictional, use them by key for required setup. A restriction on personal information still allows those fictional values. Do not turn that restriction into a ban on filling the form. Respect an explicit instruction to leave a field blank, avoid a form, or stop at a specific point.",
@@ -207,7 +210,12 @@ const keywords: Record<string, string[]> = {
   dialog: ["keyboard", "dialog", "modal", "preferences", "escape", "focus"],
   explore: ["bombadil", "exploration", "explore"],
 }
-export type Resolved = { env: Environment; profile: Profile; fixtureApp?: "sample" | "control" | "workshop" }
+export type Resolved = {
+  env: Environment
+  profile: Profile
+  prepared?: Prepared
+  fixtureApp?: "sample" | "control" | "workshop"
+}
 export const isSample = (s: string): s is "sample" | "control" | "workshop" =>
   s === "sample" || s === "control" || s === "workshop"
 export const isEditor = (res: Resolved) => res.fixtureApp === "sample" || res.fixtureApp === "control"
@@ -298,10 +306,13 @@ export function resolve(target: string, cfg = config()): Resolved {
     locale: profile.locale,
     timezone: profile.timezone,
     fixtures: Object.keys(profile.fixtures),
+    skills: describeSkills(profile),
     fixtureFields: dataFields(profile),
     dataInfo: profile.dataInfo,
     accounts: Object.keys(profile.accounts),
-    automaticAccounts: Object.keys(profile.accounts).filter((name) => profile.accounts[name]!.endsWith(".mjs")),
+    automaticAccounts: Object.keys(profile.accounts).filter((name) =>
+      profile.accounts[name]!.endsWith(".mjs"),
+    ),
     accountNames:
       profile.accountInfo &&
       Object.fromEntries(Object.entries(profile.accountInfo).map(([name, info]) => [name, info.title])),
@@ -347,7 +358,7 @@ export function parse(input: unknown): Request {
 export function revision(
   resolved: Resolved,
   checks: Check[],
-  using: Pick<Plan, "account" | "fixture" | "availableData">,
+  using: Pick<Plan, "account" | "fixture" | "availableData" | "skills">,
   sourceNames = probes({ checks }).map((p) => p.read.source),
 ) {
   const { profile, fixtureApp } = resolved
@@ -362,9 +373,13 @@ export function revision(
   }
   // Only a selected local journey can use trusted journey write paths.
   // Browser actions and replays use their own, separate permissions.
-  const journeys = subset(profile.recipes, checks.map((c) => c.id))
+  const journeys = subset(
+    profile.recipes,
+    checks.map((c) => c.id),
+  )
   const scope = {
     ...profile,
+    skills: undefined,
     recipes: journeys ?? {},
     writePaths: journeys ? profile.writePaths : [],
     sources: subset(profile.sources, sourceNames) ?? (profile.url ? undefined : {}),
@@ -379,6 +394,7 @@ export function revision(
   const hash = createHash("sha256").update(
     JSON.stringify([1, fixtureApp, profileSchema.parse(scope), checks]),
   )
+  for (const use of using.skills ?? []) hash.update(skillVersion(profile, use))
   for (const file of Object.values(scope.accounts))
     if (file.endsWith(".mjs")) hash.update(signInVersion(file))
   for (const [id, source] of Object.entries(scope.sources ?? {}))
@@ -602,12 +618,37 @@ export async function plan(
     (!!req.usePi && !req.checks && !req.assertions?.length && !req.probes)
   const chosen = req.fixture ?? (env.builtin ? profile.fixture : undefined)
   const allowed = req.availableData && new Set(req.availableData)
+  const supplied = req.skills ?? req.agentPlan?.skills
+  const usesReferences = supplied?.some((use) =>
+    env.skills?.find((info) => info.name === use.name)?.references?.some((k) => use.args[k]),
+  )
   const offered =
-    (wantsAgent || req.recording || req.probes) && req.environmentData !== false && !env.builtin
+    (wantsAgent || req.recording || req.probes || usesReferences) &&
+    req.environmentData !== false &&
+    !env.builtin
       ? availableEntries(profile, chosen).filter((name) => !allowed || allowed.has(name))
       : []
   const availableData = offered.length ? offered : undefined
   const submitting = !!(wantsAgent && options.allowCommit)
+  const skillOptions = {
+    selected: chosen,
+    allowed: req.availableData,
+    simulate: req.allowSimulation === true,
+    disabled: noPage || env.builtin || adHoc || req.environmentData === false,
+    keys: [
+      ...dataReferences(profile, { fixture: chosen, availableData }).keys(),
+      ...Object.keys(extraValues ?? {}),
+    ],
+  }
+  const offeredSkills = skillOptions.disabled
+    ? []
+    : (env.skills ?? []).filter(
+        (info) =>
+          eligibleSkill(profile, info, chosen, req.availableData, skillOptions.simulate) &&
+          (!req.skills || req.skills.some((use) => use.name === info.name)),
+      )
+  const suppliedPackages = selectSkills(profile, supplied, skillOptions)
+  const preparedFields = suppliedPackages.flatMap((pkg) => pkg.info.fields ?? [])
   if (submitting) {
     if (adHoc || env.builtin)
       throw new InputError("Use a named sandbox environment to authorize an agent submission.")
@@ -622,7 +663,7 @@ export async function plan(
       throw new InputError("Guest tabs need a web address without a saved account.")
     const refs = dataReferences(profile, { fixture: chosen, availableData })
     for (const step of actions)
-      if ("from" in step && step.from && !refs.has(step.from))
+      if ("from" in step && step.from && !refs.has(step.from) && !preparedFields.includes(step.from))
         throw new InputError(
           "The recording needs “" + step.from + "”. Check the data available to this test.",
         )
@@ -772,6 +813,18 @@ export async function plan(
         : "The runner repeats browser measurements at every selected width.",
       locale: env.locale,
       fixtureKeys: Object.keys(fixture),
+      availableSkills: offeredSkills.length
+        ? offeredSkills.map(({ name, description, kind, fields, inputs, required, references }) => ({
+            name,
+            description: cleanPage(description),
+            kind,
+            fields,
+            inputs,
+            required,
+            references,
+          }))
+        : undefined,
+      requestedSkills: req.skills,
       ...dataContext(
         profile,
         chosen,
@@ -819,6 +872,9 @@ export async function plan(
         "planner",
         models,
         planningInstructions +
+          (offeredSkills.length
+            ? " For relevant availableSkills, call qa_skill to read their instructions first. In your plan include skills as an array of {name,args} for just those you need. Use the user’s request for public arguments. For inputs listed in references, use an available data field name. Never use a private value. Omit unspecified optional parameters. Do not select unrelated skills. The runner performs setup once after planning, before testing. A successful setup is never proof of a requirement. A simulated host only establishes behavior under that simulation. Respect requestedSkills when supplied."
+            : "") +
           (evidenceSources?.length ? " " + sourceInstructions : "") +
           (noPage ? " No browser is available. Every checkpoint needs read." : "") +
           (req.responseOnly
@@ -829,6 +885,15 @@ export async function plan(
             : " Never perform transactions."),
         { ...request, entry },
         groundedPlanSchema(request.goal).superRefine((draft, ctx) => {
+          try {
+            selectSkills(profile, req.skills ?? draft.skills, skillOptions)
+          } catch (e) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["skills"],
+              message: e instanceof InputError ? e.message : "Choose an available skill.",
+            })
+          }
           const ids = draft.checkpoints.filter((c) => !c.read).map((c) => c.id)
           for (const [index, c] of draft.checkpoints.entries()) {
             const issue = (message: string) =>
@@ -868,7 +933,35 @@ export async function plan(
         {
           sandboxCommit: submitting,
           span: scratch.span,
-          tools: scratch.tools("planner", scripts, signal),
+          tools: [
+            ...scratch.tools("planner", scripts, signal),
+            ...(offeredSkills.length
+              ? [
+                  tool(
+                    "skill",
+                    "Read a listed skill’s instructions. This does not execute it. Select it in the final plan to apply it.",
+                    z.strictObject({ name: key }),
+                    ({ name }) => {
+                      if (!offeredSkills.some((x) => x.name === name))
+                        throw new InputError("Choose an available skill.")
+                      scratch!.log({
+                        role: "planner",
+                        tool: "skill",
+                        description: "Read " + name + " instructions.",
+                      })
+                      const pkg = readSkill(profile, name)
+                      return {
+                        name,
+                        instructions: cleanPage(pkg.instructions),
+                        inputs: pkg.info.inputs,
+                        required: pkg.info.required,
+                        references: pkg.info.references,
+                      }
+                    },
+                  ),
+                ]
+              : []),
+          ],
           signal,
           calls: 24,
           warn: (text) => scratch!.log({ role: "planner", tool: "retry", description: text }),
@@ -887,6 +980,7 @@ export async function plan(
       })
       source = "pi"
     }
+    if (req.skills) agent = { ...agent, skills: req.skills }
     scratch.put("plan.json", agent)
     scratch.log({
       role: "planner",
@@ -937,6 +1031,27 @@ export async function plan(
       required: req.assertions.map((_, i) => "assert-" + (i + 1)),
     })
   const hasBrowser = checks.length > 0
+  const selections = req.skills ?? agent?.skills
+  const skills = selections?.length ? selections : undefined
+  const packages = selectSkills(profile, skills, {
+    ...skillOptions,
+    disabled: skillOptions.disabled || !hasBrowser,
+  })
+  const skillFields = packages.flatMap((pkg) => pkg.info.fields ?? [])
+  if (packages.length && checks.some((c) => c.id === "smoke"))
+    throw new InputError("Run entry smoke checks without skills.")
+  if (packages.some((pkg) => pkg.info.kind === "simulated") && checks.some((c) => c.effect === "commit"))
+    throw new InputError("Simulated context cannot authorize a submission. Run a non-submitting test.")
+  for (const pkg of packages) {
+    const { name, kind } = pkg.info
+    warnings.push(
+      kind === "simulated"
+        ? "Simulated setup using " + name + ". The result applies only to that simulation."
+        : kind === "guidance"
+          ? "Use guidance from " + name + "."
+          : "Prepare fresh data with " + name + " for this run.",
+    )
+  }
   const downloads = (agent?.checkpoints ?? req.recording?.checkpoints ?? []).filter((c) => c.download)
   const captures = req.recording?.actions.filter((a) => a.op === "download") ?? []
   if (downloads.length || captures.length) {
@@ -952,6 +1067,7 @@ export async function plan(
     const fields = new Set([
       ...dataReferences(profile, { fixture: chosen, availableData }).keys(),
       ...Object.keys(extraValues ?? {}),
+      ...skillFields,
     ])
     for (const c of downloads) {
       const read = c.download!
@@ -1050,12 +1166,19 @@ export async function plan(
     )
   const fixture = req.fixture ?? defaults[0] ?? (env.builtin || recipes.length ? profile.fixture : undefined)
   const values = selectedValues(profile, fixture)
+  if (skillFields.some((k) => Object.hasOwn(values, k)))
+    throw new InputError("A skill would replace a selected field.")
   const restricted =
     !env.builtin &&
     selectedNames(fixture).some((name) => !available(profile.dataInfo?.[name], name === profile.fixture))
   for (const recipe of recipes)
     for (const step of recipe.steps ?? []) {
-      if ("from" in step && step.from && !Object.hasOwn(values, step.from))
+      if (
+        "from" in step &&
+        step.from &&
+        !Object.hasOwn(values, step.from) &&
+        !skillFields.includes(step.from)
+      )
         throw new InputError(`Add a value for “${step.from}” to the selected test data.`)
     }
   const widths = !hasBrowser
@@ -1102,7 +1225,10 @@ export async function plan(
     warnings.push("A trusted local script signs in before testing. Screenshots are off for signed-in tests.")
   else if (req.account) warnings.push("Uses your saved sign-in. Screenshots are off for signed-in tests.")
   if (restricted && !req.account) warnings.push("Screenshots are off because you included restricted data.")
+  const assisted = packages.some((pkg) => !!pkg.file)
+  if (assisted && !req.account) warnings.push("Screenshots are off for privately prepared test data.")
   const result: Plan = {
+    skills,
     version: 1,
     agent,
     maxSteps: agent ? (req.maxSteps ?? MAX_STEPS) : undefined,
@@ -1124,6 +1250,7 @@ export async function plan(
       hasBrowser &&
       !req.account &&
       !restricted &&
+      !assisted &&
       !extraValues &&
       (adHoc ? !!req.screenshots : env.screenshots && req.screenshots !== false),
     inputKeys: extraValues && Object.keys(extraValues),
@@ -1134,11 +1261,11 @@ export async function plan(
     fixture,
     account: req.account,
     models,
-    revision: revision(res, checks, { fixture, account: req.account, availableData }),
+    revision: revision(res, checks, { fixture, account: req.account, availableData, skills }),
     contextRevision: revision(
       res,
       [],
-      { fixture, account: req.account },
+      { fixture, account: req.account, skills },
       reads.map((p) => p.read.source),
     ),
   }
@@ -1162,9 +1289,13 @@ export function frozen(p: Plan): Request {
     checks: ids.length ? ids : undefined,
     widths: p.widths.length ? p.widths : undefined,
     fixture: p.fixture,
-    availableData: p.agent || p.request.recording || p.request.probes ? (p.availableData ?? []) : undefined,
+    availableData:
+      p.agent || p.request.recording || p.request.probes || p.availableData
+        ? (p.availableData ?? [])
+        : undefined,
     usePi: !!p.agent,
     agentPlan: p.agent,
+    skills: p.skills,
     scripts: p.scripts,
   })
 }

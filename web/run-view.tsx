@@ -1,3 +1,4 @@
+import { blockerLabels, blockers, simulated, skillLabels } from "../src/run-context.ts"
 import {
   expectedCount,
   observationRef,
@@ -104,6 +105,23 @@ export function PlanInfo({ p, env }: { p: Plan; env?: Catalog["environments"][nu
           <strong>{{ inspect: "Inspect", interact: "Interact", commit: "Submit once" }[p.effect]}</strong>
         </div>
       </div>
+      {p.skills?.length ? (
+        <div class="criteria">
+          <h3>Skills for this test</h3>
+          {p.skills.map((u) => (
+            <div key={u.name}>
+              <b>{u.name.replaceAll("-", " ")}</b>
+              {Object.keys(u.args).length > 0 && (
+                <p>
+                  {Object.entries(u.args)
+                    .map(([k, v]) => k.replaceAll("-", " ") + " · " + v)
+                    .join(" / ")}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : null}
       <div class="row spread">
         <h3>{p.agent ? "Execution plan" : "Planned checks"}</h3>
         <span class="muted">{count(total, "required observation")}</span>
@@ -464,12 +482,34 @@ function TimingTable({ run }: { run: Run }) {
 function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
   const journey = journeyOverview(run)
   const { lead, rest, fallback, gaps, count: missing, byWidth } = overview(run)
-  if (!journey && !lead && !fallback && !gaps.length && !missing && !browserTimings(run).length) return null
+  if (
+    !run.skills?.length &&
+    !journey &&
+    !lead &&
+    !fallback &&
+    !gaps.length &&
+    !missing &&
+    !browserTimings(run).length
+  )
+    return null
   return (
     <section class="run-summary" aria-label="Run summary">
-      {(lead || fallback) && (
+      {simulated(run) && (
+        <p class="plan-limit">
+          <strong>Simulated setup</strong> · This result covers the web view with simulated inputs.
+        </p>
+      )}
+      {(lead || fallback || blockers(run).length > 0) && (
         <>
-          <h3>{lead ? "Reporter summary" : "What happened"}</h3>
+          <h3>
+            {blockers(run).length
+              ? blockers(run)
+                  .map((k) => blockerLabels[k])
+                  .join(" · ")
+              : lead
+                ? "Reporter summary"
+                : "What happened"}
+          </h3>
           <p class="lead">{lead || fallback}</p>
           {rest && (
             <details class="report-more">
@@ -479,6 +519,20 @@ function Summary({ run, jump }: { run: Run; jump: (row: Row) => void }) {
           )}
         </>
       )}
+      {run.skills?.length ? (
+        <details class="report-more">
+          <summary>Skills used · {run.skills.map((s) => s.name.replaceAll("-", " ")).join(", ")}</summary>
+          {run.skills.map((s) => (
+            <p key={s.name}>
+              <strong>{skillLabels[s.kind]}</strong>
+              {s.status === "blocked" && " · blocked"}
+              {s.ms > 0 && " · " + (s.ms < 100 ? "<0.1" : (s.ms / 1000).toFixed(1)) + " s"}
+              <br />
+              {s.summary}
+            </p>
+          ))}
+        </details>
+      ) : null}
       {journey && (
         <div class="quality-line">
           {journey.findings.length ? (

@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url"
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
 import { root } from "./local.ts"
 import { testSession } from "./account-session.ts"
+import { checkStartup } from "./skill-runtime.ts"
 import { InputError, type Check, type Plan } from "./model.ts"
 import type { BrowserTiming } from "./metrics.ts"
 import { GuestTabs } from "./guest-tabs.ts"
@@ -44,7 +45,7 @@ export function entry(r: Resolved) {
       ).href +
         "?" +
         r.fixtureApp
-    : r.profile.url
+    : (r.prepared?.address ?? r.profile.url)
 }
 export function permitted(url: string, method: string, navigation: boolean, r: Resolved, c: Check) {
   if (r.fixtureApp) return url === entry(r) && method === "GET"
@@ -84,6 +85,7 @@ export type Traffic = {
   failures: number
   httpErrors?: Record<string, number>
   interaction?: NetworkContext
+  deniedData?: { context?: NetworkContext }
   issues?: ResponseIssue[]
   exceptions: number
   response?: number
@@ -146,6 +148,7 @@ export async function openPage(
     }
   }
   try {
+    for (const { content } of r.prepared?.scripts ?? []) await context.addInitScript({ content })
     await context.routeWebSocket("**/*", (route) => {
       deny("WS", route.url())
       return route.close()
@@ -219,7 +222,22 @@ export async function openPage(
           return route.abort("blockedbyclient")
         }
       }
+      const interaction = traffic.interaction
       const ok = await authorize(req.url(), req.method(), nav, main)
+      // Correlate a blocked data request with a visible error on this step.
+      // An earlier denied asset or background tab should not hide a real failure.
+      if (
+        !ok &&
+        ["xhr", "fetch"].includes(req.resourceType()) &&
+        new URL(req.url()).origin === new URL(profile.url).origin
+      ) {
+        try {
+          const owner = req.frame().page()
+          if (tabs ? tabs.isActive(owner) : owner === page) traffic.deniedData = { context: interaction }
+        } catch {
+          /* A detached page is no longer the active observation. */
+        }
+      }
       return ok ? route.continue() : route.abort("blockedbyclient")
     })
     async function instrument(page: Page) {
@@ -276,36 +294,44 @@ export async function openPage(
       if ((check.id === "render" || check.id === "smoke") && !plan.account) return { page, context, traffic }
       throw new InputError(`Initial navigation returned HTTP ${response.status()}.`)
     }
-    const measureEntry = !profile.ready && !plan.account && (check.id === "render" || check.id === "smoke")
-    await page
-      .locator(profile.ready || "body")
-      .first()
-      .waitFor({ state: measureEntry ? "attached" : "visible" })
-    if (!profile.ready) {
-      try {
-        await page.waitForFunction(
-          () => !!document.body?.innerText.trim() || !!document.querySelector("canvas,svg,img,input,button"),
-          null,
-          { timeout: 6000 },
-        )
-      } catch (error) {
-        // A blank guest entry is itself measurable. Preserve the screenshot
-        // and the network evidence rather than losing both on a ready timeout.
-        if (!measureEntry || !(error instanceof Error) || error.name !== "TimeoutError") throw error
+    await checkStartup(page, r.prepared)
+    try {
+      const ready = r.prepared?.address ? undefined : profile.ready
+      const measureEntry = !ready && !plan.account && (check.id === "render" || check.id === "smoke")
+      await page
+        .locator(ready || "body")
+        .first()
+        .waitFor({ state: measureEntry ? "attached" : "visible" })
+      if (!ready) {
+        try {
+          await page.waitForFunction(
+            () =>
+              !!document.body?.innerText.trim() || !!document.querySelector("canvas,svg,img,input,button"),
+            null,
+            { timeout: 6000 },
+          )
+        } catch (error) {
+          // A blank guest entry is itself measurable. Preserve the screenshot
+          // and the network evidence rather than losing both on a ready timeout.
+          if (!measureEntry || !(error instanceof Error) || error.name !== "TimeoutError") throw error
+        }
       }
-    }
-    const signedInText = plan.account && profile.accountInfo?.[plan.account]?.text
-    if (plan.account && (signedInText || profile.accountReady)) {
-      try {
-        const marker = signedInText
-          ? page.getByText(signedInText, { exact: true })
-          : page.locator(profile.accountReady!)
-        await marker.filter({ visible: true }).first().waitFor({ state: "visible" })
-      } catch {
-        throw new InputError("The signed-in state was not verified. Refresh the selected account.")
+      const signedInText = plan.account && profile.accountInfo?.[plan.account]?.text
+      if (plan.account && (signedInText || profile.accountReady)) {
+        try {
+          const marker = signedInText
+            ? page.getByText(signedInText, { exact: true })
+            : page.locator(profile.accountReady!)
+          await marker.filter({ visible: true }).first().waitFor({ state: "visible" })
+        } catch {
+          throw new InputError("The signed-in state was not verified. Refresh the selected account.")
+        }
       }
+      await settle(page)
+    } finally {
+      // A host can report missing context while the app is loading, including on an otherwise empty page.
+      await checkStartup(page, r.prepared)
     }
-    await settle(page)
     if (check.id === "agent" || check.id === "recording") {
       // Unlike framenavigated in Playwright, CDP splits pushState/hash
       // changes from document replacements. Count only the top frame.

@@ -33,12 +33,13 @@ export const dataDir = home
   : join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "qa-workbench")
 export const configPath = join(configDir, "workspace.json")
 export const caseDir = join(configDir, "cases")
+export const skillDir = join(configDir, "skills")
 export const moduleDir = join(configDir, "recipes")
 export const adapterDir = join(configDir, "adapters")
 export const authDir = join(configDir, "accounts")
 export const runDir = join(dataDir, "runs")
 export function init() {
-  for (const dir of [configDir, dataDir, caseDir, moduleDir, adapterDir, authDir, runDir])
+  for (const dir of [configDir, dataDir, caseDir, skillDir, moduleDir, adapterDir, authDir, runDir])
     mkdirSync(dir, { recursive: true, mode: 0o700 })
 }
 export function read(file: string) {

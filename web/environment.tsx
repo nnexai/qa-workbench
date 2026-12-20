@@ -331,6 +331,9 @@ export function Environments({
                   : []),
                 ["Agent tests", env.allowModels ? "Available" : "Off"],
                 ["Data", env.fixtures.map((name) => selectedTitle(env, name)).join(", ") || "None"],
+                ...(env.skills?.length
+                  ? [["Skills", env.skills.map((s) => s.title || s.name.replaceAll("-", " ")).join(", ")]]
+                  : []),
                 ...(env.localOnly
                   ? []
                   : [

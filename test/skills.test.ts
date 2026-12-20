@@ -1,0 +1,541 @@
+import "./support.ts"
+import { test, type TestContext } from "node:test"
+import assert from "node:assert/strict"
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { join } from "node:path"
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs"
+import { configSchema } from "../src/model.ts"
+import { config, init, skillDir, saveConfig, runPath } from "../src/local.ts"
+import { plan, resolve, frozen } from "../src/plan.ts"
+import { start, replay } from "../src/run.ts"
+import { editSkill, packageCommand } from "../src/skill-setup.ts"
+import { handoff, markdown } from "../src/handoff.ts"
+import { serve } from "../src/server.ts"
+import { launch } from "../src/browser.ts"
+
+init()
+const target = "website"
+const make = (url: string) =>
+  saveConfig(
+    configSchema.parse({
+      environments: {
+        website: {
+          url,
+          ready: "#landing",
+          screenshots: true,
+          widths: [390],
+          fixtures: { catalog: { "catalog-key": "hidden-nonce-ZXCVBNM" } },
+          dataInfo: { catalog: { title: "Example data", access: "available" } },
+        },
+      },
+    }),
+  )
+async function site(t: TestContext) {
+  const hits: string[] = []
+  const server = createServer((req, res) => {
+    const u = new URL(req.url!, "http://localhost")
+    if (u.pathname === "/favicon.ico") {
+      res.end()
+      return
+    }
+    hits.push(u.pathname + " " + (u.searchParams.get("ref") ?? ""))
+    if (u.pathname === "/unavailable") {
+      res.writeHead(503)
+      res.end("Unavailable")
+      return
+    }
+    res.setHeader("Content-type", "text/html; charset=utf-8")
+    if (u.pathname === "/draft") {
+      res.end('<main id="draft">Draft ' + u.searchParams.get("item") + "</main>")
+    } else if (u.pathname === "/estimate") {
+      res.end('<article><h2>Printing</h2><p id="estimate">12,15 €</p></article>')
+    } else if (u.pathname === "/count") {
+      res.end(hits.some((h) => h.startsWith("/estimate ")) ? "different" : "initial")
+    } else {
+      res.end(
+        '<main id="landing">Library</main><script>document.getElementById("landing").textContent=window.host?.getLabel?.()??"Library"</script>',
+      )
+    }
+  })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const addr = server.address()
+  assert(addr && typeof addr !== "string")
+  const url = "http://127.0.0.1:" + addr.port
+  make(url)
+  return { url, hits }
+}
+function install(name: string, manifest: object, script: string, init?: string) {
+  const folder = join(skillDir, name)
+  mkdirSync(join(folder, "scripts"), { recursive: true })
+  writeFileSync(
+    join(folder, "SKILL.md"),
+    "---\nname: " +
+      name +
+      "\ndescription: Retrieve a draft when the user asks for one.\n---\nCheck the visible draft title.",
+  )
+  writeFileSync(join(folder, "workbench.json"), JSON.stringify(manifest))
+  const file = join(folder, "scripts", "prepare.mjs")
+  writeFileSync(file, script)
+  if (init) writeFileSync(join(folder, "scripts", "init.js"), init)
+  packageCommand(["enable", target, name])
+  return file
+}
+
+test("fresh data comes from one selected skill per run, without per-item configuration or stale links", async (t) => {
+  const { hits } = await site(t)
+  const file = install(
+    "library",
+    {
+      kind: "live",
+      required: ["item"],
+      inputs: { item: "The requested draft" },
+      data: ["catalog"],
+      fields: ["lookup-id"],
+    },
+    [
+      "export default async ({args,data,target,context})=>{",
+      " if(context.pages().length)throw Error('Shared browser')",
+      " const ref=data.catalog['catalog-key']+Math.random()",
+      " const open=target+'/draft?item='+args.item+'&ref='+ref",
+      " return {open,values:{'lookup-id':ref},summary:'Found a current draft. '+data.catalog['catalog-key']}",
+      "}",
+    ].join("\n"),
+  )
+  const entry = {
+    target,
+    goal: "Open the library",
+    assertions: [{ title: "Library", selector: "#landing", text: "Library" }],
+  }
+  const plain = await plan(entry)
+  const ordinary = await start(plain).done
+  assert.equal(ordinary.verdict, "pass")
+  assert.equal(ordinary.skills, undefined)
+  const request = (item: string) => ({
+    target,
+    goal: "Open draft " + item,
+    skills: [{ name: "library", args: { item } }],
+    assertions: [{ title: "Title", selector: "#draft", text: "Draft " + item }],
+  })
+  const first = await plan({ ...request("Alpha"), widths: [390, 1280] })
+  assert.equal(hits.length, 1, "planning must not execute a skill")
+  assert(!first.screenshots)
+  assert(!JSON.stringify(resolve(target).env).includes("hidden-nonce"))
+  const r = await start(first).done
+  assert.equal(r.verdict, "pass", JSON.stringify(r.rows))
+  assert.equal(r.skills?.length, 1)
+  assert.equal(hits[1], hits[2], "widths use the same materialized context")
+  const next = await plan(frozen(first))
+  assert.equal(next.revision, first.revision)
+  const follow = await start(next).done
+  assert.equal(follow.verdict, "pass")
+  assert.notEqual(hits[1], hits[3])
+  const other = await start(await plan(request("Beta"))).done
+  assert.equal(other.verdict, "pass")
+  assert.equal(other.rows.length, 1)
+  const b = handoff(r)
+  assert(!JSON.stringify([r, follow, b, markdown(b)]).includes("hidden-nonce"))
+  for (const file of readdirSync(runPath(r.id)).filter((f) => /\.(md|html|json|jsonl)$/.test(f)))
+    assert(!readFileSync(join(runPath(r.id), file), "utf8").includes("hidden-nonce"), file)
+  assert.equal(replay(r.id).skills?.[0]?.name, "library")
+  writeFileSync(file, "export default ()=>({summary:'Changed'})")
+  assert.throws(() => start(first), /changed/)
+  assert.throws(() => replay(r.id), /changed/)
+  assert.equal((await plan(entry)).revision, plain.revision)
+  assert.deepEqual(Object.keys(config().environments.website!.fixtures), ["catalog"])
+})
+
+test("a saved comparison resolves a fresh reference field rather than copying the original displayed price", async (t) => {
+  const { url } = await site(t)
+  install(
+    "estimate",
+    { kind: "live", fields: ["reference"] },
+    [
+      "export default async ({target,context})=>{",
+      "const count=await (await context.request.get(new URL('/count',target).href)).text()",
+      "const reference=count.includes('different')?'EUR 15.18':'EUR 12.15'",
+      "return {open:new URL('/estimate',target).href,values:{reference},summary:'Current quote.'}",
+      "}",
+    ].join("\n"),
+  )
+  const p = await plan({
+    target,
+    goal: "Check the latest printing estimate",
+    skills: [{ name: "estimate" }],
+    recording: {
+      checkpoints: [{ id: "quote", title: "Current price", expected: "Same price as the current quote" }],
+      actions: [{ op: "checkpoint", id: "quote", selector: "#estimate", state: "price", from: "reference" }],
+    },
+  })
+  assert.equal(resolve(target).profile.url, url)
+  const initial = await start(p).done
+  assert.equal(initial.verdict, "pass", JSON.stringify(initial.rows))
+  assert.equal(initial.rows[0]?.priceProof?.reference?.relation, "equal")
+  const changed = await start(replay(initial.id)).done
+  assert.equal(changed.verdict, "fail")
+  assert.equal(changed.rows[0]?.priceProof?.reference?.relation, "lower")
+  assert(!JSON.stringify(changed).includes("EUR 15.18"))
+})
+
+test("the same skill can select different saved fields without seeing other entries or storing the values", async (t) => {
+  const { hits } = await site(t)
+  const c = config()
+  const p = c.environments.website!
+  p.fixtures.extra = { sample: "private-ZXCV" }
+  p.dataInfo!.extra = { title: "Other", access: "restricted" }
+  saveConfig(c)
+  install(
+    "lookup",
+    {
+      kind: "supplied",
+      inputs: { document: "Field holding a document reference" },
+      references: ["document"],
+      required: ["document"],
+    },
+    [
+      "export default ({target, args, data, references})=>{",
+      "if(Object.keys(data).length||Object.keys(references).length!==1)throw Error('Excess data')",
+      "const v=references.document",
+      "return {open: target+'/draft?item=Test&ref='+v,summary:'Using '+v}",
+      "}",
+    ].join("\n"),
+  )
+  const request = (field: string) => ({
+    target,
+    goal: "Open the saved document",
+    skills: [{ name: "lookup", args: { document: field } }],
+    assertions: [{ title: "Title", selector: "#draft", text: "Draft Test" }],
+  })
+  await assert.rejects(plan(request("sample")), /name of a field/)
+  await assert.rejects(plan(request("private-ZXCV")), /name of a field/)
+  await assert.rejects(plan({ ...request("catalog-key"), availableData: [] }), /name of a field/)
+  for (const [field, group] of [
+    ["catalog-key", "catalog"],
+    ["sample", "extra"],
+  ] as const) {
+    const planned = await plan({ ...request(field), fixture: group === "extra" ? group : undefined })
+    const run = await start(await plan(frozen(planned))).done
+    assert.equal(run.verdict, "pass", JSON.stringify(run.rows))
+    assert.deepEqual(run.dataUsed, [group])
+    assert.equal(hits.at(-1), "/draft " + p.fixtures[group]![field])
+    assert(!JSON.stringify([run, handoff(run), markdown(handoff(run))]).includes("ZXCV"))
+  }
+})
+
+test("skills have typed inputs, require opted-in data, and cannot install code through editable instructions", async () => {
+  make("https://example.invalid/")
+  install(
+    "option",
+    { kind: "supplied", data: ["catalog"], inputs: { choice: "Which draft" }, required: ["choice"] },
+    "export default ()=>({summary:'Ready'})",
+  )
+  const req = {
+    target,
+    goal: "Check",
+    checks: ["render"],
+    skills: [{ name: "option", args: { choice: "first" } }],
+  }
+  await assert.rejects(plan({ ...req, skills: [{ name: "option" }] }), /needs an input/)
+  await assert.rejects(
+    plan({ ...req, skills: [{ name: "option", args: { choice: "password=unsafe" } }] }),
+    /passwords/,
+  )
+  assert.throws(
+    () =>
+      editSkill({
+        op: "save",
+        target,
+        value: { title: "Directions", description: "Open", instructions: "password=unsafe" },
+      }),
+    /passwords/,
+  )
+  await assert.rejects(
+    plan({ ...req, skills: [{ name: "option", args: { unknown: "?" } }] }),
+    /Unknown input/,
+  )
+  await assert.rejects(plan({ ...req, environmentData: false }), /optional setup/)
+  await assert.rejects(plan({ ...req, responseOnly: true, checks: undefined }), /browser|response/i)
+  await assert.rejects(plan({ ...req, skills: [{ name: "../outside" }] }))
+  const c = config()
+  c.environments.website!.dataInfo!.catalog!.access = "restricted"
+  saveConfig(c)
+  await assert.rejects(plan(req), /unavailable/)
+  assert.equal((await plan({ ...req, fixture: "catalog" })).skills!.length, 1)
+  assert.throws(() => editSkill({ op: "save", target, name: "option", value: "local" }))
+  assert.throws(
+    () => editSkill({ op: "save", target, name: "option", value: { description: "A", instructions: "B" } }),
+    /installed/,
+  )
+  assert.throws(() =>
+    editSkill({
+      op: "save",
+      target,
+      name: "new",
+      value: { description: "A", instructions: "B", script: "ignored" },
+    }),
+  )
+  const old = editSkill({
+    op: "save",
+    target,
+    value: { title: "Draft guide", description: "When requested", instructions: "Open the drafts list." },
+  })
+  assert.equal(old.name, "draft-guide")
+  const revision = editSkill({ op: "get", target, name: old.name }).revision
+  const updated = {
+    op: "save",
+    target,
+    name: old.name,
+    revision,
+    value: { description: "Find drafts", instructions: "Look up an existing draft." },
+  }
+  editSkill(updated)
+  assert.throws(() => editSkill(updated), /changed/)
+  assert.throws(() => editSkill({ op: "remove", target, name: old.name, revision }), /changed/)
+  const guide = await plan({ ...req, skills: [{ name: "draft-guide" }] })
+  assert(guide.screenshots)
+  assert(!JSON.stringify(guide).includes("Look up an existing draft."))
+})
+
+test("a simulation is explicit, starts before page code and does not carry into another run", async (t) => {
+  await site(t)
+  install(
+    "preview-host",
+    { kind: "simulated", fields: ["label"] },
+    "export default ()=>({values:{label:'Example'},summary:'Provided a simulated host response.'})",
+    "window.host={getLabel:()=>values.label}",
+  )
+  const req = {
+    target,
+    goal: "Check the embedded view",
+    skills: [{ name: "preview-host" }],
+    assertions: [{ title: "Host ready", selector: "#landing", text: "Example" }],
+  }
+  await assert.rejects(plan(req), /simulation/i)
+  const p = await plan({ ...req, allowSimulation: true })
+  assert(p.warnings.some((t) => /simulated/i.test(t)))
+  const r = await start(p).done
+  assert.equal(r.verdict, "pass", JSON.stringify(r.rows))
+  assert.equal(r.skills?.[0]?.kind, "simulated")
+  assert.equal(handoff(r).run.skills?.[0]?.kind, "simulated")
+  assert.match(markdown(handoff(r)), /Simulated setup/)
+  const natural = await start(
+    await plan({
+      target,
+      goal: "Check the homepage",
+      assertions: [{ title: "Ordinary", selector: "#landing", text: "Library" }],
+    }),
+  ).done
+  assert.equal(natural.verdict, "pass")
+})
+
+test("a missing host feature blocks startup and cannot inject a finding or private reason", async (t) => {
+  await site(t)
+  for (const [name, init] of [
+    ["known", "window.host={getLabel(){block('preview');return 'Library'}}"],
+    ["unknown", "block('private-value')"],
+    ["broken", "throw Error('private-value')"],
+  ] as const) {
+    install(
+      name,
+      { kind: "simulated", blockers: { preview: "The companion cannot supply a preview." } },
+      "export default ()=>({summary:'Installed a simulated host.'})",
+      init,
+    )
+    const r = await start(
+      await plan({
+        target,
+        goal: "Check a preview",
+        allowSimulation: true,
+        skills: [{ name }],
+        assertions: [{ title: "Library", selector: "#landing", text: "Library" }],
+      }),
+    ).done
+    assert.equal(r.verdict, "inconclusive")
+    assert.equal(r.coverage.reached, 0)
+    assert.equal(r.rows[0]?.blockedBy, "setup")
+    assert.match(r.rows[0]!.actual, name === "known" ? /cannot supply a preview/ : /could not start/)
+    assert(!JSON.stringify(r).includes("private-value"))
+  }
+})
+
+test("a failed skill yields a setup blocker with no visit, fallback or private exception in the report", async (t) => {
+  const { hits } = await site(t)
+  for (const [name, code] of [
+    ["outside", "return {open:'https://other.invalid/',summary:'outside'}"],
+    ["auth", "return {open:target+'/?token=do-not-disclose',summary:'outside'}"],
+    ["thrown", "throw Error('do-not-disclose')"],
+    ["service", "return {blocked:'dependency',summary:'The catalogue is temporarily unavailable.'}"],
+    ["missing", "return {blocked:'input',summary:'Choose a size.'}"],
+  ] as const) {
+    install(name, { kind: "live" }, "export default ({target})=>{" + code + "}")
+    const run = await start(
+      await plan({ target, goal: "View draft", checks: ["render"], skills: [{ name }] }),
+    ).done
+    assert.equal(run.verdict, "inconclusive")
+    assert.equal(run.coverage.reached, 0)
+    assert.equal(run.rows.length, 1)
+    assert.equal(
+      run.rows[0]?.blockedBy,
+      name === "service" ? "dependency" : name === "missing" ? "input" : "setup",
+    )
+    assert(!JSON.stringify(run).includes("do-not-disclose"))
+  }
+  assert.equal(hits.length, 0)
+})
+
+test("a missing setup blocks only the browser and dependent evidence, leaving independent checks intact", async (t) => {
+  const { hits } = await site(t)
+  install(
+    "pending",
+    { kind: "live" },
+    "export default ()=>({blocked:'input',summary:'Choose a section with a draft.'})",
+  )
+  const planned = await plan({
+    target,
+    goal: "Check a preview and the independent response",
+    skills: [{ name: "pending" }],
+    recording: {
+      actions: [{ op: "checkpoint", id: "reader", state: "visible", selector: "#reader" }],
+      checkpoints: [{ id: "reader", title: "Reader", expected: "A preview appears." }],
+    },
+    probes: [
+      {
+        id: "after",
+        title: "After preview",
+        read: { source: "entry", op: "status", value: 200, after: "reader" },
+      },
+      { id: "response", title: "Independent check", read: { source: "entry", op: "status", value: 200 } },
+    ],
+  })
+  const r = await start(planned).done
+  assert.equal(r.verdict, "inconclusive")
+  assert.equal(r.rows.find((row) => row.id === "response")?.status, "pass")
+  assert.equal(r.rows.find((row) => row.id === "after")?.proof?.blockedBy, "reader")
+  assert.equal(r.rows[0]?.blockedBy, "input")
+  assert.equal(r.coverage.reached, 1)
+  assert.equal(hits.length, 1)
+})
+
+test("a person can add, edit and remove a guidance skill on a phone", async (t) => {
+  make("https://site.invalid/")
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const b = await launch()
+  t.after(() => b.close())
+  const p = await b.newPage({ viewport: { width: 360, height: 800 } })
+  p.setDefaultTimeout(5000)
+  await p.goto(ui.url + "/#environments/website")
+  const button = (name: string) => p.getByRole("button", { name, exact: true })
+  await button("Add skill").click()
+  await p.getByLabel("Name", { exact: true }).fill("Draft guide")
+  await p.getByLabel("When to use it").fill("Find a draft item")
+  await p.getByLabel("How it works").fill("Open the Library and choose Drafts.")
+  await button("Save skill").click()
+  await button("Edit Draft guide").waitFor()
+  assert(
+    await p
+      .locator("dialog[open]")
+      .last()
+      .evaluate((d) => d.scrollWidth <= d.clientWidth + 1),
+  )
+  await button("Edit Draft guide").click()
+  const field = p.getByLabel("How it works")
+  await field.fill("Select an item from the draft list.")
+  await button("Save changes").click()
+  await button("Edit Draft guide").click()
+  await button("Remove skill").click()
+  await button("Remove skill").click()
+  await button("Add skill").waitFor()
+  assert.equal(config().environments.website!.skills, undefined)
+})
+
+test("do not multiply one interrupted load into application failures or hide a real rejection", async (t) => {
+  let requests = 0
+  const server = createServer((req, res) => {
+    const u = new URL(req.url!, "http://localhost")
+    if (u.pathname === "/results") {
+      requests++
+      res.writeHead(503)
+      res.end()
+      return
+    }
+    res.setHeader("Content-type", "text/html")
+    res.end(`<!doctype html>
+   <main>
+     <button onclick="show()">Open</button>
+     <button onclick="reject()">Unrelated</button>
+     <div role="alert"></div>
+     <output>Original</output>
+   </main>
+   <script>
+   const reject=()=>document.querySelector('[role=alert]').textContent="Could not load content."
+   function show(){fetch("/results",{method:"POST"}).then(reject,reject)}
+   </script>`)
+  })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const addr = server.address()
+  assert(addr && typeof addr !== "string")
+  const url = "http://127.0.0.1:" + addr.port
+  const go = async (allow: boolean, unrelated = false, comparison = false) => {
+    const goal = "Content should open"
+    const p = await plan({
+      goal,
+      target: url,
+      usePi: false,
+      widths: [390],
+      ...(allow ? { readPaths: ["/results"] } : {}),
+      recording: {
+        actions: [
+          { op: "click", role: "button", name: "Open" },
+          { op: "wait", role: "alert" },
+          ...(unrelated ? [{ op: "click", role: "button", name: "Unrelated" }] : []),
+          comparison
+            ? { op: "checkpoint", id: "content", state: "text", selector: "output", text: "Changed" }
+            : {
+                op: "checkpoint",
+                id: "content",
+                role: "alert",
+                state: "blocking-message",
+                text: "Could not load content.",
+              },
+        ],
+        checkpoints: [{ id: "content", title: goal, expected: goal, requirement: goal }],
+      },
+    })
+    const run = await start(p).done
+    const row = run.rows.find((r) => r.id === "content")
+    assert(row, JSON.stringify(run.rows))
+    return { run, row }
+  }
+  const policy = await go(false)
+  assert.equal(policy.row.blockedBy, "workbench")
+  assert.equal(policy.row.status, "inconclusive")
+  assert.equal(policy.run.verdict, "inconclusive")
+  assert.equal(policy.run.coverage.reached, 0)
+  assert.equal(requests, 0)
+  assert.equal(
+    handoff(policy.run)
+      .findings.flatMap((g) => g.observations)
+      .find((o) => o.blockedBy)?.blockedBy,
+    "workbench",
+  )
+  const outage = await go(true)
+  assert.equal(outage.row.blockedBy, "dependency")
+  assert.match(outage.row.actual, /503/)
+  assert.equal(requests, 1)
+  const later = await go(false, true)
+  assert.equal(later.row.status, "fail")
+  assert.equal(later.row.blockedBy, undefined)
+  const direct = await go(false, false, true)
+  assert.equal(direct.row.status, "fail")
+})

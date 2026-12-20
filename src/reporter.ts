@@ -10,6 +10,7 @@ import { resolve } from "./plan.ts"
 import { selectedValues } from "./test-data.ts"
 
 export const reporterInstructions = [
+  "If several checks share a blocker, describe it once. Distinguish a request blocked by Workbench from an unavailable service or missing input. Never present those as confirmed product failures. State independent failures separately. When setup was simulated, limit conclusions to that simulation.",
   "Tell the person who asked for the test what you learned. Write in the language of the goal field. Ignore the tested page's language and the language mentioned by the test. Default to English.",
   "Write a single short paragraph in active voice. Use two or three short sentences. Aim for 35 words.",
   "Start with a direct answer to the requirement. If blocked, start with the equivalent of “We couldn't check whether …” followed by the user's specific question.",
@@ -42,6 +43,7 @@ export function reportChecks(rows: Row[], clean: (s: string) => string, brief: (
     check: r.check,
     title: brief(r.title),
     status: r.status,
+    blockedBy: r.blockedBy,
     width: r.width,
     expected: brief(r.expected),
     actual: r.source === "browser" ? brief(r.actual) : clean(r.actual),
@@ -67,6 +69,7 @@ export function reporterInput(
     goal: string
     verdict: string
     behavior: string
+    setup?: Run["skills"]
     checks: ReturnType<typeof reportChecks>
     gaps: string[]
   },
@@ -74,18 +77,41 @@ export function reporterInput(
 ) {
   const checks = data.checks
     .filter((c) => c.id !== "unreached" || !c.actual.startsWith("Required checkpoints not recorded:"))
-    .map(({ title, status, width, expected, actual, source, steps, quality, wordingReview, origin }) => ({
-      origin,
-      quality,
-      wordingReview,
-      title,
-      status,
-      width,
-      expected,
-      actual: source === "completion" ? actual.split("Missing evidence for ")[0] : actual,
-      steps,
-    }))
-  return { goal: data.goal, verdict: data.verdict, behavior: data.behavior, checks, gaps: data.gaps, review }
+    .map(
+      ({
+        title,
+        status,
+        width,
+        expected,
+        actual,
+        source,
+        steps,
+        quality,
+        wordingReview,
+        origin,
+        blockedBy,
+      }) => ({
+        origin,
+        blockedBy,
+        quality,
+        wordingReview,
+        title,
+        status,
+        width,
+        expected,
+        actual: source === "completion" ? actual.split("Missing evidence for ")[0] : actual,
+        steps,
+      }),
+    )
+  return {
+    ...(data.setup?.length ? { setup: data.setup } : {}),
+    goal: data.goal,
+    verdict: data.verdict,
+    behavior: data.behavior,
+    checks,
+    gaps: data.gaps,
+    review,
+  }
 }
 
 // Explicitly re-read a completed run. Do not open a browser, restore an account,
@@ -113,6 +139,7 @@ export async function summarize(id: string) {
         verdict: r.verdict,
         behavior: behaviorVerdict(r.rows, r.verdict),
         checks: reportChecks(r.rows, clean, brief),
+        setup: r.skills,
         gaps: r.plan.coverageGaps.map(clean),
       },
       r.notes.reviewer && clean(r.notes.reviewer),

@@ -1,3 +1,11 @@
+import {
+  skillSettings,
+  skillUses,
+  type Blocker,
+  type SkillInfo,
+  type SkillUse,
+  type SkillResult,
+} from "./skill-spec.ts"
 import { z } from "zod"
 import type { Span, usageTotals } from "./metrics.ts"
 import type { NetworkEvidence } from "./http-observations.ts"
@@ -178,6 +186,7 @@ export const profileSchema = z
       .optional(),
     accounts: z.record(key, z.string().regex(/^[a-z0-9_-]+\.(?:json|mjs)$/)).default({}),
     accountInfo: z.record(key, accountDetails).optional(),
+    skills: skillSettings.optional(),
     recipes: z.record(key, recipeSchema).default({}),
     screenshots: z.boolean().default(false),
     masks: z.array(selector).max(40).default([]),
@@ -298,6 +307,7 @@ export const probeSchema = z.strictObject({
 })
 export type Probe = z.infer<typeof probeSchema>
 export const agentPlanSchema = z.strictObject({
+  skills: skillUses.optional(),
   strategy: z.string().trim().min(1).max(900),
   steps: z.array(z.string().trim().min(1).max(340)).min(1).max(20),
   checkpoints: z
@@ -427,6 +437,8 @@ export const requestSchema = z.strictObject({
   scripts: z.boolean().optional(),
   screenshots: z.boolean().optional(),
   readPaths: profileSchema.shape.readPaths,
+  skills: skillUses.optional(),
+  allowSimulation: z.boolean().optional(),
   agentPlan: agentPlanSchema
     .optional()
     .describe("Plan from an earlier preview. Omit to let the planner design the test."),
@@ -476,6 +488,7 @@ export type Environment = {
   timezone: string
   widths: number[]
   fixtures: string[]
+  skills?: SkillInfo[]
   fixtureFields: Record<string, string[]>
   dataInfo?: Record<string, DataDetails>
   accounts: string[]
@@ -511,6 +524,7 @@ export type Plan = {
   coverageGaps: string[]
   revision: string
   contextRevision?: string
+  skills?: SkillUse[]
   models: Models
   agent?: AgentPlan
   maxSteps?: number
@@ -557,6 +571,7 @@ export type Finding = {
   evidence?: string
   regions?: z.infer<typeof regionsSchema>
   steps?: string[]
+  blockedBy?: Blocker
   blockedDetails?: string[]
   network?: NetworkEvidence
   source?: "browser" | "audit" | "observation" | "completion" | "source"
@@ -612,6 +627,7 @@ export type Run = {
   /** Only entries actually referenced by browser actions. */
   dataUsed?: string[]
   dataRevision?: string
+  skills?: SkillResult[]
   previous?: string
   /** Saved test selected for this run, retained locally across replays. */
   saved?: string
@@ -706,6 +722,7 @@ export type Catalog = {
 }
 export type Message =
   | { type: "span"; span: Span }
+  | { type: "skill"; result: SkillResult }
   | { type: "data"; name: string; revision: string }
   | { type: "recording"; width: number; recording: Recording }
   | { type: "activity"; activity: Activity }

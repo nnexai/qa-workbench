@@ -1,3 +1,4 @@
+import { SkillList, SkillEditor } from "./setup-skills.tsx"
 import { useState } from "preact/hooks"
 import type { DataSelection, Environment } from "../src/model.ts"
 import { availableNames, selectedNames, selectedTitle, selection, conflict } from "../src/data-selection.ts"
@@ -7,21 +8,29 @@ import { DataEntry, type EntryProps } from "./setup-values.tsx"
 import { NewSource, SourceList } from "./setup-sources.tsx"
 import { api, Icon, Modal, Notice, message, type Refresh } from "./ui.tsx"
 
-type Step = { kind: "data" | "account" | "journey" | "source"; id?: string }
-export type ChosenSetup = { fixture?: DataSelection; account?: string; environmentData?: boolean }
+type Step = { kind: "data" | "account" | "journey" | "source" | "skill"; id?: string }
+export type ChosenSetup = {
+  fixture?: DataSelection
+  account?: string
+  environmentData?: boolean
+  allowSimulation?: boolean
+}
 
 export function selectionSummary(
   env: Environment,
-  { fixture, account, environmentData }: ChosenSetup,
+  { fixture, account, environmentData, allowSimulation }: ChosenSetup,
   dataOnly = false,
 ) {
   const selected = selectedNames(fixture)
   const n = availableNames(env).filter((k) => !selected.includes(k)).length
+  const skills = dataOnly ? 0 : (env.skills?.filter((s) => !s.unavailable).length ?? 0)
   return [
     env.localOnly ? "" : account ? env.accountNames?.[account] || account : "Guest",
     ...(dataOnly ? [] : (env.sources?.filter((s) => s.name !== "entry").map((s) => s.title) ?? [])),
     ...selected.map((name) => selectedTitle(env, name)),
+    !dataOnly && allowSimulation && environmentData !== false ? "Simulation allowed" : "",
     n > 0 ? (environmentData === false ? "Optional data off" : n + " available if needed") : "",
+    skills ? (environmentData === false ? "Skills off" : skills + (skills === 1 ? " skill" : " skills")) : "",
   ]
     .filter(Boolean)
     .join(" · ")
@@ -47,6 +56,7 @@ export function TestSetup({
   const [step, edit] = useState<Step>()
   const [chosen, setChosen] = useState(selectedNames(initial?.fixture))
   const [allow, setAllow] = useState(initial?.environmentData !== false)
+  const [simulate, setSimulate] = useState(!!initial?.allowSimulation)
   const [account, setAccount] = useState(initial?.account || "")
   const [notice, setNotice] = useState("")
   const [removing, setRemoving] = useState(false)
@@ -59,17 +69,22 @@ export function TestSetup({
       await refresh()
       if (step?.kind === "account") setAccount(name)
       setNotice(
-        step?.kind === "account"
-          ? "Sign-in verified and saved."
-          : step?.kind === "source"
-            ? "Evidence source added."
-            : step?.kind === "journey"
-              ? "Journey added."
-              : "Data saved for " + env.name + ".",
+        step?.kind === "skill"
+          ? name
+            ? "Skill saved."
+            : "Skill removed."
+          : step?.kind === "account"
+            ? "Sign-in verified and saved."
+            : step?.kind === "source"
+              ? "Evidence source added."
+              : step?.kind === "journey"
+                ? "Journey added."
+                : "Data saved for " + env.name + ".",
       )
       edit(undefined)
     },
   }
+  if (step?.kind === "skill") return <SkillEditor {...shared} />
   if (step?.kind === "journey") return <Journey {...shared} />
   if (step?.kind === "source") return <NewSource {...shared} />
   if (step)
@@ -100,6 +115,7 @@ export function TestSetup({
   const selections: ChosenSetup = {
     fixture: chosen.length ? selection(chosen) : undefined,
     environmentData: allow ? undefined : false,
+    allowSimulation: (!dataOnly && allow && simulate) || undefined,
     account: account || undefined,
   }
   return (
@@ -181,10 +197,12 @@ export function TestSetup({
               })}
             </div>
           )}
-          {optional.length > 0 && (
+          {(optional.length > 0 || (!dataOnly && !!env.skills?.length)) && (
             <label class="checkbox setup-allow">
               <input type="checkbox" checked={allow} onChange={(e) => setAllow(e.currentTarget.checked)} />
-              Allow optional data for this test
+              {!dataOnly && env.skills?.length
+                ? "Allow optional data and skills for this test"
+                : "Allow optional data for this test"}
             </label>
           )}
           {clash && (
@@ -248,6 +266,16 @@ export function TestSetup({
               </p>
             )}
           </section>
+        )}
+        {!env.localOnly && !dataOnly && (
+          <SkillList
+            env={env}
+            allow={allow}
+            selected={chosen}
+            simulate={simulate}
+            setSimulate={setSimulate}
+            edit={(id) => edit({ kind: "skill", id })}
+          />
         )}
         {!dataOnly && <SourceList env={env} add={() => edit({ kind: "source" })} refresh={refresh} />}
         {!env.localOnly && !dataOnly && (

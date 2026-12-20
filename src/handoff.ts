@@ -1,3 +1,5 @@
+import { blocker } from "./skill-spec.ts"
+import { blockerLabels, simulated, skillLabels } from "./run-context.ts"
 import { plannedCriteria, widthLabel, widthsLabel, scopeLabel } from "./scopes.ts"
 import { comparator, itemProofSchema, downloadProofSchema } from "./evidence-spec.ts"
 import { createHash } from "node:crypto"
@@ -58,6 +60,7 @@ const groupSchema = z.strictObject({
           .describe("Relative browser comparison. Resolve against in the same check and viewport."),
         expected: text,
         actual: text,
+        blockedBy: blocker.optional(),
         source: z.enum(["browser", "audit", "observation", "completion", "source"]).optional(),
         download: downloadProofSchema
           .optional()
@@ -140,6 +143,19 @@ export const handoffSchema = z.strictObject({
   run: z.strictObject({
     id: z.uuid(),
     previous: z.uuid().optional(),
+    skills: z
+      .array(
+        z.strictObject({
+          name: text,
+          kind: z.enum(["guidance", "live", "supplied", "simulated"]),
+          status: z.enum(["ready", "blocked"]),
+          summary: text,
+          ms: count,
+          blockedBy: blocker.optional(),
+        }),
+      )
+      .optional()
+      .describe("Preparation for this run. A lookup or simulation is context, never a successful check."),
     dataUsed: z.array(text).optional().describe("Saved data referenced by browser actions. Names only."),
     started: z.iso.datetime(),
     ended: z.iso.datetime(),
@@ -254,6 +270,7 @@ export function handoff(r: Run): Handoff {
       status: o.status,
       expected: clean(o.expected),
       actual: clean(o.actual),
+      ...(o.blockedBy ? { blockedBy: o.blockedBy } : {}),
       ...(o.network ? { network: o.network } : {}),
       ...(o.order ? { order: o.order } : {}),
       ...(o.live ? { live: o.live } : {}),
@@ -291,6 +308,10 @@ export function handoff(r: Run): Handoff {
       "Test expectation withdrawn. Do not file a product defect from this result alone." +
         (correction.correctedBy ? " See corrected run " + correction.correctedBy + "." : ""),
     )
+  if (simulated(r))
+    cautions.push("This result used a simulated host or input. It cannot verify the real integration.")
+  if (r.rows.some((row) => row.blockedBy))
+    cautions.push("A blocked check is unverified. Keep its reason separate from observed failures.")
   if (p.effect === "commit")
     cautions.push(
       "This run was allowed to submit. Do not repeat a submission or infer the number of orders from a receipt.",
@@ -322,6 +343,7 @@ export function handoff(r: Run): Handoff {
     run: {
       id: r.id,
       ...(r.previous ? { previous: r.previous } : {}),
+      ...(r.skills?.length ? { skills: r.skills.map((s) => ({ ...s, summary: clean(s.summary) })) } : {}),
       ...(r.dataUsed?.length ? { dataUsed: r.dataUsed.map(clean) } : {}),
       started: r.started,
       ended: r.ended,
@@ -395,6 +417,21 @@ export function markdown(b: Handoff) {
     ...b.cautions.map((s) => "> " + s),
     "",
   ]
+  if (r.skills?.length) {
+    lines.push("## Test setup", "")
+    for (const s of r.skills)
+      lines.push(
+        "- " +
+          skillLabels[s.kind] +
+          " · " +
+          md(s.name) +
+          " · " +
+          (s.blockedBy ? blockerLabels[s.blockedBy] : "Ready") +
+          " · " +
+          md(s.summary),
+      )
+    lines.push("")
+  }
   if (r.dataUsed?.length) lines.push("Data referenced · " + r.dataUsed.map(md).join(", "), "")
   if (b.recheck) {
     lines.push(
