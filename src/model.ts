@@ -223,6 +223,7 @@ export type Profile = z.infer<typeof profileSchema>
 export const configSchema = z.strictObject({
   environments: z.record(key, profileSchema).default({}),
   models: modelsSchema.default({}),
+  runnerModel: roleSchema.shape.model.optional(),
 })
 export type Config = z.infer<typeof configSchema>
 
@@ -698,6 +699,8 @@ export type Catalog = {
   pi: boolean
   runtimes?: string[]
   defaultModel?: string
+  runnerModel?: string
+  piModel?: string
   exampleRequest: string
 }
 export type Message =

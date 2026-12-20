@@ -195,6 +195,8 @@ const roleText: Record<Role, [string, string]> = {
 function Settings({ data, refresh }: Shared) {
   const [status, setStatus] = useState("")
   const [values, setValues] = useState<Models>(data.models)
+  const [runner, setRunner] = useState(data.runnerModel ?? "")
+  const effective = runner.trim() || data.piModel
   function change(role: Role, field: "model" | "thinking", value: string) {
     setValues((current) => ({
       ...current,
@@ -224,7 +226,7 @@ function Settings({ data, refresh }: Shared) {
             if (values[r]?.model.trim())
               models[r] = { model: values[r]!.model.trim(), thinking: values[r]!.thinking }
           try {
-            await api("models", models)
+            await api("models", { models, runnerModel: runner.trim() || null })
             await refresh()
             setStatus("Saved on this computer.")
           } catch (e) {
@@ -232,31 +234,37 @@ function Settings({ data, refresh }: Shared) {
           }
         }}
       >
-        {data.defaultModel && (
-          <div class="row wrap spread defaults">
-            <div>
-              <small>Runner default</small>
-              <p>{data.defaultModel}</p>
-            </div>
-            <button
-              type="button"
-              class="btn"
-              onClick={() => {
-                setValues(
-                  Object.fromEntries(
-                    Object.keys(roleText).map((role) => [
-                      role,
-                      { model: data.defaultModel!, thinking: "medium" },
-                    ]),
-                  ),
-                )
+        <div class="row wrap spread defaults">
+          <label>
+            Runner default
+            <input
+              name="runnerModel"
+              value={runner}
+              placeholder={data.piModel || "provider/model"}
+              onInput={(e) => {
+                setRunner(e.currentTarget.value)
                 setStatus("Save to use these settings.")
               }}
-            >
-              Use for all roles
-            </button>
-          </div>
-        )}
+            />
+          </label>
+          <button
+            type="button"
+            class="btn"
+            disabled={!effective}
+            onClick={() => {
+              if (!effective) return
+              setValues(
+                Object.fromEntries(
+                  Object.keys(roleText).map((role) => [role, { model: effective, thinking: "medium" }]),
+                ),
+              )
+              setStatus("Save to use these settings.")
+            }}
+          >
+            Use for all roles
+          </button>
+          <small>Applies to this workspace. Leave blank to use Pi’s default.</small>
+        </div>
         {(Object.keys(roleText) as Role[]).map((r) => (
           <div class="role" key={r}>
             <div>

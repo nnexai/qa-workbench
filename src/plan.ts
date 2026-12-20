@@ -571,7 +571,7 @@ export async function plan(
     !req.probes
   const fallback =
     (req.usePi ?? (preferAgents && !env.builtin)) && !Object.keys(cfg.models).length
-      ? runnerDefault()
+      ? runnerDefault(cfg)
       : undefined
   const configured: Config["models"] = fallback
     ? Object.fromEntries(

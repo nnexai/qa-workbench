@@ -7,14 +7,14 @@ import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { z } from "zod"
 import { keyboardKey } from "./actions.ts"
-import { root } from "./local.ts"
+import { config, root } from "./local.ts"
 import { InputError, type Models, type Role } from "./model.ts"
 
 export function hasPi() {
   return spawnSync("pi", ["--version"], { timeout: 3000, stdio: "ignore" }).status === 0
 }
 // Read only the model selection, never credentials.
-export function runnerDefault() {
+export function piDefault() {
   try {
     const path = join(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"), "settings.json")
     if (!existsSync(path)) return
@@ -24,6 +24,10 @@ export function runnerDefault() {
   } catch {
     /* The runner may have no default model yet. */
   }
+}
+
+export function runnerDefault(cfg = config()) {
+  return cfg.runnerModel ?? piDefault()
 }
 
 export function redact(text: string) {

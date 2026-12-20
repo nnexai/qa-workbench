@@ -9,7 +9,7 @@
 
 For a new requirement, **Plan and run** opens a live progress page. The local server owns the initial inspection and planning call. You can refresh or navigate away, then use the status link in the header to return. **Stop planning** cancels the outstanding work. When coverage needs review or a different test started in the meantime, the plan waits for you to start, edit or discard it. Review links expire after 15 minutes. Keep the local server running. A restart loses unfinished plans. Explicit submission and preview flows still require a human decision before execution.
 
-The planner and executor can share one configured model. If you set only one of them, it also handles the other role. Leave review or reporting blank to skip it. With all roles blank, explicitly requesting `--agent` uses the local runner default, when available, at medium thinking for all four roles. The app never changes the runner's own settings.
+The planner and executor can share one configured model. If you set only one of them, it also handles the other role. Leave review or reporting blank to skip it. With all roles blank, explicitly requesting `--agent` uses the local runner default, when available, at medium thinking for all four roles. Set **Models → Runner default** to choose a default for this workspace. Clear it to inherit the Pi model. Saving the default preserves individual role choices and leaves Pi settings for other tools alone.
 
 A model-enabled named environment with configured roles uses agent planning by default for a free-form goal. Use `--no-agent` for local matching. Explicit check IDs and structured assertions keep their own scope. The built-in `sample` and `control` editors default to deterministic checks.
 

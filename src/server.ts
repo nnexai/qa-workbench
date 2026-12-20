@@ -28,6 +28,7 @@ import {
   httpUrl,
   key,
   modelsSchema,
+  roleSchema,
   profileSchema,
   recipeSchema,
   widths,
@@ -36,7 +37,7 @@ import {
 } from "./model.ts"
 import { environments, frozen, plan, sampleRequest } from "./plan.ts"
 import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts"
-import { hasPi, runnerDefault } from "./pi.ts"
+import { hasPi, piDefault } from "./pi.ts"
 import { localUsage } from "./meter.ts"
 import { changeSummary } from "./insights.ts"
 import { Preparations } from "./preparation.ts"
@@ -280,6 +281,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         const c = config()
         const runs = history()
         const saved = caseHistory(runs)
+        const piModel = pi ? piDefault() : undefined
         const data: Catalog = {
           environments: environments(c),
           cases: saved.cases,
@@ -291,7 +293,9 @@ export async function serve(port: number, signIn = new SignIn()) {
           models: c.models,
           pi,
           runtimes: runtimes(),
-          defaultModel: pi ? runnerDefault() : undefined,
+          defaultModel: pi ? c.runnerModel ?? piModel : undefined,
+          runnerModel: c.runnerModel,
+          piModel,
           exampleRequest: sampleRequest,
         }
         return json(res, data)
@@ -569,7 +573,14 @@ export async function serve(port: number, signIn = new SignIn()) {
     }
     if (path === "/api/models") {
       const c = config()
-      c.models = modelsSchema.parse(raw)
+      if (raw && typeof raw === "object" && "models" in raw) {
+        const settings = z.strictObject({
+          models: modelsSchema,
+          runnerModel: roleSchema.shape.model.nullable(),
+        }).parse(raw)
+        c.runnerModel = settings.runnerModel ?? undefined
+        c.models = settings.models
+      } else c.models = modelsSchema.parse(raw)
       saveConfig(c)
       return json(res, c.models)
     }

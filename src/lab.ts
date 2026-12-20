@@ -29,7 +29,7 @@ function options(run: Run) {
     if (value) choices.push({ via, ...value })
   }
   if (!choices.length) {
-    const model = runnerDefault()
+    const model = runnerDefault(cfg)
     if (model) choices.push({ via: "reviewer", model, thinking: "low" })
   }
   return { profile, choices }

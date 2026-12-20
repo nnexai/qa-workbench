@@ -2006,6 +2006,14 @@ legend small {
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
+.defaults small {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.defaults label {
+  flex: 1 1 270px;
+  min-width: 0;
+}
 .strategy small {
   display: block;
   color: var(--muted);

@@ -284,3 +284,16 @@ test("test data context distinguishes temporary overrides and never serializes t
   assert.deepEqual(normal.testData?.fields, ["title"])
   assert(!JSON.stringify(normal).includes("Local canary data"))
 })
+
+test("the workspace model is used as the runner default without replacing role choices", async () => {
+  const request = { target: address, goal: "Inspect this page", usePi: true, checks: ["render"] }
+  const fallback = configSchema.parse({ runnerModel: "localtest/default" })
+  const shared = await plan(request, fallback)
+  for (const role of ["planner", "executor", "reviewer", "reporter"] as const) {
+    assert.deepEqual(shared.models[role], { model: "localtest/default", thinking: "medium" })
+  }
+  fallback.models.executor = { model: "localtest/executor", thinking: "low" }
+  const custom = await plan(request, fallback)
+  assert.deepEqual(custom.models, fallback.models)
+  assert.throws(() => configSchema.parse({ runnerModel: "blank model" }))
+})
