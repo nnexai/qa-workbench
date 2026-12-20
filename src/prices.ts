@@ -31,6 +31,11 @@ export function readPrice(text: string) {
 }
 
 type Price = NonNullable<ReturnType<typeof readPrice>>
+function comparePrice(now: Price, before: Price) {
+  if (now.currency !== before.currency) return "different-currency"
+  if (now.value === before.value) return "equal"
+  return now.value < before.value ? "lower" : "higher"
+}
 const decimal = (n: bigint) => (n / 100n).toString() + "." + (n % 100n).toString().padStart(2, "0")
 
 // All operands come from the same render. Quantities must already be
@@ -103,7 +108,11 @@ type PriceCheck = Pick<Assertion, "id" | "state" | "against" | "currency" | "str
 export class Prices {
   private readings = new Map<string, Price>()
 
-  check(s: PriceCheck, text: string): { ok: boolean; detail: string; priceProof?: PriceProof } {
+  check(
+    s: PriceCheck,
+    text: string,
+    reference?: { field: string; value: string },
+  ): { ok: boolean; detail: string; priceProof?: PriceProof } {
     if (!priceStates.some((state) => state === s.state))
       throw new InputError("Use a price checkpoint for comparisons.")
     if ((s.state === "price") === !!s.against)
@@ -118,6 +127,9 @@ export class Prices {
     const expected = s.currency === undefined ? undefined : unit(s.currency)
     if (s.currency !== undefined && !expected)
       throw new InputError("Use a supported currency symbol or uppercase ISO currency code.")
+    const supplied = reference && readPrice(reference.value)
+    if (reference && (!supplied || s.state !== "price"))
+      throw new InputError("Use state price with a reference field containing one amount and its currency.")
     const now = readPrice(text)
     if (!now) {
       if (s.strictTarget)
@@ -133,18 +145,24 @@ export class Prices {
         against: s.against,
         amount: decimal(base.value),
         currency: base.currency,
-        relation:
-          now.currency !== base.currency
-            ? "different-currency"
-            : now.value === base.value
-              ? "equal"
-              : now.value < base.value
-                ? "lower"
-                : "higher",
+        relation: comparePrice(now, base),
       }
     }
     if (expected && now.currency !== expected)
       return { ok: false, priceProof, detail: `Observed ${now.display}. Expected currency ${s.currency}.` }
+    if (reference && supplied) {
+      const relation = comparePrice(now, supplied)
+      // The reference is local test data. Report the browser reading and
+      // the comparison without copying the source value to the report.
+      priceProof.reference = { field: reference.field, relation }
+      const meaning =
+        relation === "equal"
+          ? "The amount and currency matched the reference."
+          : relation === "different-currency"
+            ? "The reference uses a different currency."
+            : "The displayed price was " + relation + " than the reference."
+      return { ok: relation === "equal", priceProof, detail: `The page showed ${now.display}. ${meaning}` }
+    }
     if (!base) return { ok: true, priceProof, detail: `The displayed price was ${now.display}.` }
     if (now.currency !== base.currency)
       return { ok: false, priceProof, detail: `The currency changed from ${base.display} to ${now.display}.` }

@@ -83,6 +83,7 @@ test("wording evidence quotes public names and protects private controls, labels
   await page.goto(entry(res))
   await page.setContent(
     '<button id="submit" aria-label="Send">→</button>' +
+      '<div role="alert" id="notice">Choose a publication date</div>' +
       '<button id="private" class="mask" aria-label="MaskedCanary">SilentCanary</button>' +
       '<span class="mask" id="label" hidden>SecretCanary</span><button aria-labelledby="label" id="linked">→</button>' +
       '<input id="pass" type="password" aria-label="PasswordCanary">' +
@@ -108,6 +109,10 @@ test("wording evidence quotes public names and protects private controls, labels
   assert.equal(same.actual, "The accessible name was “Send”.")
   assert.equal((await check("submit")).status, "review")
   assert.equal((await check("unnamed")).status, "fail")
+  await assert.rejects(check("notice"), /Read the message with state text/)
+  assert.equal((await check("notice", { state: "text" })).wording, "Choose a publication date")
+  assert.equal((await check("notice", { strictTarget: true })).status, "fail")
+  assert.equal((await check("notice", { text: "Error" })).status, "fail")
   for (const id of ["private", "linked", "pass", "fixture", "email"]) {
     assert.equal((await check(id)).wording, undefined)
     const row = await check(id, { text: "Send" })
@@ -793,6 +798,14 @@ test("recorded checks survive new dialog IDs and switch order, but still measure
   const ref = (name: string) => controls.find((c) => c.name === name)!.ref
   await session.dispatch({
     op: "checkpoint",
+    id: "present",
+    title: "Prompt",
+    expected: "Settings should appear",
+    ref: ref("Settings"),
+    state: "visible",
+  })
+  await session.dispatch({
+    op: "checkpoint",
     id: "heading",
     title: "Dialog title",
     expected: "Settings",
@@ -811,10 +824,25 @@ test("recorded checks survive new dialog IDs and switch order, but still measure
   const recording = session.recording!
   assert(!JSON.stringify(recording).includes("xyzqbrh"))
   assert(!JSON.stringify(recording).includes("37ahj5h"))
+  assert.deepEqual(recording.actions[0], {
+    op: "checkpoint",
+    id: "present",
+    title: "Prompt",
+    expected: "Settings should appear",
+    role: "heading",
+    name: "Settings",
+    state: "visible",
+  })
   assert.deepEqual(
     session.findings.map((x) => x.status),
-    ["pass", "pass"],
+    ["pass", "pass", "pass"],
   )
+  await page.locator("dialog h2").evaluate((h) => {
+    h.id = "modal-heading-changed"
+  })
+  const same = new BrowserSession(session.options)
+  await same.dispatch(recording.actions[0])
+  assert.equal(same.findings[0]?.status, "pass")
   await page.setContent(
     '<dialog open><h2 id="modal-title-plk6a2z">Other</h2><button role="switch" aria-checked="false">Music</button><button role="switch" aria-checked="true" id="new-toggle">Alerts</button></dialog>',
   )
@@ -822,11 +850,11 @@ test("recorded checks survive new dialog IDs and switch order, but still measure
   for (const action of recording.actions) await replay.dispatch(action)
   assert.deepEqual(
     replay.findings.map((x) => x.status),
-    ["fail", "fail"],
+    ["fail", "fail", "fail"],
   )
   await page.locator("dialog").evaluate((el) => el.insertAdjacentHTML("beforeend", "<h2>Second</h2>"))
   const ambiguous = new BrowserSession(session.options)
-  await assert.rejects(ambiguous.dispatch(recording.actions[0]), /Multiple visible/)
+  await assert.rejects(ambiguous.dispatch(recording.actions[1]), /Multiple visible/)
   const heading = (await session.inspect()).controls.find((c) => c.name === "Other")!
   assert.equal(await session.view.headingTarget(heading.ref), undefined)
 })

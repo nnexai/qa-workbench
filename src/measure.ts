@@ -70,8 +70,10 @@ export async function measure(
   const price = state === "price-sum" || priceStates.some((v) => state === v)
   if (!price && (s.against !== undefined || s.currency !== undefined))
     throw new InputError("Only price measurements accept against or currency.")
-  if (price && (s.text !== undefined || s.from))
-    throw new InputError("Prices are measured live. Omit text and from.")
+  if (price && (s.text !== undefined || (s.from && state !== "price")))
+    throw new InputError(
+      "Prices are measured live. Omit text. Only state price accepts a reference via from.",
+    )
   const label = o.describe(s)
   const reading = (ok: boolean, actual: string) => ({
     status: ok ? ("pass" as const) : ("fail" as const),
@@ -416,6 +418,20 @@ export async function measure(
     // A snapshot's YAML rendering may quote the whole role, including the name.
     const nodes = await el.ariaSnapshotJSON({ timeout: 2000 })
     const name = nodes.length === 1 ? nodes[0]?.name : undefined
+    // The accessible name of a live region and the message it announces
+    // are separate. Ask for the intended reading before recording a failure.
+    if (
+      !name &&
+      !s.strictTarget &&
+      !s.from &&
+      s.text === undefined &&
+      !example &&
+      ["alert", "status", "log", "timer", "marquee"].includes(nodes[0]?.role ?? "") &&
+      (await el.evaluate((e) => !!e.textContent?.trim()))
+    )
+      throw new InputError(
+        "This region contains a message and has no separate accessible name. Read the message with state text. Only repeat accessible-name with strictTarget=true if its name is a requirement. No result was recorded.",
+      )
     return wording(typeof name === "string" ? name : "")
   }
   if (["contains", "excludes"].includes(state) && !value().trim())
@@ -435,7 +451,11 @@ export async function measure(
     const { display, item } = await o.priceField(el)
     if ([s.selector, s.name, s.label].some((target) => target && display && target.includes(display)))
       throw new InputError("Use the price ref or a stable locator independent of the amount.")
-    const { ok, detail, priceProof } = prices.check(s, display)
+    const { ok, detail, priceProof } = prices.check(
+      s,
+      display,
+      s.from ? { field: s.from, value: value() } : undefined,
+    )
     const caption = item || (s.name || s.label ? label : "")
     const visible = [
       display,
@@ -449,7 +469,11 @@ export async function measure(
       status: ok ? "pass" : "fail",
       actual: visible
         ? clean((caption ? caption + " · " : "") + detail)
-        : "The price comparison used protected data.",
+        : s.from && priceProof?.reference
+          ? ok
+            ? "The amount and currency matched the private reference."
+            : "The price differed from the private reference."
+          : "The price comparison used protected data.",
       priceProof: visible ? priceProof : undefined,
     }
   }

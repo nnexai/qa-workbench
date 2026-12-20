@@ -38,6 +38,22 @@ test("prices use exact decimal comparisons and require one unambiguous amount", 
   }
 })
 
+test("a named reference compares both amount and currency without including the reference value", () => {
+  const prices = new Prices()
+  const field = "published"
+  const read = (display: string, value: string) =>
+    prices.check({ id: "amount", state: "price" }, display, { field, value })
+  const same = read("1.234,56 €", "EUR 1,234.56")
+  assert(same.ok)
+  assert.deepEqual(same.priceProof?.reference, { field, relation: "equal" })
+  const other = read("1.234,56 €", "EUR 1,244.50")
+  assert.equal(other.ok, false)
+  assert.equal(other.priceProof?.reference?.relation, "lower")
+  assert(!JSON.stringify(other).includes("244"))
+  assert.equal(read("€2.40", "$2.40").priceProof?.reference?.relation, "different-currency")
+  assert.throws(() => read("€2.40", "no amount"), /reference field/)
+})
+
 test("cross-checkpoint amounts are scoped to one browser and never compared across currencies", () => {
   const prices = new Prices()
   const sale = { id: "sale", state: "lower-price", against: "regular" } as const

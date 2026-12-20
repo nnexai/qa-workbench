@@ -80,6 +80,12 @@ const currency = z.string().regex(/^(?:[A-Z]{3}|[$£¥])$/u)
 export const priceProofSchema = z.strictObject({
   amount: decimal,
   currency,
+  reference: z
+    .strictObject({
+      field: key,
+      relation: z.enum(["equal", "lower", "higher", "different-currency"]),
+    })
+    .optional(),
   comparison: z
     .strictObject({
       against: key,
@@ -332,8 +338,9 @@ export const descriptions: Record<Action["op"], string> = {
   watch_reload:
     "Reload once and measure that a single short phrase stays off screen throughout the load. This is a checkpoint. Pass an id and exact public text from one visible text node. Samples main-document animation frames from startup through ms after settling (100–3000, default 600). Verify the destination separately. No submissions or form POSTs.",
   checkpoint:
+    "With state price, use from to compare the displayed amount and currency against a named reference field. Omit from for a baseline reading. " +
     "To check arithmetic use price-sum on the displayed total, with linePrices as a list of refs for the visible line amounts or one CSS selector matching them all. " +
-    "Use accessible-name for the computed accessible name. For language or meaning, use accessible-name or text on a target without a comparison operand to record the actual wording for review. " +
+    "Use text for the message inside an alert or status region and accessible-name for a control's computed name. Omit the comparison operand to capture the words for review. " +
     "Use digits on a text field with text or from when a mask may insert spaces, slashes, dots or hyphens but must preserve every digit, including leading zeroes. Use value for exact formatting. " +
     "For a known success control use visible with that target and optional failureText for an exact public error. If you have only an explicit blocking error use blocking-message with the planned id, the error target and its exact short public text. An absent error never proves success. " +
     "Measure a planned id against the actual page. Use state and a target, plus text or from for comparisons. For tab, filter or link selection use active or inactive on a control exposing aria-selected, aria-pressed or aria-current. No text. For a native select use selected with text or from to match the chosen option. For dynamic content, clock-time finds a valid H:MM or HH:MM and has-text requires non-blank visible text. Both need a specific element and no comparison text. For prices use state price on a single price including currency. Compare to an earlier price with lower-price, higher-price or same-price and against set to that checkpoint id. Optional currency accepts an ISO code or symbol. Price checks never take text. contains and excludes match phrases ignoring case by default. text matches exactly. Inspect the actual wording first. If a phrase appears elsewhere, use strictTarget=true only when this specific target is required. For extra checks include title and expected.",

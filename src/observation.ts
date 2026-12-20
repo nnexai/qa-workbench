@@ -318,9 +318,9 @@ export class Observation {
   async namedControl(ref: number): Promise<Target | undefined> {
     const sig = this.refs.get(ref)
     if (!sig?.name || sig.name !== this.clean(sig.name)) return
-    const kind = sig.role ?? (sig.tag === "a" ? "link" : sig.tag)
+    const kind = sig.role ?? (sig.tag === "a" ? "link" : /^h[1-6]$/.test(sig.tag) ? "heading" : sig.tag)
     const role = (
-      ["button", "link", "radio", "checkbox", "tab", "option", "switch", "menuitem"] as const
+      ["button", "link", "radio", "checkbox", "tab", "option", "switch", "menuitem", "heading"] as const
     ).find((v) => v === kind)
     if (!role) return
     const candidate = { role, name: sig.name }

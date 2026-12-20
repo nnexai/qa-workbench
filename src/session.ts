@@ -278,6 +278,7 @@ export class BrowserSession {
       // Preserve the actual measurement and all its operands. Selecting by
       // name would mask a changed label when the label itself is under test.
       const byName = [
+        "visible",
         "checked",
         "unchecked",
         "enabled",
