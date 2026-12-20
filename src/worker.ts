@@ -1,4 +1,4 @@
-import { prepareSkills, linkRedactor, StartupError } from "./skill-runtime.ts"
+import { prepareSkills, StartupError } from "./skill-runtime.ts"
 import { selectSkills } from "./skills.ts"
 import { blocker } from "./skill-spec.ts"
 import { executeSources } from "./source-checks.ts"
@@ -119,8 +119,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
   // references them. Unused data must not mask unrelated page evidence.
   let scrub = scrubber(values)
   let brief = requirementScrubber(values, p.goal)
-  let redactLink = linkRedactor()
-  const clean = (s: string) => scrub(redactLink(s))
+  const clean = (s: string) => scrub(resolved.prepared?.redact(s) ?? s)
   function resolveField(key: string) {
     const ref = refs.get(key)
     if (!ref) return values[key]
@@ -513,7 +512,6 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
       )
       if (!prepared) return false
       resolved.prepared = prepared
-      redactLink = linkRedactor(prepared.address)
       Object.assign(values, prepared.values)
       scrub = scrubber(values)
       brief = requirementScrubber(values, p.goal)

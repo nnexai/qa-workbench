@@ -76,7 +76,7 @@ export default async function prepare({ args, context, target }) {
     return { blocked: "dependency", summary: "The draft list did not load." }
   }
   const item = await response.json()
-  if (!item?.title || !/^[a-z0-9-]+$/.test(item.slug)) {
+  if (typeof item?.title !== "string" || !item.title || typeof item.slug !== "string" || !/^[a-z0-9-]+$/.test(item.slug)) {
     return { blocked: "input", summary: "Choose a section with a previewable draft." }
   }
   return {
@@ -117,13 +117,25 @@ A saved test retains its skill names and arguments. Setup runs again on every re
 
 ## Test a web view with a simulated host
 
-Choose `live` for a current lookup, `supplied` when adapting existing data and `simulated` for a stand-in. Only a simulated package can load an optional `scripts/init.js` before the application starts. It runs in the top-level page at the configured origin and receives that skill’s output `values`. It can supply the narrow part of a host API the web view needs.
+Choose `live` for a current lookup, `supplied` when adapting existing data and `simulated` for a stand-in. Only a simulated package can load an optional `scripts/init.js` before the application starts. It runs in the top-level page at the configured origin. Use it to supply the narrow part of a host API the web view needs.
 
-For example, an embedded viewer can receive a selected document from the surrounding application. A private package might declare `"fields": ["document"]` and `"blockers": {"signature": "The host cannot start the signing service."}` and install this script.
+Keep internal identifiers and codes in the `host` object returned by `prepare.mjs` (up to 20 named strings). Only this skill’s initialization script receives that object. The runner keeps its keys out of the comparison fields. Put a verified reference such as the expected document title in `values` when a check needs it. The host script does not receive those fields.
+
+For example, a viewer needs the selected document ID. A reader wants to see its title. Declare `"fields": ["expected-title"]` and `"blockers": {"signature": "The host cannot start the signing service."}` in the manifest. After looking up the document, return this result from `prepare.mjs`.
+
+```js
+return {
+  host: { document: item.id },
+  values: { "expected-title": item.title },
+  summary: "Selected the requested document."
+}
+```
+
+In `scripts/init.js`, supply only the host response. Let the web view fetch and display the document.
 
 ```js
 window.previewHost = {
-  currentDocument: () => values.document,
+  currentDocument: () => host.document,
   startSigning: () => block("signature")
 }
 ```

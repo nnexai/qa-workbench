@@ -305,9 +305,9 @@ test("a simulation is explicit, starts before page code and does not carry into 
   await site(t)
   install(
     "preview-host",
-    { kind: "simulated", fields: ["label"] },
-    "export default ()=>({values:{label:'Example'},summary:'Provided a simulated host response.'})",
-    "window.host={getLabel:()=>values.label}",
+    { kind: "simulated" },
+    "export default ()=>({host:{item:'internal-17'},summary:'Provided a simulated host response.'})",
+    "window.host={getLabel:()=>host.item==='internal-17'?'Example':'Missing'}",
   )
   const req = {
     target,
@@ -331,6 +331,49 @@ test("a simulation is explicit, starts before page code and does not carry into 
     }),
   ).done
   assert.equal(natural.verdict, "pass")
+})
+
+test("the companion's private selection is separate from the displayed value used for evidence", async (t) => {
+  await site(t)
+  install(
+    "document-host",
+    { kind: "simulated", fields: ["expected-title"] },
+    `export default ()=>({
+      host:{selection:'internal-497',theme:'d'},
+      values:{'expected-title':'Current draft'},
+      summary:'Selected internal-497.'
+    })`,
+    `window.host={getLabel:()=>{
+      if(host.selection!=='internal-497'||host.theme!=='d'||'expected-title' in host) return 'Missing'
+      const debug=document.createElement('span')
+      debug.id='debug'
+      debug.textContent=host.selection
+      document.body.append(debug)
+      return 'Current draft'
+    }}`,
+  )
+  const request = (from: string) => ({
+    target,
+    goal: "Check the selected draft",
+    skills: [{ name: "document-host" }],
+    allowSimulation: true,
+    recording: {
+      checkpoints: [
+        { id: "title", title: "Title", expected: "Same document" },
+        { id: "debug", title: "Status", expected: "Inspect the status" },
+      ],
+      actions: [
+        { op: "checkpoint", id: "title", selector: "#landing", state: "text", from },
+        { op: "checkpoint", id: "debug", selector: "#debug", state: "text" },
+      ],
+    },
+  })
+  await assert.rejects(plan(request("selection")), /needs “selection”/)
+  await assert.rejects(plan(request("theme")), /needs “theme”/)
+  const r = await start(await plan(request("expected-title"))).done
+  assert.equal(r.rows[0]?.status, "pass", JSON.stringify(r.rows))
+  assert.equal(r.rows[1]?.status, "review")
+  assert(!JSON.stringify([r, handoff(r)]).includes("internal-497"))
 })
 
 test("a missing host feature blocks startup and cannot inject a finding or private reason", async (t) => {
@@ -368,6 +411,7 @@ test("a failed skill yields a setup blocker with no visit, fallback or private e
   for (const [name, code] of [
     ["outside", "return {open:'https://other.invalid/',summary:'outside'}"],
     ["auth", "return {open:target+'/?token=do-not-disclose',summary:'outside'}"],
+    ["wrong-host", "return {host:{id:'do-not-disclose'},summary:'unsupported'}"],
     ["thrown", "throw Error('do-not-disclose')"],
     ["service", "return {blocked:'dependency',summary:'The catalogue is temporarily unavailable.'}"],
     ["missing", "return {blocked:'input',summary:'Choose a size.'}"],

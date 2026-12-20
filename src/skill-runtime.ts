@@ -8,17 +8,20 @@ import { type LoadedSkill } from "./skills.ts"
 import { scrubber } from "./pi.ts"
 
 const note = z.string().trim().min(1).max(1300)
+const hostData = z.record(key, z.string().max(8192)).refine((v) => Object.keys(v).length <= 20)
 const response = z.union([
   z.strictObject({ blocked: blocker, summary: note }),
   z.strictObject({
     open: z.string().max(16384).optional(),
     summary: note,
     values: z.record(key, z.string().max(8192)).default({}),
+    host: hostData.optional(),
   }),
 ])
 export type Prepared = {
   address?: string
   values: Record<string, string>
+  redact: (text: string) => string
   scripts: { content: string; slot: string; blockers?: Record<string, string> }[]
   guidance: {
     name: string
@@ -132,10 +135,13 @@ async function invoke(
         }, 60000)
       }),
     ])
-    const secrets = Object.fromEntries(
-      [...Object.values(data), references].flatMap((d) => Object.values(d)).map((v, i) => ["value-" + i, v]),
-    )
-    const clean = scrubber({ ...secrets, ...("values" in result ? result.values : {}) })
+    if ("host" in result && result.host && !pkg.init)
+      throw new SetupIssue("Only a simulated skill with an initialization script can pass data to a host.")
+    const clean = setupScrubber([
+      ...[...Object.values(data), references].flatMap(Object.values),
+      ...("values" in result ? Object.values(result.values) : []),
+      ...("host" in result ? Object.values(result.host ?? {}) : []),
+    ])
     const summary = clean(result.summary.replace(/https?:\/\/\S+/gi, "[link]"))
     if ("blocked" in result) return { ...result, summary }
     const address = result.open === undefined ? undefined : addressFor(profile.url, result.open)
@@ -145,7 +151,7 @@ async function invoke(
       expected.some((k) => !Object.hasOwn(result.values, k))
     )
       throw new SetupIssue("The skill returned different fields from those declared in its manifest.")
-    return { summary: linkRedactor(address)(summary), address, values: result.values }
+    return { summary: linkRedactor(address)(summary), address, values: result.values, host: result.host }
   } finally {
     clearTimeout(timer)
     signal.removeEventListener("abort", stop)
@@ -154,7 +160,12 @@ async function invoke(
   }
 }
 
-export function linkRedactor(address?: string) {
+// Use distinct placeholders even when two helpers use the same local name.
+function setupScrubber(values: string[]) {
+  return scrubber(Object.fromEntries(values.map((v, i) => ["setup-" + i, v])))
+}
+
+function linkRedactor(address?: string) {
   const keys = new Set<string>()
   if (address) {
     const url = new URL(address)
@@ -182,7 +193,8 @@ export async function prepareSkills(
   field: (name: string) => string | undefined,
   report: (r: SkillResult) => void,
 ): Promise<Prepared | undefined> {
-  const state: Prepared = { scripts: [], values: {}, guidance: [] }
+  const hostValues: string[] = []
+  const state: Prepared = { scripts: [], values: {}, guidance: [], redact: (s) => s }
   for (const [i, pkg] of packages.entries()) {
     const at = performance.now()
     const { name, kind } = pkg.info
@@ -191,7 +203,12 @@ export async function prepareSkills(
     try {
       const answer = pkg.file
         ? await invoke(pkg, uses[i]!, profile, browser, signal, field)
-        : { summary: "Applied the environment instructions.", values: {}, address: undefined }
+        : {
+            summary: "Applied the environment instructions.",
+            values: {},
+            address: undefined,
+            host: undefined,
+          }
       signal.throwIfAborted()
       if ("blocked" in answer) {
         complete({ status: "blocked", blockedBy: answer.blocked, summary: answer.summary })
@@ -208,17 +225,18 @@ export async function prepareSkills(
       state.address ??= answer.address
       Object.assign(state.values, answer.values)
       if (pkg.init) {
-        // A simulation supplies only this skill's declared outputs, in the
-        // configured top-level origin, before the app's first script.
+        // Keep the host payload separate from check fields in both directions.
+        // Only this skill's script gets its payload, before page code starts.
+        hostValues.push(...Object.values(answer.host ?? {}))
         const origin = JSON.stringify(new URL(profile.url).origin)
         const slot = "__qa_" + randomUUID()
         const content = `if(window===window.top && location.origin===${origin}){
           let reason = null
           Object.defineProperty(window, ${JSON.stringify(slot)}, {get: () => reason})
           try {
-            ((values, block) => {
+            ((host, block) => {
               ${pkg.init}
-            })(${JSON.stringify(answer.values)}, key => { reason ??= typeof key === 'string' ? key : false })
+            })(${JSON.stringify(answer.host ?? {})}, key => { reason ??= typeof key === 'string' ? key : false })
           } catch { reason = false }
         }`
         state.scripts.push({ content, slot, blockers: pkg.blockers })
@@ -244,5 +262,8 @@ export async function prepareSkills(
       return
     }
   }
+  const hideAddress = linkRedactor(state.address)
+  const hideHost = setupScrubber(hostValues)
+  state.redact = hostValues.length ? (s) => hideHost(hideAddress(s)) : hideAddress
   return state
 }

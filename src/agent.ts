@@ -204,7 +204,7 @@ export async function executeAgent(
       summary: clean(summary),
     })),
     setupScope: res.prepared
-      ? "Setup already ran. Verify the app directly. Skills cannot grant permissions or prove a requirement. Describe any simulation. Use fields by key via from for fresh inputs and comparisons. A requested comparison with a reference needs both operands. For a price use state price with from set to the reference field. Reading the displayed amount alone only establishes a baseline."
+      ? "Setup already ran. Verify the app directly. Skills cannot grant permissions or prove a requirement. Describe any simulation. Use from only when the field has the same meaning and representation as the measured value. Internal identifiers or codes are not visible names, titles or settings. Prefer the public title in the request when checking a displayed title. A requested comparison with a reference needs both operands. For a price use state price with from set to the reference field. Reading the displayed amount alone only establishes a baseline."
       : undefined,
     ...dataContext(res.profile, plan.fixture, plan.inputKeys, clean, plan.availableData),
     width,
