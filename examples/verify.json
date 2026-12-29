@@ -1,0 +1,40 @@
+{
+  "format": "qa.verify/v1",
+  "title": "Shared work, payments and time boundaries",
+  "projects": [
+    {
+      "project": "factory",
+      "checks": ["acceptance", "gateway", "desk", "lifecycle"],
+      "criteria": [
+        { "text": "A later reply stops the previous assessment from counting as current proof.", "checks": ["acceptance/reply"] },
+        { "text": "Replaying an agreement leaves prior review captures behind.", "checks": ["lifecycle/replay"] }
+      ]
+    },
+    {
+      "project": "onlink-v5",
+      "checks": ["return", "neighbours", "gift", "ferry"],
+      "criteria": [
+        { "text": "Two guests can exchange numbers on a 320 pixel screen.", "checks": ["neighbours/phone-small"] },
+        { "text": "The payer is billed once and the recipient can use both lines after a restart.", "checks": ["gift"] },
+        { "text": "The booth opens on publication and pays only the two operators.", "checks": ["ferry"] }
+      ]
+    },
+    {
+      "project": "family-week-planner",
+      "checks": ["storage", "identity", "carry", "routine"],
+      "criteria": [
+        { "text": "Carrying a task withdraws the offer from a second open screen.", "checks": ["carry/live-offer"] },
+        { "text": "Completing or reopening a routine updates a second open week.", "checks": ["routine/live"] }
+      ]
+    },
+    {
+      "project": "timekeeper",
+      "checks": ["tracking", "reports", "editing", "download", "navigation"],
+      "criteria": [
+        { "text": "The downloaded export keeps whole sessions while the weekly report clips them.", "checks": ["reports/whole", "download"] },
+        { "text": "The midnight split keeps the saved data for both halves.", "checks": ["editing/split"] },
+        { "text": "The next period button advances the report with accessibility enabled.", "checks": ["navigation"] }
+      ]
+    }
+  ]
+}

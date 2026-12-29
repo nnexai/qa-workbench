@@ -99,6 +99,9 @@ export function unresolved(items: Work[], checkId?: string, independent: Work[] 
       }
     }
     if (result.outcome !== "fail") continue
+    // A measurement of an older revision is still valid for that revision.
+    // It cannot settle a later failure, nor did the failure exist there yet.
+    if (commit !== head && later(projectId, head, commit)) continue
     const support = signature && passed.get(signature)
     if (
       support &&

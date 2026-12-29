@@ -1,0 +1,138 @@
+import { lstatSync, realpathSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { z } from "zod"
+import { previewBatch } from "../batch.ts"
+import { getCollection } from "../collections.ts"
+import { explain, InputError, key } from "../model.ts"
+import { draft } from "../work/intake.ts"
+import { fingerprint, hash, prepareWork, project, projectList } from "../work/projects.ts"
+import type { PatchInput } from "../work/git.ts"
+import { orderSchema, type WorkPlan } from "../work/types.ts"
+
+const title = z
+  .string()
+  .trim()
+  .min(1)
+  .max(240)
+  .regex(/^[^\p{Cc}]+$/u)
+// Every verification measures each subject afresh. Do not accept a delivery
+// key that could reuse another submission's receipt.
+const { key: _key, ...fields } = orderSchema.shape
+const entry = z.strictObject({
+  ...fields,
+  // A verification always confirms failures. The project runner is available
+  // separately for cheaper, unconfirmed observations.
+  confirm: z.literal(true).optional(),
+})
+export const verificationSchema = z
+  .strictObject({
+    format: z.literal("qa.verify/v1"),
+    title: title.optional(),
+    projects: z.array(entry).max(40).default([]),
+    collections: z.array(key).max(40).default([]),
+  })
+  .superRefine((request, ctx) => {
+    const { projects, collections } = request
+    if (projects.length + collections.length < 1 || projects.length + collections.length > 40)
+      ctx.addIssue({ code: "custom", message: "Select between 1 and 40 projects or saved test collections." })
+    if (
+      new Set(collections).size !== collections.length ||
+      new Set(projects.map((p) => p.project)).size !== projects.length
+    )
+      ctx.addIssue({ code: "custom", message: "Select each project or collection once." })
+  })
+
+export type Change = PatchInput | "tracked"
+export type Input = z.infer<typeof verificationSchema>
+export function currentProject(cwd = process.cwd()) {
+  // Never fall through a nested repository or worktree into a parent's suite.
+  let here = realpathSync(cwd)
+  while (dirname(here) !== here && !lstatSync(join(here, ".git"), { throwIfNoEntry: false }))
+    here = dirname(here)
+  const matches = projectList().projects.filter(({ id }) => project(id).root === here)
+  if (matches.length !== 1)
+    throw new InputError(
+      matches.length
+        ? "This folder matches more than one project. Specify the registered project ID."
+        : "No registered project matches this folder. Run qa project list or register a trusted checkout first.",
+    )
+  return matches[0]!.id
+}
+
+export type Subject =
+  | { kind: "project"; id: string; title: string; plan: WorkPlan }
+  | { kind: "collection"; id: string; title: string; plan: Awaited<ReturnType<typeof previewBatch>> }
+  | { kind: "project" | "collection"; id: string; title: string; blocked: string }
+export type Preview = {
+  format: "qa.verify.plan/v1"
+  title: string
+  stamp: string
+  subjects: Subject[]
+}
+export function readyTests(plan: Awaited<ReturnType<typeof previewBatch>>) {
+  return plan.tests.flatMap((t) =>
+    t.status === "ready" && t.updated ? [{ name: t.name, updated: t.updated }] : [],
+  )
+}
+
+function projectPlan(request: Input["projects"][number], change?: Change) {
+  const p = project(request.project)
+  const inferred =
+    request.brief && !request.criteria ? draft({ project: p.id, brief: request.brief }).order : undefined
+  const { plan } = prepareWork(
+    {
+      ...inferred,
+      ...request,
+      title: request.title ?? inferred?.title,
+      checks: request.checks ?? inferred?.checks,
+      criteria: request.criteria ?? inferred?.criteria,
+    },
+    change,
+  )
+  if (plan.profile !== fingerprint(p)) throw new InputError("The installed project changed during planning.")
+  return plan
+}
+
+// All mutable choices are identified here, before any work runs. Only
+// registered projects and previously saved tests may be named by a brief.
+export async function previewVerification(raw: unknown, change?: Change): Promise<Preview> {
+  const input = verificationSchema.parse(raw)
+  if (change && (input.projects.length !== 1 || input.collections.length))
+    throw new InputError("Test tracked edits or a supplied patch on a single project.")
+  const subjects: Subject[] = []
+  for (const request of input.projects) {
+    const id = request.project
+    try {
+      const plan = projectPlan(request, change)
+      subjects.push({ kind: "project", id, title: plan.title, plan })
+    } catch (e) {
+      subjects.push({ kind: "project", id, title: request.title ?? id, blocked: explain(e) })
+    }
+  }
+  for (const id of input.collections) {
+    try {
+      const group = getCollection(id)
+      const plan = await previewBatch(id, group.revision)
+      subjects.push({ kind: "collection", id, title: group.title, plan })
+    } catch (e) {
+      subjects.push({ kind: "collection", id, title: id, blocked: explain(e) })
+    }
+  }
+  const title =
+    input.title ??
+    (subjects.length === 1 ? subjects[0]!.title : "Verification across " + subjects.length + " targets")
+  const binding = subjects.map((s) =>
+    "blocked" in s || s.kind === "collection" ? s : { kind: s.kind, id: s.id, stamp: s.plan.stamp },
+  )
+  const stamp = hash(JSON.stringify([input, title, binding]))
+  return { format: "qa.verify.plan/v1", title, stamp, subjects }
+}
+export function previewGaps(preview: Preview) {
+  return preview.subjects.some(
+    (s) =>
+      "blocked" in s ||
+      (s.kind === "project"
+        ? s.plan.gaps.length > 0
+        : !s.plan.tests.length || s.plan.tests.some((t) => t.status !== "ready")),
+  )
+}

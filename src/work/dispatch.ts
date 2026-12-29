@@ -80,7 +80,9 @@ export async function submit(
   foreground = false,
   change?: PatchInput | "tracked",
   expected?: string,
+  signal?: AbortSignal,
 ) {
+  if (signal?.aborted) throw new InputError("Stopped before work was submitted.")
   const order = orderSchema.parse(raw)
   let item = !change ? redelivery(order, previous) : undefined
   if (!item) {
@@ -97,7 +99,7 @@ export async function submit(
     throw new InputError(
       "The delivery key belongs to a different preview. Choose a new key for this revision.",
     )
-  if (foreground) return wait(item.id, { stopOnSignal: true })
+  if (foreground) return wait(item.id, { stopOnSignal: !signal, signal })
   if (item.verdict === "queued") await wake()
   return item.ended || item.verdict === "running" ? work(item.id) : item
 }
@@ -137,7 +139,10 @@ export function retry(id: string, ref?: string, against?: string, foreground = f
   )
 }
 
-export async function wait(id: string, opts: { stopOnSignal?: boolean; timeout?: number } = {}) {
+export async function wait(
+  id: string,
+  opts: { stopOnSignal?: boolean; timeout?: number; signal?: AbortSignal } = {},
+) {
   const started = Date.now()
   let check = started,
     wakes = 0
@@ -163,6 +168,8 @@ export async function wait(id: string, opts: { stopOnSignal?: boolean; timeout?:
     process.once("SIGTERM", stop)
     process.once("SIGINT", stop)
   }
+  if (opts.signal?.aborted) stop()
+  else opts.signal?.addEventListener("abort", stop, { once: true })
   try {
     if (item.verdict === "queued") await wake()
     while (!item.ended && (!opts.timeout || Date.now() - started < opts.timeout * 1000)) {
@@ -182,5 +189,6 @@ export async function wait(id: string, opts: { stopOnSignal?: boolean; timeout?:
   } finally {
     process.off("SIGTERM", stop)
     process.off("SIGINT", stop)
+    opts.signal?.removeEventListener("abort", stop)
   }
 }

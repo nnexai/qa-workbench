@@ -1,5 +1,4 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { saveFile, localFile } from "../cli-files.ts"
 import { z } from "zod"
 import { cliArgs, count, csv, objectInput, readText } from "../cli-input.ts"
 import { init } from "../local.ts"
@@ -97,29 +96,6 @@ export function projectCommand(args: string[]) {
 function result(w: Work, compact?: boolean) {
   process.exitCode = w.verdict === "queued" ? 2 : code(w.verdict)
   return compact ? receipt(w) : w
-}
-function saveFile(id: string, dest: string, bytes: Buffer) {
-  const path = resolve(dest)
-  try {
-    writeFileSync(path, bytes, { flag: "wx", mode: 0o600 })
-  } catch {
-    throw new InputError("Choose a new, writable destination.")
-  }
-  return { id, path, bytes: bytes.length }
-}
-
-function localFile(path: string, limit: number) {
-  let fd: number | undefined
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW)
-    const stats = fstatSync(fd)
-    if (!stats.isFile() || stats.size > limit) throw new Error()
-    return readFileSync(fd)
-  } catch {
-    throw new InputError("Choose a regular file of at most " + limit / 1024 ** 2 + " MiB.")
-  } finally {
-    if (fd !== undefined) closeSync(fd)
-  }
 }
 
 export async function workCommand(args: string[]) {

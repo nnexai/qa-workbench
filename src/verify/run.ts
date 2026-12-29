@@ -1,0 +1,428 @@
+import { randomUUID } from "node:crypto"
+import { beginBatch, previewBatch } from "../batch.ts"
+import { getCollection } from "../collections.ts"
+import { getMarker } from "../marker.ts"
+import { savedTestsHandoff, savedTestsCode } from "../collection-handoff.ts"
+import { explain, InputError, type Batch, type Outcome } from "../model.ts"
+import { auditEvidence } from "../work/artifacts.ts"
+import { submit } from "../work/dispatch.ts"
+import { prepareWork } from "../work/projects.ts"
+import { forSignoff, work } from "../work/store.ts"
+import { receipt } from "../work/summary.ts"
+import type { Work, WorkPlan } from "../work/types.ts"
+import { previewVerification, readyTests, type Change, type Subject } from "./plan.ts"
+
+type Verdict = Outcome | "cancelled"
+type Project = Extract<Subject, { plan: WorkPlan }>
+type Suite = Extract<Subject, { kind: "collection"; plan: unknown }>
+type Saved = ReturnType<typeof savedTestsHandoff>
+type Row = {
+  id: string
+  title: string
+  status: string
+  recorded?: string
+  reason?: string
+  failures?: string[]
+  confirmation?: string
+  comparison?: string
+  run?: string
+  simulated?: true
+}
+export type Target = {
+  kind: Subject["kind"]
+  id: string
+  title: string
+  verdict: Verdict
+  work?: string
+  view?: string
+  commit?: string
+  checkout?: string
+  trackedChanges?: boolean
+  patchOrigin?: "tracked" | "file"
+  reference?: string
+  patch?: string
+  rows: Row[]
+  issues: string[]
+  next?: string
+  omitted?: string[]
+  criteria?: ReturnType<typeof receipt>["criteria"]
+  tests?: ReturnType<typeof receipt>["tests"]
+  proof?: { folder: string; verified: number }
+}
+export type Verification = {
+  format: "qa.verification/v1"
+  id: string
+  title: string
+  stamp: string
+  started: string
+  ended: string
+  verdict: Verdict
+  ready: boolean
+  summary: {
+    targets: number
+    passed: number
+    failed: number
+    inconclusive: number
+    review: number
+    cancelled: number
+  }
+  items: Target[]
+}
+type Proof = { folder: string; work: Work } | { folder: string; saved: Saved }
+export type Verified = { result: Verification; proofs: Proof[] }
+type Measured = {
+  subject: Subject
+  id?: string
+  observation?: Work["verdict"]
+  batch?: Batch
+  error?: string
+  cancelled?: boolean
+}
+
+export function overall(statuses: Verdict[]): Verdict {
+  if (!statuses.length) return "inconclusive"
+  for (const s of ["cancelled", "fail", "inconclusive", "review"] as const) if (statuses.includes(s)) return s
+  return statuses.every((s) => s === "pass") ? "pass" : "inconclusive"
+}
+export function totals(items: Pick<Target, "verdict">[]) {
+  const count = (v: Verdict) => items.filter((i) => i.verdict === v).length
+  const verdict = overall(items.map((i) => i.verdict))
+  return {
+    verdict,
+    ready: verdict === "pass",
+    summary: {
+      targets: items.length,
+      passed: count("pass"),
+      failed: count("fail"),
+      inconclusive: count("inconclusive"),
+      review: count("review"),
+      cancelled: count("cancelled"),
+    },
+  }
+}
+function rest(s: Subject, reason: string, cancelled = false): Target {
+  return {
+    kind: s.kind,
+    id: s.id,
+    title: s.title,
+    verdict: cancelled ? "cancelled" : "inconclusive",
+    rows: [],
+    issues: [reason],
+    next: cancelled
+      ? "Run the unfinished scope again."
+      : "Resolve the blocker and preview this target again.",
+  }
+}
+
+async function measureSuite(s: Suite, onStop: (callback: () => void) => void) {
+  const tests = readyTests(s.plan)
+  if (!tests.length) return
+  const queue = await beginBatch({ id: s.id, revision: s.plan.revision, tests })
+  onStop(queue.stop)
+  return queue.done
+}
+
+function projectResult(
+  s: Project,
+  id: string,
+  change: Change | undefined,
+  proofs: Proof[],
+  folder: string,
+): Target {
+  const observed = work(id)
+  const w = observed.request ? observed : forSignoff(observed)
+  if (w.plan.stamp !== s.plan.stamp || w.plan.order.project !== s.id || w.plan.isolation || w.plan.control)
+    throw new InputError("The recorded work does not match the reviewed selection.")
+  if (!w.ended || w.verdict === "running" || w.verdict === "queued")
+    throw new InputError("This verification has not finished.")
+  const data = receipt(w)
+  const audit = auditEvidence(w)
+  const issues: string[] = []
+  const rows: Row[] = s.plan.checks.map((c) => {
+    const measured = data.checks.find((r) => r.id === c.id)
+    if (!measured)
+      return { id: c.id, title: c.title, status: "inconclusive", reason: "The check did not run." }
+    return {
+      id: c.id,
+      title: c.title,
+      status: measured.outcome,
+      reason: measured.reason,
+      failures: measured.failures,
+      comparison: measured.comparison,
+      confirmation: measured.confirmation,
+    }
+  })
+  if (w.error) issues.push(w.error)
+  if (!audit.intact) issues.push("The proof is missing, incomplete or changed.")
+  if (data.gaps.length)
+    issues.push(
+      "No assigned proof for " +
+        data.gaps.length +
+        " acceptance " +
+        (data.gaps.length === 1 ? "criterion." : "criteria."),
+    )
+  // A branch or local diff can move while earlier work is finishing. Keep
+  // its measurement and link, but never certify a different working state.
+  try {
+    if (prepareWork(s.plan.order, change).plan.stamp !== s.plan.stamp)
+      issues.push("The selected revision, profile or edits changed while work was running.")
+  } catch {
+    issues.push("The original selection could not be verified again after execution.")
+  }
+  const other: Verdict[] = []
+  if (issues.length || rows.some((r) => r.status === "inconclusive")) other.push("inconclusive")
+  for (const concern of w.concerns ?? []) issues.push(concern.check + " · " + concern.reason)
+  const verdict = overall([w.verdict, ...other])
+  if (audit.intact) proofs.push({ folder, work: w })
+  const reproduced = rows.find((r) => r.confirmation === "reproduced" && r.comparison === "regression")
+  const next =
+    verdict === "pass"
+      ? undefined
+      : !audit.intact
+        ? "Restore the original proof or submit a new measurement."
+        : verdict === "fail" && reproduced && !s.plan.source.patch
+          ? "Compare the first failing revision with its parent for " + reproduced.id + "."
+          : verdict === "fail"
+            ? "Inspect the failing examples and compare the fix against this revision."
+            : data.gaps.length
+              ? "Assign checks to the uncovered criteria and verify the request again."
+              : verdict === "review"
+                ? "Compare test coverage and any contradictory results before accepting this work."
+                : "Resolve the setup or evidence gap and run the unfinished checks again."
+  return {
+    kind: s.kind,
+    id: s.id,
+    title: s.title,
+    view: data.view,
+    work: w.id,
+    commit: data.source.commit,
+    checkout: data.source.checkout,
+    trackedChanges: data.source.trackedChanges,
+    patchOrigin: data.source.patch?.origin,
+    reference: data.reference?.commit,
+    patch: data.source.patch?.sha256,
+    verdict,
+    rows,
+    issues,
+    next,
+    omitted: data.omitted,
+    criteria: data.criteria,
+    tests: data.tests,
+    proof: audit.intact ? { folder, verified: audit.checked } : undefined,
+  }
+}
+
+function missingProof(row: Pick<Row, "id" | "title" | "simulated">, actual?: Batch["items"][number]): Row {
+  const run = actual?.run
+  const recorded = actual?.verdict
+  const withdrawn = run && getMarker(run)?.correction
+  return {
+    ...row,
+    run,
+    recorded,
+    status: withdrawn
+      ? "withdrawn"
+      : recorded === "fail"
+        ? "fail"
+        : recorded === "cancelled"
+          ? "cancelled"
+          : "inconclusive",
+    reason: withdrawn
+      ? "This expectation was withdrawn. Check its correction."
+      : "No intact current record matches this attempt. Review the saved test and its evidence.",
+  }
+}
+
+async function collectionResult(
+  s: Suite,
+  batch: Batch | undefined,
+  proofs: Proof[],
+  folder: string,
+): Promise<Target> {
+  const group = getCollection(s.id)
+  const current = await previewBatch(s.id, group.revision)
+  const saved = savedTestsHandoff(group)
+  const issues: string[] = []
+  if (batch?.error) issues.push(batch.error)
+  if (!s.plan.tests.length) issues.push("This collection has no saved tests.")
+  if (JSON.stringify(s.plan.tests) !== JSON.stringify(current.tests))
+    issues.push("The saved test selection or its setup changed during verification.")
+  if (saved.missingSummaries) issues.push("Some recorded run summaries are missing.")
+  const rows = s.plan.tests.map((test): Row => {
+    const row = { id: test.name, title: test.name, simulated: test.simulated }
+    if (test.status !== "ready")
+      return {
+        ...row,
+        status: test.status,
+        reason:
+          test.reason ??
+          (test.status === "separate"
+            ? "Run this submission separately."
+            : "This test requires a separate model run."),
+      }
+    const actual = batch?.items.find((i) => i.test === test.name)
+    const proof = saved.tests.find((t) => t.name === test.name)
+    if (actual?.verdict === "cancelled") return { ...row, status: "cancelled", run: actual.run }
+    if (
+      !actual?.run ||
+      !proof ||
+      !("run" in proof) ||
+      proof.run !== actual.run ||
+      proof.status !== actual.verdict
+    )
+      return missingProof(row, actual)
+    return {
+      ...row,
+      status: proof.status,
+      run: proof.run,
+      reason: proof.needsRecheck ? "Review the outstanding evidence for this test." : undefined,
+    }
+  })
+  const code = savedTestsCode(saved)
+  const observed: Verdict[] = rows.map((r) =>
+    r.status === "pass" || r.status === "fail" || r.status === "review" || r.status === "cancelled"
+      ? r.status
+      : "inconclusive",
+  )
+  if (batch?.cancelled) observed.push("cancelled")
+  if (issues.length || !batch || code === 2) observed.push("inconclusive")
+  if (code === 3) {
+    observed.push("review")
+    issues.push("Review the outstanding evidence before accepting this collection.")
+  }
+  // Never bundle proof for a different run, including a previous pass when
+  // the current attempt was blocked. The local saved report remains separate.
+  const currentOnly =
+    saved.tests.length === rows.length &&
+    saved.tests.every(
+      (t) => !("run" in t) || rows.some((r) => r.id === t.name && r.run === t.run && r.status === t.status),
+    ) &&
+    saved.results.every((proof) => rows.some((r) => r.run === proof.result.run.id)) &&
+    rows.every((r) => !r.run || saved.results.some((proof) => r.run === proof.result.run.id))
+  if (currentOnly) proofs.push({ folder, saved })
+  else {
+    observed.push("inconclusive")
+    issues.push(
+      "The current saved proof no longer matches these attempts. No supporting files from another run are attached.",
+    )
+  }
+  const verdict = overall(observed)
+  return {
+    kind: s.kind,
+    id: s.id,
+    title: s.title,
+    view: "#collections/" + s.id,
+    verdict,
+    rows,
+    issues,
+    next:
+      verdict === "pass"
+        ? undefined
+        : verdict === "fail"
+          ? "Inspect the failed saved tests and recheck them after a fix."
+          : "Review any blocked tests, changes to setup and missing proof in the collection.",
+    proof: currentOnly ? { folder, verified: saved.results.length } : undefined,
+  }
+}
+
+// Work applications and raw browser results can be large. Keep only the IDs
+// while executing. Re-read all proof at the end so a file that disappeared
+// during another check cannot be reported as verified.
+export async function verify(
+  raw: unknown,
+  options: { expect?: string; change?: Change; signal?: AbortSignal } = {},
+): Promise<Verified> {
+  const preview = await previewVerification(raw, options.change)
+  if (options.expect !== undefined && preview.stamp !== options.expect)
+    throw new InputError("The reviewed verification changed. Preview it again before submitting.")
+  const id = randomUUID()
+  const started = new Date().toISOString()
+  const results: Measured[] = []
+  let stopped = !!options.signal?.aborted
+  let stop: (() => void) | undefined
+  function cancel() {
+    stopped = true
+    stop?.()
+  }
+  options.signal?.addEventListener("abort", cancel, { once: true })
+  const onStop = (fn: () => void) => {
+    stop = fn
+    if (stopped) stop()
+  }
+  try {
+    for (const subject of preview.subjects) {
+      const measured: Measured = { subject }
+      results.push(measured)
+      if ("blocked" in subject) {
+        measured.error = subject.blocked
+        continue
+      }
+      if (stopped) {
+        measured.cancelled = true
+        measured.error = "Stopped before this target started."
+        continue
+      }
+      try {
+        if (subject.kind === "project") {
+          const w = await submit(
+            subject.plan.order,
+            undefined,
+            true,
+            options.change,
+            subject.plan.stamp,
+            options.signal,
+          )
+          measured.id = w.id
+          measured.observation = w.verdict
+          if (w.verdict === "cancelled") stopped = true
+        } else {
+          measured.batch = await measureSuite(subject, onStop)
+          if (measured.batch?.cancelled) stopped = true
+        }
+      } catch (e) {
+        measured.error = explain(e)
+        measured.cancelled = stopped
+      } finally {
+        stop = undefined
+      }
+    }
+  } finally {
+    options.signal?.removeEventListener("abort", cancel)
+  }
+  const items: Target[] = []
+  const proofs: Proof[] = []
+  for (const [i, { subject, id: workId, observation, batch, error, cancelled }] of results.entries()) {
+    if (error || "blocked" in subject) {
+      items.push(rest(subject, error ?? "Blocked.", cancelled))
+      continue
+    }
+    const folder = "proof/" + String(i + 1).padStart(2, "0") + "/"
+    try {
+      items.push(
+        subject.kind === "project"
+          ? projectResult(subject, workId!, options.change, proofs, folder)
+          : await collectionResult(subject, batch, proofs, folder),
+      )
+    } catch (e) {
+      const target = rest(subject, explain(e))
+      if (batch) {
+        target.rows = batch.items.map((row) => missingProof({ id: row.test, title: row.test }, row))
+        if (target.rows.some((r) => r.status === "fail")) target.verdict = "fail"
+        if (batch.cancelled) target.verdict = "cancelled"
+      }
+      if (observation === "fail" || observation === "cancelled") target.verdict = observation
+      items.push(target)
+    }
+  }
+  const result: Verification = {
+    format: "qa.verification/v1",
+    id,
+    title: preview.title,
+    stamp: preview.stamp,
+    started,
+    ended: new Date().toISOString(),
+    ...totals(items),
+    items,
+  }
+  return { result, proofs }
+}

@@ -260,27 +260,67 @@ export function claim() {
   })
 }
 
-export function reviewContext() {
+export function reviewContext(read = assessed) {
+  const histories = new Map<string, Work[]>()
   const failures = new Map<string, Work[]>()
+  const measured = new Map<string, Work>()
+  function history(id: string) {
+    if (!histories.has(id)) histories.set(id, projectHistory(id, true))
+    return histories.get(id)!
+  }
   return {
     later: ancestry(),
+    history,
+    observe(w: Work) {
+      if (!measured.has(w.id)) measured.set(w.id, read(w))
+      return measured.get(w.id)!
+    },
     failed(id: string) {
       if (!failures.has(id))
         failures.set(
           id,
-          store()
-            .prepare(
-              "SELECT detail FROM " +
-                chronology +
-                " WHERE project=? AND verdict IN ('fail','removed') AND json_type(detail,'$.plan.source.patch') IS NULL " +
-                "AND json_type(detail,'$.plan.isolation') IS NULL ORDER BY pos DESC",
-            )
-            .all(id)
-            .map(get),
+          history(id).filter(
+            (w) =>
+              (w.removed || w.verdict === "fail") &&
+              !w.plan.source.patch &&
+              !w.plan.isolation &&
+              !w.plan.control,
+          ),
         )
       return failures.get(id)!
     },
   }
+}
+
+// A passing measurement is an observation about what ran. Signing off on
+// coverage also asks whether an earlier failure vanished from this suite.
+export function forSignoff(w: Work, context = reviewContext()): Work {
+  if (w.verdict !== "pass" || w.plan.source.patch || w.plan.control || w.plan.isolation) return w
+  const project = w.plan.order.project
+  const failed = context.failed(project).filter((item) => item.plan.profile === w.plan.profile)
+  if (!failed.length) return w
+  const history = context.history(project)
+  const previous = history
+    .slice(history.findIndex((r) => r.id === w.id) + 1)
+    .filter(
+      (r) =>
+        !!(r.ended || r.removed) &&
+        r.verdict !== "cancelled" &&
+        !r.plan.isolation &&
+        !r.plan.source.patch &&
+        !r.plan.control &&
+        r.plan.profile === w.plan.profile,
+    )
+  const concerns = w.plan.checks.flatMap((c) => {
+    if (!failed.some((past) => past.results.some((r) => r.id === c.id && r.outcome === "fail"))) return []
+    return unresolved(
+      [w, ...previous.filter((r) => r.results.some((t) => t.id === c.id)).map(context.observe)],
+      c.id,
+      failed,
+      context.later,
+    )
+  })
+  return concerns.length ? { ...w, concerns, verdict: "review" } : w
 }
 
 // Only prior linked receipts can support a request. Conflicting observations
@@ -303,12 +343,12 @@ export function reviewed(w: Work, previous?: Work[], context = reviewContext()) 
           .all(w.plan.order.project, w.id, w.request, w.request)
           .map(get))
   const concerns = unresolved(
-    [w, ...older.map(assessed)],
+    [w, ...older.map(context.observe)],
     undefined,
     context.failed(w.plan.order.project),
     context.later,
   )
-  return concerns.length ? { ...w, concerns, verdict: "review" as const } : w
+  return concerns.length ? { ...w, concerns, verdict: "review" as const } : forSignoff(w, context)
 }
 
 export function work(id: string): Work {

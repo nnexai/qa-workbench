@@ -1,6 +1,6 @@
 # QA Workbench
 
-**Testing a Git project?** Hand the workbench a revision, acceptance criteria or a proposed patch. It prepares isolated copies, runs the checks, repeats failures, compares results and keeps the evidence. The [project guide](docs/projects.md) covers the queue, built-in profiles and portable reports.
+**Testing a Git project?** Run `qa verify` inside a registered checkout. Give it a revision, acceptance criteria or a proposed patch. It prepares isolated copies, runs the checks, repeats failures and keeps the evidence. [Combine several projects and saved browser tests](docs/verification.md) in one request, or see the [project guide](docs/projects.md) for the queue and built-in profiles.
 
 Give the workbench a requirement and a URL or test environment. It can inspect the starting page, plan acceptance checks, drive a real browser, write small scripts, check independent records, review its evidence and return to the page for a follow-up. Every result includes what was expected, what happened and which parts of the request remain unverified.
 
@@ -30,7 +30,8 @@ On Linux with bubblewrap, try the current Workbench commit after installing its 
 node src/cli.ts project inspect .
 node src/cli.ts project add .
 node src/cli.ts project doctor qa-workbench
-node src/cli.ts work run qa-workbench --summary
+node src/cli.ts verify --out review.zip
+node src/cli.ts verify --audit review.zip
 ```
 
 Open **Projects** to see current results, evidence gaps and what to recheck. `qa work sweep --mode attention` covers missing and unresolved default checks across the registered projects. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.

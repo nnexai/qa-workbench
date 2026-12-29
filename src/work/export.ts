@@ -68,6 +68,8 @@ const limits = "File hashes detect changes. They do not authenticate the author.
 const localPath =
   /(?<![\w./-])(?:file:\/\/)?\/(?:home|Users|tmp|var\/(?:tmp|home)|run\/user|root)\/[^\s<>"']+/g
 
+export const portableText = (value: string) => value.replace(localPath, "[local path]")
+
 function portable(w: Work, include: BundleMode, files: Attachment[]) {
   const details = receipt(w)
   const attempts = w.results.flatMap((r) =>
@@ -89,7 +91,7 @@ function portable(w: Work, include: BundleMode, files: Attachment[]) {
   return JSON.parse(
     JSON.stringify(data, (k, v) => {
       if (k === "diagnostics" && include !== "all") return undefined
-      return typeof v === "string" ? v.replace(localPath, "[local path]") : v
+      return typeof v === "string" ? portableText(v) : v
     }),
   ) as typeof data
 }

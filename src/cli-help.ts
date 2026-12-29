@@ -6,7 +6,7 @@ import { sourceUsage } from "./source-cli.ts"
 import { usage as labUsage } from "./lab-cli.ts"
 
 const topics = {
-  Projects: ["project", "work"],
+  Projects: ["verify", "project", "work"],
   Inspect: ["state", "status", "history", "list", "show", "events", "wait", "doctor"],
   "Set up": ["env", "account", "data", "skill", "source", "journey", "models", "login"],
   Test: ["run", "plan", "smoke", "replay", "test", "demo"],
@@ -18,6 +18,8 @@ const topics = {
 const intro = `QA Workbench
 
   qa project inspect PATH                       Find checks for a local Git project
+  qa verify                                     Verify the registered project here
+  qa verify --file SELECTION.json --out QA.zip  Verify projects and saved tests together
   qa work run PROJECT --summary                  Verify a commit in a disposable copy
   qa state                                      Inspect this workspace and current work
   qa env show ENV                               Check permissions, accounts and available data
@@ -82,6 +84,22 @@ inconclusive results. --unassigned finds work outside collections.
 and keeps links to earlier results. --last limits the number of groups.`
 
 const manual: Record<string, string> = {
+  verify: `  qa verify [PROJECT ... | --all] [--collection ID,...] [--title TEXT]
+  qa verify [PROJECT] [--checks ID,...] [--ref REF] [--against REF] [--budget SECONDS]
+  qa verify [PROJECT] [--requirement FILE|-] [--tracked | --patch FILE]
+  qa verify --file SELECTION.json|-
+  qa verify --schema
+  qa verify --audit FILE.zip [--expect SHA256]
+
+Run fresh checks in order and get one result with proof links. The default project
+is the one containing this directory. --all selects the registered projects only.
+Use --plan before execution to see the scope and --expect STAMP to pin it.
+Use --out NEW.zip [--include summary|evidence] for a verified offline report.
+Saved browser tests run only if ready without a model or a submission.
+
+Exit codes are 0 for pass, 1 for failure, 2 for gaps or a blocked export, 3 for
+review and 130 for cancellation. An audit exits 0 for an intact archive, even
+when the recorded checks failed. See docs/verification.md.`,
   project: `  qa project inspect PATH [--file PROFILE.json] [--ref REF] [--id ID]
   qa project add PATH [--file PROFILE.json] [--fixtures DIR] [--ref REF] [--id ID] [--replace]
   qa project add PATH --android                 Enable the isolated Timekeeper virtual phone

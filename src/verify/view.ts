@@ -1,0 +1,183 @@
+import { md } from "../handoff.ts"
+import type { Target, Verification } from "./run.ts"
+
+const when = (iso: string) => iso.replace("T", " ").replace(/\.\d{3}Z$/, " UTC")
+const labels: Record<string, string> = {
+  pass: "Passed",
+  fail: "Failed",
+  review: "Review",
+  inconclusive: "Incomplete",
+  cancelled: "Cancelled",
+  separate: "Separate run",
+  agent: "Needs a model",
+  unavailable: "Unavailable",
+  withdrawn: "Withdrawn",
+}
+const label = (s: string) => labels[s] ?? s
+const measurement = (s: Target) => {
+  const t = s.tests
+  return t
+    ? [t.passed + " passed", t.failed + " failed", t.skipped + " skipped"].join(" · ")
+    : s.rows.filter((r) => r.status === "pass").length + " of " + s.rows.length + " saved tests passed"
+}
+const proofPage = (s: Target) =>
+  s.proof && s.proof.folder + (s.kind === "project" ? "index.html" : "brief.md")
+const boundary = (s: Target) =>
+  !s.commit
+    ? ""
+    : [
+        s.patchOrigin === "tracked"
+          ? "Tested a private copy with tracked edits. Untracked files were excluded."
+          : s.patchOrigin === "file"
+            ? "Tested the supplied patch against the base commit. Checkout edits were excluded."
+            : s.trackedChanges
+              ? "Tested committed files only. Local tracked edits were excluded. Use qa verify " +
+                s.id +
+                " --tracked to test them."
+              : "Tested committed files only.",
+        s.checkout && s.checkout !== s.commit && "The checkout was at " + s.checkout.slice(0, 10) + ".",
+      ]
+        .filter(Boolean)
+        .join(" ")
+const detail = (s: Target) =>
+  [
+    s.kind === "project" ? "Project" : "Saved tests",
+    s.id,
+    s.commit?.slice(0, 10),
+    s.patch && "patch " + s.patch.slice(0, 10),
+    s.reference && !s.patch && "reference " + s.reference.slice(0, 10),
+    s.rows.length && measurement(s),
+  ]
+    .filter(Boolean)
+    .join(" · ")
+const caution =
+  "The report covers the listed checks and revisions. File hashes detect changes but cannot identify the author. Review private names and requirements before sharing."
+
+export function brief(v: Verification) {
+  const lines = [
+    "# " + md(v.title),
+    "",
+    "**" + label(v.verdict) + "** · " + v.summary.passed + " of " + v.summary.targets + " targets passed",
+    "",
+    when(v.ended) + " · " + v.id,
+    "",
+  ]
+  for (const s of v.items) {
+    lines.push("## " + md(s.title), "", "**" + label(s.verdict) + "** · " + md(detail(s)), "")
+    if (s.commit) lines.push("Commit · " + s.commit, "")
+    if (boundary(s)) lines.push(md(boundary(s)), "")
+    if (s.patch) lines.push("Patch · " + s.patch, "")
+    if (s.reference) lines.push("Reference · " + s.reference, "")
+    if (s.work) lines.push("Work · " + s.work, "")
+    for (const text of s.issues) lines.push("- " + md(text))
+    if (s.next) lines.push("", md(s.next), "")
+    if (s.criteria?.length) {
+      lines.push("### Acceptance criteria", "")
+      for (const c of s.criteria)
+        lines.push(
+          "- **" +
+            label(c.outcome) +
+            "** · " +
+            md(c.text) +
+            " · " +
+            md(c.checks.join(", ") || "No check assigned"),
+        )
+    }
+    if (s.rows.length) lines.push("", "### Checks", "")
+    for (const r of s.rows) {
+      lines.push("- **" + md(label(r.status)) + "** · " + md(r.title))
+      if (r.simulated) lines.push("  - Simulated environment")
+      if (r.recorded) lines.push("  - Recorded outcome · " + md(label(r.recorded)))
+      for (const text of [r.reason, r.confirmation, r.comparison, ...(r.failures ?? [])])
+        if (text) lines.push("  - " + md(text))
+      if (r.run && s.proof)
+        lines.push("  - [Run " + r.run + "](" + s.proof.folder + "runs/" + r.run + "/brief.md)")
+    }
+    if (s.omitted?.length) lines.push("", "Outside this scope · " + md(s.omitted.join(", ")))
+    if (s.proof) lines.push("", "[Open supporting report](" + proofPage(s) + ")")
+    lines.push("")
+  }
+  return lines.concat(caution, "").join("\n")
+}
+
+const e = (s: string) =>
+  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
+const badge = (status: string) => `<span class="badge ${e(status)}">${e(label(status))}</span>`
+function card(s: Target, i: number) {
+  const facts = (s.criteria ?? [])
+    .map(
+      (c) =>
+        `<li>${badge(c.outcome)}<div><b>${e(c.text)}</b><small>${e(c.checks.join(", ") || "No check assigned")}</small></div></li>`,
+    )
+    .join("")
+  const rows = [...s.rows]
+    .sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
+    .map((r) => {
+      const notes = [
+        r.simulated && "Simulated environment",
+        r.recorded && "Recorded outcome · " + label(r.recorded),
+        r.reason,
+        r.confirmation === "reproduced" ? "Reproduced in a second clean copy" : r.confirmation,
+        r.comparison && "Comparison · " + r.comparison,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+      const proof = r.run && s.proof ? `<a href="${s.proof.folder}runs/${r.run}/brief.md">Run report</a>` : ""
+      return `<li>${badge(r.status)}<div><b>${e(r.title)}</b>${notes ? `<small>${e(notes)}</small>` : ""}${(r.failures ?? []).map((f) => `<div class="failure">Failed test · ${e(f)}</div>`).join("")}${proof}</div></li>`
+    })
+    .join("")
+  const proof = s.proof ? `<a href="${proofPage(s)}">Supporting report ↗</a>` : ""
+  return `<section id="target-${i + 1}">
+    <div class="line"><h2>${e(s.title)}</h2>${badge(s.verdict)}</div>
+    <p class="meta">${e(detail(s))}</p>
+    ${boundary(s) ? `<p class="${s.trackedChanges || s.patch ? "issue" : "meta"}">${e(boundary(s))}</p>` : ""}
+    ${s.issues.map((n) => `<p class="issue">${e(n)}</p>`).join("")}
+    ${s.next ? `<p class="next">${e(s.next)}</p>` : ""}
+    ${facts ? `<h3>Acceptance criteria</h3><ul>${facts}</ul>` : ""}
+    ${rows ? `<details${s.verdict === "pass" ? "" : " open"}><summary>${s.rows.length === 1 ? "One check" : s.rows.length + " checks"}</summary><ul>${rows}</ul></details>` : ""}
+    ${s.omitted?.length ? `<p class="meta">Outside this scope · ${e(s.omitted.join(", "))}</p>` : ""}
+    ${proof ? `<div class="line tail">${proof}<small>${s.proof!.verified} ${s.kind === "project" ? "files" : "runs"} verified</small></div>` : ""}
+  </section>`
+}
+
+export function overview(v: Verification) {
+  const ordered = v.items
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => Number(a.s.verdict === "pass") - Number(b.s.verdict === "pass"))
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>${e(v.title)} · QA Workbench</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7fb;font:15px/1.5 system-ui,sans-serif;color:#20283d;overflow-wrap:anywhere}
+header{background:white;border-bottom:1px solid #dfe3ed}header>div,main,footer{max-width:1080px;padding:20px clamp(14px,4vw,36px);margin:auto}
+.line,nav{display:flex;align-items:center;justify-content:space-between;gap:8px 18px;flex-wrap:wrap}
+.brand:before{content:"";display:inline-block;width:11px;height:11px;background:#5746c9;border-radius:4px;margin-right:10px}
+a{color:#4536ae;text-underline-offset:3px;font-weight:600;font-size:14px}a:hover{color:#272051}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,4vw,43px);line-height:1.13;letter-spacing:-.04em;margin:12px 0}
+h2{font-size:20px;letter-spacing:-.023em;line-height:1.3}h3{font-size:15px;margin-top:20px}
+.meta,small,footer{display:block;color:#55637e;font-size:13px;margin-top:5px}
+.badge{color:#615000;background:#fff2c2;display:inline-block;border-radius:20px;padding:4px 11px;font-size:13px;font-weight:650;line-height:1.4;justify-self:start}
+.pass{color:#096547;background:#e1f6ef}.fail{color:#a62339;background:#ffecf0}.cancelled,.inconclusive{background:#e8ebf3;color:#465570}
+.summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:15px 0 25px}
+.layout{display:grid;grid-template-columns:235px minmax(0,1fr);gap:22px;align-items:start}
+aside,section{background:white;padding:clamp(15px,3vw,23px);border:1px solid #dee2ef;border-radius:13px;box-shadow:0 2px 6px #30447405;min-width:0}
+aside{position:sticky;top:15px;padding:16px;max-height:90vh;overflow:auto}aside a{display:flex;gap:9px;font-weight:500;align-items:baseline;color:#35415b;padding:9px 0;text-decoration:none}
+aside a:hover{text-decoration:underline}aside a:before{content:"";width:8px;height:8px;flex:none;border-radius:50%;background:#a06913}
+aside .good:before{background:#118660}aside .bad:before{background:#c33251}
+section+section{margin-top:17px}section{scroll-margin:20px}summary{cursor:pointer;color:#4636ad;font-size:14px;font-weight:600}
+details,.tail{margin-top:16px;padding-top:13px;border-top:1px solid #e6e9f2}ul{list-style:none;padding:0;margin:13px 0 0}
+li{display:grid;grid-template-columns:100px minmax(0,1fr);align-items:start;gap:8px;margin:12px 0;font-size:14px}
+.failure,.issue{color:#952941;font-size:14px;margin-top:8px}.next{background:#f1f0ff;color:#362884;padding:12px 15px;border-radius:8px;margin-top:14px;font-size:14px}
+@media(max-width:740px){.layout{grid-template-columns:minmax(0,1fr);gap:14px}aside{position:static;max-height:none;display:flex;flex-wrap:wrap;gap:0 16px}aside strong{width:100%}li{grid-template-columns:minmax(0,1fr)}}
+@media print{body{background:white}header,aside{display:none}.layout{display:block}section{break-inside:avoid}details>*{display:block}}
+</style></head>
+<body><header><div class="line"><strong class="brand">QA Workbench</strong><nav><a href="brief.md">Markdown</a><a href="verification.json">Results</a><a href="manifest.json">File hashes</a></nav></div></header>
+<main><p class="meta">Verification · ${e(when(v.ended))}</p>
+<h1>${e(v.title)}</h1>
+<div class="summary">${badge(v.verdict)}<b>${v.summary.passed} of ${v.summary.targets} targets passed</b></div>
+<div class="layout"><aside><strong>In this report</strong>
+${ordered.map(({ s, i }) => `<a href="#target-${i + 1}" class="${s.verdict === "pass" ? "good" : s.verdict === "fail" ? "bad" : ""}">${e(s.id)}</a>`).join("")}
+</aside><div>${ordered.map(({ s, i }) => card(s, i)).join("")}</div></div></main>
+<footer>${caution}<p>${e(v.id)}</p></footer></body></html>`
+}

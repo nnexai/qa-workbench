@@ -1,0 +1,83 @@
+# One request, one result
+
+Run `qa verify` from anywhere inside a [registered project](projects.md). Workbench resolves its Git revision, runs the installed checks in private copies and repeats failed measurements. A combined request can include several projects and existing browser collections. The response names each measured revision, the included and omitted checks, outstanding criteria, proof links and the next step for any unsuccessful target.
+
+## Choose a scope
+
+```sh
+qa verify
+qa verify --tracked
+qa verify --patch fix.patch --out trial.zip
+qa verify factory onlink-v5 --out results.zip
+qa verify --all
+qa verify --collection checkout,account
+qa verify --file examples/verify.json --out review.zip --include evidence
+```
+
+Without a project name, the current folder must belong to exactly one registered checkout. `--all` means all registered projects, using the default checks in each. A collection-only request runs only those saved tests. Workbench never searches other workspaces for a matching target.
+
+For a single project, use `--checks ID,...`, `--ref REF`, `--against REF`, `--budget SECONDS` or `--requirement FILE|-`. Untracked files stay out. `--tracked` includes staged and unstaged tracked edits. `--patch FILE` tests a proposed text patch in a disposable copy. Each compares the change with its unmodified base, retains the private patch locally and leaves the original checkout untouched. Inspect edits for secrets first.
+
+```sh
+qa verify timekeeper --requirement - <<'EOF'
+# Edit a night shift
+- [editing/discard] Discard the pending break but keep the tag.
+- [editing/split] Keep the handover when splitting at midnight.
+EOF
+```
+
+An unassigned requirement stays open even when all selected tests pass. Use `qa work show ID --summary` to inspect the project receipt and `qa work revise ID --file assignments.json` to verify updated coverage. Reuse an assignment only when the check proves that specific requirement.
+
+## Save a repeatable selection
+
+Use `qa verify --schema` for the request format. [The four-project example](../examples/verify.json) uses the bundled profiles, including two optional multiplayer and planning workflows. Set the project IDs to your registered names. A saved browser collection can join the same request.
+
+```json
+{
+  "format": "qa.verify/v1",
+  "title": "Night shift and downloads",
+  "projects": [
+    {
+      "project": "timekeeper",
+      "checks": ["reports", "editing", "download"],
+      "criteria": [
+        { "text": "Both halves retain the handover.", "checks": ["editing/split"] }
+      ]
+    }
+  ],
+  "collections": ["saved-report-pages"]
+}
+```
+
+Each project entry can specify a tracked Git ref, a comparison ref, a budget in seconds, installed check IDs, ordered criteria or a brief. A brief without supplied criteria uses local intake. The file accepts up to 40 distinct targets. It cannot register commands, grant permissions, supply an account, opt into models, disable confirmation or reuse an earlier delivery key.
+
+Run `qa verify --file release.json --plan` for a read-only preview. To freeze that scope, pass the returned `stamp` with the same input and `--expect STAMP`. Workbench checks the selection before submission and pins each project again when it reaches the queue. A changed input is reported. Other targets can still run when one is blocked.
+
+Workbench uses the same saved-plan readiness check as [collection preview](evaluating-tests.md). It executes only ready tests, in collection order, using the saved environment. A test may visit an authorized site and use its configured preparation and session. A submission, model-only plan, withdrawal, changed setup or missing test stays visible for separate attention. A simulated environment is labelled. This request never answers approval prompts on your behalf.
+
+## Read and audit the result
+
+- `ready: true` requires a fresh pass for all selected targets. Inspect the chosen scope and omitted checks. An unrelated open request is outside that claim.
+- `items[].rows` distinguishes observed failures, comparison results, skipped or unverified work and the browser runs created for this request. A previous pass cannot fill a blocked slot.
+- `items[].criteria` records which checks supplied each claim. Look for an uncovered criterion even if other checks on that project failed.
+- `items[].issues` and `next` explain missing proof, changed revisions or contradictory measurements. Follow `view` in the local app for the underlying result.
+- Evidence is checked again after the last target runs. Cancellation stops the active attempt and leaves later targets unstarted. It preserves completed measurements.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | All selected targets passed, preview has no gaps or archive is intact |
+| 1 | At least one measured failure |
+| 2 | Incomplete, blocked, invalid input or failed export |
+| 3 | Review required |
+| 130 | Cancelled |
+
+Use `--out NEW.zip` to write a private summary archive. Extract it and open `index.html` without a server. The report links to nested work receipts or saved-test reports. `verification.json` is the same result with local path redaction and no packaging metadata. `brief.md` is the short handoff.
+
+`--include evidence` adds project artifacts and browser screenshots. Logs, patch bytes, private review notes and project commands stay out. Test names, requirements, data files and pictures can still contain private details. Inspect a bundle before sharing. The limit is 96 MiB overall and 8 MiB per file. A packaging failure leaves the measured result available with `bundle.intact: false`. Existing files are never overwritten.
+
+```sh
+qa verify --audit review.zip
+qa verify --audit review.zip --expect SHA256
+```
+
+The audit checks the original uncompressed ZIP, listed hashes, nested receipts and overall status without running any tests. `intact` describes the package. A report of a failure can be intact and still have `ready: false`. Supply the original `bundle.sha256` received through a trusted channel to check the exact bytes. Hashes alone cannot identify the author.

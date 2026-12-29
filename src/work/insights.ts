@@ -6,7 +6,7 @@ import { fingerprint, project, projectList } from "./projects.ts"
 import { openRequests } from "./requests.ts"
 import { selection as suite } from "./summary.ts"
 import { unresolved } from "./history.ts"
-import { pending, projectHistory, recent, reviewContext } from "./store.ts"
+import { pending, recent, reviewContext } from "./store.ts"
 import type { CheckResult, Summary, Work } from "./types.ts"
 
 type ProjectEntry = ReturnType<typeof projectList>["projects"][number]
@@ -134,7 +134,7 @@ function sample(item: Work, id: string): CheckResult | undefined {
 }
 
 function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work, context: Review) {
-  const history = projectHistory(entry.id, true)
+  const history = context.history(entry.id)
   const visible = history.filter((w) => !w.removed && !w.plan.control && !w.plan.isolation)
   let controls: ReturnType<typeof sensitivities> = []
   const defaults = entry.defaults ?? entry.checks.map((c) => c.id)
@@ -232,7 +232,7 @@ export function board() {
     if (!verified.has(w.id)) verified.set(w.id, assessed(w))
     return verified.get(w.id)!
   }
-  const context = reviewContext()
+  const context = reviewContext(read)
   const history = recent(undefined, 60, read, false, context)
   const projects = found.projects.map((p) => inspect(p, active, read, context))
   return {

@@ -11,7 +11,16 @@ export function cliArgs<const S extends string, const B extends string>(
     ...strings.map((name) => [name, { type: "string" as const }]),
     ...[...flags, "json"].map((name) => [name, { type: "boolean" as const }]),
   ])
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options })
+  const { values, positionals, tokens } = parseArgs({ args, allowPositionals: true, options, tokens: true })
+  // parseArgs otherwise silently replaces a previous value. A repeated
+  // --checks, --file or --collection could drop part of a requested run.
+  const seen = new Set<string>()
+  for (const token of tokens) {
+    if (token.kind !== "option" || token.value === undefined) continue
+    if (seen.has(token.name))
+      throw new InputError("Supply --" + token.name + " once. See --help for list syntax.")
+    seen.add(token.name)
+  }
   const v = values as Partial<Record<S, string> & Record<B | "json", boolean>>
   return { v, p: positionals, only: (...keys: (S | B)[]) => onlyOptions(v, keys) }
 }
