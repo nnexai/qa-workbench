@@ -292,6 +292,7 @@ function unittest(stdout: string, stderr: string, observe?: Observe): Report | u
     "expected failure": "expected failures",
     "unexpected success": "unexpected successes",
   }
+  const skipped: [string, string][] = []
   // Several subTest failures may belong to a single counted test method.
   let previous = "",
     methodLabel = ""
@@ -324,6 +325,7 @@ function unittest(stdout: string, stderr: string, observe?: Observe): Report | u
       names.push(name)
       observe?.([name], "review")
       tests.skipped++
+      if (skipped.length < 5) skipped.push([name, detail])
     } else {
       const split = name.indexOf(") ")
       const method = label.startsWith("  ") && split > 0 ? name.slice(0, split + 1) : undefined
@@ -354,6 +356,7 @@ function unittest(stdout: string, stderr: string, observe?: Observe): Report | u
       }
     }
   }
+  for (const [test, detail] of skipped) diagnostic(tests, test, detail)
   return complete(tests, names, failed)
 }
 

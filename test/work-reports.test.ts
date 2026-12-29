@@ -207,10 +207,15 @@ test("unittest requires verbose evidence for every test and a consistent final s
   ])
     assert.equal(python(bad).outcome, "inconclusive", bad)
   assert.equal(python(ok, 2).outcome, "inconclusive")
-  assert.equal(
-    python(ok.replace("... ok", "... skipped 'later'").replace("OK", "OK (skipped=1)")).outcome,
-    "review",
+  const partial = python(ok.replace("... ok", "... skipped 'later'").replace("OK", "OK (skipped=1)"))
+  assert.equal(partial.outcome, "review")
+  assert.equal(partial.tests?.diagnostics?.[0]?.test, "test_save (ledger.Ledger.test_save)")
+  assert.equal(partial.tests?.diagnostics?.[0]?.message, "skipped 'later'")
+  const unavailable = python(
+    ok.replaceAll("... ok", "... skipped 'The device stopped.'").replace("OK", "OK (skipped=2)"),
   )
+  assert.equal(unavailable.outcome, "inconclusive")
+  assert.equal(unavailable.tests?.diagnostics?.length, 2)
   assert.equal(
     python(ok.replace("... ok", "... expected failure").replace("OK", "OK (expected failures=1)")).outcome,
     "review",

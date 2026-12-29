@@ -17,6 +17,8 @@ import org.json.JSONObject;
 public final class Inspect extends Instrumentation {
     private final JSONArray nodes = new JSONArray();
 
+    private boolean partial;
+
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         start();
@@ -29,7 +31,14 @@ public final class Inspect extends Instrumentation {
             AccessibilityServiceInfo info = ui.getServiceInfo();
             info.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
             ui.setServiceInfo(info);
-            visit(ui.getRootInActiveWindow(), -1, 0);
+            AccessibilityNodeInfo root = null;
+            for (int i = 0; i < 10 && root == null; i++) {
+                root = ui.getRootInActiveWindow();
+                if (root == null) android.os.SystemClock.sleep(120);
+            }
+            if (root == null) throw new IllegalStateException("window unavailable");
+            visit(root, -1, 0);
+            if (partial) status.putString("partial", "yes");
             byte[] json = nodes.toString().getBytes(StandardCharsets.UTF_8);
             // Bound the single Base64 status line, including Binder's UTF-16 overhead.
             if (json.length > 192 * 1024) throw new IllegalStateException("snapshot too large");
@@ -48,7 +57,10 @@ public final class Inspect extends Instrumentation {
     }
 
     private void visit(AccessibilityNodeInfo node, int parent, int depth) throws JSONException {
-        if (node == null) throw new IllegalStateException("window unavailable or changed");
+        // System UI rebuilds unrelated subtrees while the timer is ticking.
+        // A missing child cannot prove absence, but other nodes still give
+        // positive evidence of controls we can identify and tap.
+        if (node == null) { partial = true; return; }
         if (depth > 64 || nodes.length() >= 512) throw new IllegalStateException("node limit exceeded");
         int index = nodes.length();
         Rect r = new Rect();

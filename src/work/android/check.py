@@ -40,8 +40,9 @@ def inspect():
     result = shell("am", "instrument", "-w", "-r", "qa.workbench.inspect/.Inspect")
     found = re.search(r"(?m)^INSTRUMENTATION_STATUS: nodes=([A-Za-z0-9+/=]+)", result)
     if not found or "INSTRUMENTATION_CODE: -1" not in result:
-        return []
-    return json.loads(base64.b64decode(found[1], validate=True))
+        return [], False
+    nodes = json.loads(base64.b64decode(found[1], validate=True))
+    return nodes, "INSTRUMENTATION_STATUS: partial=yes" not in result
 
 
 def label(node):
@@ -60,9 +61,9 @@ def listen(find, description, timeout=16):
     deadline = time.monotonic() + timeout
     valid = False
     while time.monotonic() < deadline:
-        nodes = inspect()
+        nodes, complete = inspect()
         if nodes:
-            valid = True
+            valid = valid or complete
             result = find(nodes)
             if result:
                 return result
@@ -124,12 +125,19 @@ def notification(action, screen):
             tap(expand)
         else:
             break
-    actions = [n for n in visible if n["id"].endswith("/action0")]
-    matches = [n for n in actions if label(n).endswith(" " + action)]
-    if len(matches) != 1 or not any(label(n) == "Timekeeper" for n in visible):
-        raise AssertionError("Missing or ambiguous " + action + " action on the Timekeeper notification")
+    def ready(nodes):
+        current = row(nodes)
+        if not current or not any(label(n) == "Timekeeper" for n in current):
+            return None
+        actions = [n for n in current if n["id"].endswith("/action0")]
+        matches = [n for n in actions if label(n).endswith(" " + action)]
+        if len(matches) == 1:
+            return matches[0], actions
+        return None
+
+    target, actions = listen(ready, "exactly one " + action + " action on the Timekeeper notification")
     snapshot(screen)
-    tap(matches[0])
+    tap(target)
     time.sleep(0.7)
     shell("cmd", "statusbar", "collapse")
     return [label(n).split()[-1] for n in actions]

@@ -192,6 +192,14 @@ function AttemptFiles({ a, w, selected }: { a: Attempt; w: Work; selected?: stri
       {a.issues?.map((issue) => (
         <small key={issue}>{issue}</small>
       ))}
+      {!!a.tests?.skipped &&
+        a.tests.diagnostics
+          ?.filter((d) => !a.tests!.failures.includes(d.test))
+          .map((d, i) => (
+            <small key={i}>
+              {d.test} · {d.message}
+            </small>
+          ))}
       {!!images.length && (
         <div class="work-gallery">
           {images.map((entry) => (
