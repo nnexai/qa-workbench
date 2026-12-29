@@ -1,0 +1,11 @@
+[
+  {
+    "id": "accept-failed-command",
+    "title": "Treat exit status 1 as a successful command",
+    "check": "proof",
+    "path": "src/work/reports.ts",
+    "before": "return exit === 0",
+    "after": "return exit === 0 || exit === 1",
+    "failure": "Only explicit command checks use the exit code by itself"
+  }
+]

@@ -26,12 +26,28 @@ const path = z
 const unique = <T>(a: T[]) => new Set(a).size === a.length
 const ids = z.array(key).min(1).max(40).refine(unique, "Choose each check only once.")
 const names = z.array(proofName).max(40).refine(unique)
+const fragment = z
+  .string()
+  .max(2000)
+  .regex(/^[^\r\n\0]*$/)
+const identity = z.union([text, z.array(text).min(2).max(12)])
+const controlSchema = z.strictObject({
+  id: key,
+  title: text,
+  check: key,
+  path,
+  before: fragment.min(1),
+  after: fragment,
+  failure: identity,
+})
+export type Control = z.infer<typeof controlSchema>
+export type ControlPlan = Pick<Control, "id" | "title" | "check" | "failure"> & { fingerprint: string }
 const namedCase = z.strictObject({
   id: key,
   title: text,
   // Use segments for nested names so a literal separator in a title cannot
   // be confused with a test inside a describe block.
-  test: z.union([text, z.array(text).min(2).max(12)]),
+  test: identity,
   artifacts: names.optional(),
 })
 export const links = z
@@ -81,10 +97,25 @@ export const profileSchema = z
     description: z.string().trim().min(1).max(1000).optional(),
     checks: z.array(checkSchema).min(1).max(40),
     defaults: ids.optional(),
+    controls: z.array(controlSchema).min(1).max(40).optional(),
     nodeMajor: z.int().min(18).max(99).optional(),
   })
   .superRefine((p, ctx) => {
     const keys = p.checks.map((c) => c.id)
+    if (p.controls && !unique(p.controls.map((c) => c.id)))
+      ctx.addIssue({ code: "custom", message: "Give every calibration control its own ID." })
+    for (const control of p.controls ?? []) {
+      const check = p.checks.find((c) => c.id === control.check)
+      if (!check || check.report === "exit")
+        ctx.addIssue({
+          code: "custom",
+          message: "Control " + control.id + " needs a registered check with named test results.",
+        })
+      if (control.before === control.after)
+        ctx.addIssue({ code: "custom", message: "Control " + control.id + " must change a source fragment." })
+      if (Array.isArray(control.failure) && check && !["tap", "vitest"].includes(check.report))
+        ctx.addIssue({ code: "custom", message: "Only TAP and Vitest support nested test names." })
+    }
     if (!unique(keys)) ctx.addIssue({ code: "custom", message: "Give each project check a unique ID." })
     if (p.defaults?.some((k) => !keys.includes(k)))
       ctx.addIssue({ code: "custom", message: "A default check is missing from this project." })
@@ -176,6 +207,7 @@ export type Source = {
 }
 export type WorkPlan = {
   stamp?: string
+  control?: ControlPlan
   order: Order
   project: string
   title: string
@@ -194,6 +226,7 @@ export type Tests = {
   diagnostics?: { test: string; message: string; location?: string }[]
   namesHash?: string
   failuresHash?: string
+  expected?: Outcome
   cases?: { id: string; outcome: Outcome; reason?: string }[]
 }
 export type Artifact = {
@@ -270,6 +303,7 @@ export function summary(w: Work) {
     profile,
     commit: source.commit,
     patch: source.patch,
+    control: plan.control?.id,
     total: plan.checks.length,
     finished: results.length,
     passed: results.filter((r) => r.outcome === "pass").length,

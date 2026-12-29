@@ -1,0 +1,20 @@
+[
+  {
+    "id": "overnight-break",
+    "title": "Count the previous day’s part of a break again after midnight",
+    "check": "reports",
+    "path": "lib/services/report_service.dart",
+    "before": "now: now, from: bounds.start, to: bounds.end",
+    "after": "now: now, from: session.start, to: bounds.end",
+    "failure": "project day summaries overlapping overnight pauses are unioned per session and clipped per day"
+  },
+  {
+    "id": "overnight-csv",
+    "title": "Clip completed CSV sessions to the start of the selected range",
+    "check": "reports",
+    "path": "lib/services/database/export_repository.dart",
+    "before": "from: session.start,",
+    "after": "from: session.end == null ? session.start : start,",
+    "failure": "CSV Export exports overlapping overnight sessions as whole timelines"
+  }
+]

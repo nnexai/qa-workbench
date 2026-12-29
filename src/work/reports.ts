@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import type { Outcome } from "../model.ts"
-import type { CheckSpec, Tests } from "./types.ts"
+import type { CheckSpec, Control, Tests } from "./types.ts"
 
 type Check = Pick<CheckSpec, "report" | "minimum" | "cases">
 type Judgment = { outcome: Outcome; reason: string; tests?: Tests }
@@ -537,13 +537,26 @@ function flutter(stdout: string, observe?: Observe): Report | undefined {
   if (done) return complete(tests, names, failed)
 }
 
-export function judge(check: Check, exit: number, stdout: string, stderr: string): Judgment {
+export function judge(
+  check: Check,
+  exit: number,
+  stdout: string,
+  stderr: string,
+  expected?: Control["failure"],
+): Judgment {
   if (check.report === "exit")
     return exit === 0
       ? { outcome: "pass", reason: "Command exited successfully." }
       : { outcome: "fail", reason: `Command exited with status ${exit}.` }
   const selected = check.cases && observations(check.cases)
-  const observe = selected?.observe
+  // Match exact identity segments before display clipping or flattening.
+  const control = expected && observations([{ id: "control", title: "Control", test: expected }])
+  const observe: Observe | undefined = control
+    ? (path, status) => {
+        selected?.observe(path, status)
+        control.observe(path, status)
+      }
+    : selected?.observe
   const result =
     check.report === "tap"
       ? tap(stdout, observe)
@@ -559,6 +572,7 @@ export function judge(check: Check, exit: number, stdout: string, stderr: string
     }
   const { tests, gap } = result
   if (selected) tests.cases = selected.results()
+  if (control) tests.expected = control.results()[0]!.outcome
   const { passed, failed, skipped } = tests
   if (failed)
     return { outcome: "fail", reason: `${failed} failed, ${passed} passed, ${skipped} skipped.`, tests }

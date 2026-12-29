@@ -1,0 +1,11 @@
+[
+  {
+    "id": "remap-player-two-build",
+    "title": "Move player two’s build key from Shift to Backspace",
+    "check": "controls",
+    "path": "src/game/input.ts",
+    "before": "p2Build: keyboard.addKey(KeyCodes.SHIFT)",
+    "after": "p2Build: keyboard.addKey(KeyCodes.BACKSPACE)",
+    "failure": "Space starts a local duel, E powers only P1 and Shift powers P2 on the same screen"
+  }
+]

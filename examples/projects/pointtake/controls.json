@@ -1,0 +1,11 @@
+[
+  {
+    "id": "late-export-frame",
+    "title": "Export each marked frame 100 ms late",
+    "check": "sync",
+    "path": "media.py",
+    "before": "args = frame_input(video, ms)",
+    "after": "args = frame_input(video, ms + 100)",
+    "failure": "A synthetic minute keeps frame numbers, drawings, speech links and silence through replay and export"
+  }
+]

@@ -1,0 +1,29 @@
+[
+  {
+    "id": "named-source",
+    "title": "Reveal an unlisted machine’s name in a public street report",
+    "check": "return",
+    "path": "network-headlines.mjs",
+    "before": "source?.public ? source.name : null",
+    "after": "source?.name ?? null",
+    "failure": "the street sees what a machine did and never hears about a machine that isn’t listed"
+  },
+  {
+    "id": "closed-booth",
+    "title": "Keep the Market Steps booth shut after the new ferry stop opens",
+    "check": "ferry",
+    "path": "network-lines.mjs",
+    "before": "timetable.booking===1 ?",
+    "after": "timetable.booking===2 ?",
+    "failure": "Two desks add a ferry stop, split one fee and open the booth for a stranger at print time"
+  },
+  {
+    "id": "short-fee",
+    "title": "Pay the two ferry operators one credit less in total",
+    "check": "ferry",
+    "path": "network-exchange.mjs",
+    "before": "return edit(680,'nico'",
+    "after": "return edit(679,'nico'",
+    "failure": "Two desks add a ferry stop, split one fee and open the booth for a stranger at print time"
+  }
+]

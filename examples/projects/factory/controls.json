@@ -1,0 +1,29 @@
+[
+  {
+    "id": "skipped-check",
+    "title": "Let a review omit a criterion without sending it back",
+    "check": "lifecycle",
+    "path": "factory/specifications.py",
+    "before": "if number not in observed or entry['status'] !=",
+    "after": "if entry['status'] !=",
+    "failure": "test_only_the_omitted_criterion_returns_for_recheck (lifecycle.ReportLifecycle.test_only_the_omitted_criterion_returns_for_recheck)"
+  },
+  {
+    "id": "borrowed-capture",
+    "title": "Count a worker’s uploaded PNG as a reviewer capture",
+    "check": "lifecycle",
+    "path": "factory/specifications.py",
+    "before": "if a['source'] == 'capture' and a['mediaType']",
+    "after": "if a['mediaType']",
+    "failure": "test_replay_cannot_reuse_a_reviewers_capture (lifecycle.ReportLifecycle.test_replay_cannot_reuse_a_reviewers_capture)"
+  },
+  {
+    "id": "wrong-total",
+    "title": "Add an extra hour to the sample CSV while leaving the displayed total unchanged",
+    "check": "desk",
+    "path": "factory/checks/preview.py",
+    "before": "-01,6\\n'",
+    "after": "-01,7\\n'",
+    "failure": "The two workdays add up to the 14 hours marked Met"
+  }
+]

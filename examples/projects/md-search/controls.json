@@ -1,0 +1,11 @@
+[
+  {
+    "id": "keep-deleted-files",
+    "title": "Keep deleted files in the search index",
+    "check": "corpus",
+    "path": "src/indexer/change-detector.ts",
+    "before": "changeSet.deleted = [...storedFileHashes.keys()];",
+    "after": "changeSet.deleted = [];",
+    "failure": "Index edits, moves and deletions without losing a same-name note"
+  }
+]

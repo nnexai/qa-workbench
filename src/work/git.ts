@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { InputError } from "../model.ts"
-import { refName, type Patch, type Source } from "./types.ts"
+import { refName, type Control, type Patch, type Source } from "./types.ts"
 
 // Use Git only as a local object reader. Do not fetch missing objects, run
 // checkout hooks, smudge files, refresh the user's index or honor replacements.
@@ -81,6 +81,41 @@ export function advances(root: string, earlier: string, later: string) {
 
 export const patchLimit = 2 * 1024 * 1024
 export type PatchInput = { origin: Patch["origin"]; bytes: Buffer }
+
+// Generate one ordinary unified diff against an exact, unique fragment.
+// No writes to the project, no regular expressions or project-supplied code.
+export function controlPatch(root: string, sha: string, c: Control): PatchInput {
+  const tree = git(root, ["ls-tree", "-z", sha, "--", c.path])?.toString()
+  const blob = trackedFile(root, sha, c.path)
+  if (!tree || !/^100(?:644|755) blob /.test(tree) || !blob || blob.includes(0))
+    throw new InputError("The control needs a regular UTF-8 source file up to 1 MiB.")
+  const text = blob.toString("utf8")
+  if (!Buffer.from(text).equals(blob)) throw new InputError("This source file is not UTF-8.")
+  const start = text.indexOf(c.before)
+  if (start < 0 || text.indexOf(c.before, start + 1) >= 0)
+    throw new InputError("The expected source fragment is missing or ambiguous. Update this control.")
+  const index = text.slice(0, start).split("\n").length - 1
+  const lines = text.split("\n")
+  const newline = text.endsWith("\n")
+  if (newline) lines.pop()
+  const from = Math.max(0, index - 3),
+    to = Math.min(lines.length, index + 4)
+  const range = from + 1 + "," + (to - from)
+  const diff = ["--- a/" + c.path, "+++ b/" + c.path, "@@ -" + range + " +" + range + " @@"]
+  for (let i = from; i < to; i++) {
+    const line = lines[i]!
+    const emit = (s: string) => {
+      diff.push(s)
+      if (!newline && i === lines.length - 1) diff.push("\\ No newline at end of file")
+    }
+    if (i === index) {
+      emit("-" + line)
+      emit("+" + line.replace(c.before, () => c.after))
+    } else emit(" " + line)
+  }
+  return { origin: "file", bytes: Buffer.from(diff.join("\n") + "\n") }
+}
+
 export function trackedPatch(root: string, base: Source): PatchInput {
   if (base.checkout !== base.commit)
     throw new InputError("Local edits can only be tested against the checked-out commit. Choose --ref HEAD.")

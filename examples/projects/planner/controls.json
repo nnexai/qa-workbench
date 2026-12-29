@@ -1,0 +1,20 @@
+[
+  {
+    "id": "inactive-user",
+    "title": "Treat a deactivated user as active when the stored flag is zero",
+    "check": "identity",
+    "path": "frontend/src/utils/identity.ts",
+    "before": "user.active !== false && user.active !== 0",
+    "after": "user.active !== false",
+    "failure": "inactive current identity falls back to first active user"
+  },
+  {
+    "id": "carried-link",
+    "title": "Skip detaching carried copies before deleting their source",
+    "check": "storage",
+    "path": "backend/src/lib/tasks.ts",
+    "before": "carried_from_task_id=NULL WHERE carried_from_task_id=?",
+    "after": "carried_from_task_id=NULL WHERE id=?",
+    "failure": "deleting a carried task source preserves the carried copy"
+  }
+]

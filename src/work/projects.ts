@@ -71,6 +71,7 @@ export function projectInfo(p: Project) {
   const { fixtures, ...info } = p
   return {
     ...info,
+    profile: { ...p.profile, controls: p.profile.controls?.map(({ before, after, ...c }) => c) },
     fixtures:
       fixtures &&
       Object.entries(fixtures).map(([name, text]) => ({
@@ -102,7 +103,12 @@ function detect(root: string, commit: string): { recipe?: string; profile: Profi
   else if (file("factory/checks/preview.py") && file("factory/test_specifications.py")) recipe = "factory"
   else if (/^name:\s*timekeeper\s*$/m.test(flutter ?? "")) recipe = "timekeeper"
   else if (file("backend/package.json")?.includes('"family-week-planner-backend"')) recipe = "planner"
-  if (recipe) return { recipe, profile: profileSchema.parse(read(join(recipes, recipe, "project.json"))) }
+  if (recipe) {
+    const profile = profileSchema.parse(read(join(recipes, recipe, "project.json")))
+    const controls = join(recipes, recipe, "controls.json")
+    if (existsSync(controls)) profile.controls = read(controls) as Profile["controls"]
+    return { recipe, profile: profileSchema.parse(profile) }
+  }
   let checks: unknown[]
   if (typeof manifest?.scripts?.test === "string" && manifest.scripts.test.trim()) {
     const test = manifest.scripts.test.trim()
@@ -261,7 +267,10 @@ export function projectList() {
 // or an edited browser harness. Installation time isn't part of the test.
 export function fingerprint(p: Project) {
   const { installed, ...config } = p
-  return hash(JSON.stringify(config))
+  // Controls propose separate patch trials. They cannot change an ordinary
+  // check's commands, mounts or verdict and have their own fingerprints.
+  const { controls, ...profile } = p.profile
+  return hash(JSON.stringify({ ...config, profile }))
 }
 
 export function prepareWork(

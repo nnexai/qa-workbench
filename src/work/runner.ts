@@ -44,7 +44,7 @@ async function attempt(
     const judgment =
       exit === null || blocked
         ? { outcome: "inconclusive" as const, reason: blocked ?? "No command exit code." }
-        : judge(spec, exit, stdout, stderr)
+        : judge(spec, exit, stdout, stderr, w.plan.control?.failure)
     if (receipt.issues && judgment.outcome !== "fail") {
       judgment.outcome = "inconclusive"
       judgment.reason = receipt.issues.join(" ")
