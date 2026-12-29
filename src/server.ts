@@ -331,16 +331,16 @@ export async function serve(port: number, signIn = new SignIn()) {
       rateLab(raw)
       return json(res, { ok: true })
     }
+    if (path === "/api/lab/resolve") {
+      resolveLab(raw)
+      return json(res, { ok: true })
+    }
     if (path === "/api/lab/review") {
       if (!pi) throw new InputError("Install Pi to request an independent review.")
       const task = startReview(raw)
       reviews.add(task)
       void task.done.catch(() => {}).finally(() => reviews.delete(task))
       return json(res, { review: task.review }, 202)
-    if (path === "/api/lab/resolve") {
-      resolveLab(raw)
-      return json(res, { ok: true })
-    }
     }
     if (path === "/api/lab/cancel") {
       cancelReview(raw)

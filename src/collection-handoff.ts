@@ -408,6 +408,14 @@ function collectionFiles(b: CollectionHandoff | SavedTests, images: boolean) {
   for (const { result, folder } of b.results) {
     for (const [name, bytes] of Object.entries(bundleFiles(result, images, budget)))
       files[folder + name] = bytes
+    if (
+      b.format === "qa-workbench/saved-tests-v1" &&
+      b.tests.some((t) => "run" in t && t.run === result.run.id && t.needsRecheck)
+    )
+      files[folder + "brief.md"] = Buffer.concat([
+        Buffer.from("> **Recheck required.** Check the evidence before relying on this measured result.\n\n"),
+        files[folder + "brief.md"]!,
+      ])
   }
   return files
 }
