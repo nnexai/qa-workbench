@@ -3,6 +3,7 @@
   "name": "Family Week Planner",
   "description": "Use synthetic family members, fresh SQLite databases and two browsers. Includes deletion tests outside the usual package test command.",
   "nodeMajor": 20,
+  "defaults": ["storage", "identity", "carry"],
   "checks": [
     {
       "id": "storage",
@@ -54,6 +55,34 @@
       "report": "tap",
       "minimum": 2,
       "artifacts": ["01-sam-completed-desktop.png", "02-alex-reopened-mobile.png", "03-alex-live-offers.png", "04-alex-reloaded-offers.png", "task-history.json", "carry-over.json"]
+    },
+    {
+      "id": "routine",
+      "title": "Plan a fortnightly chore together from two different weeks",
+      "keywords": ["Routine Routinen Rhythmus Hausarbeit wiederkehrend", "recurrence period move live suggestions"],
+      "modules": ["backend", "frontend"],
+      "browser": true,
+      "setup": [
+        ["sh", "-ec", "cd frontend && exec node node_modules/vite/bin/vite.js build"]
+      ],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/examples/projects/planner/routine.mjs"],
+      "cases": [
+        {
+          "id": "move",
+          "title": "Moving a routine keeps one task and leaves the next period available",
+          "test": "Sam moves Alex’s open chore once and the next fortnight has its own task",
+          "artifacts": ["routine-moved.png", "routine-next.png", "routine-periods.json"]
+        },
+        {
+          "id": "live",
+          "title": "Next week’s offer follows completion and reopening on Alex’s phone",
+          "test": "Sam sees next week’s offer disappear and return while Alex completes and reopens the chore",
+          "artifacts": ["alex-done.png", "sam-done-live.png", "sam-done-reload.png", "sam-reopened-live.png", "sam-reopened-reload.png", "routine-live.json"]
+        }
+      ],
+      "report": "tap",
+      "minimum": 2,
+      "artifacts": ["routine-moved.png", "routine-next.png", "routine-periods.json", "alex-done.png", "sam-done-live.png", "sam-done-reload.png", "sam-reopened-live.png", "sam-reopened-reload.png", "routine-live.json"]
     }
   ]
 }

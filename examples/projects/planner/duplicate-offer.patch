@@ -1,0 +1,9 @@
+--- a/backend/src/lib/routines.ts
++++ b/backend/src/lib/routines.ts
+@@ -282,5 +282,5 @@
+     let openTask: RoutineSuggestion['openTask'] = null;
+     if (existing) {
+-      if (existing.completed_at || weekIndex(existing.week_year, existing.week_number) >= idx) continue;
++      if (existing.completed_at || weekIndex(existing.week_year, existing.week_number) > idx) continue;
+       openTask = { id: existing.id, weekYear: existing.week_year, weekNumber: existing.week_number };
+     }
