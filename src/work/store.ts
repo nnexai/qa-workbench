@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { z } from "zod"
 import { InputError } from "../model.ts"
 import { assessed, evidenceDir, workDir } from "./artifacts.ts"
+import { cleanDirectory } from "./cleanup.ts"
 import { hash } from "./projects.ts"
 import { summary, type Order, type Patch, type Summary, type Work, type WorkPlan } from "./types.ts"
 
@@ -88,7 +89,7 @@ function recover(db: DatabaseSync) {
   if (row.owner && live(row.owner)) return true
   const w = get(row)
   try {
-    rmSync(scratch(w.id), { recursive: true, force: true })
+    cleanDirectory(scratch(w.id))
   } catch {
     w.error = "Temporary project files could not be removed."
   }
@@ -103,8 +104,14 @@ function recover(db: DatabaseSync) {
 }
 export function readyToRun() {
   if (!existsSync(file)) return false
-  if (!store().prepare("SELECT 1 FROM work WHERE verdict='queued' LIMIT 1").get()) return false
-  return edit((db) => !recover(db) && !!db.prepare("SELECT 1 FROM work WHERE verdict='queued' LIMIT 1").get())
+  // An interrupted last item needs recovery even if no new delivery follows.
+  // This is a hint only. claim() still assigns the next owner under a write lock.
+  recoverIfNeeded()
+  return !!store()
+    .prepare(
+      "SELECT 1 FROM work WHERE verdict='queued' AND NOT EXISTS (SELECT 1 FROM work WHERE verdict='running') LIMIT 1",
+    )
+    .get()
 }
 
 // Do this both before accessing the checkout and inside the enqueue
@@ -243,8 +250,9 @@ export function checkpoint(w: Work) {
   })
 }
 export function stopWork(id: string) {
+  // Commit an interruption even when the stop itself will report "finished".
+  recoverIfNeeded()
   return edit((db) => {
-    recover(db)
     const row = db.prepare("SELECT * FROM work WHERE id=?").get(z.uuidv4().parse(id))
     const w = get(row)
     if (w.ended) throw new InputError("This work has already finished.")
@@ -258,12 +266,17 @@ export function stopWork(id: string) {
   })
 }
 export function deleteWork(id: string) {
-  edit((db) => {
-    const w = get(db.prepare("SELECT detail FROM work WHERE id=?").get(z.uuidv4().parse(id)))
-    if (!w.ended) throw new InputError("Stop the item and wait for it to finish before removing it.")
-    db.prepare("DELETE FROM work WHERE id=?").run(w.id)
-  })
-  rmSync(evidenceDir(id), { force: true, recursive: true })
-  rmSync(scratch(id), { force: true, recursive: true })
+  recoverIfNeeded()
+  const w = get(store().prepare("SELECT detail FROM work WHERE id=?").get(z.uuidv4().parse(id)))
+  if (!w.ended) throw new InputError("Stop the item and wait for it to finish before removing it.")
+  // Completed IDs are never reassigned. Keep the receipt and patch until disk
+  // cleanup succeeds, without holding the queue's write lock during removal.
+  try {
+    cleanDirectory(scratch(id))
+    cleanDirectory(evidenceDir(id))
+  } catch {
+    throw new InputError("Could not remove all work files. Check file permissions and retry removal.")
+  }
+  edit((db) => db.prepare("DELETE FROM work WHERE id=?").run(id))
   return { id, removed: true }
 }

@@ -115,12 +115,22 @@ export async function wait(id: string, opts: { stopOnSignal?: boolean; timeout?:
   let check = started,
     wakes = 0
   let item: Work = work(id)
-  function stop() {
+  let stopFailed = false
+  function saveStop() {
     try {
       stopWork(item.id)
+      return true
     } catch {
-      /* Completed at the same time. */
+      return false
     }
+  }
+  function stop() {
+    // A worker can start and finish before the next poll. Give a busy writer
+    // one more SQLite timeout immediately, even while wake() is pending.
+    if (!saveStop())
+      queueMicrotask(() => {
+        stopFailed = !saveStop()
+      })
   }
   if (opts.stopOnSignal) {
     process.once("SIGTERM", stop)
@@ -138,6 +148,8 @@ export async function wait(id: string, opts: { stopOnSignal?: boolean; timeout?:
       }
       await delay(250)
       item = work(item.id)
+      if (stopFailed && !item.ended && !item.stopped)
+        throw new InputError("Cancellation could not be saved. Check qa work show " + item.id + " and retry.")
     }
     return item
   } finally {

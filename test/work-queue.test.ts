@@ -3,16 +3,17 @@ import { directory, git, gitOnly, linux } from "./work-fixture.ts"
 import assert from "node:assert/strict"
 import { execFile, fork } from "node:child_process"
 import { once } from "node:events"
-import { existsSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { afterEach, test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
 import { promisify } from "node:util"
 import { configDir, dataDir, init, root } from "../src/local.ts"
-import { attemptFor, auditEvidence, evidence } from "../src/work/artifacts.ts"
+import { attemptFor, auditEvidence, evidence, evidenceDir, workDir } from "../src/work/artifacts.ts"
 import { retry, submit, supervise, wait, wake } from "../src/work/dispatch.ts"
 import { inspectProject, installProject, planWork } from "../src/work/projects.ts"
-import { enqueue, recent, scratch, stopWork, work } from "../src/work/store.ts"
+import { deleteWork, enqueue, recent, scratch, stopWork, work } from "../src/work/store.ts"
 import type { Attempt, Summary, Work } from "../src/work/types.ts"
 
 init()
@@ -152,6 +153,75 @@ test("delivery keys belong to one project and redelivery cannot reopen cancelled
   assert.equal(redelivered.verdict, "cancelled")
   assert.equal(work(second.id).verdict, "queued")
   stopWork(second.id)
+})
+
+test("wake, stop and removal recover an interrupted last item without a status read", gitOnly, async (t) => {
+  const project = "orphan"
+  fixture(project)
+  async function abandoned() {
+    const item = enqueue(planWork({ project, checks: ["record"] }))
+    // Let our own child exit after claiming the item, with no following job.
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ["--input-type=module", "-e", 'import { claim } from "./src/work/store.ts"; console.log(claim().id)'],
+      { cwd: root, env, timeout: 5000 },
+    )
+    assert.equal(stdout.trim(), item.id)
+    mkdirSync(scratch(item.id), { recursive: true })
+    writeFileSync(join(scratch(item.id), "unfinished.txt"), "partial")
+    return item.id
+  }
+  const last = await abandoned()
+  // work() and recent() would perform their own recovery and mask a missed wake.
+  const db = new DatabaseSync(join(workDir, "queue.sqlite"), { readOnly: true })
+  t.after(() => db.close())
+  const status = (id: string) => db.prepare("SELECT verdict FROM work WHERE id=?").get(id)?.verdict
+  assert.equal(status(last), "running")
+  await wake()
+  assert.equal(status(last), "inconclusive")
+  assert.equal(existsSync(scratch(last)), false)
+
+  const stopped = await abandoned()
+  assert.throws(() => stopWork(stopped), /already finished/)
+  assert.equal(status(stopped), "inconclusive")
+  assert.equal(existsSync(scratch(stopped)), false)
+
+  const removed = await abandoned()
+  assert.equal(deleteWork(removed).removed, true)
+  assert.equal(status(removed), undefined)
+  assert.equal(existsSync(scratch(removed)), false)
+  assert.equal(status(last), "inconclusive")
+})
+
+test("failed cleanup leaves the receipt available for retry and never removes sibling files", gitOnly, (t) => {
+  if (process.getuid?.() === 0) return t.skip("Root can remove files in read-only directories")
+  const project = "cleanup"
+  fixture(project)
+  function cancelled() {
+    const { id } = enqueue(planWork({ project, checks: ["record"] }))
+    stopWork(id)
+    mkdirSync(evidenceDir(id), { recursive: true })
+    writeFileSync(join(evidenceDir(id), "proof.txt"), "retained")
+    return id
+  }
+  const id = cancelled()
+  const sibling = cancelled()
+  mkdirSync(scratch(id), { recursive: true })
+  const parent = dirname(scratch(id))
+  chmodSync(parent, 0o500)
+  try {
+    assert.throws(() => deleteWork(id), /retry removal/)
+    assert.equal(work(id).verdict, "cancelled")
+    assert.ok(existsSync(join(evidenceDir(id), "proof.txt")))
+  } finally {
+    chmodSync(parent, 0o700)
+  }
+  assert.equal(deleteWork(id).removed, true)
+  assert.throws(() => work(id), /not found/)
+  assert.equal(existsSync(scratch(id)), false)
+  assert.equal(existsSync(evidenceDir(id)), false)
+  assert.equal(work(sibling).verdict, "cancelled")
+  assert.ok(existsSync(join(evidenceDir(sibling), "proof.txt")))
 })
 
 test(
@@ -331,6 +401,32 @@ test("the order budget interrupts a longer check and leaves remaining work unver
   assert.equal(done.results[0]!.attempts.length, 1)
   assert.match(done.results[0]!.reason, /time budget/)
   assert.equal(done.stopped, undefined)
+})
+
+test("a foreground stop survives a queue writer lock while a fast worker starts", linux, async () => {
+  const project = "busy-stop"
+  fixture(project)
+  const item = enqueue(planWork({ project, checks: ["record"] }))
+  const before = new Set(process.listeners("SIGTERM"))
+  const lock = new DatabaseSync(join(workDir, "queue.sqlite"))
+  try {
+    // Both the worker's claim and the stop need a write lock. Release it just
+    // after the first stop times out, before the fast check can finish.
+    lock.exec("BEGIN IMMEDIATE")
+    const waiting = wait(item.id, { stopOnSignal: true, timeout: 10 })
+    // Invoke only this waiter's handler. No process receives an OS signal.
+    const interrupt = process.listeners("SIGTERM").find((handler) => !before.has(handler))
+    assert.ok(interrupt)
+    interrupt("SIGTERM")
+    lock.exec("ROLLBACK")
+    const done = await waiting
+    assert.equal(done.verdict, "cancelled")
+    assert.equal(done.stopped, true)
+    assert.equal(existsSync(scratch(item.id)), false)
+    assert.deepEqual(process.listeners("SIGTERM"), [...before])
+  } finally {
+    lock.close()
+  }
 })
 
 test(
