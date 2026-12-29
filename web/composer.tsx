@@ -12,6 +12,7 @@ import { TestSetup, selectionSummary } from "./test-setup.tsx"
 import { available, selectedNames, selection } from "../src/data-selection.ts"
 import { belongs } from "./collections.tsx"
 import { PlanInfo } from "./run-view.tsx"
+import { ProjectForm } from "./work-form.tsx"
 import { hasOneRun, OneRunDetails, oneRunValues, type OneRun } from "./one-run.tsx"
 import { api, Icon, message, Modal, Notice, targetLabel, type OpenTest, type Refresh } from "./ui.tsx"
 
@@ -54,6 +55,7 @@ export function Composer({
   const [site, setSite] = useState(initial.target)
   const [response, setResponse] = useState(!!req?.responseOnly)
   const [text, setText] = useState(initial.goal)
+  const [projectMode, setProjectMode] = useState(false)
   const [screenshots, setScreenshots] = useState(req?.screenshots ?? true)
   const [json, setJson] = useState(req ? JSON.stringify(req, null, 2) : "")
   const [advanced, setAdvanced] = useState(
@@ -443,6 +445,8 @@ export function Composer({
     setText(requirement)
     setSubmission(false)
   }
+  if (projectMode)
+    return <ProjectForm close={close} text={text} back={(brief) => { setText(brief); setProjectMode(false) }}/>
   const form = (
     <Modal
       title={
@@ -574,6 +578,9 @@ export function Composer({
                 <button class={advanced ? "selected" : ""} onClick={() => mode(true)}>
                   JSON
                 </button>
+                {!source && !opts.addedCriterion && !opts.reuse && (
+                  <button onClick={() => setProjectMode(true)}>Local project</button>
+                )}
               </div>
               {!opts.reuse && !opts.addedCriterion && (
                 <button

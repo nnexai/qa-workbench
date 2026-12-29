@@ -7,6 +7,7 @@ import { materialize } from "./git.ts"
 import { fingerprint, project } from "./projects.ts"
 import { judge } from "./reports.ts"
 import { execute } from "./sandbox.ts"
+import { acceptance } from "./summary.ts"
 import { checkpoint, claim, patchFor, scratch, stopping } from "./store.ts"
 import type { Attempt, CheckResult, CheckSpec, Project, Work } from "./types.ts"
 
@@ -144,7 +145,11 @@ export function verdict(w: Work): Verdict {
     (w.plan.reference && w.results.some((r) => !r.comparison))
   )
     return "inconclusive"
-  return w.results.some((r) => r.outcome === "review") ? "review" : "pass"
+  const criteria = acceptance(w)
+  if (criteria?.some((c) => c.outcome === "inconclusive")) return "inconclusive"
+  return w.results.some((r) => r.outcome === "review") || criteria?.some((c) => c.outcome === "review")
+    ? "review"
+    : "pass"
 }
 
 async function run(w: Work, shutdown: AbortSignal) {

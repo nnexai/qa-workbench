@@ -105,6 +105,23 @@ Profiles declare a check's optional `cases` with an `id`, `title`, exact `test` 
 
 Read stdout even after a nonzero test exit. `--summary` returns a `qa.work.receipt/v1` object with a link, primary test counts, criteria, failures, comparisons, missing and omitted checks. The full `qa.work/v1` object records each attempt. A check can cover many tests. Totals exclude confirmations and comparisons. A command-only check contributes no test count. Optional larger suites can overlap other checks, so counts across checks need not represent unique tests.
 
+### Follow an open request
+
+Use **New test → Local project** or **Projects → New request**. Paste a story or load a Markdown file. Pick the suggestions you can justify. Add multiple links if a requirement needs more than one test. The browser previews the actual revision and rechecks the plan at submission. A changed ref, patch or project setup needs a fresh preview. CLI users can supply a plan's `stamp` with `--expect HASH` on submission.
+
+**Open requests** and `qa work list --open` show unfinished, failed and unsupported criteria across projects, including disconnected checkouts. A healthy default suite does not resolve a separate request. Patch trials have their own results and never close committed requests.
+
+Select **Update coverage** to correct assignments. For a CLI follow-up, keep the same criterion text and order. The following example starts from a completed receipt. Edit the checks in the resulting JSON, leaving unassigned criteria without a checks field.
+
+```sh
+qa work show "$id" --summary |
+  jq '{criteria: [.criteria[] | {text} + if (.checks | length) > 0 then {checks} else {} end]}' > assignments.json
+qa work revise "$id" --file assignments.json --plan
+qa work revise "$id" --file assignments.json --summary
+```
+
+Each revision keeps the earlier check selection, adds newly assigned checks and reruns the original commit unless `ref` is supplied in the file. A new measurement links back to the original. A later unrelated pass cannot close it. Different test names after a failure, a changed setup or contradictory results on the same commit keep the request in review. Lost evidence reopens it. Cancellation abandons that attempt and leaves prior results available.
+
 ## Work across projects
 
 ```sh

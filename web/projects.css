@@ -79,17 +79,31 @@
 .work-entry:first-child { border-top: 0; border-top-left-radius: 12px; border-top-right-radius: 12px; }
 .work-entry > svg, .work-result summary > svg { color: var(--muted); }
 .work-time { align-items: flex-end; }
-.project-form > * + * { margin-top: 14px; }
+.project-sidebar { display: grid; gap: 20px; min-width: 0; }
+.project-lessons h2 small { margin-left: 9px; color: var(--muted); font-weight: 500; }
+dialog.wide:has(.project-form) { width: min(94vw, 780px); }
+.project-form { font-size: 14px; }
 .project-form .minor { font-weight: 400; }
 .project-form p { color: var(--muted); }
 .project-form p.minor { margin-top: 6px; }
-.project-refs, .project-criterion { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+.project-refs, .project-links { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
 .project-options { border: 1px solid var(--line); border-radius: 9px; }
 .project-options label.checkbox { padding: 12px; align-items: flex-start; gap: 10px; margin: 0; }
 .project-options label + label { border-top: 1px solid var(--line); }
 .project-options small { display: block; font-weight: 400; }
-.project-criterion { grid-template-columns: minmax(0, 1fr) minmax(100px, 26%) auto; gap: 8px; align-items: end; }
-.project-criterion button { margin-bottom: 3px; }
+.project-mappings, .project-clause, .work-suggestions, .work-plan { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.project-clause { padding: 14px; border: 1px solid var(--line); border-radius: 9px; }
+.project-clause .row > label { flex: 1; min-width: 0; }
+.project-clause .row { gap: 6px; }
+.project-clause .tiny { white-space: normal; overflow-wrap: anywhere; min-width: 0; text-align: left; }
+.project-links label:only-child { grid-column: 1 / -1; }
+.project-links select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.work-suggestions { align-content: start; gap: 5px; }
+.work-suggestions small { font-weight: 550; color: var(--muted); }
+.work-plan { border-radius: 8px; padding: 12px 14px; gap: 4px; background: var(--paper); }
+.work-plan-note { margin-right: auto; font-size: 13px; color: var(--muted); }
+.work-brief { margin: 12px 0; }
+.work-brief pre { padding: 10px; white-space: pre-wrap; }
 .project-form > button.link { display: flex; }
 .work-report { max-width: 970px; }
 .work-report > h2 { margin: 28px 0 15px; }
@@ -200,8 +214,9 @@
   .work-overview, .work-check-body, .work-footer, .work-pending, .work-result > summary,
   .project-item, .project-lesson, .work-entry { padding: 14px; }
   .project-list > .row, .project-lessons h2 { min-height: 51px; padding-inline: 14px; }
-  .project-refs, .project-criterion { grid-template-columns: minmax(0, 1fr) auto; }
-  .project-refs label, .project-criterion label:first-child { grid-column: 1 / -1; }
+  .project-refs, .project-links { grid-template-columns: minmax(0, 1fr); }
+  .project-links { gap: 9px; }
+  .work-plan-note { display: none; }
   .project-history select { max-width: 100%; }
   .work-report > .row:first-child > .row { gap: 7px; }
   .work-report > .row:first-child .btn { font-size: 12px; padding: 8px 9px; }

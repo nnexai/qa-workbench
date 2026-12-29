@@ -2,198 +2,11 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import type { Board, ProjectStatus } from "../src/work/insights.ts"
 import type { Summary } from "../src/work/types.ts"
 import type { sweep } from "../src/work/sweep.ts"
-import { api, displayDate, duration, Icon, Mark, message, Modal, Notice } from "./ui.tsx"
+import { api, displayDate, duration, Icon, Mark, message, Notice } from "./ui.tsx"
+import { ProjectForm } from "./work-form.tsx"
 import { State, WorkReport } from "./work-report.tsx"
 
 const workLink = (id: string) => "#projects/" + id
-type Criteria = { text: string; check: string }
-function Choose({ project, close }: { project: ProjectStatus; close: () => void }) {
-  const [picked, setPicked] = useState(project.defaults)
-  const [ref, setRef] = useState(project.ref)
-  const [against, setAgainst] = useState("")
-  const [tracked, setTracked] = useState(false)
-  const [title, setTitle] = useState("")
-  const [confirm, setConfirm] = useState(true)
-  const [criteria, setCriteria] = useState<Criteria[]>([])
-  const [error, setError] = useState("")
-  const [busy, setBusy] = useState(false)
-  const delivery = useRef(crypto.randomUUID())
-  const update = (i: number, patch: Partial<Criteria>) =>
-    setCriteria((current) => current.map((a, n) => (n === i ? { ...a, ...patch } : a)))
-  const covered = new Set(criteria.map((a) => a.check.split("/")[0]).filter(Boolean))
-  const selected = project.checks.filter((c) => picked.includes(c.id) || covered.has(c.id))
-  return (
-    <Modal title={project.name} onClose={close} wide>
-      <form
-        class="modal-body project-form"
-        onSubmit={async (event) => {
-          event.preventDefault()
-          if (busy) return
-          setBusy(true)
-          setError("")
-          try {
-            const item = await api<Summary>(tracked ? "work/tracked" : "work/submit", {
-              project: project.id,
-              title: title.trim() || undefined,
-              ref: tracked ? "HEAD" : ref.trim(),
-              against: tracked ? undefined : against.trim() || undefined,
-              checks: selected.map((c) => c.id),
-              confirm,
-              criteria: criteria.length
-                ? criteria.map((c) => ({
-                    text: c.text,
-                    checks: c.check ? [c.check] : undefined,
-                  }))
-                : undefined,
-              key: delivery.current,
-            })
-            close()
-            location.hash = workLink(item.id)
-          } catch (e) {
-            setError(message(e))
-            setBusy(false)
-          }
-        }}
-      >
-        <p>{project.description}</p>
-        <label>
-          Work title <span class="minor">Optional</span>
-          <input
-            placeholder={project.name}
-            maxLength={240}
-            value={title}
-            onInput={(e) => setTitle(e.currentTarget.value)}
-          />
-        </label>
-        {project.current?.trackedChanges && (
-          <label class="checkbox">
-            <input type="checkbox" checked={tracked} onChange={(e) => setTracked(e.currentTarget.checked)} />
-            Test my tracked edits against HEAD
-          </label>
-        )}
-        {tracked ? (
-          <Notice kind="warn">
-            The workbench keeps a private copy of the staged and unstaged changes with this trial. Untracked
-            files are excluded. The trial leaves project status unchanged.
-          </Notice>
-        ) : (
-          <>
-            <div class="project-refs">
-              <label>
-                Revision
-                <input required value={ref} onInput={(e) => setRef(e.currentTarget.value)} />
-              </label>
-              <label>
-                Compare with <span class="minor">Optional</span>
-                <input
-                  placeholder="Commit or branch"
-                  value={against}
-                  onInput={(e) => setAgainst(e.currentTarget.value)}
-                />
-              </label>
-            </div>
-            <p class="minor">Local Git refs only. Uncommitted changes stay out of the test.</p>
-          </>
-        )}
-        <div class="row wrap spread">
-          <h3>Checks</h3>
-          <div class="row">
-            <button type="button" class="link" onClick={() => setPicked(project.defaults)}>
-              Defaults
-            </button>
-            <button type="button" class="link" onClick={() => setPicked(project.checks.map((c) => c.id))}>
-              Select all
-            </button>
-          </div>
-        </div>
-        <div class="project-options">
-          {project.checks.map((c) => (
-            <label key={c.id} class="checkbox">
-              <input
-                type="checkbox"
-                checked={selected.includes(c)}
-                disabled={covered.has(c.id)}
-                onChange={(e) =>
-                  setPicked(e.currentTarget.checked ? [...picked, c.id] : picked.filter((s) => s !== c.id))
-                }
-              />
-              <span>
-                {c.title}
-                <small>
-                  {c.id} · {c.report === "exit" ? "Exit code" : c.report.toUpperCase()}
-                  {covered.has(c.id) && " · Required by a criterion"}
-                </small>
-              </span>
-            </label>
-          ))}
-        </div>
-        {criteria.map((criterion, i) => (
-          <div class="project-criterion" key={i}>
-            <label>
-              Acceptance criterion {i + 1}
-              <input
-                required
-                maxLength={1000}
-                value={criterion.text}
-                onInput={(e) => update(i, { text: e.currentTarget.value })}
-              />
-            </label>
-            <label>
-              Evidence
-              <select value={criterion.check} onChange={(e) => update(i, { check: e.currentTarget.value })}>
-                <option value="">Unverified</option>
-                {project.checks.flatMap((c) => [
-                  <option value={c.id} key={c.id}>
-                    {c.id}
-                  </option>,
-                  ...(c.cases ?? []).map((t) => (
-                    <option value={c.id + "/" + t.id} key={c.id + "/" + t.id}>
-                      {c.id}/{t.id} · {t.title}
-                    </option>
-                  )),
-                ])}
-              </select>
-            </label>
-            <button
-              type="button"
-              class="icon"
-              aria-label={"Remove criterion " + (i + 1)}
-              onClick={() => setCriteria(criteria.filter((_, n) => i !== n))}
-            >
-              <Icon name="trash" />
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          class="link"
-          disabled={criteria.length >= 40}
-          onClick={() => setCriteria([...criteria, { text: "", check: "" }])}
-        >
-          <Icon name="plus" />
-          Add acceptance criterion
-        </button>
-        {criteria.some((a) => !a.check) && (
-          <Notice kind="warn">A criterion without a check will keep this work unverified.</Notice>
-        )}
-        <label class="checkbox">
-          <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.currentTarget.checked)} />
-          Repeat failed checks once in a fresh copy
-        </label>
-        {error && <Notice kind="error">{error}</Notice>}
-        <div class="footer">
-          <button type="button" class="btn" onClick={close}>
-            Cancel
-          </button>
-          <button class="btn primary" disabled={busy || !selected.length}>
-            <Icon name="play" />
-            Queue {selected.length} {selected.length === 1 ? "check" : "checks"}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  )
-}
 
 function Timeline({ data }: { data: Board }) {
   const [project, setProject] = useState("")
@@ -280,6 +93,51 @@ const labels = {
   stale: "Recheck",
   changed: "Coverage changed",
 }
+function Requests({ data }: { data: Board }) {
+  const [more, setMore] = useState(false)
+  const tickets = data.requests
+  if (!tickets.length) return null
+  return (
+    <section class="work-surface project-lessons" aria-label="Open requests">
+      <h2>
+        Open requests <small>{tickets.length}</small>
+      </h2>
+      {tickets.slice(0, more ? tickets.length : 3).map((r) => (
+        <div class="project-follow" key={r.id}>
+          <a class="project-lesson" href={r.view}>
+            <span class="row spread wrap">
+              <strong>{r.title}</strong>
+              <State value={r.verdict} />
+            </span>
+            <small>
+              {r.name} · {r.passed} of {r.total} criteria passed
+            </small>
+            <span>{r.reason}</span>
+            <span class="link">
+              {r.action === "assign"
+                ? "Review coverage"
+                : r.action === "wait"
+                  ? "View progress"
+                  : "View request"}{" "}
+              <Icon name="right" size={14} />
+            </span>
+          </a>
+          {r.conflict && (
+            <a class="link project-earlier" href={workLink(r.conflict.id)}>
+              Earlier evidence <Icon name="right" size={14} />
+            </a>
+          )}
+        </div>
+      ))}
+      {!more && tickets.length > 3 && (
+        <button class="link work-more" onClick={() => setMore(true)}>
+          Show all {tickets.length} requests
+        </button>
+      )}
+    </section>
+  )
+}
+
 function FollowUp({ data }: { data: Board }) {
   const signals = data.projects
     .flatMap((p) =>
@@ -365,7 +223,7 @@ function Details({ project: p }: { project: ProjectStatus }) {
 
 function ProjectBoard() {
   const [data, setData] = useState<Board>()
-  const [choose, setChoose] = useState<ProjectStatus>()
+  const [choose, setChoose] = useState<ProjectStatus | "new">()
   const [detail, setDetail] = useState("")
   const [busy, setBusy] = useState("")
   const [error, setError] = useState("")
@@ -435,6 +293,10 @@ function ProjectBoard() {
         <h1>Projects</h1>
         {!!projects.length && (
           <div class="row wrap">
+            <button class="btn" onClick={() => setChoose("new")}>
+              <Icon name="plus" />
+              New request
+            </button>
             {issues ? (
               <button class="btn" disabled={!!busy} onClick={() => verify(undefined, "attention")}>
                 {missing ? "Run open checks" : "Recheck issues"}
@@ -570,12 +432,18 @@ function ProjectBoard() {
                 </div>
               ))}
             </section>
-            <FollowUp data={data} />
+            <div class="project-sidebar">
+              <Requests data={data} />
+              <FollowUp data={data} />
+            </div>
           </div>
         </>
       )}
+      {data && !projects.length && <Requests data={data} />}
       {data && <Timeline data={data} />}
-      {choose && <Choose project={choose} close={() => setChoose(undefined)} />}
+      {choose && (
+        <ProjectForm project={choose === "new" ? undefined : choose} close={() => setChoose(undefined)} />
+      )}
     </section>
   )
 }

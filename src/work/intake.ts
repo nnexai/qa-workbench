@@ -3,7 +3,7 @@ import { acceptanceLine } from "../criteria.ts"
 import { InputError, key } from "../model.ts"
 import { assessed } from "./artifacts.ts"
 import { fingerprint, project } from "./projects.ts"
-import { projectHistory } from "./store.ts"
+import { projectHistory, reviewed } from "./store.ts"
 import { briefText, orderSchema, type Order, type Profile } from "./types.ts"
 
 type Criterion = NonNullable<Order["criteria"]>[number]
@@ -21,11 +21,18 @@ export function readBrief(text: string) {
   for (const [i, row] of rows.entries()) {
     const value = row.value.trim()
     if (!value || row.heading) continue
-    const clause = row.marked ?? row.bullet
-    if (row.marked || (i > start && clause)) {
+    // A second directive is a separate obligation, including on an indented
+    // line or before a later "Additional acceptance criterion" heading.
+    const directive = /^\[(?:qa:)?[a-z][\w/-]*(?:,\s*[a-z][\w/-]*)*\]\s+/.test(row.bullet ?? value)
+    if (i < start && !row.marked && !directive) {
+      intro.push(value)
+      continue
+    }
+    const clause = row.marked ?? row.bullet ?? (directive ? value : undefined)
+    if (clause) {
       listing = true
-      clauses.push(clause!.trim())
-    } else if (i < start || !listing) intro.push(value)
+      clauses.push(clause.trim())
+    } else if (!listing) intro.push(value)
     else if (/^\s/.test(row.value) && clauses.length) clauses[clauses.length - 1] += " " + value
     else clauses.push(value)
   }
@@ -38,7 +45,8 @@ export function readBrief(text: string) {
     throw new InputError(
       "Use up to 40 criteria with 1–1,000 characters each. Split longer requests into bullets.",
     )
-  const label = (intro[0] ?? clauses[0]!).replace(/^#{1,6}\s+/, "").replace(/^\[[^\]]+\]\s+/, "")
+  const heading = intro.find((s) => /^#{1,6}\s+/.test(s))
+  const label = (heading ?? clauses[0]!).replace(/^#{1,6}\s+/, "").replace(/^\[[^\]]+\]\s+/, "")
   const title = label
     .replace(/[\p{Cc}]+/gu, " ")
     .trim()
@@ -97,6 +105,9 @@ function initial(clause: string, choices: ReturnType<typeof catalog>) {
   const entered = tagged?.[2]?.split(/,\s*/) ?? []
   const known = (name: string) => choices.some((c) => c.link === name)
   if (tagged && (tagged[1] || entered.some(known) || entered.some((s) => s.includes("/")))) {
+    for (const other of tagged[3]!.matchAll(/\[(qa:)?([a-z][\w/-]*(?:,\s*[a-z][\w/-]*)*)\]/g))
+      if (other[1] || other[2]!.split(/,\s*/).some(known))
+        throw new InputError("Put each assignment on its own line or use [check,other] to link both.")
     if (!entered.every(known))
       throw new InputError(
         "Choose registered checks or cases. Unknown link · " + entered.find((s) => !known(s)),
@@ -117,7 +128,8 @@ function precedent(id: string, profile: string, brief: string, clauses: Criterio
   if (!latest || latest.plan.profile !== profile || latest.verdict !== "pass") return
   const prior = latest.plan.order.criteria
   if (prior?.length !== clauses.length || !clauses.every((c, i) => prior[i]!.text === c.text)) return
-  if (assessed(latest).verdict === "pass") return { id: latest.id, criteria: prior }
+  if (reviewed(assessed(latest)).verdict !== "pass") return
+  return { id: latest.id, criteria: prior }
 }
 
 export function draft(raw: unknown) {
@@ -130,8 +142,10 @@ export function draft(raw: unknown) {
   const defaults = p.profile.defaults ?? p.profile.checks.map((c) => c.id)
   const selected = new Set<string>()
   const mappings = first.map((c, i) => {
-    const reuse = !c.checks && previous?.criteria[i]!.checks
-    const checks = reuse || c.checks
+    const reuse = previous?.criteria[i]!.checks
+    const checks = reuse
+      ? [...new Set([...reuse, ...(c.basis === "explicit" ? (c.checks ?? []) : [])])]
+      : c.checks
     const suggestions = checks ? [] : candidates(c.text, choices)
     // Suggestions can narrow a run to relevant default checks. They never
     // change a criterion's coverage. Optional work needs an explicit choice.

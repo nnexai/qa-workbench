@@ -100,6 +100,26 @@ const profile = {
     { id: "formats", title: "Markdown heading", command: ["grep", "-q", "^#", "notes.md"], report: "exit" },
   ],
 }
+test("a second explicit link survives a new line, indentation and an additional heading", linux, async () => {
+  init()
+  checkout("explicit", {
+    ...profile,
+    checks: [profile.checks[0], { id: "rules", title: "Rules", report: "exit", command: ["false"] }],
+  })
+  for (const brief of [
+    "[verify] File exists\n[rules] Rules must work",
+    "- [verify] File exists\n  [rules] Rules must work",
+    "# Contract\n- [rules] Rules must work\nAdditional acceptance criterion:\n- [verify] File exists",
+  ]) {
+    const { order } = draft({ project: "explicit", brief })
+    assert.equal(order.criteria?.length, 2)
+    assert.deepEqual(order.checks?.toSorted(), ["rules", "verify"])
+    const measured = await submit(order, undefined, true)
+    assert.equal(measured.verdict, "fail")
+    assert.equal(measured.results.find((c) => c.id === "rules")?.outcome, "fail")
+  }
+  assert.throws(() => draft({ project: "explicit", brief: "[verify] File [rules] Rules" }), /own line/)
+})
 function cli(input: string, ...args: string[]) {
   const proc = spawnSync(
     process.execPath,
@@ -121,7 +141,7 @@ test(
   () => {
     checkout("note", profile)
     const brief =
-      "# Follow up\nPRIVATE BACKGROUND 47\nAcceptance criteria\n- [verify,formats] A note has content and a heading\n- Check its print layout"
+      "PRIVATE BACKGROUND 47\n- PRIVATE BACKGROUND ITEM\nAcceptance criteria\n- [verify,formats] A note has content and a heading\n- Check its print layout"
     const preview = cli(brief, "draft", "note")
     assert.equal(preview.exit, 0)
     assert.equal(preview.data.order.brief, brief)
@@ -176,5 +196,32 @@ test(
     installProject(inspectProject(dir, { id: "prior", profile }).project, true)
     rmSync(evidenceDir(evidence.id), { force: true, recursive: true })
     assert.equal(ask().mappings[0]?.basis, "unmapped")
+  },
+)
+
+test(
+  "reusing a verified brief keeps additional assignments on an exact title and an explicit link",
+  linux,
+  async () => {
+    init()
+    for (const [id, brief] of [
+      ["headings", "A note exists"],
+      ["explicit-note", "[verify] Note present"],
+    ] as const) {
+      const dir = checkout(id, profile)
+      const ask = () => draft({ project: id, brief })
+      const first = ask()
+      const criteria = first.order.criteria!.map((c) => ({ ...c, checks: ["verify", "formats"] }))
+      const initial = await submit({ ...first.order, criteria }, undefined, true)
+      assert.equal(initial.verdict, "pass")
+      writeFileSync(join(dir, "notes.md"), "non-heading")
+      git(dir, "commit", "-am", "Lose heading")
+      const repeat = ask()
+      assert.deepEqual(repeat.order.criteria, criteria)
+      assert.deepEqual(repeat.order.checks, ["verify", "formats"])
+      const result = await submit(repeat.order, undefined, true)
+      assert.equal(result.verdict, "fail")
+      assert.equal(result.results.find((r) => r.id === "formats")?.outcome, "fail")
+    }
   },
 )

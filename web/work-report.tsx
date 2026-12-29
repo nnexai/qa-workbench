@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Artifact, Attempt, CheckResult, Summary, Work } from "../src/work/types.ts"
 import type { auditEvidence } from "../src/work/artifacts.ts"
+import type { Board } from "../src/work/insights.ts"
+import { ProjectForm } from "./work-form.tsx"
 import { acceptance, evidenceCount, namedCases, testCounts } from "../src/work/summary.ts"
 import { api, Badge, displayDate, duration, Icon, message, Modal, Notice } from "./ui.tsx"
 
@@ -413,7 +415,7 @@ export function WorkReport({ id }: { id: string }) {
   const [error, setError] = useState("")
   const [busy, setBusy] = useState("")
   const [action, setAction] = useState("")
-  const [ref, setRef] = useState("HEAD")
+  const [ref, setRef] = useState("")
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const controller = new AbortController()
@@ -465,6 +467,22 @@ export function WorkReport({ id }: { id: string }) {
   const total = testCounts(w)
   const focus = location.hash.split("/")[2]
   const criteria = acceptance(w)
+  const baseline = (criteria && plan.reference?.commit) || plan.source.commit
+  async function compare() {
+    setBusy("compare")
+    setError("")
+    try {
+      const board = await api<Board>("work")
+      const current = board.projects.find((p) => p.id === plan.order.project)
+      if (!current) throw new Error("Register this project again before checking a fix.")
+      setRef(current.ref)
+      setAction("compare")
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy("")
+    }
+  }
   const first = [...results].sort((a, b) => Number(a.outcome === "pass") - Number(b.outcome === "pass"))
   return (
     <article class="page work-report">
@@ -487,7 +505,7 @@ export function WorkReport({ id }: { id: string }) {
                 {plan.source.patch ? "Repeat trial" : "Run again"}
               </button>
               {!plan.source.patch && (
-                <button class="btn primary" disabled={!!busy} onClick={() => setAction("compare")}>
+                <button class="btn primary" disabled={!!busy} onClick={compare}>
                   Check a fix
                 </button>
               )}
@@ -559,6 +577,14 @@ export function WorkReport({ id }: { id: string }) {
           </Notice>
         )}
         {!!plan.gaps.length && <Notice kind="warn">Missing checks for {plan.gaps.join(" · ")}</Notice>}
+        {w.concerns?.map((c) => (
+          <Notice kind="warn" key={c.check}>
+            <strong>{c.check}</strong> · {c.reason}{" "}
+            <a class="link" href={"#projects/" + c.id + "/" + c.check}>
+              Earlier evidence
+            </a>
+          </Notice>
+        ))}
         {plan.source.patch ? (
           <Notice>
             <strong>Patch trial</strong> · {plan.source.patch.files}{" "}
@@ -574,7 +600,20 @@ export function WorkReport({ id }: { id: string }) {
         )}
         {criteria && (
           <div class="work-criteria">
-            <h3>Acceptance criteria</h3>
+            <div class="row spread wrap">
+              <h3>Acceptance criteria</h3>
+              {w.ended && !plan.source.patch && (
+                <button class="btn small" onClick={() => setAction("revise")}>
+                  <Icon name="edit" size={15} /> Update coverage
+                </button>
+              )}
+            </div>
+            {plan.order.brief && (
+              <details class="work-brief">
+                <summary>Original request</summary>
+                <pre>{plan.order.brief}</pre>
+              </details>
+            )}
             {criteria.map((criterion, i) => (
               <div key={i} class="row wrap">
                 <State value={criterion.outcome} />
@@ -644,6 +683,7 @@ export function WorkReport({ id }: { id: string }) {
         </details>
       </footer>
       {action === "export" && <ExportDialog w={w} close={() => setAction("")} />}
+      {action === "revise" && <ProjectForm prior={w} close={() => setAction("")} />}
       {(action === "remove" || action === "compare") && (
         <Modal
           title={action === "remove" ? "Remove this work?" : "Check a fix"}
@@ -658,8 +698,8 @@ export function WorkReport({ id }: { id: string }) {
             ) : (
               <>
                 <p>
-                  Run the same selection on a new commit and on {plan.source.commit.slice(0, 10)}. The
-                  workbench compares the measured results.
+                  Run the same selection on a new commit and on {baseline.slice(0, 10)}. The workbench
+                  compares the measured results.
                 </p>
                 <label>
                   New revision
@@ -680,7 +720,7 @@ export function WorkReport({ id }: { id: string }) {
                 <button
                   class="btn primary"
                   disabled={!!busy || !ref.trim()}
-                  onClick={() => change("retry", { ref: ref.trim(), against: plan.source.commit })}
+                  onClick={() => change("retry", { ref: ref.trim(), against: baseline })}
                 >
                   Compare revisions
                 </button>

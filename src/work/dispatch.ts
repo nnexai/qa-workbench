@@ -79,13 +79,24 @@ export async function submit(
   previous?: string,
   foreground = false,
   change?: PatchInput | "tracked",
+  expected?: string,
 ) {
   const order = orderSchema.parse(raw)
   let item = !change ? redelivery(order, previous) : undefined
   if (!item) {
     const { plan, input } = prepareWork(order, change)
+    if (expected !== undefined && expected !== plan.stamp)
+      throw new InputError(
+        "The reviewed request, project or revision changed. Preview it again before submitting.",
+      )
     item = enqueue(plan, previous, false, input?.bytes)
   }
+  // A concurrent sender may have won the delivery key with an older ref.
+  // Idempotence must never substitute its result for a different preview.
+  if (expected !== undefined && item.plan.stamp !== expected)
+    throw new InputError(
+      "The delivery key belongs to a different preview. Choose a new key for this revision.",
+    )
   if (foreground) return wait(item.id, { stopOnSignal: true })
   if (item.verdict === "queued") await wake()
   return item.ended || item.verdict === "running" ? work(item.id) : item

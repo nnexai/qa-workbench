@@ -23,6 +23,7 @@ import {
 import { deleteWork, patchFor, pending, recent, stopWork, work } from "./store.ts"
 import { receipt } from "./summary.ts"
 import { draft } from "./intake.ts"
+import { openRequests, revise } from "./requests.ts"
 import { board } from "./insights.ts"
 import { sweep } from "./sweep.ts"
 import { orderSchema, summary, type Work } from "./types.ts"
@@ -139,8 +140,9 @@ export async function workCommand(args: string[]) {
       "include",
       "patch",
       "requirement",
+      "expect",
     ],
-    ["no-confirm", "summary", "schema", "background", "tracked"],
+    ["no-confirm", "summary", "schema", "background", "tracked", "open", "plan"],
   )
   const [op, id] = p
   if (!op && v.schema) {
@@ -178,7 +180,12 @@ export async function workCommand(args: string[]) {
     return data
   }
   if (op === "list" && !id) {
-    only("project", "last")
+    only("project", "last", "open")
+    if (v.open)
+      return openRequests(v.project === undefined ? undefined : key.parse(v.project)).slice(
+        0,
+        count(v.last, 50, 500),
+      )
     return recent(v.project === undefined ? undefined : key.parse(v.project), count(v.last, 50, 500))
   }
   if (op === "resume" && !id) {
@@ -192,7 +199,12 @@ export async function workCommand(args: string[]) {
     return draft({ project: id, brief: readText(v.requirement) })
   }
   if (op === "run" || op === "submit" || op === "plan") {
-    const flags = ["patch", "tracked", ...(op === "run" ? ["summary" as const] : [])] as const
+    const flags = [
+      "patch",
+      "tracked",
+      ...(op === "plan" ? [] : ["expect" as const]),
+      ...(op === "run" ? ["summary" as const] : []),
+    ] as const
     let input: unknown
     if (v.file !== undefined && !id) {
       only("file", ...flags)
@@ -220,7 +232,7 @@ export async function workCommand(args: string[]) {
         ? { origin: "file" as const, bytes: localFile(v.patch, patchLimit) }
         : undefined
     if (op === "plan") return prepareWork(input, change).plan
-    const w = await submit(input, undefined, op === "run", change)
+    const w = await submit(input, undefined, op === "run", change, v.expect)
     if (op === "submit") return summary(w)
     return result(w, v.summary)
   }
@@ -231,6 +243,15 @@ export async function workCommand(args: string[]) {
     return audit
   }
   if (!id) throw new InputError("Choose a work ID. See qa work --help.")
+  if (op === "revise") {
+    if (v.plan) only("file", "plan")
+    else only("file", "summary", "background", "expect")
+    if (!v.file) throw new InputError("Choose the revised assignments with --file FILE or --file -.")
+    const { order, previous } = revise(id, objectInput(v.file))
+    if (v.plan) return prepareWork(order).plan
+    const item = await submit(order, previous, !v.background, undefined, v.expect)
+    return v.background ? summary(item) : result(item, v.summary)
+  }
   if (op === "wait") {
     only("timeout", "summary")
     return result(await wait(id, { timeout: v.timeout ? count(v.timeout, 60, 86400) : undefined }), v.summary)

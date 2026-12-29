@@ -18,6 +18,8 @@ qa --skill
 
 Use `qa project list` to find a registered checkout and `qa work board` for current revision coverage. Submit an explicit work order with `qa work submit --file -`, save its ID and use `qa work wait ID --summary`. A project work ID belongs to the `qa work` commands. A browser run ID belongs to `qa status` and `qa export`.
 
+For plain text or Markdown, `qa work draft PROJECT --requirement -` returns proposed checks and an editable order. `qa work plan PROJECT --requirement -` previews the commit and coverage. Pass its `stamp` to `qa work submit PROJECT --requirement - --expect HASH` with the same input to detect a changed plan. Use `qa work list --open` for unresolved requests and `qa work revise ID --file assignments.json --summary` to verify updated mappings.
+
 The [project guide](projects.md) covers trusted profiles, patch trials, acceptance criteria, project sweeps, evidence and exit codes. `qa state` includes queued project work and recent receipts in `projectWork`. `qa state --full` includes the project board.
 
 ## Test a ticket

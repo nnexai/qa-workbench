@@ -310,6 +310,11 @@ export function prepareWork(
     gaps,
     omitted: p.profile.checks.filter((c) => !ids.has(c.id)).map((c) => c.id),
   }
+  // Bind a reviewed plan to its exact work and inputs. A change to the
+  // unrelated local checkout does not invalidate a pinned remote-tracking ref.
+  plan.stamp = hash(
+    JSON.stringify([plan.order, plan.profile, candidate.commit, candidate.patch?.sha256, reference?.commit]),
+  )
   return { plan, input }
 }
 

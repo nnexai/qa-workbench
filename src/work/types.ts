@@ -175,6 +175,7 @@ export type Source = {
   patch?: Patch
 }
 export type WorkPlan = {
+  stamp?: string
   order: Order
   project: string
   title: string
@@ -232,6 +233,8 @@ export type Work = {
   ended?: string
   stopped?: boolean
   previous?: string
+  request?: string
+  concerns?: { kind: "changed" | "mixed"; id: string; check: string; reason: string }[]
   verdict: Verdict | "queued"
   current?: Pick<Attempt, "check" | "kind" | "started">
   results: CheckResult[]
@@ -251,6 +254,7 @@ export function summary(w: Work) {
     ended,
     current,
     previous,
+    request: w.request,
     verdict,
     stopped,
     error,

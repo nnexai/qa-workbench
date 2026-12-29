@@ -2,6 +2,8 @@ import { explain, type Outcome } from "../model.ts"
 import { assessed } from "./artifacts.ts"
 import { source } from "./git.ts"
 import { fingerprint, project, projectList } from "./projects.ts"
+import { openRequests } from "./requests.ts"
+import { selection as suite } from "./summary.ts"
 import { pending, projectHistory, recent } from "./store.ts"
 import type { CheckResult, Summary, Work } from "./types.ts"
 
@@ -15,8 +17,7 @@ type Lesson = {
 type Sample = { item: Work; result: CheckResult }
 
 function selection({ item, result }: Sample) {
-  const check = item.plan.checks.find((c) => c.id === result.id)
-  return check?.report === "exit" ? "command" : result.attempts[0]?.tests?.namesHash
+  return suite(item, result)
 }
 
 // Walk backwards until each failure has a newer passing measurement of its
@@ -230,6 +231,7 @@ export function board() {
     unavailable: found.unavailable,
     active,
     history,
+    requests: openRequests(undefined, read),
   }
 }
 export type Board = ReturnType<typeof board>

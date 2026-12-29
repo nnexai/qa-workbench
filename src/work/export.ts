@@ -113,6 +113,7 @@ function scope(r: Packet) {
       "The checkout was at a different revision · " + r.source.checkout,
     r.unfinished.length && "Unfinished checks · " + r.unfinished.join(", "),
     r.omitted.length && "Outside this run · " + r.omitted.join(", "),
+    ...(r.concerns ?? []).map((c) => c.check + " · " + c.reason + " Earlier work · " + c.id),
     r.error,
   ].filter((line): line is string => !!line)
 }

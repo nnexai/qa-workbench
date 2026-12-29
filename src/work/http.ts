@@ -6,10 +6,11 @@ import { retry, submit } from "./dispatch.ts"
 import { exportBundle } from "./export.ts"
 import { board } from "./insights.ts"
 import { draft } from "./intake.ts"
-import { planWork } from "./projects.ts"
+import { planWork, prepareWork } from "./projects.ts"
+import { revise } from "./requests.ts"
 import { deleteWork, stopWork, work } from "./store.ts"
 import { sweep } from "./sweep.ts"
-import { refName, summary } from "./types.ts"
+import { orderSchema, refName, summary } from "./types.ts"
 
 // Called only after the Workbench's origin, method and API key checks.
 // Project registration, script installation and host paths stay CLI-only.
@@ -52,6 +53,30 @@ export function workGet(path: string, res: ServerResponse) {
 
 export async function workPost(path: string, raw: unknown) {
   if (path === "/api/work/draft") return draft(raw)
+  if (path === "/api/work/preview" || path === "/api/work/queue") {
+    const { order, previous, tracked, stamp } = z
+      .strictObject({
+        order: orderSchema,
+        previous: z.uuidv4().optional(),
+        tracked: z.boolean().optional(),
+        stamp: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      })
+      .parse(raw)
+    if (previous && tracked) throw new InputError("Follow up with a committed revision.")
+    const input = previous
+      ? revise(previous, { criteria: order.criteria, ref: order.ref, against: order.against, key: order.key })
+          .order
+      : order
+    if (input.project !== order.project || input.brief !== order.brief)
+      throw new InputError("Follow up with the original project and brief.")
+    const change = tracked ? ("tracked" as const) : undefined
+    if (path.endsWith("/preview")) return prepareWork(input, change).plan
+    if (!stamp) throw new InputError("Preview the current request first.")
+    return summary(await submit(input, previous, false, change, stamp))
+  }
   if (path === "/api/work/plan") return planWork(raw)
   if (path === "/api/work/submit") return summary(await submit(raw))
   if (path === "/api/work/tracked") return summary(await submit(raw, undefined, false, "tracked"))

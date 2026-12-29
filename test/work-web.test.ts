@@ -58,7 +58,7 @@ function register(id: string) {
         ],
         command: ["node", "--test", "--test-reporter=tap", "check.mjs"],
       },
-      { id: "extra", title: "Extra probe", report: "exit", command: ["true"] },
+      { id: "extra", title: "Nonempty stored file", report: "exit", command: ["test", "-s", "value"] },
     ],
   }
   installProject(inspectProject(dir, { profile, id }).project)
@@ -85,6 +85,14 @@ test("project API enforces the local boundary from review to file retrieval and 
   assert.equal((await post("submit", { ...order, command: ["ls"] })).status, 400)
   assert.equal((await post("submit", { ...order, ref: "-a" })).status, 400)
   assert.equal((await post("add", { id: "api" })).status, 400)
+  assert.equal((await post("draft", { project: "api", brief: "A request", ref: "HEAD" })).status, 400)
+  assert.equal((await post("queue", { order })).status, 400)
+  const preview = await (await post("preview", { order })).json()
+  assert.equal(
+    (await post("queue", { order: { ...order, checks: ["extra"] }, stamp: preview.stamp })).status,
+    400,
+  )
+  assert.equal((await post("preview", { order, tracked: true, previous: "not-a-work-id" })).status, 400)
   const plan = await (await post("plan", order)).json()
   assert.equal(plan.source.commit, base)
   assert.equal(JSON.stringify(plan).includes(dir), false)
@@ -245,6 +253,84 @@ test(
       .waitFor()
     assert.equal(await page.locator(".work-overview .badge").first().innerText(), "Inconclusive")
     assert.equal(await page.locator(".work-criteria .badge").innerText(), "Inconclusive")
+    assert.deepEqual(errors, [])
+  },
+)
+test(
+  "a ticket moves from New test through an unassigned request to a linked verification in Chrome",
+  { ...linux, timeout: 55000 },
+  async (t) => {
+    const { commit } = register("ticket")
+    const saved = commit("saved")
+    const ui = await serve(0)
+    t.after(() => ui.close())
+    const browser = await launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    page.setDefaultTimeout(9000)
+    const errors: string[] = []
+    page.on("pageerror", (e) => errors.push(e.message))
+    const button = (name: string) => page.getByRole("button", { name, exact: true })
+    const dialog = page.getByRole("dialog")
+    const brief = "# Verify an edit\n- A saved item should leave drafts\n- Keep a nonempty file"
+    await page.goto(ui.url + "/#projects")
+    await button("New test").click()
+    await dialog.getByLabel("What should we test?").fill(brief)
+    await button("Local project").click()
+    await dialog.getByLabel("Local project").selectOption("ticket")
+    await dialog.getByText("Planned revision").waitFor()
+    assert.equal(await dialog.getByLabel("What should we verify?").inputValue(), brief)
+    assert.equal(await dialog.locator(".project-clause").count(), 2)
+    assert.equal(await dialog.locator(".project-clause .selected").count(), 0)
+    await page.evaluate(axe.source)
+    await fits(page)
+    await accessible(page)
+    await button("save/drafts").click()
+    await dialog.getByText("1 of 2 assigned").waitFor()
+    await dialog.getByText(new RegExp(saved.slice(0, 10))).waitFor()
+    await button("Queue 1 check").click()
+    await page
+      .locator(".work-report")
+      .getByText(/files verified/)
+      .waitFor()
+    const first = work(recent("ticket")[0]!.id)
+    assert.equal(first.verdict, "inconclusive")
+    assert.equal(first.plan.order.brief, brief)
+    assert.equal(first.plan.source.commit, saved)
+    await page.getByRole("link", { name: "Projects", exact: true }).last().click()
+    const open = page.getByRole("region", { name: "Open requests" })
+    await open.getByText("Verify an edit").waitFor()
+    await fits(page)
+    await accessible(page)
+    await open.getByText("Verify an edit").click()
+    await button("Update coverage").click()
+    await button("extra").click()
+    await dialog.getByText("2 of 2 assigned").waitFor()
+    await fits(page)
+    await accessible(page)
+    await button("Verify assignments").click()
+    await page.waitForURL((url) => url.hash.startsWith("#projects/") && !url.hash.includes(first.id))
+    await page
+      .locator(".work-report")
+      .getByText(/files verified/)
+      .waitFor()
+    const latest = work(recent("ticket")[0]!.id)
+    assert.equal(latest.verdict, "pass")
+    assert.equal(latest.previous, first.id)
+    assert.equal(latest.plan.order.brief, brief)
+    assert.deepEqual(
+      latest.plan.checks.map((c) => c.id),
+      ["save", "extra"],
+    )
+    await page.getByRole("link", { name: "Projects", exact: true }).last().click()
+    await button("New request").click()
+    assert.equal(await open.getByText("Verify an edit").count(), 0)
+    await dialog.getByLabel("Local project").selectOption("ticket")
+    await dialog
+      .getByLabel("Load project requirement")
+      .setInputFiles({ name: "ticket.md", mimeType: "text/markdown", buffer: Buffer.from(brief) })
+    await dialog.getByText("2 of 2 assigned").waitFor()
+    assert.equal(await dialog.getByText("Reused from a verified request").count(), 2)
     assert.deepEqual(errors, [])
   },
 )

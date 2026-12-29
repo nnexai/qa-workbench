@@ -1,5 +1,11 @@
 import type { Outcome } from "../model.ts"
-import type { Attempt, Work } from "./types.ts"
+import type { Attempt, CheckResult, Work } from "./types.ts"
+
+export function selection(item: Work, result: CheckResult) {
+  const check = item.plan.checks.find((c) => c.id === result.id)
+  const name = check?.report === "exit" ? "command" : result.attempts[0]?.tests?.namesHash
+  if (name) return [item.plan.profile, result.id, name].join("/")
+}
 
 export function testCounts(w: Work) {
   // A retry or a comparison measures the same scope again. Count only the
@@ -37,6 +43,8 @@ export function namedCases(w: Work, id: string) {
         return claim("review", "This case gave different results in two clean runs.")
     }
     if (first.outcome !== "pass") return claim(first.outcome)
+    const concern = w.concerns?.find((c) => c.check === id)
+    if (concern) return claim("review", concern.reason)
     if (r.attempts.some((a) => !a.tests?.namesHash || a.outcome === "inconclusive"))
       return claim("inconclusive", "Another part of the test report was incomplete.")
     if (w.plan.reference) {
@@ -53,7 +61,8 @@ function criterion(checks: string[], w: Work): Outcome {
   const outcomes = checks.map((link) => {
     const [id, name] = link.split("/")
     if (name) return namedCases(w, id!)?.find((t) => t.id === name)?.outcome
-    return w.results.find((r) => r.id === id)?.outcome
+    const status = w.results.find((r) => r.id === id)?.outcome
+    return status === "pass" && w.concerns?.some((c) => c.check === id) ? "review" : status
   })
   if (outcomes.includes("fail")) return "fail"
   if (!outcomes.length || outcomes.some((v) => !v || v === "inconclusive")) return "inconclusive"
@@ -88,6 +97,8 @@ export function receipt(w: Work) {
     started: w.started,
     ended: w.ended,
     previous: w.previous,
+    request: w.request,
+    concerns: w.concerns,
     verdict: w.verdict,
     current: w.current,
     error: w.error,

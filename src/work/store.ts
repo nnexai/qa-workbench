@@ -6,6 +6,7 @@ import { z } from "zod"
 import { InputError } from "../model.ts"
 import { assessed, evidenceDir, workDir } from "./artifacts.ts"
 import { cleanDirectory } from "./cleanup.ts"
+import { selection } from "./summary.ts"
 import { hash } from "./projects.ts"
 import { summary, type Order, type Patch, type Summary, type Work, type WorkPlan } from "./types.ts"
 
@@ -162,6 +163,33 @@ export function enqueue(plan: WorkPlan, previous?: string, onlyIdle = false, byt
       previous,
       results: [],
     }
+    if (plan.order.criteria && !plan.source.patch) {
+      w.request = w.id
+      if (previous) {
+        const prior = get(db.prepare("SELECT detail FROM work WHERE id=?").get(previous))
+        if (prior.plan.reference && plan.reference?.commit !== prior.plan.reference.commit)
+          throw new InputError(
+            "Keep the original reference commit for this request. Start separate work for a different comparison.",
+          )
+        if (
+          !prior.ended ||
+          prior.plan.order.project !== project ||
+          prior.plan.source.patch ||
+          prior.plan.order.brief !== plan.order.brief ||
+          JSON.stringify(prior.plan.order.criteria?.map((c) => c.text)) !==
+            JSON.stringify(plan.order.criteria.map((c) => c.text))
+        )
+          throw new InputError("A follow-up must keep the original project's complete list of criteria.")
+        w.request = prior.request ?? prior.id
+        const latest = db
+          .prepare(
+            "SELECT id FROM work WHERE project=? AND (id=? OR json_extract(detail,'$.request')=?) AND verdict!='cancelled' ORDER BY rowid DESC LIMIT 1",
+          )
+          .get(project, w.request, w.request)
+        if (latest && latest.id !== (prior.verdict === "cancelled" ? prior.previous : prior.id))
+          throw new InputError("A newer follow-up exists. Open the latest request before revising it.")
+      }
+    }
     db.prepare("INSERT INTO work(id,project,delivery,verdict,detail,summary) VALUES (?,?,?,?,?,?)").run(
       w.id,
       project,
@@ -192,6 +220,58 @@ export function claim() {
   })
 }
 
+function unresolvedFailures(latest: Work, previous: Work[]) {
+  const concerns: NonNullable<Work["concerns"]> = []
+  // An intact corrective run can settle an old failure even if today's
+  // suite has since grown. A replacement test alone never can.
+  const passed = new Set<string>()
+  for (const item of [latest, ...previous]) {
+    const prior = item === latest ? latest : assessed(item)
+    for (const check of prior.results) {
+      const signature = selection(prior, check)
+      if (check.outcome === "pass" && signature && !prior.concerns?.some((c) => c.check === check.id))
+        passed.add(signature)
+      if (check.outcome !== "fail") continue
+      if (concerns.some((c) => c.check === check.id)) continue
+      if (!signature || !passed.has(signature))
+        concerns.push({
+          kind: "changed" as const,
+          id: prior.id,
+          check: check.id,
+          reason: "An earlier failure used different tests or setup.",
+        })
+      else if (
+        latest.plan.source.commit === prior.plan.source.commit &&
+        latest.results.some((r) => selection(latest, r) === signature)
+      )
+        concerns.push({
+          kind: "mixed" as const,
+          id: prior.id,
+          check: check.id,
+          reason: "This commit both passed and failed the same check.",
+        })
+    }
+  }
+  return concerns
+}
+
+// Only earlier rows can support a request at the time it was measured.
+// Reassess the supporting files on read along with the latest evidence.
+export function reviewed(w: Work, previous?: Work[]): Work {
+  if (!w.previous || !w.request || w.verdict !== "pass") return w
+  const older =
+    previous ??
+    store()
+      .prepare(
+        "SELECT detail FROM work WHERE project=? AND rowid < (SELECT rowid FROM work WHERE id=?) " +
+          "AND (id=? OR json_extract(detail,'$.request')=?) AND verdict!='cancelled' ORDER BY rowid DESC",
+      )
+      .all(w.plan.order.project, w.id, w.request, w.request)
+      .map(get)
+  const concerns = unresolvedFailures(w, older)
+  return concerns.length ? { ...w, concerns, verdict: "review" } : w
+}
+
 export function work(id: string): Work {
   if (!existsSync(file)) throw new InputError("Work item not found.")
   const row =
@@ -201,9 +281,9 @@ export function work(id: string): Work {
   const w = get(row)
   if (w.verdict === "running" && !live(String(row!.owner))) {
     edit(recover)
-    return assessed(get(store().prepare("SELECT * FROM work WHERE id=?").get(w.id)))
+    return reviewed(assessed(get(store().prepare("SELECT * FROM work WHERE id=?").get(w.id))))
   }
-  return assessed(w)
+  return reviewed(assessed(w))
 }
 
 function recoverIfNeeded() {
@@ -216,7 +296,7 @@ export function recent(project?: string, limit = 50, read = assessed): Summary[]
   return store()
     .prepare("SELECT detail FROM work WHERE (? IS NULL OR project=?) ORDER BY rowid DESC LIMIT ?")
     .all(project ?? null, project ?? null, limit)
-    .map((r) => summary(read(get(r))))
+    .map((r) => summary(reviewed(read(get(r)))))
 }
 export function pending(): Summary[] {
   if (!existsSync(file)) return []
@@ -229,6 +309,17 @@ export function pending(): Summary[] {
 export function projectHistory(id: string): Work[] {
   if (!existsSync(file)) return []
   return store().prepare("SELECT detail FROM work WHERE project=? ORDER BY rowid DESC").all(id).map(get)
+}
+export function requests(project?: string) {
+  if (!existsSync(file)) return []
+  recoverIfNeeded()
+  return store()
+    .prepare(
+      "SELECT detail FROM work WHERE (? IS NULL OR project=?) AND verdict!='cancelled' " +
+        "AND json_type(detail,'$.plan.order.criteria')='array' AND json_type(detail,'$.plan.source.patch') IS NULL ORDER BY rowid DESC",
+    )
+    .all(project ?? null, project ?? null)
+    .map(get)
 }
 
 export function stopping(id: string) {

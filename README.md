@@ -35,6 +35,8 @@ node src/cli.ts work run qa-workbench --summary
 
 Open **Projects** to see current results, evidence gaps and what to recheck. `qa work sweep --mode attention` covers missing and unresolved default checks across the registered projects. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.
 
+Choose **New test → Local project** and paste a request, or use `qa work draft PROJECT --requirement ticket.md`. Assign a whole check or a specific test to each criterion. **Open requests** keeps missing proof visible even when the project’s default checks pass. Use **Update coverage** to recheck the original request with fresh evidence.
+
 ## Check a new page in seconds
 
 In **New test**, paste the page address or choose an environment. Leave the description empty and select **Run smoke test**. For a terminal, try a bundled page or set `TARGET_URL` to an address you’re authorized to test.
