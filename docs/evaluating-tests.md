@@ -11,6 +11,25 @@ Open a completed run and choose **Evaluate**. The original measurements and verd
 
 The Checks tab surfaces the reason when a reviewer disputes the verdict or finds missing evidence. Evaluate opens with the opinions and their evidence links. If you mark an opinion too strict, unsupported or missing an issue, its objection stays in the review history and stops prompting a replan. A fresh opinion from that model setting replaces its previous advice.
 
+## Follow up on unreliable evidence
+
+Rate a test **Missing evidence**, **Misleading result** or **Blocked by setup** to open a private follow-up. For example, a test may pass by counting two bookings without checking that both were confirmed. The measured count remains a pass, and the evidence still needs review. Model opinions alone do not open or resolve feedback.
+
+Find **Open feedback** in **Models**, or open **Run insights** in a collection. **Inspect evidence** opens the exact run. **Review feedback** opens its evaluation. **Replan** opens an editable draft with the original question and screen sizes. It leaves out private notes, saved accounts, data selections, previous actions and approvals. No check or model review runs automatically.
+
+Use **Resolve feedback** only after inspecting the evidence and deciding it answers the question. This keeps the original rating, note and measurement. **Reopen feedback** or save a new negative rating to put it back on the list. A withdrawal removes that run from the open list while its expectation is withdrawn. Running a different test does not resolve feedback on the original evidence.
+
+```sh
+qa lab list --collection COLLECTION_ID
+qa lab show RUN_ID
+qa lab resolve RUN_ID --revision REVISION
+qa lab reopen RUN_ID
+```
+
+`lab list` returns the open items in `followUp`, most recently rated first. The list includes run IDs, measured verdicts, ratings and dates. Read private notes in `lab show`. A resolved rating has a `feedback.resolvedAt` timestamp. Use the latest `revision` from `lab show` to guard an edit.
+
+[Saved-test exports](agent-exports.md#hand-off-every-saved-test) mark current results with open feedback as needing a recheck. The generic flag keeps the suite from reporting an unqualified pass. It contains no reason, note or rating. Unreadable evaluations also require a recheck. Single-run exports and exploratory collection exports are unchanged.
+
 ## What is held constant
 
 The reviewer gets the requirement, planned criteria, individual measurements, their measured statuses and any missing evidence. It does not get the overall verdict, other reviews, human notes, screenshots, scratch files, account state or raw source documents. It has only the structured answer tool. It cannot rerun the browser, execute scripts, or repeat a submission.
@@ -59,4 +78,4 @@ node src/cli.ts lab list --collection COLLECTION_ID
 
 The commands return JSON. `lab show` returns `qa.lab/v1` with the original verdict, feedback, reviews, review usage, available model settings and evidence identity. `lab evidence` prints the packet. `lab list` returns `qa.lab.summary/v1` with separate counts for human ratings, attempts and comparable model opinions. For optimistic concurrency pass the latest revision to `review` or `rate` with `--revision`. Use `clear` as the rating to remove feedback.
 
-Evaluation downloads can include private human notes. The ordinary findings and ticket handoff remain independent of these local assessments. Delete a run to remove its evidence and evaluations. The workspace usage ledger retains numerical call receipts.
+Evaluation downloads can include private human notes. Delete a run to remove its evidence and evaluations. The workspace usage ledger retains numerical call receipts.

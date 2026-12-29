@@ -48,8 +48,14 @@ export type Evaluation = {
   id: string
   ended: string
   revision: string | null
-  feedback?: Feedback<ResultRating>
+  feedback?: Feedback<ResultRating> & { resolvedAt?: string }
   reviews: LabReview[]
+}
+
+// Only an explicit human judgment puts a result on hold. Second opinions
+// remain advisory and never open or close an evidence review on their own.
+export function openFeedback(feedback: Evaluation["feedback"]) {
+  if (feedback && feedback.rating !== "useful" && !feedback.resolvedAt) return feedback.rating
 }
 export type LabView = Evaluation & {
   format: "qa.lab/v1"

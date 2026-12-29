@@ -37,7 +37,7 @@ const stored = z.strictObject({
   id: z.uuidv4(),
   ended: iso,
   revision: z.uuidv4(),
-  feedback: z.strictObject({ ...feedback, rating: result }).optional(),
+  feedback: z.strictObject({ ...feedback, rating: result, resolvedAt: iso.optional() }).optional(),
   reviews: z.array(job),
   owner: z.int().positive().optional(),
 })
@@ -121,5 +121,18 @@ export function rateLab(raw: unknown) {
       if (!item?.answer || item.status !== "complete") throw new InputError("Choose a completed review.")
       item.feedback = values.rating ? { ...details, rating: values.rating } : undefined
     }
+  })
+}
+
+const resolution = z.strictObject({ ...editFields, resolved: z.boolean() })
+export function resolveLab(raw: unknown) {
+  const { id, revision, resolved } = resolution.parse(raw)
+  editEvaluation(id, revision, ({ feedback }) => {
+    if (!feedback || feedback.rating === "useful")
+      throw new InputError("This test has no evidence concern to resolve or reopen.")
+    if (!!feedback.resolvedAt === resolved)
+      throw new InputError(resolved ? "The feedback is already resolved." : "The feedback is already open.")
+    if (resolved) feedback.resolvedAt = new Date().toISOString()
+    else delete feedback.resolvedAt
   })
 }

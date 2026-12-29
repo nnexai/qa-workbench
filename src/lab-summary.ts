@@ -1,7 +1,14 @@
 import { readEvaluation } from "./lab-store.ts"
 import type { Listing, Run } from "./model.ts"
 import { behaviorVerdict } from "./metrics.ts"
-import { applicable, latestOpinions, resultRatings, reviewRatings, type LabReview } from "./lab-types.ts"
+import {
+  applicable,
+  latestOpinions,
+  openFeedback,
+  resultRatings,
+  reviewRatings,
+  type LabReview,
+} from "./lab-types.ts"
 
 // Keep a gap visible next to a green result. Individual opinions are
 // advisory, and a human can explicitly reject an overreaching review.
@@ -9,8 +16,8 @@ export function evaluationHint(run: Run): { running: boolean; text: string; deta
   if (!run.ended) return null
   const state = readEvaluation(run)
   const running = state.reviews.some((r) => r.status === "running")
-  const rating = state.feedback?.rating
-  if (rating && rating !== "useful") return { running, text: "Your feedback · " + resultRatings[rating] }
+  const rating = openFeedback(state.feedback)
+  if (rating) return { running, text: "Your feedback · " + resultRatings[rating] }
   const last = state.reviews.findLast((r) => r.status === "complete" && r.answer)
   const answers = latestOpinions(state.reviews, last?.evidenceHash, last?.promptHash).filter(applicable)
   const behavior = behaviorVerdict(run.rows, run.verdict)
@@ -68,10 +75,19 @@ function measurements(group: LabReview[]) {
 export function labSummary(runs: Listing[]) {
   const finished = runs.filter((r) => r.ended)
   const unreadable: string[] = []
+  const followUp: {
+    id: string
+    verdict: Listing["verdict"]
+    rating: NonNullable<ReturnType<typeof openFeedback>>
+    at: string
+  }[] = []
   const judged = finished.flatMap((row) => {
     try {
       const data = readEvaluation(row)
       if (!data.feedback && !data.reviews.length) return []
+      const rating = openFeedback(data.feedback)
+      if (rating && !row.mark?.correction)
+        followUp.push({ id: row.id, verdict: row.verdict, rating, at: data.feedback!.at })
       // Agreement is only meaningful on the same record, evidence and
       // instructions. Collapse retries to one latest opinion per setting.
       const sets = new Map<string, Map<string, LabReview>>()
@@ -98,6 +114,7 @@ export function labSummary(runs: Listing[]) {
           id: row.id,
           verdict: row.verdict,
           result: data.feedback?.rating,
+          resolvedAt: data.feedback?.resolvedAt,
           reviews: data.reviews,
           comparisons,
         },
@@ -119,6 +136,7 @@ export function labSummary(runs: Listing[]) {
   return {
     format: "qa.lab.summary/v1",
     completed: finished.length,
+    followUp: followUp.sort((a, b) => b.at.localeCompare(a.at)),
     unreadable,
     rated: judged.filter((j) => j.result).length,
     ratings: histogram(

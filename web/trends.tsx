@@ -4,7 +4,7 @@ import type { Listing, RunMode } from "../src/model.ts"
 import type { aggregate } from "../src/metrics.ts"
 import { widthLabel } from "../src/scopes.ts"
 import { count, usageLabel } from "./agent-work.tsx"
-import { api, displayDate, duration, Icon, message, Notice, targetLabel, findingLink } from "./ui.tsx"
+import { api, displayDate, duration, Icon, message, Notice, targetLabel, findingLink, type Open } from "./ui.tsx"
 
 type Stats = ReturnType<typeof aggregate>
 const kinds = {
@@ -163,7 +163,7 @@ function Summary({ data, path }: { data: Stats; path: string }) {
   )
 }
 
-export function Trends({ id, runs }: { id: string; runs: Listing[] }) {
+export function Trends({ id, runs, open }: { id: string; runs: Listing[]; open: Open }) {
   const [expanded, show] = useState(false)
   const [stats, set] = useState<Stats>()
   const [error, setError] = useState("")
@@ -210,7 +210,7 @@ export function Trends({ id, runs }: { id: string; runs: Listing[] }) {
         ) : stats ? (
           <>
             <Summary data={stats} path={path} />
-            <ReviewStats collection={id} />
+            <ReviewStats collection={id} runs={runs} open={open} />
           </>
         ) : (
           <p role="status">Reading recent runs…</p>

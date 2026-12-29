@@ -15,6 +15,8 @@ import {
   writeBundle,
   type Handoff,
 } from "./handoff.ts"
+import { readEvaluation } from "./lab-store.ts"
+import { openFeedback } from "./lab-types.ts"
 import { getRun, loadCase, read, runPath } from "./local.ts"
 import { InputError, key, type Collection, type Listing } from "./model.ts"
 import { testOutcomes } from "./overview.ts"
@@ -53,6 +55,7 @@ const savedTest = z.union([
     name: key,
     status: z.enum(["pass", "fail", "review", "inconclusive"]),
     run: z.uuidv4().describe("Locate this run in results by result.run.id."),
+    needsRecheck: z.literal(true).optional().describe("Check the evidence before relying on this result."),
   }),
   z.strictObject({ name: key, status: z.literal("untested") }),
   z.strictObject({ name: key, status: z.literal("unavailable"), reason: z.enum(["test", "evidence"]) }),
@@ -67,7 +70,7 @@ const savedTest = z.union([
 export const savedTestsSchema = z.strictObject({
   format: z.literal("qa-workbench/saved-tests-v1"),
   selection: z.literal("latest-per-saved-test"),
-  ready: z.boolean().describe("At least one saved test, every test passed, and no missing run summaries."),
+  ready: z.boolean().describe("Every saved test passed, with no gaps or outstanding evidence checks."),
   summary: z.strictObject({
     passed: count,
     failed: count,
@@ -77,6 +80,7 @@ export const savedTestsSchema = z.strictObject({
     stale: count,
     withdrawn: count,
     unavailable: count,
+    needsRecheck: count.optional().describe("Overlaps the measured outcomes. Do not count as extra tests."),
   }),
   missingSummaries: count.describe("Missing collection run summaries prevent confirming the latest result."),
   tests: z.array(savedTest).describe("Every saved test, in collection order. Only current results have a run."),
@@ -164,6 +168,16 @@ function currentProof(latest: NonNullable<CollectionStatus["tests"][number]["lat
   }
 }
 
+// Never copy a private judgment or note into a handoff. If the record is
+// unreadable we also cannot establish that the evidence was accepted.
+function needsRecheck(run: Handoff["run"]) {
+  try {
+    return !!openFeedback(readEvaluation(run).feedback)
+  } catch {
+    return true
+  }
+}
+
 // Keep saved requests, prepared files and local annotations private. Only
 // an exact current match can supply a public brief.
 export function savedTestsHandoff(group: Collection): SavedTests {
@@ -191,6 +205,7 @@ export function savedTestsHandoff(group: Collection): SavedTests {
   const unreadable: Listing[] = []
   const status = caseHistory(finished, cases, (r) => unreadable.push(r)).status(group)
   const results = new Map<string, SavedTests["results"][number]>()
+  const recheck = new Set<string>()
   const tests = status.tests.map((row): z.infer<typeof savedTest> => {
     const { name, latest, stale, withdrawn } = row
     const test = cases.find((t) => t.name === name)
@@ -219,14 +234,16 @@ export function savedTestsHandoff(group: Collection): SavedTests {
     const proof = results.get(id) ?? currentProof(latest)
     if (!proof || verdict === "cancelled" || verdict === "running")
       return { name, status: "unavailable", reason: "evidence" }
+    if (!results.has(id) && needsRecheck(proof.result.run)) recheck.add(id)
     results.set(id, proof)
-    return { name, status: verdict, run: id }
+    return { name, status: verdict, run: id, ...(recheck.has(id) && { needsRecheck: true }) }
   })
   const total = (s: (typeof tests)[number]["status"]) => tests.filter((t) => t.status === s).length
+  const pending = tests.filter((t) => "needsRecheck" in t && t.needsRecheck).length
   return savedTestsSchema.parse({
     format: "qa-workbench/saved-tests-v1",
     selection: "latest-per-saved-test",
-    ready: tests.length > 0 && !missingSummaries && total("pass") === tests.length,
+    ready: tests.length > 0 && !missingSummaries && !pending && total("pass") === tests.length,
     summary: {
       passed: total("pass"),
       failed: total("fail"),
@@ -236,6 +253,7 @@ export function savedTestsHandoff(group: Collection): SavedTests {
       stale: total("stale"),
       withdrawn: total("withdrawn"),
       unavailable: total("unavailable"),
+      ...(pending && { needsRecheck: pending }),
     },
     missingSummaries,
     tests,
@@ -263,6 +281,7 @@ function savedHeader(b: SavedTests) {
     s.stale && s.stale + " outdated",
     s.withdrawn && s.withdrawn + " withdrawn",
     s.unavailable && s.unavailable + " unavailable",
+    s.needsRecheck && s.needsRecheck + (s.needsRecheck === 1 ? " needs a recheck" : " need a recheck"),
   ]
     .filter(Boolean)
     .join(" · ")
@@ -293,7 +312,10 @@ function savedHeader(b: SavedTests) {
           (t.correctedBy ? " Check `" + t.correctedBy + "` separately." : "")
         break
       default:
-        detail = handoffVerdict(proof.get(t.run)!) + " · Run `" + t.run + "`"
+        detail =
+          (t.needsRecheck ? "Recheck required · " : "") +
+          handoffVerdict(proof.get(t.run)!) +
+          " · Run `" + t.run + "`"
     }
     lines.push("- **" + md(t.name) + "** · " + detail)
   }
@@ -338,14 +360,14 @@ export function exportMarkdown(b: ExportReport) {
   const results: CollectionHandoff["results"] = b.results
   for (const { folder, earlierWidths, result: r } of results) {
     const c = r.coverage
-    const names =
-      b.format === "qa-workbench/saved-tests-v1"
-        ? b.tests.flatMap((t) => ("run" in t && t.run === r.run.id ? [md(t.name)] : []))
-        : []
+    const tests =
+      b.format === "qa-workbench/saved-tests-v1" ? b.tests.filter((t) => "run" in t && t.run === r.run.id) : []
+    const names = tests.map((t) => md(t.name))
+    const flag = tests.some((t) => "needsRecheck" in t && t.needsRecheck) ? "Recheck required · " : ""
     lines.push(
       "## " + [...names, md(r.run.goal)].join(" · "),
       "",
-      `**${handoffVerdict(r)}** · ${c.reached}/${c.required} required observations reached · ${md(r.run.environment)} · ${widthsLabel(r.run.widths)}`,
+      `**${flag}${handoffVerdict(r)}** · ${c.reached}/${c.required} required observations reached · ${md(r.run.environment)} · ${widthsLabel(r.run.widths)}`,
       "",
       "Run `" +
         r.run.id +

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks"
-import type { Run } from "../src/model.ts"
+import type { Listing, Run } from "../src/model.ts"
 import type { EvidencePacket } from "../src/lab-evidence.ts"
 import type { evaluationHint, labSummary } from "../src/lab-summary.ts"
 import {
   applicable,
   conclusions,
   latestOpinions,
+  openFeedback,
   resultRatings,
   reviewRatings,
   type LabReview,
@@ -13,10 +14,53 @@ import {
   type Feedback,
 } from "../src/lab-types.ts"
 import { observationRef, scopeLabel } from "../src/scopes.ts"
-import { api, Badge, displayDate, duration, findingLink, Icon, message, Notice, type Open } from "./ui.tsx"
+import { requirementTitle } from "../src/overview.ts"
+import {
+  api,
+  Badge,
+  displayDate,
+  duration,
+  findingLink,
+  Icon,
+  message,
+  Notice,
+  targetLabel,
+  type Open,
+} from "./ui.tsx"
 import { count, usageLabel } from "./agent-work.tsx"
 
-type Mutate = (action: "rate" | "review" | "cancel", args: object) => Promise<void>
+type Mutate = (action: "rate" | "review" | "cancel" | "resolve", args: object) => Promise<void>
+
+// A replan opens an editor. Copy the question and screen sizes, never
+// private feedback, account access, recorded actions or one-use approvals.
+function replan({ plan }: Run, reviewHint: string) {
+  return {
+    input: {
+      target: plan.target,
+      responseOnly: plan.request.responseOnly,
+      goal: plan.goal,
+      usePi: true,
+      screenshots: plan.screenshots,
+      scripts: false,
+      environmentData: false,
+      maxSteps: plan.request.maxSteps,
+      widths: plan.widths.length ? plan.widths : undefined,
+    },
+    describe: true,
+    inputKeys: plan.inputKeys,
+    reviewHint,
+  }
+}
+function Assessment({ verdict, rating }: { verdict: Run["verdict"]; rating: keyof typeof resultRatings }) {
+  return (
+    <p class="row wrap">
+      <strong>{resultRatings[rating]}</strong>
+      <span class="row">
+        Measured <Badge value={verdict} />
+      </span>
+    </p>
+  )
+}
 export function EvaluationNotice({ id, open }: { id: string; open: () => void }) {
   const [hint, set] = useState<ReturnType<typeof evaluationHint>>()
   useEffect(() => {
@@ -312,6 +356,8 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
       const latest = await api<LabView>(base)
       set(latest)
       if (action === "rate") announce("Rating updated. The test result is unchanged.")
+      if (action === "resolve")
+        announce(latest.feedback?.resolvedAt ? "Evidence accepted. Rating retained." : "Feedback reopened.")
     } catch (e) {
       fail(message(e))
     } finally {
@@ -346,6 +392,7 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
   )
   const candidate = choices.find((c) => c.via === via) ?? choices[0]
   const active = data.reviews.some((r) => r.status === "running")
+  const pending = openFeedback(data.feedback)
   const last = latestOpinions(data.reviews, data.evidence?.hash, data.promptHash)
   const same = new Set(last.map((r) => r.answer!.conclusion)).size === 1
   const advice = last.find((r) => applicable(r) && r.answer!.concerns.length)?.answer?.concerns[0]
@@ -359,6 +406,32 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
   return (
     <div class="tab-body evaluation" ref={container}>
       {error && <Notice kind="error">{error}</Notice>}
+      {data.feedback && (pending || data.feedback.resolvedAt) && (
+        <div class="lab-next">
+          <div>
+            <b>{pending ? "Evidence needs review" : "Evidence accepted after review"}</b>
+            <Assessment verdict={run.verdict} rating={data.feedback.rating} />
+            <p>
+              {pending
+                ? "Resolve only if you accept this evidence. The rating and note stay on this run."
+                : "The original measurement and rating are unchanged."}
+            </p>
+          </div>
+          {pending && !advice && (
+            <button type="button" class="btn small" onClick={() => open(replan(run, resultRatings[pending]))}>
+              Replan from request
+            </button>
+          )}
+          <button
+            type="button"
+            class="btn small"
+            disabled={busy}
+            onClick={() => void act("resolve", { resolved: !!pending })}
+          >
+            {pending ? "Resolve feedback" : "Reopen feedback"}
+          </button>
+        </div>
+      )}
       {data.reviews.length > 0 && (
         <section>
           <div class="row wrap spread">
@@ -374,28 +447,7 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
                 <b>{consensus || "Review concern"}</b>
                 <p>{advice}</p>
               </div>
-              <button
-                class="btn small"
-                type="button"
-                onClick={() =>
-                  open({
-                    input: {
-                      target: run.plan.target,
-                      responseOnly: run.plan.request.responseOnly,
-                      goal: run.plan.goal,
-                      usePi: true,
-                      screenshots: run.plan.screenshots,
-                      scripts: run.plan.request.scripts,
-                      environmentData: run.plan.request.environmentData,
-                      maxSteps: run.plan.request.maxSteps,
-                      widths: run.plan.widths.length ? run.plan.widths : undefined,
-                    },
-                    describe: true,
-                    inputKeys: run.plan.inputKeys,
-                    reviewHint: advice,
-                  })
-                }
-              >
+              <button class="btn small" type="button" onClick={() => open(replan(run, advice))}>
                 Replan from request
               </button>
             </div>
@@ -490,16 +542,96 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
 }
 
 type Stats = ReturnType<typeof labSummary>
-export function ReviewStats({ collection }: { collection?: string }) {
+type ReviewScope = { collection?: string; runs: Listing[]; open: Open }
+
+function FeedbackList({ collection, runs, open, items }: ReviewScope & { items: Stats["followUp"] }) {
+  const [limit, more] = useState(5)
+  const [loading, wait] = useState(false)
+  const [error, fail] = useState("")
+  const byId = new Map(runs.map((r) => [r.id, r]))
+  async function revise(item: Stats["followUp"][number]) {
+    wait(true)
+    fail("")
+    try {
+      const run = await api<Run>("runs/" + item.id)
+      open({
+        ...replan(run, resultRatings[item.rating]),
+        collections: collection ? [collection] : undefined,
+      })
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <>
+      <h3>Open feedback · {items.length}</h3>
+      {error && <Notice kind="error">{error}</Notice>}
+      {items.slice(0, limit).map((item) => {
+        const run = byId.get(item.id)
+        const href = "#runs/" + item.id
+        return (
+          <div class="lab-next" key={item.id}>
+            <div>
+              <b>{run ? requirementTitle(run.goal) : item.id}</b>
+              {run && (
+                <p>
+                  {run.saved && run.saved + " · "}
+                  {targetLabel(run.target)} · {displayDate(run.started)}
+                </p>
+              )}
+              <Assessment verdict={item.verdict} rating={item.rating} />
+            </div>
+            <a class="link" href={href}>
+              Inspect evidence
+            </a>
+            <a class="link" href={href + "/evaluate"}>
+              Review feedback
+            </a>
+            <button type="button" class="btn small" disabled={loading} onClick={() => void revise(item)}>
+              Replan
+            </button>
+          </div>
+        )
+      })}
+      {items.length > limit && (
+        <button type="button" class="link" onClick={() => more(limit + 10)}>
+          Show more feedback
+        </button>
+      )}
+    </>
+  )
+}
+
+export function ReviewStats({ collection, runs, open }: ReviewScope) {
   const [stats, set] = useState<Stats>()
   const [error, fail] = useState("")
   const path = "lab" + (collection ? "?collection=" + encodeURIComponent(collection) : "")
   useEffect(() => {
-    const c = new AbortController()
-    void api<Stats>(path, undefined, c.signal).then(set, (e) => {
-      if (!c.signal.aborted) fail(message(e))
-    })
-    return () => c.abort()
+    // Feedback can change in a second tab or at the CLI while the run
+    // history stays identical. Refresh on return without polling.
+    let active: AbortController | undefined
+    async function read() {
+      active?.abort()
+      const request = new AbortController()
+      active = request
+      try {
+        const latest = await api<Stats>(path, undefined, request.signal)
+        if (!request.signal.aborted) set(latest)
+      } catch (e) {
+        if (!request.signal.aborted) {
+          set(undefined)
+          fail(message(e))
+        }
+      }
+    }
+    void read()
+    window.addEventListener("focus", read)
+    return () => {
+      active?.abort()
+      window.removeEventListener("focus", read)
+    }
   }, [path])
   if (!stats) return error ? <Notice kind="error">{error}</Notice> : null
   if (collection && !stats.runs.length && !stats.unreadable.length) return null
@@ -515,6 +647,9 @@ export function ReviewStats({ collection }: { collection?: string }) {
             {stats.ratings.incomplete} missing evidence · {stats.ratings.misleading} misleading ·{" "}
             {stats.ratings.blocked} blocked.
           </p>
+          {stats.followUp.length > 0 && (
+            <FeedbackList collection={collection} runs={runs} open={open} items={stats.followUp} />
+          )}
           {stats.compared > 0 && (
             <p>
               {count(stats.compared, "comparison")} on identical evidence · {stats.disagreed} with differing

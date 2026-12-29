@@ -63,13 +63,15 @@ An `untested` row needs a run of the current definition. A `stale` row needs a s
 
 The export checks coverage against the recorded observations. If a run references screenshots, the files must match the hashes in its original `findings.json`, even for a text-only export. Missing files, missing original hashes or changed screenshots make that run's evidence unavailable. Restore the original evidence or run the test again. A test recorded with screenshots disabled needs no images.
 
+A measured row may also have `needsRecheck: true`. Inspect the evidence before relying on that result, even if the measurement passed. The optional `summary.needsRecheck` count overlaps the measured outcomes. It counts no extra tests. [Open feedback](evaluating-tests.md#follow-up-on-unreliable-evidence) or an unreadable evaluation keeps `ready` false without exposing the private reason.
+
 The CLI writes the report even when the suite needs work. With `--out --json`, it returns a receipt with the path and counts. Check the exit code in this order.
 
 | Code | Meaning |
 | --- | --- |
 | 1 | At least one current test failed. |
 | 2 | Evidence is missing or inconclusive, or the suite is empty. A command error also exits 2 and reports an error instead of a packet. |
-| 3 | Review is the only remaining issue. |
+| 3 | A review or evidence recheck is the only remaining issue. |
 | 0 | At least one saved test exists, every test passed and the results could be checked. |
 
 Review **saved test names** before sharing. They appear in this export. The saved requests, prepared files, collection title and description, private notes and ratings stay local. Current results use the same public fields and optional screenshots as single-run exports.

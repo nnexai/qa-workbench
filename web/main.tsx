@@ -192,7 +192,7 @@ const roleText: Record<Role, [string, string]> = {
   reviewer: ["Review", "Check the evidence and request a live follow-up."],
   reporter: ["Reporting", "Summarize measured results, including missed checks."],
 }
-function Settings({ data, refresh }: Shared) {
+function Settings({ data, refresh, open }: Shared) {
   const [status, setStatus] = useState("")
   const [values, setValues] = useState<Models>(data.models)
   const [runner, setRunner] = useState(data.runnerModel ?? "")
@@ -312,7 +312,7 @@ function Settings({ data, refresh }: Shared) {
         </div>
       </form>
       <RecentUsage />
-      <ReviewStats />
+      <ReviewStats runs={data.runs} open={open} />
     </section>
   )
 }

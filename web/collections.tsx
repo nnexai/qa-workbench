@@ -763,7 +763,7 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
           </p>
         )}
       </section>
-      <Trends key={group.id} id={group.id} runs={runs} />
+      <Trends key={group.id} id={group.id} runs={runs} open={open} />
       <RunHistory runs={runs} open={open} id={group.id} />
       {(editing === "batch" || editing === "recheck" || editing === "remaining") && (
         <StartBatch

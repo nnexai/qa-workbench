@@ -4,7 +4,7 @@ import { init } from "./local.ts"
 import { getCollection } from "./collections.ts"
 import { InputError } from "./model.ts"
 import { labView, reviewPacket, startReview, cancelReview } from "./lab.ts"
-import { rateLab } from "./lab-store.ts"
+import { rateLab, resolveLab } from "./lab-store.ts"
 import { labSummary } from "./lab-summary.ts"
 import { live } from "./live.ts"
 
@@ -13,6 +13,8 @@ export const usage = `  qa lab show ID                     Read ratings and comp
   qa lab review ID [--via ROLE] [--background [--port N]]
   qa lab rate ID RATING [--note TEXT]
   qa lab rate ID RATING --review REVIEW-ID [--note TEXT]
+  qa lab resolve ID                   Accept the evidence after checking it
+  qa lab reopen ID                    Return feedback to the review list
   qa lab cancel ID --review REVIEW-ID
   qa lab list [--collection ID] [--target ENV]
 
@@ -20,7 +22,8 @@ ID can be latest. Test ratings: useful, incomplete, misleading, blocked.
 Review ratings: helpful, too-strict, missed-issue, unsupported. Use clear to remove.
 Only review contacts Pi and may cost money. --via selects the model and thinking
 from reviewer, executor, planner or reporter. All receive the same review task.
-Use --revision VALUE with review or rate to guard against concurrent edits.
+List includes open human feedback in followUp. Resolve keeps the rating and note.
+Use --revision VALUE with review, rate, resolve or reopen to guard against concurrent edits.
 Output is JSON. No action reopens the original application.`
 export async function labCommand(args: string[]) {
   const { values: v, positionals: p } = parseArgs({
@@ -75,6 +78,11 @@ export async function labCommand(args: string[]) {
   }
   const view = labView(id)
   const revision = v.revision === "null" ? null : (v.revision ?? view.revision)
+  if (action === "resolve" || action === "reopen") {
+    only(2, "revision")
+    resolveLab({ id, revision, resolved: action === "resolve" })
+    return output(labView(id))
+  }
   if (action === "rate") {
     only(3, "review", "note", "revision")
     const common = { id, revision, rating: value === "clear" ? null : value, note: v.note }

@@ -15,7 +15,7 @@ import { withSummary } from "./reporter.ts"
 import { removeEntry, saveData } from "./setup.ts"
 import { addSiteSource, removeSource } from "./source-setup.ts"
 import { labView, startReview, cancelReview, reviewPacket } from "./lab.ts"
-import { rateLab } from "./lab-store.ts"
+import { rateLab, resolveLab } from "./lab-store.ts"
 import { evaluationHint, labSummary } from "./lab-summary.ts"
 import { SignIn } from "./sign-in.ts"
 import { saveLogin } from "./credential-setup.ts"
@@ -337,6 +337,10 @@ export async function serve(port: number, signIn = new SignIn()) {
       reviews.add(task)
       void task.done.catch(() => {}).finally(() => reviews.delete(task))
       return json(res, { review: task.review }, 202)
+    if (path === "/api/lab/resolve") {
+      resolveLab(raw)
+      return json(res, { ok: true })
+    }
     }
     if (path === "/api/lab/cancel") {
       cancelReview(raw)
