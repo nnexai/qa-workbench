@@ -186,7 +186,14 @@ export function auditEvidence(w: Work, cache = false) {
         }
       }
     }
-  return { id: w.id, checked, damaged, intact: checked > 0 && !damaged.length }
+  if (w.patchIntact === false) damaged.push("stored patch")
+  return {
+    id: w.id,
+    checked,
+    damaged,
+    intact: checked > 0 && !damaged.length,
+    ...(w.patchIntact !== undefined ? { patchIntact: w.patchIntact } : {}),
+  }
 }
 
 // Keep the recorded outcomes in storage unchanged. A lost proof can only

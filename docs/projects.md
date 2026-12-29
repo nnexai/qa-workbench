@@ -158,6 +158,8 @@ A retry pins the old commit and the same check IDs unless given another ref. The
 
 By default the worker reads committed bytes only. `--patch FILE` applies a text diff to a private Git index and compares the resulting tree with that commit. `--tracked` includes the staged and unstaged difference against the checked-out HEAD, including staged additions. It excludes untracked files. Inspect changes for secrets first. Both forms accept up to 2 MiB. The exact patch stays in private local history for replay. `qa work patch ID --out copy.patch` retrieves it. Patch bytes are excluded from exports. Trial results never certify the unpatched revision. The source checkout, its index, refs and object store stay unchanged.
 
+`qa work verify ID` also checks the locally stored patch against its original length and hash. If it is unavailable, the historical measurements remain visible, verification reports `patchIntact: false` and Workbench cannot replay or export that trial.
+
 ## Keep or share proof
 
 ```sh

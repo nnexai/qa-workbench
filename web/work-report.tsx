@@ -317,7 +317,7 @@ function ProofAudit({ w, update }: { w: Work; update: (w: Work) => void }) {
       {error && <Notice kind="error">{error}</Notice>}
       {audit?.intact ? (
         <span class="row">
-          <Icon name="ok" /> {audit.checked} files verified
+          <Icon name="ok" /> {audit.checked} files verified{audit.patchIntact && " · patch verified"}
         </span>
       ) : audit ? (
         <Notice kind="warn">
@@ -574,6 +574,12 @@ export function WorkReport({ id }: { id: string }) {
           </div>
         )}
         {w.error && <Notice kind="warn">{w.error}</Notice>}
+        {w.patchIntact === false && (
+          <Notice kind="warn">
+            The stored patch is missing or changed. The original measurements remain available, but this trial
+            cannot be replayed.
+          </Notice>
+        )}
         {w.integrity && (
           <Notice kind="warn">
             Evidence changed after the recorded {w.integrity.recorded} result. Run the affected checks again.

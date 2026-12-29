@@ -157,6 +157,7 @@ export function receipt(w: Work) {
     tests: testCounts(w),
     evidence: evidenceCount(w),
     integrity: w.integrity,
+    patchIntact: w.patchIntact,
     criteria: acceptance(w),
     checks: w.results.map(({ attempts, ...result }) => ({
       ...result,

@@ -239,6 +239,8 @@ export type Work = {
   removed?: true
   withdrawn?: { check: string; signature?: string }[]
   previousRemoved?: true
+  /** Local replay input, checked separately from the measured artifacts. */
+  patchIntact?: boolean
   verdict: Verdict | "queued"
   current?: Pick<Attempt, "check" | "kind" | "started">
   results: CheckResult[]

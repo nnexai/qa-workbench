@@ -288,12 +288,21 @@ export function work(id: string): Work {
     id === "latest"
       ? store().prepare("SELECT * FROM work ORDER BY rowid DESC LIMIT 1").get()
       : store().prepare("SELECT * FROM work WHERE id=?").get(z.uuidv4().parse(id))
-  const w = get(row)
+  let w = get(row)
   if (w.verdict === "running" && !live(String(row!.owner))) {
     edit(recover)
-    return reviewed(assessed(get(store().prepare("SELECT * FROM work WHERE id=?").get(w.id))))
+    w = get(store().prepare("SELECT * FROM work WHERE id=?").get(w.id))
   }
-  return reviewed(assessed(w))
+  const result = reviewed(assessed(w))
+  if (result.ended && result.plan.source.patch) {
+    try {
+      patchFor(result)
+      result.patchIntact = true
+    } catch {
+      result.patchIntact = false
+    }
+  }
+  return result
 }
 
 function recoverIfNeeded() {

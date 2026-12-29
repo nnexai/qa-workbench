@@ -114,6 +114,20 @@ test(
     deleteWork(w.id)
     assert.throws(() => patchFor(trial), /unavailable/)
     assert.deepEqual(patchFor(again), input)
+    assert.equal(auditEvidence(work(again.id)).patchIntact, true)
+    const db = new DatabaseSync(join(workDir, "queue.sqlite"))
+    try {
+      db.prepare("DELETE FROM patches WHERE id=?").run(again.id)
+    } finally {
+      db.close()
+    }
+    const retained = work(again.id)
+    assert.equal(retained.verdict, "pass")
+    assert.equal(retained.patchIntact, false)
+    assert.equal(auditEvidence(retained).intact, false)
+    assert.deepEqual(auditEvidence(retained).damaged, ["stored patch"])
+    assert.throws(() => exportBundle(retained))
+    assert.throws(() => retry(retained.id), /unavailable/)
   },
 )
 
