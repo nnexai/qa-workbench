@@ -155,6 +155,102 @@ test("quoted labels and phrases are observations and never select a submitting j
     }),
   )
 })
+test("visibility checklists preserve order and repeats across Markdown formats and wrapped clauses", async () => {
+  const goal = [
+    "## **Acceptance criteria:**",
+    '- [ ] heading "Editor"',
+    "",
+    "* [x] **AC-1:** button named 'Publish'",
+    "2) Verify a visible link “Help” and",
+    '   text "Draft validation".',
+    '+ button "Publish"',
+    'AC 3. textbox "Title"',
+  ].join("\r\n")
+  const p = await plan({ target: "preview", goal, usePi: false })
+  assert.equal(p.goal, goal)
+  assert.equal(p.effect, "inspect")
+  assert.equal(p.visibilityChecklist, true)
+  assert.deepEqual(p.coverageGaps, [])
+  assert.deepEqual(p.checks.map((c) => c.id), ["assertions"])
+  assert.deepEqual(
+    p.checks[0]!.required,
+    ["assert-1", "assert-2", "assert-3", "assert-4", "assert-5", "assert-6"],
+  )
+  assert.deepEqual(
+    p.request.assertions?.map((a) => ("role" in a ? [a.role, a.name] : [a.selector, a.text])),
+    [
+      ["heading", "Editor"],
+      ["button", "Publish"],
+      ["link", "Help"],
+      ["body", "Draft validation"],
+      ["button", "Publish"],
+      ["textbox", "Title"],
+    ],
+  )
+  assert.deepEqual((await plan(frozen(p))).request.assertions, p.request.assertions)
+  for (const goal of ['- button "Publish"', 'AC-1: button "Publish"', 'button "Publish"\nheading "Editor"']) {
+    const simple = await plan({ target: "preview", goal })
+    assert.equal(simple.effect, "inspect")
+    assert.equal(simple.request.assertions?.length, goal.split("\n").length)
+    assert.deepEqual(simple.coverageGaps, [])
+  }
+})
+
+test("an unsupported line stays a gap even alongside matching labels or repeated conditions", async () => {
+  const goal = [
+    "Given a draft",
+    "Acceptance checks",
+    '- heading "Editor"',
+    '- button "Publish" and click it',
+    '- button "Publish"',
+    "  only after signing in",
+    "When I publish",
+    "When I publish",
+    '- Optional: link "Help"',
+    '- do not publish',
+    '- textbox "Title"',
+  ].join("\n")
+  const p = await plan({ target: "preview", goal })
+  assert.equal(p.effect, "inspect")
+  assert.deepEqual(p.request.assertions?.map((a) => a.title), [
+    "Visible heading named “Editor”",
+    "Visible textbox named “Title”",
+  ])
+  assert.deepEqual(p.coverageGaps, [
+    "No visibility check for line 1 “Given a draft”.",
+    'No visibility check for line 4 “button "Publish" and click it”.',
+    'No visibility check for line 5 “button "Publish" only after signing in”.',
+    "No visibility check for line 7 “When I publish”.",
+    "No visibility check for line 8 “When I publish”.",
+    'No visibility check for line 9 “Optional: link "Help"”.',
+    "No visibility check for line 10 “do not publish”.",
+  ])
+  assert.throws(() => frozen(p), /coverage gaps/)
+})
+
+test("an unsupported checklist cannot select a named journey, even when every keyword matches", async () => {
+  const unsupported = ["- publish", "- Create an item", "- draft validation", "publish\nsubmit", "Acceptance criteria:"]
+  for (const goal of unsupported) {
+    const p = await plan({ target: "preview", goal })
+    assert.equal(p.effect, "inspect")
+    assert.equal(p.request.assertions, undefined)
+    assert.deepEqual(p.checks.map((c) => c.id), ["render", "layout", "accessibility", "health"])
+    assert.equal(p.coverageGaps.length, goal.split("\n").length)
+    assert.throws(() => frozen(p), /coverage gaps/)
+  }
+  const explicit = await plan({ target: "preview", goal: '- heading "Editor"', checks: ["render"] })
+  assert.deepEqual(explicit.checks.map((c) => c.id), ["render"])
+  assert.equal(explicit.request.assertions, undefined)
+})
+
+test("the visibility limit applies across all checklist items including duplicates", async () => {
+  const ten = Array(10).fill('- button "Publish"').join("\n")
+  assert.equal((await plan({ target: "preview", goal: ten })).request.assertions?.length, 10)
+  for (const goal of [ten + '\n- text "Done"', '- heading "' + "x".repeat(201) + '"']) {
+    await assert.rejects(plan({ target: "preview", goal }), /up to ten quoted labels/)
+  }
+})
+
 test("configured journeys match full titles and non-English keywords without matching punctuation", async () => {
   const c = structuredClone(cfg)
   c.environments.preview!.recipes.edit!.title = "Check keyboard behavior in the list"

@@ -35,7 +35,7 @@ import {
 } from "./ui.tsx"
 
 import { EnvironmentEditor, type Setup } from "./environment.tsx"
-import { isAddress } from "../src/request.ts"
+import { editableRequest, isAddress } from "../src/request.ts"
 import { Organize, CollectionFilter, applies } from "./collections.tsx"
 import { browserTimings, measures } from "../src/metrics.ts"
 import {
@@ -804,6 +804,7 @@ function Menu({
     }
   }, [])
   const path = "/api/runs/" + run.id + "/"
+  const request = editableRequest(run.plan)
   const actions = (
     <div
       class="pop"
@@ -827,13 +828,10 @@ function Menu({
       <button
         onClick={() =>
           open({
-            input: run.plan.request,
+            input: request,
             inputKeys: run.plan.inputKeys,
             describe:
-              !run.plan.request.recording &&
-              !run.plan.request.agentPlan &&
-              !run.plan.request.assertions?.length &&
-              !run.plan.request.checks?.length,
+              !request.recording && !request.agentPlan && !request.assertions?.length && !request.checks?.length,
           })
         }
       >
@@ -969,6 +967,7 @@ function Detail({
   const [comparing, setComparing] = useState(false)
   const visual = r.ended && r.rows.some((row) => row.evidence) ? () => setComparing(true) : undefined
   const active = r.verdict === "running"
+  const request = editableRequest(r.plan)
   const stats = measures(r)
   const journey = journeyOverview(r)
   const slices = groups(r)
@@ -1023,7 +1022,7 @@ function Detail({
                 onClick={() =>
                   open(
                     r.plan.inputKeys?.length
-                      ? { input: r.plan.request, inputKeys: r.plan.inputKeys }
+                      ? { input: request, inputKeys: r.plan.inputKeys }
                       : { previous: r.id },
                   )
                 }
@@ -1191,13 +1190,10 @@ function Detail({
               class="btn small"
               onClick={() =>
                 open({
-                  input: smokeRun(r) ? ready : { ...r.plan.request, target: ready, readPaths: undefined },
+                  input: smokeRun(r) ? ready : { ...request, target: ready, readPaths: undefined },
                   collections,
                   inputKeys: r.plan.inputKeys,
-                  describe:
-                    !r.plan.request.agentPlan &&
-                    !r.plan.request.assertions?.length &&
-                    !r.plan.request.recording,
+                  describe: !request.agentPlan && !request.assertions?.length && !request.recording,
                 })
               }
             >

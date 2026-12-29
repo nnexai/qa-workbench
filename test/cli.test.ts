@@ -78,6 +78,12 @@ test("CLI streams parseable results and supports Markdown, standard input, diagn
   assert.equal(json("plan", "sample", "--no-agent", "--requirement", filename).request.assertions.length, 2)
   const p = JSON.parse(cli(["plan", "sample", "--no-agent", "--requirement", "-"], { input: text }))
   assert.equal(p.goal, text)
+  const checklist = 'Acceptance criteria\n- heading "New entry"\n- button "Save"'
+  const pasted = JSON.parse(cli(["plan", "sample", "--no-agent", "--requirement", "-"], { input: checklist }))
+  assert.equal(pasted.goal, checklist)
+  assert.deepEqual(pasted.request.assertions, p.request.assertions)
+  assert.deepEqual(pasted.coverageGaps, [])
+  assert.equal(pasted.effect, "inspect")
   const err = JSON.parse(
     cli(["run", "sample", "--requirement", "-", "--data", "-", "--jsonl"], { exit: 2, input: text }),
   )

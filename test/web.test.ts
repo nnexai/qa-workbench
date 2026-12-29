@@ -140,6 +140,23 @@ test("web journey from a description through save, progress, evidence, replay, a
   await modal.getByLabel("Structured request").waitFor()
   await page.keyboard.press("Escape")
   await page.locator("header").getByRole("button", { name: "New test" }).click()
+  const checklist = 'Acceptance criteria\n- heading "New entry"\n- button "Save"\n- click Save'
+  const description = modal.getByRole("textbox", { name: "What should we test?" })
+  await description.fill("test sample for " + checklist)
+  for (let i = 0; i < 2; i++) {
+    await modal.getByRole("button", { name: "Preview plan" }).click()
+    await modal.getByText("Visible button named “Save”").waitFor()
+    await modal.getByText("No visibility check for line 4 “click Save”.").waitFor()
+    assert.equal(await modal.getByRole("button", { name: "Save as test" }).count(), 0)
+    await modal.getByRole("button", { name: "Edit", exact: true }).click()
+    assert.equal(await description.inputValue(), checklist)
+  }
+  await description.fill(checklist.replace("click Save", 'textbox "Title"'))
+  await modal.getByRole("button", { name: "Preview plan" }).click()
+  await modal.getByText("Visible textbox named “Title”").waitFor()
+  await modal.getByRole("button", { name: "Save as test" }).waitFor()
+  await page.keyboard.press("Escape")
+  await page.locator("header").getByRole("button", { name: "New test" }).click()
   await modal.getByRole("textbox", { name: "What should we test?" }).fill("test sample for validation")
   await page.setViewportSize({ width: 320, height: 680 })
   await modal.getByText("Test data and screen size").click()

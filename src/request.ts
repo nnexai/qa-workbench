@@ -1,6 +1,14 @@
+import type { Plan } from "./model.ts"
+
 export const smokeGoal = "Page smoke test"
 export const responseGoal = "The target URL returns HTTP 200."
 export const smokeDescription = (s: string) => /^(?:quick )?(?:page )?smoke(?: test)?[.!]?$/i.test(s.trim())
+
+// Treating a checklist's generated labels as explicit assertions would lose
+// any unsupported items the next time this description is planned.
+export function editableRequest({ request, visibilityChecklist }: Plan) {
+  return visibilityChecklist ? { ...request, assertions: undefined } : request
+}
 
 // Keep this parsing small and identical for the web app and CLI. Infer a
 // protocol only for unambiguous addresses. Never turn prose into a hostname.

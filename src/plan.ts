@@ -28,7 +28,7 @@ import { join } from "node:path"
 import { authDir, config, moduleDir } from "./local.ts"
 import { askPiWithPrompt, tool, scrubber, requirementScrubber, runnerDefault } from "./pi.ts"
 import { survey } from "./survey.ts"
-import { acceptanceItems, unmappedItems, wordingExample } from "./criteria.ts"
+import { acceptanceItems, acceptanceLine, unmappedItems, wordingExample } from "./criteria.ts"
 import { usageTotals } from "./metrics.ts"
 import { keepDraft, Scratch, runtimes, type DraftEvents } from "./scratch.ts"
 import {
@@ -440,7 +440,7 @@ function normalize(s: string) {
   )
 }
 // A quoted UI label must never become an action keyword. Accept only complete visibility requests.
-function visibleAssertions(goal: string): Request["assertions"] {
+function visibleAssertions(goal: string, prior = 0): Request["assertions"] {
   const assertions: NonNullable<Request["assertions"]> = []
   let remainder = goal.trim()
   const clause =
@@ -450,7 +450,7 @@ function visibleAssertions(goal: string): Request["assertions"] {
     if (!m) return
     const name = (m[2] || m[3] || m[4])!.trim()
     const role = visibleRole.safeParse(m[1]!.toLowerCase())
-    if (!name || name.length > 200 || assertions.length >= 10)
+    if (!name || name.length > 200 || prior + assertions.length >= 10)
       throw new InputError("Use up to ten quoted labels of 1–200 characters each.")
     if (role.success)
       assertions.push({ title: `Visible ${role.data} named “${name}”`, role: role.data, name })
@@ -461,6 +461,47 @@ function visibleAssertions(goal: string): Request["assertions"] {
     if (!separator) return
     remainder = remainder.slice(separator[0].length).trim()
   }
+}
+function visibilityRequest(goal: string) {
+  const direct = visibleAssertions(goal)
+  if (direct) return { assertions: direct, gaps: [], checklist: false }
+  // Keep duplicates, conditions and setup lines, even when the agent
+  // planner could use them as context instead of measuring them.
+  const lines = goal.split(/\r\n?|\n/)
+  const items: { line: number; text: string; indent: number }[] = []
+  let parent: (typeof items)[number] | undefined
+  for (const [i, raw] of lines.entries()) {
+    const { heading, bullet, marked } = acceptanceLine(raw)
+    const item = marked ?? bullet
+    if (lines.length === 1 && !heading && !item) return
+    const text = raw.trim()
+    if (heading || !text) {
+      parent = undefined
+      continue
+    }
+    const indent = raw.length - raw.trimStart().length
+    // A wrapped qualification can invalidate the entire preceding bullet.
+    if (!item && parent && indent > parent.indent) {
+      parent.text += "\n" + text
+      continue
+    }
+    const row = { line: i + 1, text: item ?? text, indent }
+    items.push(row)
+    parent = item ? row : undefined
+  }
+  const assertions: NonNullable<Request["assertions"]> = []
+  const gaps: string[] = []
+  if (!items.length) gaps.push("The acceptance list is empty. Add a quoted label to check.")
+  for (const { line, text } of items) {
+    const matches = visibleAssertions(text, assertions.length)
+    if (matches) assertions.push(...matches)
+    else {
+      const clause = text.replace(/\s+/g, " ")
+      const quote = clause.length > 256 ? clause.slice(0, 255) + "…" : clause
+      gaps.push(`No visibility check for line ${line} “${quote}”.`)
+    }
+  }
+  return { assertions, gaps, checklist: true }
 }
 function infer(req: Request, res: Resolved) {
   if (/["“”]|(?:^|\s)'[^']+'/u.test(req.goal)) return []
@@ -803,12 +844,13 @@ export async function plan(
     throw new InputError("Set a signed-in marker for this local sign-in script.")
   if (wantsAgent && req.account && !verifiedAccount)
     throw new InputError("Refresh this account in Test setup so Workbench can verify the sign-in.")
-  if (!wantsAgent && !req.checks && !req.assertions?.length && !req.probes) {
-    const inferred = visibleAssertions(req.goal)
-    if (inferred) req.assertions = inferred
-  }
+  const visibility =
+    !wantsAgent && !req.checks && !req.assertions?.length && !req.probes
+      ? visibilityRequest(req.goal)
+      : undefined
+  if (visibility?.assertions.length) req.assertions = visibility.assertions
   const warnings: string[] = []
-  const coverageGaps: string[] = []
+  const coverageGaps: string[] = visibility?.gaps ?? []
   if (req.checks?.includes("smoke") && !smokeDescription(req.goal))
     coverageGaps.push(
       "A page smoke test cannot confirm a separate requirement. Run the requirement with an agent or explicit assertions.",
@@ -816,7 +858,8 @@ export async function plan(
   if (env.localOnly && !env.sources?.length)
     throw new InputError("Register a file or trusted adapter before testing this environment.")
   let source: Plan["source"] = req.checks || req.probes ? "explicit" : "rules"
-  let ids = req.checks ?? (req.assertions?.length || req.probes ? [] : infer(req, res))
+  // Even an entirely unsupported list must not select an action by keyword.
+  let ids = req.checks ?? (req.assertions?.length || req.probes || visibility ? [] : infer(req, res))
   const scripts = !!(
     req.usePi &&
     !req.responseOnly &&
@@ -1060,7 +1103,8 @@ export async function plan(
     []
   if (!ids.length && !req.assertions?.length && !reads.length) {
     ids = ["render", "layout", "accessibility", "health"]
-    coverageGaps.push("No matching journey. These page checks cannot establish the requested behavior.")
+    if (!visibility)
+      coverageGaps.push("No matching journey. These page checks cannot establish the requested behavior.")
   }
   if (new Set(ids).size !== ids.length) throw new InputError("Checks must be unique.")
   const checks = ids.map((id) => {
@@ -1304,6 +1348,7 @@ export async function plan(
     availableData,
     warnings,
     coverageGaps,
+    visibilityChecklist: visibility?.checklist || undefined,
     source,
     fixture,
     account: req.account,

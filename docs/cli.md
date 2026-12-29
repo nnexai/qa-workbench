@@ -24,6 +24,24 @@ After fixes land, `qa work sweep --mode requests --plan` previews linked recheck
 
 The [project guide](projects.md) covers trusted profiles, patch trials, acceptance criteria, project sweeps, evidence and exit codes. `qa state` includes queued project work and recent receipts in `projectWork`. `qa state --full` includes the project board.
 
+## Check visible labels without a model
+
+Paste a checklist into **What should we test?** with AI off, or pipe it to the CLI. This example previews the bundled editor without opening a browser. Replace `plan` with `run` to check the page.
+
+```sh
+qa plan sample --no-agent --requirement - <<'EOF'
+## Acceptance criteria
+- heading "New entry"
+- [ ] textbox "Title"
+- button "Save"
+- text "Ready to save"
+EOF
+```
+
+Use one request per line. Bullets, numbers and `AC-1:` markers are optional. A role (`button`, `heading`, `link`, `textbox`, `checkbox`, `combobox` or `tab`) checks for a visible element with that exact accessible name. `text` checks for a phrase on the page. A line can combine labels with `and`. Use up to ten labels total, each 1–200 characters. Repeated labels are checked separately.
+
+These checks inspect the loaded page without activating controls. An unsupported line such as `click Save` or `button "Save" after signing in` appears in the plan as a coverage gap, even if other lines match. A partial list cannot pass or be saved as a regression. Edit the text and preview again, or use an agent for a sequence of actions.
+
 ## Test a ticket
 
 1. Check `qa state` and `qa env show staging`. Choose the authorized application, test data and account. A pasted URL also works. No environment needs to be created for each starting point.

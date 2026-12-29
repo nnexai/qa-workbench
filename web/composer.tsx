@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import type { Catalog, Plan, Request } from "../src/model.ts"
 import {
   address,
+  editableRequest,
   isAddress,
   responseGoal,
   smokeDescription,
@@ -347,7 +348,8 @@ export function Composer({
     changeSite(p.request.target, p.request.goal)
     setResponse(!!p.request.responseOnly)
     setScreenshots(p.request.screenshots ?? p.screenshots)
-    setJson(JSON.stringify(p.request, null, 2))
+    const request = editableRequest(p)
+    setJson(JSON.stringify(request, null, 2))
     setWidths(p.request.widths?.join(", ") || "")
     setIds(p.request.checks?.[0] === "smoke" ? [] : p.request.checks || [])
     setAccount(p.request.account || "")
@@ -357,7 +359,7 @@ export function Composer({
     pair(temporary ? p.request.skills : undefined)
     setAdvanced(
       !!(
-        p.request.assertions?.length ||
+        request.assertions?.length ||
         p.request.recording ||
         (p.request.skills?.length && !temporary) ||
         p.request.agentPlan ||
@@ -804,7 +806,7 @@ export function Composer({
                       <p>
                         {noPage
                           ? "Enable AI to plan comparisons from a description, or supply explicit checks in JSON."
-                          : "Preview the matched browser checks before running. Use agents for multi-step requirements."}
+                          : 'Paste quoted labels one per line, such as button "Save". Use agents for multi-step requirements.'}
                       </p>
                     )}
                   </div>
@@ -813,7 +815,7 @@ export function Composer({
                   <p class="helper">
                     {noPage
                       ? "Set up Pi in Models for free-form requirements, or supply comparisons in JSON."
-                      : "Use quoted labels or select checks below. Set up Pi in Models for free-form requirements."}
+                      : 'Paste quoted labels one per line, such as button "Save", or select checks below. Set up Pi in Models for free-form requirements.'}
                   </p>
                 )}
                 {env && !env.builtin && !env.allowModels && configured && !quick && (

@@ -530,6 +530,8 @@ export type Plan = {
   timezone: string
   warnings: string[]
   coverageGaps: string[]
+  /** Rebuild inferred assertions from the original checklist when editing. */
+  visibilityChecklist?: true
   revision: string
   contextRevision?: string
   skills?: SkillUse[]

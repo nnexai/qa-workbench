@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import { init, config, getRun, moduleDir, root, runPath, saveConfig } from "../src/local.ts"
 import { start, cancel, replay, history, active } from "../src/run.ts"
 import { plan } from "../src/plan.ts"
+import { editableRequest } from "../src/request.ts"
 import { configSchema } from "../src/model.ts"
 import { draftSamples } from "../src/explore.ts"
 import { measures } from "../src/metrics.ts"
@@ -69,6 +70,22 @@ test("a description checks accessible names and rendered text without activating
   assert.equal(r.rows.at(-1)?.actual, "No visible match.")
   assert.equal(r.rows.at(-1)?.regions, undefined)
   assert.equal(r.rows[1]?.regions?.length, 1)
+})
+
+test("passing every measured label cannot pass a partially covered checklist", async () => {
+  const goal = 'Acceptance criteria\n- heading "New entry"\n- button "Save"\n- click Save'
+  const p = await plan({ target: "sample", goal, widths: [390], usePi: false })
+  const r = await start(p).done
+  assert.deepEqual(r.rows.map((o) => [o.id, o.status]), [
+    ["assert-1", "pass"],
+    ["assert-2", "pass"],
+  ])
+  assert.equal(r.verdict, "inconclusive")
+  const repeated = replay(r.id)
+  assert.deepEqual(repeated.coverageGaps, ["No visibility check for line 4 “click Save”."])
+  const edited = await plan(editableRequest(repeated))
+  assert.deepEqual(edited.coverageGaps, repeated.coverageGaps)
+  assert.deepEqual(edited.request.assertions, p.request.assertions)
 })
 
 test("navigation failures and interrupted runs never pass", async () => {
