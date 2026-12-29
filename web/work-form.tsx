@@ -14,18 +14,106 @@ type Options = {
 }
 type Criterion = NonNullable<Order["criteria"]>[number]
 type Match = Draft["mappings"][number]
+type Evidence = { link: string; title: string }
+
+function EvidenceOptions({ choices, used }: { choices: Evidence[]; used?: string[] }) {
+  return (
+    <>
+      {choices.map(({ link, title }) => (
+        <option key={link} value={link} disabled={used?.includes(link)}>
+          {link} · {title}
+        </option>
+      ))}
+    </>
+  )
+}
+
+function SharedEvidence({
+  choices,
+  criteria,
+  draft,
+  assign,
+}: {
+  choices: Evidence[]
+  criteria: Criterion[]
+  draft?: Draft
+  assign: (link: string, rows: number[]) => void
+}) {
+  const open = criteria.flatMap((c, i) => (c.checks?.length ? [] : [i]))
+  const leads = open.map((i) => {
+    const hint = draft?.mappings[i]
+    return hint?.text === criteria[i]!.text ? hint.suggestions[0]?.link : undefined
+  })
+  // A common first suggestion can fill the picker. Every target still needs
+  // an explicit choice, and a second action applies the reviewed assignment.
+  const common = leads.length > 1 && leads.every((link) => link === leads[0]) ? leads[0] : undefined
+  const [link, choose] = useState(common ?? "")
+  const [picked, pick] = useState<number[]>([])
+  const available = (c: Criterion) => !!link && !c.checks?.includes(link) && (c.checks?.length ?? 0) < 40
+  const targets = picked.filter((i) => available(criteria[i]!))
+  const choice = choices.find((c) => c.link === link)
+  return (
+    <fieldset class="intake-shared">
+      <legend>Assign one check to several criteria</legend>
+      <label>
+        Shared check or case
+        <select
+          value={link}
+          onChange={(e) => {
+            choose(e.currentTarget.value)
+            pick([])
+          }}
+        >
+          <option value="">Choose evidence</option>
+          <EvidenceOptions choices={choices} />
+        </select>
+      </label>
+      {choice && <p class="intake-scope">{choice.title}</p>}
+      <div class="row wrap spread">
+        <span>Choose only the criteria this verifies.</span>
+        {!!open.length && (
+          <button type="button" class="link" disabled={!choice} onClick={() => pick(open)}>
+            Select unassigned
+          </button>
+        )}
+      </div>
+      {criteria.map((c, i) => (
+        <label key={i} class="checkbox">
+          <input
+            type="checkbox"
+            disabled={!available(c)}
+            checked={targets.includes(i)}
+            onChange={(e) => pick(e.currentTarget.checked ? [...picked, i] : picked.filter((n) => n !== i))}
+          />
+          <span>
+            {i + 1}. {c.text}
+            {!!c.checks?.length && <small>Already assigned · {c.checks.join(", ")}</small>}
+          </span>
+        </label>
+      ))}
+      <button
+        type="button"
+        class="btn primary"
+        disabled={!choice || !targets.length}
+        onClick={() => assign(link, targets)}
+      >
+        Assign to {targets.length} {targets.length === 1 ? "criterion" : "criteria"}
+      </button>
+    </fieldset>
+  )
+}
 
 function Mapping({
   item,
   index,
-  project,
+  choices,
   hint,
   change,
   remove,
 }: {
   item: Criterion
   index: number
-  project: ProjectStatus
+  choices: Evidence[]
   hint?: Match
   change: (item: Criterion) => void
   remove?: () => void
@@ -60,18 +148,20 @@ function Mapping({
         )}
       </div>
       {!!links.length && (
-        <div class="row wrap">
+        <div class="intake-evidence">
           {links.map((link) => (
-            <button
-              type="button"
-              key={link}
-              class="tiny selected"
-              aria-label={"Remove " + link + " from criterion " + (index + 1)}
-              onClick={() => change({ ...item, checks: links.filter((l) => l !== link) })}
-            >
-              {link}
-              <Icon name="cross" size={14} />
-            </button>
+            <div class="intake-choice" key={link}>
+              <button
+                type="button"
+                class="tiny selected"
+                aria-label={"Remove " + link + " from criterion " + (index + 1)}
+                onClick={() => change({ ...item, checks: links.filter((l) => l !== link) })}
+              >
+                {link}
+                <Icon name="cross" size={14} />
+              </button>
+              <span>{choices.find((c) => c.link === link)?.title}</span>
+            </div>
           ))}
           {hint?.basis === "previous" && hint.previous && links.join() === hint.checks?.join() && (
             <span class="minor">Reused from a verified request</span>
@@ -90,38 +180,31 @@ function Mapping({
             }}
           >
             <option value="">{links.length ? "Add another check" : "Choose a check or case"}</option>
-            {project.checks.flatMap((c) => [
-              <option key={c.id} value={c.id} disabled={links.includes(c.id)}>
-                {c.id} · {c.title}
-              </option>,
-              ...(c.cases ?? []).map((t) => {
-                const link = c.id + "/" + t.id
-                return (
-                  <option key={link} value={link} disabled={links.includes(link)}>
-                    {link} · {t.title}
-                  </option>
-                )
-              }),
-            ])}
+            <EvidenceOptions choices={choices} used={links} />
           </select>
         </label>
         {!!offered?.length && (
           <div class="work-suggestions">
-            <small>Suggestions</small>
-            <div class="row wrap">
-              {offered.map((s) => (
+            <small>Suggestions by wording</small>
+            {offered.map((s) => (
+              <div class="intake-choice" key={s.link}>
                 <button
-                  key={s.link}
                   class="tiny"
                   type="button"
-                  title={s.title + " · " + s.hits.join(", ")}
+                  title={"Matching words · " + s.hits.join(", ")}
+                  aria-describedby={"suggestion-" + index + "-" + s.link}
+                  disabled={links.length >= 40}
                   onClick={() => attach(s.link)}
                 >
                   <Icon name="plus" size={13} />
                   {s.link}
                 </button>
-              ))}
-            </div>
+                <span id={"suggestion-" + index + "-" + s.link}>
+                  {s.optional && <b>Optional · </b>}
+                  {s.title}
+                </span>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -146,7 +229,8 @@ function Editor({
 }) {
   const original = prior?.plan
   const story = brief.trim()
-  const [picked, setPicked] = useState(original?.checks.map((c) => c.id) ?? p.defaults)
+  const [manual, setManual] = useState(new Map<string, boolean>())
+  const [sharing, setSharing] = useState(false)
   const [ref, setRef] = useState(original?.source.commit ?? p.ref)
   const [against, setAgainst] = useState(original?.reference?.commit ?? "")
   const [tracked, setTracked] = useState(false)
@@ -162,9 +246,22 @@ function Editor({
   const delivery = useRef(crypto.randomUUID())
   const preparing = !!story && !prior && draft?.order.brief !== story
   const fixed = !!original || !!story
+  const evidence = p.checks.flatMap((c) => [
+    { link: c.id, title: c.title },
+    ...(c.cases ?? []).map((t) => ({ link: c.id + "/" + t.id, title: t.title })),
+  ])
   const required = new Set(criteria.flatMap((c) => c.checks ?? []).map((link) => link.split("/")[0]))
-  const selected = p.checks.filter((c) => picked.includes(c.id) || required.has(c.id))
   const gaps = criteria.filter((c) => !c.checks?.length)
+  // Inferred defaults help explore an uncovered ticket. Once it is fully
+  // assigned, keep only the linked checks and explicit extras. A revision
+  // always retains its original scope.
+  const fallback = story && !gaps.length ? [] : draft?.order.checks ?? p.defaults
+  const selected = p.checks.filter((c) => {
+    if (required.has(c.id)) return true
+    if (original) return original.checks.some((v) => v.id === c.id)
+    return manual.get(c.id) ?? fallback.includes(c.id)
+  })
+  const chooseSet = (all: boolean) => setManual(new Map(p.checks.map((c) => [c.id, all || c.required])))
   const controls = {
     order: {
       project: p.id,
@@ -184,11 +281,12 @@ function Editor({
     previous: prior?.id,
   }
   const valid =
-    !preparing && !!selected.length && !!controls.order.ref && !criteria.some((c) => !c.text.trim())
+    !sharing && !preparing && !!selected.length && !!controls.order.ref && !criteria.some((c) => !c.text.trim())
   const signature = valid ? JSON.stringify(controls) : ""
   const plan = signature && preview?.input === signature ? preview.plan : undefined
   useEffect(() => {
     setDraftError("")
+    setSharing(false)
     if (!story) return
     const controller = new AbortController()
     const timer = setTimeout(async () => {
@@ -196,10 +294,7 @@ function Editor({
         const data = await api<Draft>("work/draft", { project: p.id, brief: story }, controller.signal)
         if (controller.signal.aborted) return
         setDraft(data)
-        if (!prior) {
-          setCriteria(data.order.criteria ?? [])
-          setPicked(data.order.checks ?? p.defaults)
-        }
+        if (!prior) setCriteria(data.order.criteria ?? [])
       } catch (e) {
         if (!controller.signal.aborted && !prior) setDraftError(message(e))
       }
@@ -290,7 +385,6 @@ function Editor({
               if (!next.trim()) {
                 setDraft(undefined)
                 setCriteria([])
-                setPicked(p.defaults)
               }
             }}
           />
@@ -330,23 +424,56 @@ function Editor({
                   {criteria.length - gaps.length} of {criteria.length} assigned
                 </span>
               </div>
-              {criteria.map((c, i) => (
-                <Mapping
-                  key={i}
-                  item={c}
-                  index={i}
-                  project={p}
-                  hint={draft?.mappings[i]?.text === c.text ? draft.mappings[i] : undefined}
-                  change={(item) => setCriteria((current) => current.map((v, n) => (n === i ? item : v)))}
-                  remove={fixed ? undefined : () => setCriteria(criteria.filter((_, n) => n !== i))}
+              {criteria.length > 1 && criteria.every((c) => c.text.trim()) && (
+                <button
+                  class="link intake-toggle"
+                  type="button"
+                  aria-expanded={sharing}
+                  onClick={() => setSharing(!sharing)}
+                >
+                  {sharing ? "Back to individual checks" : "Assign one check to several criteria"}
+                </button>
+              )}
+              {sharing ? (
+                <SharedEvidence
+                  choices={evidence}
+                  criteria={criteria}
+                  draft={draft}
+                  assign={(link, rows) => {
+                    setCriteria(
+                      criteria.map((c, i) =>
+                        rows.includes(i) ? { ...c, checks: [...(c.checks ?? []), link] } : c,
+                      ),
+                    )
+                    setSharing(false)
+                  }}
                 />
-              ))}
-              {!!gaps.length && (
+              ) : (
+                <>
+                  {!!gaps.length && draft?.mappings.some((m) => m.suggestions.length) && (
+                    <p class="minor">
+                      Check the expected result before assigning. Similar wording can describe opposite outcomes.
+                    </p>
+                  )}
+                  {criteria.map((c, i) => (
+                    <Mapping
+                      key={i}
+                      item={c}
+                      index={i}
+                      choices={evidence}
+                      hint={draft?.mappings[i]?.text === c.text ? draft.mappings[i] : undefined}
+                      change={(item) => setCriteria((current) => current.map((v, n) => (n === i ? item : v)))}
+                      remove={fixed ? undefined : () => setCriteria(criteria.filter((_, n) => n !== i))}
+                    />
+                  ))}
+                </>
+              )}
+              {!sharing && !!gaps.length && (
                 <Notice kind="warn">A criterion without a check will keep this work unverified.</Notice>
               )}
             </div>
           )}
-          {!fixed && (
+          {!fixed && !sharing && (
             <button
               type="button"
               class="link"
@@ -363,10 +490,10 @@ function Editor({
         <h3>Checks</h3>
         {!prior && (
           <div class="row">
-            <button type="button" class="link" onClick={() => setPicked(p.defaults)}>
+            <button type="button" class="link" onClick={() => chooseSet(false)}>
               Defaults
             </button>
-            <button type="button" class="link" onClick={() => setPicked(p.checks.map((c) => c.id))}>
+            <button type="button" class="link" onClick={() => chooseSet(true)}>
               Select all
             </button>
           </div>
@@ -379,15 +506,19 @@ function Editor({
               type="checkbox"
               checked={selected.includes(c)}
               disabled={!!prior || required.has(c.id)}
-              onChange={(e) =>
-                setPicked(e.currentTarget.checked ? [...picked, c.id] : picked.filter((s) => s !== c.id))
-              }
+              onChange={(e) => setManual(new Map(manual).set(c.id, e.currentTarget.checked))}
             />
             <span>
               {c.title}
               <small>
                 {c.id} · {c.report === "exit" ? "Exit code" : c.report.toUpperCase()}
-                {required.has(c.id) ? " · Required by a criterion" : !c.required ? " · Optional" : ""}
+                {required.has(c.id)
+                  ? " · Required by a criterion"
+                  : story && !prior && selected.includes(c) && !manual.has(c.id)
+                    ? " · Suggested until all criteria have checks"
+                    : !c.required
+                      ? " · Optional"
+                      : ""}
               </small>
             </span>
           </label>
@@ -454,8 +585,14 @@ function Editor({
       )}
       {error && <Notice kind="error">{error}</Notice>}
       <div class="footer">
-        <span class="work-plan-note">
-          {gaps.length ? gaps.length + " unassigned" : plan ? "Ready to queue" : ""}
+        <span class={gaps.length && !sharing ? "work-plan-note intake-gaps" : "work-plan-note"}>
+          {sharing
+            ? "Review assignments"
+            : gaps.length
+              ? gaps.length + " unassigned"
+              : plan
+                ? "Ready to queue"
+                : ""}
         </span>
         <button type="button" class="btn" onClick={close}>
           Cancel

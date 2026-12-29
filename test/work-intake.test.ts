@@ -54,6 +54,24 @@ test("intake recognizes ticket headings, numbered items, ACs and plain text with
     assert.throws(() => readBrief(s))
 })
 
+test("an additive heading keeps the earlier list without promoting background prose", () => {
+  const numbered = "# Release criteria\n1. Color contract\nAdditional acceptance criterion\n2. File exists"
+  assert.deepEqual(readBrief(numbered).clauses, ["Color contract", "File exists"])
+  const brief = `# Release criteria
+The release is scheduled next month.
+- [ ] Color contract
+  at 320 pixels
+This paragraph gives context.
+  It continues here.
+- [x] Test contrast
+## **Additional acceptance criterion:**
+2) File exists`
+  assert.deepEqual(readBrief(brief).clauses, ["Color contract at 320 pixels", "Test contrast", "File exists"])
+  assert.deepEqual(readBrief(brief.replace("Additional acceptance criterion", "Acceptance criteria")).clauses, [
+    "File exists",
+  ])
+})
+
 test("suggestions select relevant default checks without claiming text coverage", gitOnly, () => {
   checkout("time", load("timekeeper"))
   const value = draft({ project: "time", brief: week })
@@ -100,7 +118,104 @@ const profile = {
     { id: "formats", title: "Markdown heading", command: ["grep", "-q", "^#", "notes.md"], report: "exit" },
   ],
 }
-test("a second explicit link survives a new line, indentation and an additional heading", linux, async () => {
+test("one final period can match a unique title without changing the saved words or merging collisions", gitOnly, () => {
+  checkout("period", {
+    ...profile,
+    checks: [
+      { ...profile.checks[0], title: "Keep 2.5 MB" },
+      { ...profile.checks[1], title: "Print the heading." },
+    ],
+  })
+  const ask = (brief: string) => draft({ project: "period", brief }).mappings[0]!
+  for (const [text, link] of [["Keep 2.5 MB.", "verify"], ["Print the heading", "formats"]] as const) {
+    const mapped = ask(text)
+    assert.equal(mapped.basis, "title")
+    assert.deepEqual(mapped.checks, [link])
+    assert.equal(mapped.text, text)
+  }
+  for (const text of [
+    "Keep 2.5 MB?", "Keep 2.5 MB!", "Keep 2.5 MB...", "Keep 25 MB.",
+    "keep 2.5 MB.", "Do not keep 2.5 MB.", "Keep 2.5 MB. Prove it online.",
+  ])
+    assert.equal(ask(text).basis, "unmapped", text)
+  checkout("collision", {
+    ...profile,
+    checks: profile.checks.map((c, i) => ({ ...c, title: i ? "Store one copy" : "Store one copy." })),
+  })
+  for (const brief of ["Store one copy", "Store one copy."]) {
+    const mapping = draft({ project: "collision", brief }).mappings[0]!
+    assert.equal(mapping.basis, "unmapped")
+    assert.equal(mapping.checks, undefined)
+  }
+  assert.deepEqual(ask("[formats] Keep 2.5 MB.").checks, ["formats"])
+})
+
+test("six pasted tickets distinguish a measured assertion from a related check or unsupported request", gitOnly, () => {
+  for (const id of ["factory", "onlink"]) checkout(id, load(id))
+  const ticket = (project: string, brief: string) => {
+    const { order, mappings } = draft({ project, brief })
+    const plan = planWork(order)
+    assert.equal(order.brief, brief)
+    assert.deepEqual(mappings.map((m) => m.text), readBrief(brief).clauses)
+    assert.deepEqual(plan.gaps, mappings.filter((m) => !m.checks).map((m) => m.text))
+    return {
+      links: mappings.map((m) => m.checks?.[0]),
+      first: mappings.map((m) => m.suggestions[0]),
+      plan,
+    }
+  }
+  const agreement = ticket("factory", `# Check how a changed agreement affects earlier evidence in the Decision Desk.
+
+## Acceptance criteria
+- A later reply stops the previous assessment from counting as current proof.
+- The updated evidence fits a phone screen.
+- Readers can tell which agreement the displayed evidence belongs to.`)
+  assert.deepEqual(agreement.links, ["acceptance/reply", undefined, undefined])
+
+  const inverse = ticket("factory", `# Approve the December export
+- The hosted CSV matches the downloaded CSV byte for byte.
+- The dates in the downloaded CSV must be earliest first.
+- On a 390 px screen the triage request is submitted automatically.`)
+  assert.equal(inverse.plan.gaps.length, 3)
+  assert.match(inverse.first[0]!.title, /Unverified/)
+  assert.match(inverse.first[1]!.title, /reversed.*Failed/)
+  assert.match(inverse.first[2]!.title, /unchecked.*before submission/)
+
+  const report = ticket("factory", `# Recheck a partial Factory report
+## Acceptance criteria
+- Send only the omitted criterion back for recheck, keeping the failed dates and missing hosted comparison visible.
+- A revised agreement clears the Desk's assessment while retaining the original evidence.
+- A replay cannot reuse a reviewer's capture through an identical worker file.`)
+  assert.deepEqual(report.links, [undefined, "lifecycle/revision", "lifecycle/replay"])
+  assert.equal(report.first[0]?.link, "lifecycle/gap")
+
+  const ferry = ticket("onlink", `# Publish the Westbay night ferry
+- The Market Steps booth stays closed until publication.
+- A stranger at the Meridian Hotel can dial through the booth without refreshing.
+- Each operator receives 340 CR. The passenger gets no payment or private callback.`)
+  assert.equal(ferry.plan.gaps.length, 3)
+  assert(ferry.first.every((s) => s?.link === "ferry" && s.optional))
+  assert(ferry.plan.omitted.includes("ferry"))
+
+  const gift = ticket("onlink", `# Private board gift across a restart
+- A bystander never sees the two private names or a new contact.
+- Confirming the board charges the giver 180 CR once.
+- After a server restart, the recipient fits it and uses both lines.`)
+  assert.equal(gift.plan.gaps.length, 3)
+  assert(gift.first.every((s) => s?.link === "gift" && !s.optional))
+  assert.deepEqual(gift.plan.checks.map((c) => c.id), ["gift"])
+
+  const screens = ticket("onlink", `# First contact on three screens
+## Acceptance criteria
+- [x] Exchange numbers on a 320 px screen
+- [ ] Exchange numbers on a 390 px screen.
+- [ ] Exchange numbers on a 1440 px screen
+- [ ] TalkBack announces the incoming call on Android.`)
+  assert.deepEqual(screens.links, ["neighbours/phone-small", "neighbours/phone", "neighbours/desktop", undefined])
+  assert.equal(screens.first[3], undefined)
+})
+
+test("a failing requirement survives a new line, indentation and an additional heading", linux, async () => {
   init()
   checkout("explicit", {
     ...profile,
@@ -110,6 +225,7 @@ test("a second explicit link survives a new line, indentation and an additional 
     "[verify] File exists\n[rules] Rules must work",
     "- [verify] File exists\n  [rules] Rules must work",
     "# Contract\n- [rules] Rules must work\nAdditional acceptance criterion:\n- [verify] File exists",
+    "# Release criteria\n1. Rules\nAdditional acceptance criterion\n2. A note exists",
   ]) {
     const { order } = draft({ project: "explicit", brief })
     assert.equal(order.criteria?.length, 2)

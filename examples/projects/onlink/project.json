@@ -47,8 +47,8 @@
     },
     {
       "id": "gift",
-      "title": "Three neighbours, two consenting friends and a working second line after a restart",
-      "keywords": ["consent billing modem board credits reboot privacy phone number"],
+      "title": "A bystander sees no private names. The giver pays 180 CR once. After a restart the recipient fits the board and uses both lines",
+      "keywords": ["consent billing modem credits reboot privacy phone number", "gift giver charge charges charged confirm recipient fit fits fitted sockets offline contact"],
       "browser": true,
       "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/onlink}/gift.mjs"],
       "report": "tap",
@@ -57,8 +57,8 @@
     },
     {
       "id": "ferry",
-      "title": "Two offices change the night ferry and a stranger uses the Market Steps booth",
-      "keywords": ["City Hall Westbay sailing timetable publication split fee public payphone"],
+      "title": "The Market Steps booth opens to a stranger at publication. Each night ferry operator gets 340 CR. The passenger gets no payment or private callback",
+      "keywords": ["City Hall Westbay sailing timetable split fee public payphone", "Meridian Hotel dial call refreshing closed passenger payment callback operators anonymous"],
       "browser": true,
       "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/onlink}/ferry.mjs"],
       "report": "tap",

@@ -1,0 +1,88 @@
+/* Keep each suggestion and its expected outcome together even on touch screens. */
+.project-form .intake-toggle {
+  justify-self: start;
+  min-height: 34px;
+  white-space: normal;
+}
+.project-form .intake-gaps {
+  display: block;
+  color: #885204;
+  font-size: 12px;
+  font-weight: 600;
+}
+.project-clause .project-links {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.intake-evidence,
+.intake-shared {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.intake-choice {
+  display: grid;
+  grid-template-columns: minmax(0, min(34%, 165px)) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.intake-choice .tiny {
+  justify-self: start;
+  max-width: 100%;
+  min-height: 34px;
+}
+.intake-choice .tiny svg {
+  flex-shrink: 0;
+}
+.intake-choice b {
+  color: var(--muted);
+  font-size: 12px;
+}
+.intake-shared {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.intake-shared legend {
+  padding: 0 5px;
+  font-weight: 600;
+}
+.intake-shared select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.intake-shared .intake-scope {
+  color: var(--ink);
+  padding: 8px 11px;
+  background: var(--pale);
+  border-radius: 6px;
+}
+.project-form .intake-shared .checkbox {
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  line-height: 1.45;
+}
+.intake-shared small {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+}
+.intake-shared .btn {
+  justify-self: start;
+}
+@media (max-width: 540px) {
+  .intake-choice {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 4px 0;
+  }
+  .intake-choice .tiny,
+  .intake-shared .btn {
+    min-height: 40px;
+  }
+}

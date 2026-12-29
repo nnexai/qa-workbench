@@ -42,8 +42,8 @@
     },
     {
       "id": "desk",
-      "title": "The Desk matches the downloaded CSV and separates failed and missing proof",
-      "keywords": ["attachment preview download review triage screenshot comparison"],
+      "title": "The Desk reports 14 hours, flags reversed dates as Failed and leaves missing hosted proof Unverified",
+      "keywords": ["attachment preview download downloaded CSV review triage screenshot comparison"],
       "modules": ["factory/web"],
       "browser": true,
       "setup": [
@@ -68,7 +68,7 @@
         },
         {
           "id": "dates",
-          "title": "The Desk flags the reversed dates in the downloaded CSV",
+          "title": "The downloaded CSV has reversed dates and the Desk marks earliest first as Failed",
           "test": "The earliest-first check is Failed because the download reverses the two dates",
           "artifacts": ["december.csv", "factory-report-1440.png", "factory-observations.json"]
         },
@@ -80,7 +80,7 @@
         },
         {
           "id": "triage",
-          "title": "At 390 px only the measured mismatch offers an unchecked triage request",
+          "title": "At 390 px only the mismatch offers an unchecked triage request. The test stops before submission",
           "test": "At 390px only the measured failure offers a triage request, with the original evidence",
           "artifacts": ["factory-triage-390.png", "december.csv"]
         }
