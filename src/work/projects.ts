@@ -227,8 +227,8 @@ export function forgetProject(id: string) {
   return { id, removed: true, kept: "Checkout and work history" }
 }
 
-export function checkInfo({ id, title, timeout, report, artifacts, minimum }: CheckSpec) {
-  return { id, title, timeout, report, artifacts, minimum }
+export function checkInfo({ id, title, timeout, report, artifacts, minimum, cases }: CheckSpec) {
+  return { id, title, timeout, report, artifacts, minimum, cases }
 }
 export function projectList() {
   const projects = []
@@ -267,7 +267,13 @@ export function prepareWork(
   const order = orderSchema.parse(raw)
   const p = project(order.project)
   const selected = order.checks ?? p.profile.defaults ?? p.profile.checks.map((c) => c.id)
-  const ids = new Set([...selected, ...(order.criteria?.flatMap((a) => a.checks ?? []) ?? [])])
+  const ids = new Set(selected)
+  for (const link of order.criteria?.flatMap((a) => a.checks ?? []) ?? []) {
+    const [id, name] = link.split("/")
+    if (name && !p.profile.checks.find((c) => c.id === id)?.cases?.some((t) => t.id === name))
+      throw new InputError("Choose a registered case. Unknown link · " + link)
+    ids.add(id!)
+  }
   const checks = p.profile.checks.filter((c) => ids.has(c.id)).map(checkInfo)
   if (checks.length !== ids.size)
     throw new InputError("Choose registered checks from this project's profile.")

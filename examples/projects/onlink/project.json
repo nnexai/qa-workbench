@@ -19,6 +19,26 @@
       "env": {
         "EASTPORT_CAPTURES": "/proofs"
       },
+      "cases": [
+        {
+          "id": "phone-small",
+          "title": "Exchange numbers on a 320 px screen",
+          "test": "knock-knock-320",
+          "artifacts": ["door-320/04-known.png"]
+        },
+        {
+          "id": "phone",
+          "title": "Exchange numbers on a 390 px screen",
+          "test": "knock-knock-390",
+          "artifacts": ["door-390/04-known.png"]
+        },
+        {
+          "id": "desktop",
+          "title": "Exchange numbers on a 1440 px screen",
+          "test": "knock-knock-1440",
+          "artifacts": ["door-1440/04-known.png"]
+        }
+      ],
       "report": "tap",
       "minimum": 3,
       "artifacts": ["door-320/04-known.png", "door-390/04-known.png", "door-1440/04-known.png"]

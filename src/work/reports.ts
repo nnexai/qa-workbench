@@ -2,9 +2,34 @@ import { createHash } from "node:crypto"
 import type { Outcome } from "../model.ts"
 import type { CheckSpec, Tests } from "./types.ts"
 
-type Check = Pick<CheckSpec, "report" | "minimum">
+type Check = Pick<CheckSpec, "report" | "minimum" | "cases">
 type Judgment = { outcome: Outcome; reason: string; tests?: Tests }
 type Report = { tests: Tests; gap?: string }
+type Observe = (path: string[], outcome: Outcome) => void
+
+// Keep only the exact, pre-declared test names. A passing test that happens
+// to contain the same words does not supply evidence for a criterion.
+function observations(cases: NonNullable<Check["cases"]>) {
+  const expected = new Map(cases.map(({ id, test }) => [JSON.stringify([test].flat()), id]))
+  const values = new Map<string, Outcome>()
+  const observe: Observe = (path, status) => {
+    if (path.length > 12 || path.some((s) => s.length > 240)) return
+    const id = expected.get(JSON.stringify(path))
+    if (id) values.set(id, values.has(id) ? "inconclusive" : status)
+  }
+  function results() {
+    return cases.map(({ id }) => {
+      const outcome = values.get(id)
+      if (outcome && outcome !== "inconclusive") return { id, outcome }
+      return {
+        id,
+        outcome: "inconclusive" as const,
+        reason: outcome ? "More than one test has this name." : "The expected test did not report.",
+      }
+    })
+  }
+  return { observe, results }
+}
 
 const empty = (): Tests => ({ passed: 0, failed: 0, skipped: 0, failures: [] })
 const lines = (text: string) => text.split(/\r?\n/).filter((line) => line.trim())
@@ -52,6 +77,7 @@ type TapResult = {
   name: string
   suite: boolean
   failed: boolean
+  skipped: boolean
   aggregate: boolean
   message?: string
   location?: string
@@ -59,8 +85,14 @@ type TapResult = {
 
 // TAP prints a parent's result after its children. Walking backwards gives
 // each child its complete scope even without the optional # Subtest comments.
-function tapIdentities(tests: Tests, results: TapResult[], gap?: string): Report | undefined {
+function tapIdentities(
+  tests: Tests,
+  results: TapResult[],
+  gap?: string,
+  observe?: Observe,
+): Report | undefined {
   const path: string[] = [],
+    segments: string[] = [],
     titles: string[] = [],
     names: string[] = [],
     failed: string[] = []
@@ -75,7 +107,10 @@ function tapIdentities(tests: Tests, results: TapResult[], gap?: string): Report
     path.push(identity)
     const prefix = depth ? titles[depth - 1] + " > " : ""
     titles[depth] = (prefix + name.slice(0, 200)).slice(0, 200)
+    segments.length = depth
+    segments.push(name)
     if (row.suite) continue
+    observe?.(segments, row.failed ? "fail" : row.skipped ? "review" : "pass")
     names.push(identity)
     if (row.failed) {
       failed.push(identity)
@@ -92,7 +127,7 @@ function tapIdentities(tests: Tests, results: TapResult[], gap?: string): Report
 
 // Node counts every test, including nested t.test calls, but not describe
 // containers. A TAP plan numbers only the direct children at its own level.
-function tap(stdout: string): Report | undefined {
+function tap(stdout: string, observe?: Observe): Report | undefined {
   const rows = lines(stdout)
   if (rows[0] !== "TAP version 13" || !/^# duration_ms \d+(?:\.\d+)?$/.test(rows.at(-1)!)) return
   const keys = ["tests", "suites", "pass", "fail", "cancelled", "skipped", "todo"] as const
@@ -182,7 +217,17 @@ function tap(stdout: string): Report | undefined {
       if (i === rows.length) return
     }
     const failed = !suite && !directive && match[2] === "not ok" && cause !== "'cancelledByParent'"
-    results.push({ depth, name, suite, failed, aggregate: cause === "'subtestsFailed'", message, location })
+    const skipped = !!directive || cause === "'cancelledByParent'"
+    results.push({
+      depth,
+      name,
+      suite,
+      failed,
+      skipped,
+      aggregate: cause === "'subtestsFailed'",
+      message,
+      location,
+    })
     if (suite) {
       suites++
       if (directive) skippedSuite = true
@@ -219,12 +264,12 @@ function tap(stdout: string): Report | undefined {
         : skippedSuite
           ? "A suite was skipped or marked TODO."
           : undefined
-  return tapIdentities(tests, results, gap)
+  return tapIdentities(tests, results, gap, observe)
 }
 
 // unittest writes its verbose report to stderr by default. The other stream
 // can contain arbitrary output from the application under test.
-function unittest(stdout: string, stderr: string): Report | undefined {
+function unittest(stdout: string, stderr: string, observe?: Observe): Report | undefined {
   const reports = [stderr, stdout].filter((s) => /^Ran \d+ tests? in /m.test(s))
   if (reports.length !== 1) return
   const rows = lines(reports[0]!)
@@ -268,6 +313,7 @@ function unittest(stdout: string, stderr: string): Report | undefined {
     const status = detail.startsWith("skipped ") ? "skipped" : detail
     if (status === "ok") {
       names.push(name)
+      observe?.([name], "pass")
       tests.passed++
       continue
     }
@@ -276,12 +322,14 @@ function unittest(stdout: string, stderr: string): Report | undefined {
     expected.set(key, (expected.get(key) ?? 0) - 1)
     if (status === "skipped" || status === "expected failure") {
       names.push(name)
+      observe?.([name], "review")
       tests.skipped++
     } else {
       const split = name.indexOf(") ")
       const method = label.startsWith("  ") && split > 0 ? name.slice(0, split + 1) : undefined
       if (!method || method !== previous) {
         names.push(method ?? name)
+        observe?.([method ?? name], "fail")
         tests.failed++
       }
       previous = method ?? ""
@@ -313,7 +361,7 @@ const id = (n: unknown): n is number => typeof n === "number" && Number.isSafeIn
 
 // Vitest counts each nested describe block as a suite but emits one result
 // per file. Reconcile assertions with the test totals independently.
-function vitest(stdout: string): Report | undefined {
+function vitest(stdout: string, observe?: Observe): Report | undefined {
   let data
   try {
     data = JSON.parse(stdout)
@@ -359,6 +407,7 @@ function vitest(stdout: string): Report | undefined {
       )
         return
       const path = [...row.ancestorTitles, row.title]
+      observe?.(path, row.status === "passed" ? "pass" : row.status === "failed" ? "fail" : "review")
       const identity = hash([location, ...path.map(canonical)])
       names.push(identity)
       if (row.status !== "failed" && row.failureMessages.length) return
@@ -394,7 +443,7 @@ function vitest(stdout: string): Report | undefined {
   return complete(tests, names, failed)
 }
 
-function flutter(stdout: string): Report | undefined {
+function flutter(stdout: string, observe?: Observe): Report | undefined {
   const tests = empty()
   const names: string[] = []
   const failed: string[] = []
@@ -458,7 +507,10 @@ function flutter(stdout: string): Report | undefined {
         )
           return
         finished.add(key)
-        if (!event.hidden) names.push(test.identity)
+        if (!event.hidden) {
+          names.push(test.identity)
+          observe?.([test.name], event.result !== "success" ? "fail" : event.skipped ? "review" : "pass")
+        }
         if (event.result !== "success") {
           if (event.skipped) return
           tests.failed++
@@ -490,24 +542,29 @@ export function judge(check: Check, exit: number, stdout: string, stderr: string
     return exit === 0
       ? { outcome: "pass", reason: "Command exited successfully." }
       : { outcome: "fail", reason: `Command exited with status ${exit}.` }
+  const selected = check.cases && observations(check.cases)
+  const observe = selected?.observe
   const result =
     check.report === "tap"
-      ? tap(stdout)
+      ? tap(stdout, observe)
       : check.report === "vitest"
-        ? vitest(stdout)
+        ? vitest(stdout, observe)
         : check.report === "flutter"
-          ? flutter(stdout)
-          : unittest(stdout, stderr)
+          ? flutter(stdout, observe)
+          : unittest(stdout, stderr, observe)
   if (!result)
     return {
       outcome: "inconclusive",
       reason: `Missing, incomplete or inconsistent ${check.report} report (exit ${exit}).`,
     }
   const { tests, gap } = result
+  if (selected) tests.cases = selected.results()
   const { passed, failed, skipped } = tests
   if (failed)
     return { outcome: "fail", reason: `${failed} failed, ${passed} passed, ${skipped} skipped.`, tests }
   if (gap) return { outcome: "inconclusive", reason: gap, tests }
+  const missing = tests.cases?.find((c) => c.outcome === "inconclusive")
+  if (missing) return { outcome: "inconclusive", reason: `Case ${missing.id} · ${missing.reason}`, tests }
   if (exit !== 0)
     return {
       outcome: "inconclusive",

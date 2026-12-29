@@ -24,7 +24,7 @@ These recipes target particular applications. Each needs its source and normal d
 
 | Profile | Measured scope | Additional requirements |
 | --- | --- | --- |
-| [Factory](../examples/projects/factory/README.md) | Specification tests, gateway contracts and Decision Desk reports compared with downloaded CSVs | Install the web dependencies in `factory/web`. The desk uses scripted workers and an isolated ledger |
+| [Factory](../examples/projects/factory/README.md) | Specification tests, gateway contracts and Decision Desk reports compared with downloaded CSVs. `lifecycle` adds correction, revision and replay checks | Install the web dependencies in `factory/web`. The desk uses scripted workers and an isolated ledger |
 | [Onlink V](../examples/projects/onlink/README.md) | Player memory, number exchange and a private gift across restarts. `world` adds the wider rule suite | A local revision containing the Eastport tests. Chrome for multiplayer |
 | [Family Week Planner](../examples/projects/planner/README.md) | Backend, identity and a two-person carry-over at the ISO year boundary | Matching frontend and backend installs, Node 20 for native SQLite, Chrome. Synthetic family accounts only |
 | [Timekeeper](../examples/projects/timekeeper/README.md) | Tracking, report boundaries, real CSV downloads and Flutter web touch controls. `full` adds the Flutter suite | Cached Flutter SDK, web artifacts and locked pub packages. Chrome touch emulation is separate from physical device checks |
@@ -62,8 +62,8 @@ Pass an order with `qa work plan --file order.json`. Replace `plan` with `run` o
   "title": "Weekly report and CSV",
   "checks": ["reports"],
   "criteria": [
-    { "text": "Clip report totals at midnight", "checks": ["reports"] },
-    { "text": "Download both weekly files with the whole session", "checks": ["download"] },
+    { "text": "Clip report totals at midnight", "checks": ["reports/midnight"] },
+    { "text": "Download both weekly files with the whole session", "checks": ["reports/whole", "download"] },
     { "text": "Verify the share sheet on an Android device" }
   ],
   "budget": 900
@@ -71,6 +71,10 @@ Pass an order with `qa work plan --file order.json`. Replace `plan` with `run` o
 ```
 
 The title is a label. Criteria express what to verify. Mappings add required checks to the explicit selection, or to the defaults if `checks` is absent. Each linked check must pass for that criterion to pass. The last criterion above remains unverified even if all the executed tests pass. A green check only establishes what its assertions actually measure. For a Factory agreement, the [offline bridge](../examples/projects/factory/interop/README.md) binds selected checks to a saved request and produces a reviewer note. It never submits work to Factory or grants approval.
+
+Use `check/case` in a criterion to bind it to a specific test. For instance, `carry/completion` can pass while `carry/live-offer` fails in the same Planner run. The whole check still runs and failures still block the work. The report links each case to its files. Select the whole check when every test matters.
+
+Profiles declare a check's optional `cases` with an `id`, `title`, exact `test` and optionally `artifacts` drawn from that check’s required files. Give a nested TAP or Vitest test as a list of name segments, such as `["Calendar", "Copy"]`. Use the complete method label from Python's verbose output or the Flutter machine test name. Missing, renamed or duplicate names cannot establish a pass. Skips require review. The [Planner profile](../examples/projects/planner/project.json) shows two cases and their evidence.
 
 | Exit | Meaning for a foreground run |
 | --- | --- |

@@ -103,6 +103,10 @@
 .work-facts strong.work-failed { color: #b12c3c; }
 .work-overview > p, .work-criteria { margin-top: 14px; }
 .work-criteria .row { margin-top: 9px; }
+.work-case { display: grid; gap: 5px; padding: 12px; border-left: 3px solid var(--line); background: var(--paper); scroll-margin-top: 110px; }
+.work-case.focused { border-left-color: var(--purple); background: var(--pale); }
+.work-case .link { overflow-wrap: anywhere; min-width: 0; white-space: normal; text-align: left; }
+.work-case small { font-size: 13px; color: var(--muted); }
 .work-result, .work-pending { margin-top: 10px; scroll-margin-top: 15px; }
 .work-result > summary {
   display: grid;

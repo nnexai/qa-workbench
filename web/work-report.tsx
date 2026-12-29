@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Artifact, Attempt, CheckResult, Summary, Work } from "../src/work/types.ts"
 import type { auditEvidence } from "../src/work/artifacts.ts"
-import { acceptance, evidenceCount, testCounts } from "../src/work/summary.ts"
+import { acceptance, evidenceCount, namedCases, testCounts } from "../src/work/summary.ts"
 import { api, Badge, displayDate, duration, Icon, message, Modal, Notice } from "./ui.tsx"
 
 export function State({ value }: { value: Work["verdict"] | "untested" }) {
@@ -123,15 +123,47 @@ function Viewer({ files, start, close }: { files: OpenFile[]; start: number; clo
   )
 }
 
-function AttemptFiles({ a, id }: { a: Attempt; id: string }) {
+function AttemptFiles({ a, w, selected }: { a: Attempt; w: Work; selected?: string }) {
+  const { id } = w
   const [file, setFile] = useState<number>()
   const files = a.artifacts
     .map((file, i) => ({ file, url: "/api/work/" + id + "/files/" + a.check + "/" + a.kind + "/" + i }))
     .sort((x, y) => Number(x.file.name.endsWith(".log")) - Number(y.file.name.endsWith(".log")))
   const images = files.filter((f) => f.file.name.endsWith(".png"))
   const docs = files.filter((f) => !f.file.name.endsWith(".png"))
+  const cases = namedCases(w, a.check)
   return (
     <div class="attempt-files">
+      {cases?.map((t) => {
+        const status = a.kind === "candidate" ? t : a.tests?.cases?.find((c) => c.id === t.id)
+        const links = files.filter(({ file }) => t.artifacts?.includes(file.name))
+        return (
+          <div key={t.id} class={"work-case" + (selected === t.id ? " focused" : "")}>
+            <div class="row wrap">
+              <State value={status?.outcome ?? "inconclusive"} />
+              <strong>{t.title}</strong>
+              <code>{a.check + "/" + t.id}</code>
+            </div>
+            <small>{[t.test].flat().join(" › ")}</small>
+            {status?.reason && <div>{status.reason}</div>}
+            {!!links.length && (
+              <div class="row wrap">
+                {links.map((entry) => (
+                  <button
+                    type="button"
+                    class="link"
+                    key={entry.url}
+                    aria-label={"Open " + entry.file.name + " for " + t.title}
+                    onClick={() => setFile(files.indexOf(entry))}
+                  >
+                    {entry.file.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })}
       {!!a.tests?.failures.length && (
         <ul class="failed-tests">
           {a.tests.failures.map((name) => {
@@ -185,12 +217,15 @@ function Result({ w, result: r, focus }: { w: Work; result: CheckResult; focus: 
   const [kind, setKind] = useState<Attempt["kind"]>("candidate")
   const a = r.attempts.find((a) => a.kind === kind)!
   const card = useRef<HTMLDetailsElement>(null)
+  const selected = focus ? location.hash.split("/")[3] : undefined
   useEffect(() => {
     if (focus && card.current) {
       card.current.open = true
-      card.current.scrollIntoView({ block: "start" })
+      if (selected) setKind("candidate")
+      const target = card.current.querySelector(".work-case.focused") ?? card.current
+      target.scrollIntoView({ block: "start" })
     }
-  }, [focus])
+  }, [focus, selected])
   return (
     <details
       class="work-surface work-result"
@@ -250,7 +285,7 @@ function Result({ w, result: r, focus }: { w: Work; result: CheckResult; focus: 
             <Badge value={a.outcome} /> {a.reason}
           </div>
         )}
-        <AttemptFiles a={a} id={w.id} key={a.kind} />
+        <AttemptFiles a={a} w={w} selected={selected} key={a.kind} />
       </div>
     </details>
   )

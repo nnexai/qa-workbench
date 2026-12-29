@@ -1,5 +1,5 @@
 import type { Outcome } from "../model.ts"
-import type { Attempt, CheckResult, Work } from "./types.ts"
+import type { Attempt, Work } from "./types.ts"
 
 export function testCounts(w: Work) {
   // A retry or a comparison measures the same scope again. Count only the
@@ -13,22 +13,57 @@ export function testCounts(w: Work) {
   return totals
 }
 
-function criterion(checks: string[], results: CheckResult[]): Outcome {
-  const relevant = results.filter((r) => checks.includes(r.id))
-  if (relevant.some((r) => r.outcome === "fail")) return "fail"
-  if (
-    !checks.length ||
-    relevant.length !== checks.length ||
-    relevant.some((r) => r.outcome === "inconclusive")
-  )
-    return "inconclusive"
-  return relevant.some((r) => r.outcome === "review") ? "review" : "pass"
+// The raw per-attempt observation stays in the test report. These are the
+// claims a reader can still make after confirmation, comparison and audit.
+export function namedCases(w: Work, id: string) {
+  const check = w.plan.checks.find((s) => s.id === id)
+  const r = w.results.find((s) => s.id === id)
+  return check?.cases?.map((spec) => {
+    const observed = (kind: Attempt["kind"]) =>
+      r?.attempts.find((a) => a.kind === kind)?.tests?.cases?.find((c) => c.id === spec.id)
+    const first = observed("candidate")
+    const next = observed("confirmation")
+    const base = observed("reference")
+    const claim = (outcome: Outcome, reason?: string) => ({ ...spec, outcome, reason })
+    if (!r || !first) return claim("inconclusive", r?.reason ?? "No test report.")
+    if (r.recordedOutcome || r.attempts.some((a) => a.issues?.length))
+      return claim("inconclusive", "Evidence is incomplete or has changed.")
+    if (first.outcome === "inconclusive") return claim(first.outcome, first.reason)
+    if (r.outcome === "inconclusive") return claim("inconclusive", r.reason)
+    if (r.outcome === "fail" && w.plan.order.confirm) {
+      if (!next || next.outcome === "inconclusive")
+        return claim("inconclusive", "This case could not be confirmed.")
+      if (first.outcome !== next.outcome)
+        return claim("review", "This case gave different results in two clean runs.")
+    }
+    if (first.outcome !== "pass") return claim(first.outcome)
+    if (r.attempts.some((a) => !a.tests?.namesHash || a.outcome === "inconclusive"))
+      return claim("inconclusive", "Another part of the test report was incomplete.")
+    if (w.plan.reference) {
+      if (!base || !r.comparison || base.outcome === "inconclusive")
+        return claim("inconclusive", "The reference did not verify this case.")
+      if (base.outcome === "review" || r.comparison === "uncertain")
+        return claim("review", "The reference could not be compared reliably.")
+    }
+    return claim("pass")
+  })
+}
+
+function criterion(checks: string[], w: Work): Outcome {
+  const outcomes = checks.map((link) => {
+    const [id, name] = link.split("/")
+    if (name) return namedCases(w, id!)?.find((t) => t.id === name)?.outcome
+    return w.results.find((r) => r.id === id)?.outcome
+  })
+  if (outcomes.includes("fail")) return "fail"
+  if (!outcomes.length || outcomes.some((v) => !v || v === "inconclusive")) return "inconclusive"
+  return outcomes.includes("review") ? "review" : "pass"
 }
 export function acceptance(w: Work) {
   return w.plan.order.criteria?.map(({ text, checks = [] }) => ({
     text,
     checks,
-    outcome: criterion(checks, w.results),
+    outcome: criterion(checks, w),
   }))
 }
 
@@ -62,6 +97,7 @@ export function receipt(w: Work) {
     criteria: acceptance(w),
     checks: w.results.map(({ attempts, ...result }) => ({
       ...result,
+      cases: namedCases(w, result.id),
       failures: failureNames(attempts[0]),
       diagnostics: attempts[0]?.tests?.diagnostics,
       attempts: attempts.length,

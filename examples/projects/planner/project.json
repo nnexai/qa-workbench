@@ -34,6 +34,20 @@
         ["sh", "-ec", "cd frontend && exec node node_modules/vite/bin/vite.js build"]
       ],
       "command": ["node", "--test", "--test-reporter=tap", "/bench/examples/projects/planner/journey.mjs"],
+      "cases": [
+        {
+          "id": "completion",
+          "title": "Completion and reopening keep the assignee across New Year",
+          "test": "Week 53 → week 1 preserves the assignee, completion and reopening across two clients",
+          "artifacts": ["01-sam-completed-desktop.png", "02-alex-reopened-mobile.png", "task-history.json"]
+        },
+        {
+          "id": "live-offer",
+          "title": "The second person immediately loses the carry-over offer",
+          "test": "A task carried over by Sam stops being offered to Alex without a reload",
+          "artifacts": ["03-alex-live-offers.png", "04-alex-reloaded-offers.png", "carry-over.json"]
+        }
+      ],
       "report": "tap",
       "minimum": 2,
       "artifacts": ["01-sam-completed-desktop.png", "02-alex-reopened-mobile.png", "03-alex-live-offers.png", "04-alex-reloaded-offers.png", "task-history.json", "carry-over.json"]

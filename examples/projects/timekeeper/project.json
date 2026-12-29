@@ -25,6 +25,38 @@
         ["flutter", "pub", "get", "--offline", "--enforce-lockfile"]
       ],
       "command": ["flutter", "test", "--no-pub", "--machine", "test/integration/export_test.dart", "test/unit/report_service_test.dart"],
+      "cases": [
+        {
+          "id": "next",
+          "title": "Next returns to the live range after a completed period",
+          "test": "inclusive history periods previous completed blocks are contiguous and Next restores the live range"
+        },
+        {
+          "id": "dst",
+          "title": "Day boundaries follow the calendar across daylight saving changes",
+          "test": "inclusive history periods DST-season windows step by calendar dates, not 24-hour durations"
+        },
+        {
+          "id": "midnight",
+          "title": "Reports count only the portion of a session within each day",
+          "test": "day and task clipping overnight work is attributed only to its calendar day"
+        },
+        {
+          "id": "breaks",
+          "title": "Overnight task totals subtract overlapping pauses once",
+          "test": "day and task clipping overnight tasks subtract the union of pauses, clipped at midnight"
+        },
+        {
+          "id": "whole",
+          "title": "CSV retains the complete overnight timeline",
+          "test": "CSV Export exports overlapping overnight sessions as whole timelines"
+        },
+        {
+          "id": "formulas",
+          "title": "CSV escapes text spreadsheets would treat as formulas",
+          "test": "CSV Export text that a spreadsheet would run as a formula is escaped"
+        }
+      ],
       "report": "flutter",
       "minimum": 25
     },

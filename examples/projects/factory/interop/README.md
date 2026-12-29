@@ -29,7 +29,7 @@ Run from the Workbench root with dependencies installed, Node 22.18+, Python 3, 
 )
 ```
 
-Expect eight Python tests to pass in the acceptance suite. The overall result remains **inconclusive** (exit 2) because the phone screenshot and reader observation have no assigned checks. Check the note for actual counts and any setup errors. The test suite creates disposable fixtures. It uses no live ledger, agents or deployments.
+The sample links the first criterion to `acceptance/reply`, the test that fences a review to a reply. All eight Python acceptance tests run. The overall result remains **inconclusive** (exit 2) because the phone screenshot and reader observation have no assigned checks. Check the note for actual counts and any setup errors. The test suite creates disposable fixtures. It uses no live ledger, agents or deployments.
 
 ## Adapt it
 

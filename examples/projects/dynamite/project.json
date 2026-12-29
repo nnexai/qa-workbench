@@ -8,6 +8,20 @@
       "title": "Replay a complete duel and switch control of a contested relay",
       "modules": ["."],
       "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/dynamite}/replay.mjs"],
+      "cases": [
+        {
+          "id": "determinism",
+          "title": "The same inputs reproduce every tick and the final result",
+          "test": "Foundry duel destroys buildings with blasts and replays every tick from inputs alone",
+          "artifacts": ["duel.json", "duel-inputs.json"]
+        },
+        {
+          "id": "counterplay",
+          "title": "Either seat can claim the relay and a counterbuild blocks scoring",
+          "test": "One build press decides the north relay, swapping seats flips the winner and a counterbuild blocks scoring",
+          "artifacts": ["relay.json"]
+        }
+      ],
       "report": "tap",
       "minimum": 2,
       "artifacts": ["duel.json", "duel-inputs.json", "relay.json"]

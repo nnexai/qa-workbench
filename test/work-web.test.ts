@@ -53,6 +53,9 @@ function register(id: string) {
         title: "Changes persist",
         report: "tap",
         artifacts: ["shot.png", "data.json"],
+        cases: [
+          { id: "drafts", title: "A saved item leaves drafts", test: "Save <item>", artifacts: ["shot.png"] },
+        ],
         command: ["node", "--test", "--test-reporter=tap", "check.mjs"],
       },
       { id: "extra", title: "Extra probe", report: "exit", command: ["true"] },
@@ -179,7 +182,7 @@ test(
     await button("Add acceptance criterion").click()
     await modal.getByLabel("Acceptance criterion 1").fill("The saved item leaves drafts")
     await modal.getByText(/criterion without a check/).waitFor()
-    await modal.getByLabel("Evidence").selectOption("save")
+    await modal.getByLabel("Evidence").selectOption("save/drafts")
     await fits(page)
     await accessible(page)
     await page.setViewportSize({ width: 390, height: 844 })
@@ -190,6 +193,11 @@ test(
     const id = recent("browser")[0]!.id
     assert.equal(work(id).verdict, "fail")
     assert.equal(work(id).plan.source.commit, base)
+    await page.getByRole("link", { name: "save/drafts" }).click()
+    await page.locator(".work-case.focused").waitFor()
+    await button("Open shot.png for A saved item leaves drafts").click()
+    await modal.getByRole("img").waitFor()
+    await page.keyboard.press("Escape")
     await fits(page)
     await accessible(page)
     await button("Confirmation").click()

@@ -431,3 +431,50 @@ test("Vitest rejects incomplete or contradictory reports and never counts a brok
   assert.match(vitest(broken, 1).reason, /outside its test cases/)
   assert.equal(vitest(good, 1).outcome, "inconclusive")
 })
+test("named cases require exact, unique test identities at the correct depth", () => {
+  const match = (body: string, name: string | string[]) =>
+    judge({ report: "tap", cases: [{ id: "one", title: "First item", test: name }] }, 0, body, "")
+  assert.deepEqual(match(nested, ["a suite", "one"]).tests?.cases, [{ id: "one", outcome: "pass" }])
+  for (const name of ["one", "a suite > one", "a suite", ["a suite", "One"], ["a suite", "on"]]) {
+    const result = match(nested, name)
+    assert.equal(result.outcome, "inconclusive")
+    assert.match(result.reason, /expected test did not report/)
+  }
+  const duplicate = match(nested.replaceAll("two", "one"), ["a suite", "one"])
+  assert.equal(duplicate.outcome, "inconclusive")
+  assert.match(duplicate.reason, /More than one/)
+  assert.equal(duplicate.tests?.cases?.[0]?.outcome, "inconclusive")
+  const skipped = match(
+    nested
+      .replace("ok 2 - two", "ok 2 - two # SKIP")
+      .replace("# pass 2", "# pass 1")
+      .replace("# skipped 0", "# skipped 1"),
+    ["a suite", "two"],
+  )
+  assert.equal(skipped.tests?.cases?.[0]?.outcome, "review")
+})
+
+test("named unittest, Vitest and Flutter cases use the reported identities and ignore hidden or decorative labels", () => {
+  const pick = (test: string | string[]) => [{ id: "selected", title: "Selected", test }]
+  const docs = ok.replaceAll(" ... ok", "\nThe system starts. ... ok")
+  const good = judge({ report: "unittest", cases: pick("test_save (ledger.Ledger.test_save)") }, 0, "", docs)
+  assert.equal(good.tests?.cases?.[0]?.outcome, "pass")
+  assert.equal(
+    judge({ report: "unittest", cases: pick("The system starts.") }, 0, "", docs).outcome,
+    "inconclusive",
+  )
+  const events = [start, started(2, "load"), { ...done(2), hidden: true }, ...real, end]
+    .map((e) => JSON.stringify(e))
+    .join("\n")
+  assert.equal(judge({ report: "flutter", cases: pick("load") }, 0, events, "").outcome, "inconclusive")
+  assert.equal(
+    judge({ report: "flutter", cases: pick("Switch timer") }, 0, events, "").tests?.cases?.[0]?.outcome,
+    "pass",
+  )
+  const stream = JSON.stringify(vitestReport(["passed", "failed", "skipped", "todo"]))
+  for (const [i, outcome] of ["pass", "fail", "review", "review"].entries()) {
+    const result = judge({ report: "vitest", cases: pick(["controls", "case " + i]) }, 1, stream, "")
+    assert.equal(result.outcome, "fail")
+    assert.equal(result.tests?.cases?.[0]?.outcome, outcome)
+  }
+})

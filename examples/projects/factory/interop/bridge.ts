@@ -6,7 +6,7 @@ import { key } from "../../../../src/keys.ts"
 import { bundleLimit, verifyBundle } from "../../../../src/work/export.ts"
 import { hash } from "../../../../src/work/projects.ts"
 import type { receipt } from "../../../../src/work/summary.ts"
-import { orderSchema } from "../../../../src/work/types.ts"
+import { links, orderSchema } from "../../../../src/work/types.ts"
 
 const commit = z.string().regex(/^[0-9a-f]{40}$/)
 const criterion = z
@@ -40,7 +40,9 @@ const item = z.strictObject({
 })
 const mapping = z.strictObject({
   snapshot: z.string(),
-  tests: z.array(z.strictObject({ number: z.int(), text: z.string(), checks: z.array(key).max(40) })).max(20),
+  tests: z
+    .array(z.strictObject({ number: z.int(), text: z.string(), checks: z.union([z.tuple([]), links]) }))
+    .max(20),
 })
 const digest = (value: unknown) => hash(JSON.stringify(value))
 
@@ -85,7 +87,7 @@ export function order(raw: unknown, assignments: unknown) {
     const label = [c.proof, c.observer].filter(Boolean).join(" / ")
     return { text: i + 1 + ". [" + label + "] " + c.text, checks: checks?.length ? checks : undefined }
   })
-  const checks = [...new Set(criteria.flatMap((c) => c.checks ?? []))]
+  const checks = [...new Set(criteria.flatMap((c) => c.checks ?? []).map((link) => link.split("/")[0]!))]
   if (!checks.length)
     throw Error(
       "Assign at least one Test criterion to an installed check. Other proof needs separate review.",
@@ -137,7 +139,10 @@ export function note(raw: unknown, assignments: unknown, bytes: Buffer) {
     "",
     "Requested proof",
     ...r.criteria!.map(
-      (c) => line(c.text) + " — " + (c.checks.join(", ") || "unassigned, separate review required"),
+      (c) =>
+        line(c.text) +
+        " — " +
+        (c.checks.length ? c.checks.join(", ") + " · " + c.outcome : "unassigned, separate review required"),
     ),
     "",
     "Local checks · " +

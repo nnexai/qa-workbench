@@ -25,6 +25,25 @@ const path = z
   .regex(/^(?!\.{1,2}(?:\/|$))[\w.-]+(?:\/(?!\.{1,2}(?:\/|$))[\w.-]+)*$/)
 const unique = <T>(a: T[]) => new Set(a).size === a.length
 const ids = z.array(key).min(1).max(40).refine(unique, "Choose each check only once.")
+const names = z.array(proofName).max(40).refine(unique)
+const namedCase = z.strictObject({
+  id: key,
+  title: text,
+  // Use segments for nested names so a literal separator in a title cannot
+  // be confused with a test inside a describe block.
+  test: z.union([text, z.array(text).min(2).max(12)]),
+  artifacts: names.optional(),
+})
+export const links = z
+  .array(
+    z
+      .string()
+      .max(97)
+      .regex(/^[a-z][a-z0-9-]{0,47}(?:\/[a-z][a-z0-9-]{0,47})?$/),
+  )
+  .min(1)
+  .max(40)
+  .refine(unique, "Choose each check or case only once.")
 export const refName = z
   .string()
   .min(1)
@@ -42,7 +61,8 @@ const checkSchema = z.strictObject({
   report: z.enum(["tap", "unittest", "flutter", "vitest", "exit"]),
   minimum: z.int().min(1).max(100000).optional(),
   timeout: z.int().min(1).max(1800).default(180),
-  artifacts: z.array(proofName).max(40).refine(unique).optional(),
+  artifacts: names.optional(),
+  cases: z.array(namedCase).min(1).max(40).optional(),
   modules: z
     .array(z.union([z.literal("."), path]))
     .max(8)
@@ -69,6 +89,22 @@ export const profileSchema = z
     for (const c of p.checks) {
       if (c.minimum && c.report === "exit")
         ctx.addIssue({ code: "custom", message: "A minimum count requires a test report." })
+      if (!c.cases) continue
+      if (c.report === "exit") ctx.addIssue({ code: "custom", message: "Named cases require a test report." })
+      if (!unique(c.cases.map((t) => t.id)) || !unique(c.cases.map((t) => JSON.stringify(t.test))))
+        ctx.addIssue({
+          code: "custom",
+          message: "Give each case a unique ID and test name within its check.",
+        })
+      for (const t of c.cases) {
+        if (typeof t.test !== "string" && !["tap", "vitest"].includes(c.report))
+          ctx.addIssue({ code: "custom", message: "Only TAP and Vitest support nested test names." })
+        if (t.artifacts?.some((name) => !c.artifacts?.includes(name)))
+          ctx.addIssue({
+            code: "custom",
+            message: "A case can only link to required evidence for its check.",
+          })
+      }
     }
   })
 export const projectSchema = z.strictObject({
@@ -94,7 +130,7 @@ export type CheckSpec = Profile["checks"][number]
 
 const criterion = z.strictObject({
   text: z.string().trim().min(1).max(1000),
-  checks: ids.optional(),
+  checks: links.optional(),
 })
 export const orderSchema = z.strictObject({
   project: key,
@@ -133,7 +169,7 @@ export type WorkPlan = {
   profile: string
   source: Source
   reference?: Source
-  checks: Pick<CheckSpec, "id" | "title" | "timeout" | "report" | "artifacts" | "minimum">[]
+  checks: Pick<CheckSpec, "id" | "title" | "timeout" | "report" | "artifacts" | "minimum" | "cases">[]
   omitted: string[]
   gaps: string[]
 }
@@ -145,6 +181,7 @@ export type Tests = {
   diagnostics?: { test: string; message: string; location?: string }[]
   namesHash?: string
   failuresHash?: string
+  cases?: { id: string; outcome: Outcome; reason?: string }[]
 }
 export type Artifact = {
   name: string

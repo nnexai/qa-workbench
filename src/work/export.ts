@@ -150,6 +150,14 @@ function brief(r: Packet) {
   for (const c of r.checks) {
     lines.push("## " + md(c.title) + " · " + md(c.id), "", "**" + md(c.outcome) + "** · " + md(c.reason), "")
     if (comparison(c)) lines.push(md(comparison(c)), "")
+    for (const t of c.cases ?? []) {
+      lines.push(`- **${md(t.outcome)}** · ${md(c.id + "/" + t.id)} · ${md(t.title)}`)
+      if (t.reason) lines.push("  " + md(t.reason))
+      for (const f of r.bundle.files.filter(
+        (f) => f.check === c.id && f.kind === "candidate" && t.artifacts?.includes(f.name),
+      ))
+        lines.push(`  - [${md(f.name)}](${f.path})`)
+    }
     for (const name of c.failures) lines.push("- " + md(name))
     for (const f of r.bundle.files.filter((f) => f.check === c.id))
       lines.push(`- ${md(f.kind)} · [${md(f.name)}](${f.path})`)
@@ -206,7 +214,7 @@ ${
     ? `<section><h2>Acceptance criteria</h2>${r.criteria
         .map(
           (c) =>
-            `<div class="line">${badge(c.outcome)}<span>${e(c.text)}</span><small>${e(c.checks.join(", ") || "No check assigned")}</small></div>`,
+            `<div class="line">${badge(c.outcome)}<span>${e(c.text)}</span><small>${c.checks.map((link) => `<a href="#check/${e(link)}">${e(link)}</a>`).join(", ") || "No check assigned"}</small></div>`,
         )
         .join("")}</section>`
     : ""
@@ -214,8 +222,21 @@ ${
 <h2>Check results</h2>
 ${r.checks
   .map(
-    (c) => `<article><div class="line">${badge(c.outcome)}<h3>${e(c.title)}</h3><code>${e(c.id)}</code></div>
+    (
+      c,
+    ) => `<article id="check/${e(c.id)}"><div class="line">${badge(c.outcome)}<h3>${e(c.title)}</h3><code>${e(c.id)}</code></div>
 <p>${e(c.reason)}</p>${comparison(c) ? `<p><b>${e(comparison(c))}</b></p>` : ""}
+${(c.cases ?? [])
+  .map(
+    (
+      t,
+    ) => `<p class="line" id="check/${e(c.id + "/" + t.id)}">${badge(t.outcome)} <b>${e(t.title)}</b> <code>${e(t.id)}</code>${t.reason ? `<span>${e(t.reason)}</span>` : ""}
+${r.bundle.files
+  .filter((f) => f.check === c.id && f.kind === "candidate" && t.artifacts?.includes(f.name))
+  .map((f) => `<a href="${f.path}">${e(f.name)}</a>`)
+  .join(" ")}</p>`,
+  )
+  .join("")}
 ${r.bundle.attempts
   .filter((a) => a.check === c.id)
   .map(

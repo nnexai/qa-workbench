@@ -27,7 +27,7 @@ test("the Factory example pins the exact item and carries unsupported proof as n
   assert.deepEqual(request.checks, ["acceptance"])
   assert.deepEqual(
     request.criteria?.map((c) => c.checks),
-    [["acceptance"], undefined, undefined],
+    [["acceptance/reply"], undefined, undefined],
   )
   assert.match(request.criteria![1]!.text, /^2\. \[Screenshot \/ browser\]/)
   assert.match(request.criteria![2]!.text, /^3\. \[Observation\]/)
@@ -66,6 +66,9 @@ function result(): Work {
   const check: CheckSpec = {
     id: "acceptance",
     title: "Agreement",
+    cases: [
+      { id: "reply", title: "A later reply needs fresh proof", test: "agreement > updates are current" },
+    ],
     command: ["node"],
     report: "tap",
     timeout: 10,
@@ -113,7 +116,13 @@ function result(): Work {
             outcome: "fail",
             reason: "One test failed.",
             exit: 1,
-            tests: { failed: 1, passed: 7, skipped: 0, failures: ["agreement > updates\nare current"] },
+            tests: {
+              failed: 1,
+              passed: 7,
+              skipped: 0,
+              failures: ["agreement > updates\nare current"],
+              cases: [{ id: "reply", outcome: "fail" }],
+            },
           },
         ],
       },
@@ -132,6 +141,7 @@ test("the local handoff reports failed names and gaps without raw logs or Factor
     hash(summary),
     "agreement > updates are current",
     "acceptance · fail",
+    "acceptance/reply · inconclusive",
     "7 passed, 1 failed",
     "Screenshot / browser",
     "Observation",

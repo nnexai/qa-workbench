@@ -2,13 +2,36 @@
   "format": "qa.project/v1",
   "name": "Factory",
   "description": "Check how the Decision Desk handles mixed evidence in a disposable ledger. Worker and reviewer responses are scripted. No live approvals or delivery.",
+  "defaults": ["acceptance", "gateway", "desk"],
   "checks": [
     {
       "id": "acceptance",
       "title": "Acceptance criteria stay bound to the reviewed reply and its evidence",
       "command": ["python3", "-B", "-m", "unittest", "-v", "factory.test_specifications"],
       "report": "unittest",
-      "minimum": 8
+      "minimum": 8,
+      "cases": [
+        {
+          "id": "reply",
+          "title": "A later reply stops the previous assessment from counting as current proof",
+          "test": "test_revision_and_evidence_are_fenced_to_the_reply (factory.test_specifications.SpecificationTest.test_revision_and_evidence_are_fenced_to_the_reply)"
+        },
+        {
+          "id": "withdrawal",
+          "title": "Withdrawing a check requires a human update and stays visible in the report",
+          "test": "test_withdrawn_check_requires_a_human_update_and_stays_visible (factory.test_specifications.TestReport.test_withdrawn_check_requires_a_human_update_and_stays_visible)"
+        },
+        {
+          "id": "deployment",
+          "title": "A new review cannot borrow a previous reviewer's deployment connection",
+          "test": "test_deployment_proof_follows_the_report_and_cannot_reuse_an_old_review (factory.test_specifications.TestReport.test_deployment_proof_follows_the_report_and_cannot_reuse_an_old_review)"
+        },
+        {
+          "id": "triage",
+          "title": "Starting a mismatch investigation requires an explicit human choice",
+          "test": "test_only_a_person_can_start_triage_from_a_reviewed_mismatch (factory.test_specifications.TestReport.test_only_a_person_can_start_triage_from_a_reviewed_mismatch)"
+        }
+      ]
     },
     {
       "id": "gateway",
@@ -25,10 +48,71 @@
       "setup": [
         ["node", "factory/web/node_modules/vite/bin/vite.js", "build", "factory/web", "--logLevel", "warn"]
       ],
-      "command": ["node", "--test", "--test-reporter=tap", "/bench/examples/projects/factory/journey.mjs"],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/factory}/journey.mjs"],
       "report": "tap",
       "minimum": 5,
-      "artifacts": ["factory-report-1440.png", "factory-attachment-1440.png", "factory-triage-390.png", "december.csv", "factory-observations.json"]
+      "artifacts": ["factory-report-1440.png", "factory-attachment-1440.png", "factory-triage-390.png", "december.csv", "factory-observations.json"],
+      "cases": [
+        {
+          "id": "preview",
+          "title": "The attachment preview and SHA-256 match the downloaded bytes",
+          "test": "The CSV preview and its hash match the downloaded attachment",
+          "artifacts": ["december.csv", "factory-attachment-1440.png"]
+        },
+        {
+          "id": "hours",
+          "title": "The Desk reports the correct total of 14 hours",
+          "test": "The two workdays add up to the 14 hours marked Met",
+          "artifacts": ["december.csv", "factory-report-1440.png", "factory-observations.json"]
+        },
+        {
+          "id": "dates",
+          "title": "The Desk flags the reversed dates in the downloaded CSV",
+          "test": "The earliest-first check is Failed because the download reverses the two dates",
+          "artifacts": ["december.csv", "factory-report-1440.png", "factory-observations.json"]
+        },
+        {
+          "id": "hosted",
+          "title": "Missing hosted evidence stays unverified",
+          "test": "The hosted comparison stays Unverified with no external evidence",
+          "artifacts": ["factory-report-1440.png", "factory-observations.json"]
+        },
+        {
+          "id": "triage",
+          "title": "At 390 px only the measured mismatch offers an unchecked triage request",
+          "test": "At 390px only the measured failure offers a triage request, with the original evidence",
+          "artifacts": ["factory-triage-390.png", "december.csv"]
+        }
+      ]
+    },
+    {
+      "id": "lifecycle",
+      "title": "Recheck incomplete reports and prevent stale proof after revisions and replays",
+      "env": { "PYTHONPATH": "/bench/fixtures:/bench/examples/projects/factory" },
+      "command": ["python3", "-B", "-m", "unittest", "-v", "lifecycle"],
+      "report": "unittest",
+      "minimum": 3,
+      "artifacts": ["lifecycle-gap.json", "lifecycle-revision.json", "lifecycle-replay.json", "reviewed.csv", "before.csv", "after.csv"],
+      "cases": [
+        {
+          "id": "gap",
+          "title": "Only the omitted criterion returns for recheck, leaving the measured failure visible",
+          "test": "test_only_the_omitted_criterion_returns_for_recheck (lifecycle.ReportLifecycle.test_only_the_omitted_criterion_returns_for_recheck)",
+          "artifacts": ["lifecycle-gap.json", "reviewed.csv"]
+        },
+        {
+          "id": "revision",
+          "title": "A revised agreement clears the Desk's assessment while retaining the original evidence",
+          "test": "test_new_agreement_replaces_the_desk_result_but_keeps_history (lifecycle.ReportLifecycle.test_new_agreement_replaces_the_desk_result_but_keeps_history)",
+          "artifacts": ["lifecycle-revision.json", "before.csv", "after.csv"]
+        },
+        {
+          "id": "replay",
+          "title": "A replay cannot reuse a reviewer's capture through an identical worker file",
+          "test": "test_replay_cannot_reuse_a_reviewers_capture (lifecycle.ReportLifecycle.test_replay_cannot_reuse_a_reviewers_capture)",
+          "artifacts": ["lifecycle-replay.json"]
+        }
+      ]
     }
   ]
 }

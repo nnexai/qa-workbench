@@ -20,7 +20,7 @@ function Choose({ project, close }: { project: ProjectStatus; close: () => void 
   const delivery = useRef(crypto.randomUUID())
   const update = (i: number, patch: Partial<Criteria>) =>
     setCriteria((current) => current.map((a, n) => (n === i ? { ...a, ...patch } : a)))
-  const covered = new Set(criteria.map((a) => a.check).filter(Boolean))
+  const covered = new Set(criteria.map((a) => a.check.split("/")[0]).filter(Boolean))
   const selected = project.checks.filter((c) => picked.includes(c.id) || covered.has(c.id))
   return (
     <Modal title={project.name} onClose={close} wide>
@@ -142,11 +142,16 @@ function Choose({ project, close }: { project: ProjectStatus; close: () => void 
               Evidence
               <select value={criterion.check} onChange={(e) => update(i, { check: e.currentTarget.value })}>
                 <option value="">Unverified</option>
-                {project.checks.map((c) => (
+                {project.checks.flatMap((c) => [
                   <option value={c.id} key={c.id}>
                     {c.id}
-                  </option>
-                ))}
+                  </option>,
+                  ...(c.cases ?? []).map((t) => (
+                    <option value={c.id + "/" + t.id} key={c.id + "/" + t.id}>
+                      {c.id}/{t.id} · {t.title}
+                    </option>
+                  )),
+                ])}
               </select>
             </label>
             <button

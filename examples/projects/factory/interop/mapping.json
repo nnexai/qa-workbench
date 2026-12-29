@@ -4,7 +4,7 @@
     {
       "number": 1,
       "text": "A later reply stops the previous assessment from counting as current proof.",
-      "checks": ["acceptance"]
+      "checks": ["acceptance/reply"]
     }
   ]
 }
