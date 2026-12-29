@@ -205,6 +205,32 @@ test("A synthetic minute keeps frame numbers, drawings, speech links and silence
   const dest = join(folder, "export")
   const timeline = JSON.parse(readFileSync(join(dest, "timeline.json")))
   const markdown = readFileSync(join(dest, "walkthrough.md"), "utf8")
+  const exportBytes = readdirSync(dest).reduce((sum, f) => sum + statSync(join(dest, f)).size, 0)
+  const mediaBytes = statSync(video).size
+  // Keep the measurements up to the first failing assertion. A late
+  // exported frame is exactly when its decoded number matters most.
+  let complete = false
+  t.after(() =>
+    writeFileSync(
+      proof("sync.json"),
+      JSON.stringify(
+        {
+          transcript: "supplied",
+          sample: "synthetic speech and 60 s of 640x360 VP8 at 10 fps",
+          complete,
+          mediaBytes,
+          exportBytes,
+          onsets,
+          pinMs,
+          delayMs,
+          segments: timeline.segments,
+          checks,
+        },
+        null,
+        2,
+      ) + "\n",
+    ),
+  )
   assert.deepEqual(
     timeline.segments.map((s) => [s.start_ms, s.text]),
     cues,
@@ -250,23 +276,5 @@ test("A synthetic minute keeps frame numbers, drawings, speech links and silence
     const stamp = new Date(mark.ms).toISOString().slice(14, 23)
     assert.ok(markdown.includes(`[${stamp} · ${mark.strokes ? "Drawing" : "Mark"} ${i + 1}](${mark.image})`))
   }
-  const exportBytes = readdirSync(dest).reduce((sum, f) => sum + statSync(join(dest, f)).size, 0)
-  writeFileSync(
-    proof("sync.json"),
-    JSON.stringify(
-      {
-        transcript: "supplied",
-        sample: "synthetic speech and 60 s of 640x360 VP8 at 10 fps",
-        mediaBytes: statSync(video).size,
-        exportBytes,
-        onsets,
-        pinMs,
-        delayMs,
-        segments: timeline.segments,
-        checks,
-      },
-      null,
-      2,
-    ) + "\n",
-  )
+  complete = true
 })
