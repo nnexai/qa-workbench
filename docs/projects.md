@@ -128,10 +128,16 @@ Each revision keeps the earlier check selection, adds newly assigned checks and 
 qa work board
 qa work sweep --mode missing
 qa work sweep --project factory,timekeeper --mode attention
+qa work sweep --mode requests --plan
+qa work sweep --mode requests
 qa work sweep --background
 ```
 
 The default sweep runs all defaults in each registered project. `missing` selects defaults with no current measurement. `attention` includes other unresolved default checks as well. A broken or already busy project is reported separately so the others can continue. Foreground results include final project status, even on a no-op sweep. Background results acknowledge the queued items. Each project runs in the same FIFO queue. A project test needs no live browser QA session.
+
+Use **Review new commits** in Open requests or `--mode requests` to follow tickets across projects. Workbench queues each eligible ticket once against a newer local descendant of its tested commit. It keeps all assignments, optional checks, the reference commit and the budget. A shared default check passing cannot resolve an unrelated ticket. Each new receipt links to the original request.
+
+The preview shows every selected revision, check list and budget. Supply its `stamp` with `--expect HASH` to reject a changed selection. A ticket at the same commit is skipped. Missing assignments, a changed profile, a disconnected history or conflicting measurements need attention. Use the linked report to investigate those. The foreground result includes `remaining` and returns a nonzero exit code while requests in scope remain unresolved. The default-check status of each project is reported separately.
 
 The board distinguishes current measurements, failures that reproduced in clean copies, mixed results, coverage changes and failures seen on earlier revisions. A different passing test cannot verify the one that failed. A stopped run never clears a failure. The board and each report recheck stored evidence. A damaged proof invalidates the affected pass while preserving the original measurement and test counts. Use `qa work verify ID` to re-read every recorded artifact.
 

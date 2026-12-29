@@ -93,15 +93,83 @@ const labels = {
   stale: "Recheck",
   changed: "Coverage changed",
 }
-function Requests({ data }: { data: Board }) {
+type Sweep = Awaited<ReturnType<typeof sweep>>
+function Requests({ data, refresh }: { data: Board; refresh?: (message: string) => void }) {
   const [more, setMore] = useState(false)
+  const [preview, setPreview] = useState<Sweep>()
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState("")
   const tickets = data.requests
   if (!tickets.length) return null
+  const changed = tickets.some((t) => {
+    const p = data.projects.find((p) => p.id === t.project)
+    return p?.current && !p.active.length && p.current.commit !== t.commit
+  })
+  async function recheck(expect?: string) {
+    setError("")
+    setLoading(true)
+    try {
+      const result = await api<Sweep>("work/sweep", { mode: "requests", plan: !expect, expect })
+      if (!expect) setPreview(result)
+      else {
+        setPreview(undefined)
+        refresh?.(
+          "Queued " +
+            result.items.length +
+            (result.items.length === 1 ? " request. " : " requests. ") +
+            (result.blocked.length ? result.blocked.length + " still need attention." : ""),
+        )
+      }
+    } catch (e) {
+      setError(message(e))
+      setPreview(undefined)
+    } finally {
+      setLoading(false)
+    }
+  }
   return (
     <section class="work-surface project-lessons" aria-label="Open requests">
       <h2>
         Open requests <small>{tickets.length}</small>
       </h2>
+      {(changed || preview || error) && refresh && (
+        <div class="request-sweep">
+          {error && <span role="alert">{error}</span>}
+          {!preview ? (
+            <button class="btn" disabled={loading} onClick={() => recheck()}>
+              Review new commits
+            </button>
+          ) : (
+            <>
+              {!!preview.plans.length && <strong>Repeat the same checks</strong>}
+              {preview.plans.map((p) => (
+                <div key={p.previous}>
+                  <a href={workLink(p.previous!)}>{p.title}</a>
+                  <small>
+                    {p.project} · {p.from?.slice(0, 8)} → {p.commit.slice(0, 8)} · {p.checks.join(", ")}
+                  </small>
+                </div>
+              ))}
+              {preview.blocked.map((b) => (
+                <small key={b.previous ?? b.id}>
+                  {b.id} · {b.reason}
+                </small>
+              ))}
+              {!preview.plans.length && !preview.blocked.length && <small>No new commits to verify.</small>}
+              <div class="row wrap">
+                {!!preview.plans.length && (
+                  <button class="btn primary" disabled={loading} onClick={() => recheck(preview.stamp)}>
+                    Recheck {preview.plans.length} {preview.plans.length === 1 ? "request" : "requests"}
+                  </button>
+                )}
+                <button class="link" disabled={loading} onClick={() => setPreview(undefined)}>
+                  Close
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
       {tickets.slice(0, more ? tickets.length : 3).map((r) => (
         <div class="project-follow" key={r.id}>
           <a class="project-lesson" href={r.view}>
@@ -433,7 +501,13 @@ function ProjectBoard() {
               ))}
             </section>
             <div class="project-sidebar">
-              <Requests data={data} />
+              <Requests
+                data={data}
+                refresh={(notice) => {
+                  setNotice(notice)
+                  void load()
+                }}
+              />
               <FollowUp data={data} />
             </div>
           </div>

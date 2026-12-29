@@ -230,3 +230,9 @@ dialog.wide:has(.project-form) { width: min(94vw, 780px); }
   .work-report > .row:first-child .btn svg { display: none; }
   .work-board .btn { padding-inline: 10px; font-size: 12px; }
 }
+
+.request-sweep { display: grid; gap: 12px; padding: 0 20px 16px; overflow-wrap: anywhere; }
+.request-sweep > .btn { justify-self: start; }
+.request-sweep > div:not(.row) { display: grid; gap: 4px; }
+.request-sweep a { font-weight: 600; }
+.request-sweep small { color: var(--muted); line-height: 1.5; }

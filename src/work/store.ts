@@ -144,14 +144,22 @@ export function patchFor(item: Work) {
   throw new InputError("The original patch is unavailable or changed.")
 }
 
-export function enqueue(plan: WorkPlan, previous?: string, onlyIdle = false, bytes?: Buffer) {
+export function enqueue(
+  plan: WorkPlan,
+  previous?: string,
+  onlyIdle: boolean | ReadonlySet<string> = false,
+  bytes?: Buffer,
+) {
   return edit((db) => {
     const { project, key } = plan.order
     const existing = redelivery(plan.order, previous, plan.source.patch)
     if (existing) return existing
     if (
       onlyIdle &&
-      db.prepare("SELECT 1 FROM work WHERE project=? AND verdict IN ('queued','running')").get(project)
+      db
+        .prepare("SELECT id FROM work WHERE project=? AND verdict IN ('queued','running')")
+        .all(project)
+        .some((row) => onlyIdle === true || !onlyIdle.has(String(row.id)))
     )
       throw new InputError("Work already pending.")
     const w: Work = {

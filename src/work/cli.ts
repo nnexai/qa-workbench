@@ -155,15 +155,21 @@ export async function workCommand(args: string[]) {
     return board()
   }
   if (op === "sweep" && !id) {
-    only("mode", "project", "background")
+    only("mode", "project", "background", "plan", "expect")
+    if (v.plan && v.background) throw new InputError("A sweep preview does not start work.")
     const data = await sweep(
       {
         mode: v.mode,
+        plan: v.plan,
+        expect: v.expect,
         projects: v.project !== undefined ? csv(v.project) : undefined,
       },
       !!v.background,
     )
-    const statuses = [...data.items, ...(data.status ?? [])].map((w) => w.verdict)
+    const statuses = [
+      ...data.items,
+      ...(data.mode === "requests" ? (data.remaining ?? []) : (data.status ?? [])),
+    ].map((w) => w.verdict)
     process.exitCode = statuses.includes("cancelled")
       ? 130
       : statuses.includes("fail")
@@ -171,8 +177,8 @@ export async function workCommand(args: string[]) {
         : data.blocked.length ||
             statuses.includes("inconclusive") ||
             statuses.includes("untested") ||
-            data.status?.some((p) => p.active.length) ||
-            (data.status && data.status.length !== data.items.length + data.skipped.length)
+            (data.mode !== "requests" && data.status?.some((p) => p.active.length)) ||
+            data.remaining?.some((r) => r.verdict !== "review")
           ? 2
           : statuses.includes("review")
             ? 3

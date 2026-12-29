@@ -10,7 +10,8 @@ import { evidenceDir } from "../src/work/artifacts.ts"
 import { retry, submit } from "../src/work/dispatch.ts"
 import { board } from "../src/work/insights.ts"
 import { draft } from "../src/work/intake.ts"
-import { inspectProject, installProject, forgetProject, planWork } from "../src/work/projects.ts"
+import { inspectProject, installProject, forgetProject, planWork, project } from "../src/work/projects.ts"
+import { sweep } from "../src/work/sweep.ts"
 import { openRequests, revise } from "../src/work/requests.ts"
 import { receipt } from "../src/work/summary.ts"
 import { enqueue, recent, stopWork, work } from "../src/work/store.ts"
@@ -223,3 +224,85 @@ test("a required comparison cannot be dropped or replaced by an easier reference
   assert.equal(checked.verdict, "review")
   assert.equal(openRequests("reference")[0]?.id, checked.id)
 })
+
+test("request sweeps carry exact optional scope and references to a later commit once", linux, async () => {
+  const id = "later"
+  const { order, resolved, base, commit } = checkout(id, false)
+  const failed = commit("stale again")
+  const ask = { ...order, ...resolved, against: base, ref: failed }
+  const a = await submit({ ...ask, key: "delivery1" }, undefined, true)
+  const b = await submit({ ...ask, key: "delivery2" }, undefined, true)
+  assert.equal(openRequests(id).length, 2)
+  const same = await sweep({ mode: "requests", projects: [id] }, false)
+  assert.deepEqual(same.items, [])
+  assert.equal(same.skipped.length, 2)
+  assert.equal(same.remaining?.length, 2)
+  commit("not fixed")
+  const preview = cli(["sweep", "--plan", "--project", id, "--mode", "requests"])
+  assert.equal(preview.preview, true)
+  assert.deepEqual(preview.items, [])
+  assert.deepEqual(
+    preview.plans.map((p: any) => p.previous),
+    [b.id, a.id],
+  )
+  assert.equal(preview.plans[0].from, failed)
+  assert.deepEqual(preview.plans[0].checks, ["content", "file"])
+  assert.equal(recent(id).length, 2)
+  const fixed = commit("visible")
+  await assert.rejects(
+    sweep({ mode: "requests", projects: [id], expect: preview.stamp }, false),
+    /sweep changed/,
+  )
+  assert.equal(recent(id).length, 2)
+  const current = await sweep({ mode: "requests", projects: [id], plan: true }, true)
+  const next = cli(["sweep", "--project", id, "--mode", "requests", "--expect", current.stamp])
+  assert.equal(next.items.length, 2)
+  assert.deepEqual(next.blocked, [])
+  assert.deepEqual(next.remaining, [])
+  for (const entry of next.items) {
+    const run = work(entry.id)
+    assert.equal(run.verdict, "pass")
+    assert.equal(run.request, run.previous)
+    assert.equal(run.plan.order.key, undefined)
+    assert.equal(run.plan.order.brief, order.brief)
+    assert.deepEqual(run.plan.order.criteria, resolved.criteria)
+    assert.equal(run.plan.source.commit, fixed)
+    assert.equal(run.plan.reference?.commit, base)
+    assert.equal(run.results[0]?.comparison, "improved")
+  }
+  assert.deepEqual(openRequests(id), [])
+  const none = await sweep({ mode: "requests", projects: [id] }, false)
+  assert.deepEqual(none.items, [])
+  assert.equal(none.skipped.length, 1)
+  assert.equal(recent(id).length, 4)
+})
+
+test(
+  "request sweeps report gaps, changed profiles, unrelated commits and work in flight",
+  linux,
+  async () => {
+    const id = "request-guards"
+    const { order, resolved, commit, dir } = checkout(id, false)
+    const original = project(id)
+    const ticket = await submit({ ...order, ...resolved }, undefined, true)
+    const gap = await submit(order, undefined, true)
+    const run = () => sweep({ mode: "requests", projects: [id] }, false)
+    const pending = enqueue(planWork({ project: id }))
+    assert.match((await run()).blocked[0]!.reason, /already pending/)
+    stopWork(pending.id)
+    commit("visible")
+    installProject({ ...original, profile: { ...original.profile, name: "Different" } }, true)
+    const changed = await run()
+    assert.equal(changed.blocked.length, 2)
+    assert.match(changed.blocked[0]!.reason, /profile changed/)
+    installProject(original, true)
+    git(dir, "checkout", "-q", "--orphan", "unrelated")
+    git(dir, "commit", "-qm", "Separate branch")
+    const disconnected = await run()
+    assert.deepEqual(disconnected.items, [])
+    assert.match(disconnected.blocked.find((e) => e.previous === ticket.id)!.reason, /does not advance/)
+    assert.match(disconnected.blocked.find((e) => e.previous === gap.id)!.reason, /needs evidence/)
+    assert.equal(disconnected.remaining?.length, 2)
+    assert.equal(recent(id).length, 3)
+  },
+)

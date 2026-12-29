@@ -105,7 +105,8 @@ isolation and selected bindings without running project commands or installing d
   qa work list [--project ID] [--last N] [--open]
   qa work revise ID --file FILE|- [--plan | --background | --summary]
   qa work board
-  qa work sweep [--project ID,...] [--mode all|missing|attention] [--background]
+  qa work sweep [--project ID,...] [--mode all|missing|attention|requests]
+                [--plan | --background] [--expect HASH]
   qa work show ID|latest [--summary]
   qa work wait ID|latest [--summary] [--timeout SECONDS]
   qa work stop ID

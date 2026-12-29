@@ -20,6 +20,8 @@ Use `qa project list` to find a registered checkout and `qa work board` for curr
 
 For plain text or Markdown, `qa work draft PROJECT --requirement -` returns proposed checks and an editable order. `qa work plan PROJECT --requirement -` previews the commit and coverage. Pass its `stamp` to `qa work submit PROJECT --requirement - --expect HASH` with the same input to detect a changed plan. Use `qa work list --open` for unresolved requests and `qa work revise ID --file assignments.json --summary` to verify updated mappings.
 
+After fixes land, `qa work sweep --mode requests --plan` previews linked rechecks on newer commits. `qa work sweep --mode requests --expect HASH` runs the reviewed selection and reports any requests still open. Omit `--expect` to use the current selection.
+
 The [project guide](projects.md) covers trusted profiles, patch trials, acceptance criteria, project sweeps, evidence and exit codes. `qa state` includes queued project work and recent receipts in `projectWork`. `qa state --full` includes the project board.
 
 ## Test a ticket

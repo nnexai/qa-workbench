@@ -70,6 +70,15 @@ export function trackedFile(root: string, sha: string, name: string) {
   return git(root, ["cat-file", "blob", sha + ":" + name], undefined, 1024 * 1024)
 }
 
+// Both IDs come from resolved Git snapshots. A missing parent (including a
+// shallow checkout) cannot establish that this is a later revision.
+export function advances(root: string, earlier: string, later: string) {
+  return (
+    earlier !== later &&
+    !!git(root, ["merge-base", "--is-ancestor", refName.parse(earlier), refName.parse(later)])
+  )
+}
+
 export const patchLimit = 2 * 1024 * 1024
 export type PatchInput = { origin: Patch["origin"]; bytes: Buffer }
 export function trackedPatch(root: string, base: Source): PatchInput {

@@ -11,7 +11,7 @@ import { launch } from "../src/browser.ts"
 import { init } from "../src/local.ts"
 import { serve } from "../src/server.ts"
 import { evidenceDir } from "../src/work/artifacts.ts"
-import { wait } from "../src/work/dispatch.ts"
+import { wait, submit } from "../src/work/dispatch.ts"
 import { verifyBundle } from "../src/work/export.ts"
 import { inspectProject, installProject } from "../src/work/projects.ts"
 import { recent, work } from "../src/work/store.ts"
@@ -334,3 +334,47 @@ test(
     assert.deepEqual(errors, [])
   },
 )
+
+test("recheck a ticket from a newer commit without rebuilding its request in Chrome", linux, async (t) => {
+  const id = "sweep-browser"
+  const { base, commit } = register(id)
+  const failed = await submit(
+    { project: id, title: "Recheck drafts", criteria: [{ text: "Leaves drafts", checks: ["save/drafts"] }] },
+    undefined,
+    true,
+  )
+  assert.equal(failed.verdict, "fail")
+  const fixed = commit("saved")
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(7500)
+  await page.goto(ui.url + "/#projects")
+  const area = page.getByRole("region", { name: "Open requests" })
+  await area.getByRole("button", { name: "Review new commits" }).click()
+  const plan = area.locator(".request-sweep")
+  await plan.getByText(base.slice(0, 8) + " → " + fixed.slice(0, 8), { exact: false }).waitFor()
+  assert.equal(recent(id).length, 1)
+  await page.evaluate(axe.source)
+  await fits(page)
+  await accessible(page)
+  const send = plan.getByRole("button", { name: /^Recheck \d+ requests?$/ })
+  await send.click()
+  await page
+    .getByText(/Queued \d+ requests?\./)
+    .first()
+    .waitFor()
+  const w = await wait(recent(id)[0]!.id)
+  assert.equal(w.previous, failed.id)
+  assert.equal(w.verdict, "pass")
+  assert.equal(w.plan.source.commit, fixed)
+  assert.deepEqual(w.plan.order.criteria, failed.plan.order.criteria)
+  await page.reload()
+  await page
+    .getByText("Review " + id, { exact: true })
+    .first()
+    .waitFor()
+  assert.equal(await area.getByText("Recheck drafts", { exact: true }).count(), 0)
+})
