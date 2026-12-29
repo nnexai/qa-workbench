@@ -1,7 +1,8 @@
 import { z } from "zod"
 import { InputError, explain, key } from "../model.ts"
+import { finishBatch } from "./batch-wait.ts"
 import { controlResult } from "./control-result.ts"
-import { wait, wake } from "./dispatch.ts"
+import { wake } from "./dispatch.ts"
 import { controlPatch, source } from "./git.ts"
 import { fingerprint, hash, prepareWork, project, projectList } from "./projects.ts"
 import { enqueue, pending, projectHistory, work } from "./store.ts"
@@ -60,7 +61,7 @@ const input = z.strictObject({
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
 })
-type Target = { project: string; control?: string; reason: string }
+type Target = { project: string; control?: string; work?: string; reason: string }
 function item(w: Work) {
   return {
     id: w.id,
@@ -69,6 +70,15 @@ function item(w: Work) {
     verdict: w.verdict,
     view: "#projects/" + w.id,
     calibration: controlResult(w)!,
+  }
+}
+
+function currentTargets(id: string) {
+  const p = project(id)
+  return {
+    commit: source(p.root, p.ref).commit,
+    profile: fingerprint(p),
+    controls: new Map(p.profile.controls?.map((c) => [c.id, describeControl(c).fingerprint])),
   }
 }
 
@@ -85,7 +95,7 @@ export async function calibrate(raw: unknown, background = false) {
   const active = new Set(pending().map((w) => w.project))
   const blocked: Target[] = []
   const skipped: Target[] = []
-  const retained: ReturnType<typeof item>[] = []
+  let retained: ReturnType<typeof item>[] = []
   const selected: { plan: WorkPlan; bytes: Buffer }[] = []
   for (const id of ids) {
     try {
@@ -148,7 +158,7 @@ export async function calibrate(raw: unknown, background = false) {
   const stamp = hash(JSON.stringify({ plans, retained: retained.map((w) => w.id), blocked, skipped }))
   if (args.expect && args.expect !== stamp)
     throw new InputError("This calibration changed. Preview the controls again before submitting.")
-  const items: ReturnType<typeof item>[] = []
+  let items: ReturnType<typeof item>[] = []
   const admitted = new Set<string>()
   if (!args.plan) {
     for (const { plan, bytes } of selected) {
@@ -161,7 +171,31 @@ export async function calibrate(raw: unknown, background = false) {
       }
     }
     if (items.length) await wake()
-    if (!background) for (const [i, w] of items.entries()) items[i] = item(await wait(w.id))
+    if (!background) {
+      const kept = new Set(retained.map((w) => w.id))
+      const current = new Map<string, ReturnType<typeof currentTargets>>()
+      const checked = await finishBatch(
+        [...items, ...retained],
+        (w) => {
+          const result = item(w)
+          const { project, calibration } = result
+          if (kept.has(w.id) && calibration.state !== "caught") throw new InputError(calibration.reason)
+          if (calibration.state === "cancelled") return result
+          const target = current.get(project) ?? currentTargets(project)
+          current.set(project, target)
+          if (
+            target.commit !== result.commit ||
+            target.profile !== w.plan.profile ||
+            target.controls.get(calibration.id) !== calibration.fingerprint
+          )
+            throw new InputError("The project or control changed during calibration. Review the current target.")
+          return result
+        },
+        (w, reason) => blocked.push({ project: w.project, control: w.calibration.id, work: w.id, reason }),
+      )
+      items = checked.filter((w) => !kept.has(w.id))
+      retained = checked.filter((w) => kept.has(w.id))
+    }
   }
   const results = [...retained, ...items]
   const caught = results.filter((w) => w.calibration.state === "caught").length

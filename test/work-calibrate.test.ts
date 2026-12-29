@@ -211,6 +211,59 @@ test("a stale calibration cannot silently change the commit, test, patch, or evi
   assert.equal(status().controls[0]!.work, undefined)
 })
 
+test("calibration rechecks retained evidence after waiting without repeating earlier trials", linux, async () => {
+  const project = "keep-proof"
+  const lost = { ...wrong, id: "lost", after: "amount=9" }
+  const fresh = { ...wrong, id: "fresh", after: "amount=12" }
+  checkout(project, [wrong, lost, fresh])
+  const before = await calibrate({ project, controls: [wrong.id, lost.id] })
+  assert.equal(before.caught, 2)
+  const removed = before.items[0]!.id
+  const damaged = before.items[1]!.id
+
+  const pending = calibrate({ project })
+  deleteWork(removed)
+  rmSync(evidenceDir(damaged), { recursive: true })
+  const result = await pending
+  assert.equal(result.total, 3)
+  assert.equal(result.caught, 1)
+  assert.deepEqual(result.retained, [])
+  assert.deepEqual(result.items.map((w) => w.calibration.id), [fresh.id])
+  assert.equal(result.blocked.length, 2)
+  assert.match(result.blocked.find((b) => b.work === removed)!.reason, /not found/)
+  assert.match(result.blocked.find((b) => b.work === damaged)!.reason, /missing evidence/)
+  assert.deepEqual(recent(project).map((w) => w.id), [result.items[0]!.id, damaged])
+})
+
+test("foreground calibration notices a changed commit or fault while retaining pinned proof", linux, async () => {
+  const project = "moving-control"
+  const next = { ...wrong, id: "next", after: "amount=9" }
+  const { dir, install, status } = checkout(project, [wrong, next])
+  const first = await calibrate({ project, controls: [wrong.id] })
+  const pending = calibrate({ project })
+  git(dir, "commit", "--allow-empty", "-qm", "Advance while queued")
+  const moved = await pending
+  assert.equal(moved.caught, 0)
+  assert.equal(moved.total, 2)
+  assert.equal(moved.blocked.length, 2)
+  assert.ok(moved.blocked.some((b) => b.work === first.items[0]!.id))
+  for (const b of moved.blocked) {
+    assert.match(b.reason, /changed during calibration/)
+    assert.equal(controlResult(work(b.work!))?.state, "caught")
+  }
+  assert.ok(status().controls.every((c) => c.state === "untested"))
+
+  const changing = calibrate({ project, controls: [wrong.id] })
+  install([{ ...wrong, after: "amount=12" }, next], true)
+  const replaced = await changing
+  assert.equal(replaced.caught, 0)
+  assert.equal(replaced.total, 1)
+  assert.match(replaced.blocked[0]!.reason, /changed during calibration/)
+  assert.equal(controlResult(work(replaced.blocked[0]!.work!))?.state, "caught")
+  assert.equal(status().controls[0]!.state, "untested")
+  assert.equal(recent(project).length, 3)
+})
+
 test("calibration only uses registered faults and never borrows a broken reference", linux, async () => {
   const project = "red"
   checkout(project, [{ ...wrong, before: "amount=8" }], 8)

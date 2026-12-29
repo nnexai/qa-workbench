@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { explain, InputError, key } from "../model.ts"
-import { wait, wake } from "./dispatch.ts"
+import { finishBatch } from "./batch-wait.ts"
+import { wake } from "./dispatch.ts"
 import { advances } from "./git.ts"
 import { board } from "./insights.ts"
 import { hash, planWork, project } from "./projects.ts"
@@ -17,7 +18,7 @@ const sweepSchema = z.strictObject({
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
 })
-type Notice = { id: string; reason: string; previous?: string }
+type Notice = { id: string; reason: string; previous?: string; work?: string }
 type Choice = { plan: WorkPlan; previous?: string; from?: string }
 
 // A broken project must not prevent a second project from being checked.
@@ -29,7 +30,7 @@ export async function sweep(input: unknown, background: boolean) {
   const tickets = mode === "requests"
   if (tickets && !projects) for (const r of data.requests) ids.add(r.project)
   if (!ids.size) throw new InputError("Register a project first with qa project add PATH.")
-  const items: Summary[] = []
+  let items: Summary[] = []
   const skipped: Notice[] = []
   const blocked: Notice[] = []
   const choices: Choice[] = []
@@ -123,7 +124,10 @@ export async function sweep(input: unknown, background: boolean) {
       }
     }
   if (items.length) await wake()
-  if (!background) for (const [i, item] of items.entries()) items[i] = summary(await wait(item.id))
+  if (!background && items.length)
+    items = await finishBatch(items, summary, (entry, reason) =>
+      blocked.push({ id: entry.project, previous: entry.previous, work: entry.id, reason }),
+    )
   // An empty selection or a green subset cannot sign off a project whose
   // defaults are still failing. Re-read refs to catch movement while queued.
   const final = preview || background ? undefined : board()

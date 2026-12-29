@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { configDir, dataDir, init, root } from "../src/local.ts"
 import { auditEvidence, evidenceDir } from "../src/work/artifacts.ts"
-import { retry, submit } from "../src/work/dispatch.ts"
+import { retry, submit, wait } from "../src/work/dispatch.ts"
 import { board } from "../src/work/insights.ts"
 import { forgetProject, inspectProject, installProject, project } from "../src/work/projects.ts"
 import { deleteWork, recent, work } from "../src/work/store.ts"
@@ -252,6 +252,45 @@ test(
     assert.equal(git(dir, "status", "--porcelain"), "")
   },
 )
+
+test("foreground sweeps recheck earlier receipts after the last project finishes", linux, async () => {
+  const removed = "sweep-removed"
+  const damaged = "sweep-damaged"
+  const moving = "sweep-moving"
+  connect(removed)
+  connect(damaged)
+  const { dir } = checkout()
+  const slow = {
+    id: "tail",
+    title: "Last check",
+    report: "exit",
+    command: ["node", "-e", "setTimeout(()=>{},900)"],
+  }
+  const tail = { ...profile, checks: [slow], defaults: [slow.id] }
+  installProject(inspectProject(dir, { id: moving, profile: tail }).project)
+  const fallback = await submit({ project: removed }, undefined, true)
+  assert.equal(fallback.verdict, "pass")
+
+  const pending = sweep({ projects: [removed, damaged, moving] }, false)
+  const first = recent(removed)[0]!
+  const second = recent(damaged)[0]!
+  assert.notEqual(first.id, fallback.id)
+  git(dir, "commit", "--allow-empty", "-qm", "Advance while queued")
+  assert.equal((await wait(second.id)).verdict, "pass")
+  deleteWork(first.id)
+  rmSync(evidenceDir(second.id), { recursive: true })
+  const result = await pending
+  // The earlier green receipt on the board cannot replace this delivery.
+  assert.equal(result.status?.find((p) => p.id === removed)?.verdict, "pass")
+  assert.match(result.blocked.find((b) => b.work === first.id)!.reason, /not found/)
+  assert.ok(!result.items.some((w) => w.id === first.id))
+  assert.equal(result.items.find((w) => w.id === second.id)?.verdict, "inconclusive")
+  assert.match(result.blocked.find((b) => b.id === moving)!.reason, /changed/)
+  assert.equal(result.items.find((w) => w.project === moving)?.verdict, "pass")
+  assert.deepEqual(recent(removed).map((w) => w.id), [fallback.id])
+  assert.equal(recent(damaged).length, 1)
+  assert.equal(recent(moving).length, 1)
+})
 
 test("a broken checkout blocks its own sweep entry only", linux, async () => {
   const broken = connect("missing-repo")
