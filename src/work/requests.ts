@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { InputError } from "../model.ts"
 import { assessed } from "./artifacts.ts"
-import { requests, work, reviewed } from "./store.ts"
+import { requests, work, reviewed, reviewContext } from "./store.ts"
 import { acceptance } from "./summary.ts"
 import { criterion, orderSchema, refName, type Work } from "./types.ts"
 
@@ -39,8 +39,8 @@ export function revise(id: string, raw: unknown) {
   return { order, previous: prior.id }
 }
 
-function inspect(group: Work[], read: (w: Work) => Work) {
-  const w = reviewed(read(group[0]!), group.slice(1))
+function inspect(group: Work[], read: (w: Work) => Work, context: ReturnType<typeof reviewContext>) {
+  const w = reviewed(read(group[0]!), group.slice(1), context)
   const criteria = acceptance(w)!
   const open = criteria.filter((c) => c.outcome !== "pass")
   const conflict = w.concerns?.[0]
@@ -88,7 +88,7 @@ function inspect(group: Work[], read: (w: Work) => Work) {
   }
 }
 
-export function openRequests(project?: string, read = assessed) {
+export function openRequests(project?: string, read = assessed, context = reviewContext()) {
   const items = requests(project)
   // Older receipts predate explicit request IDs. Follow their recorded
   // predecessor links so a retained retry remains visible after an upgrade.
@@ -105,6 +105,6 @@ export function openRequests(project?: string, read = assessed) {
     if (group) group.push(item)
     else groups.set(id, [item])
   }
-  return [...groups.values()].map((g) => inspect(g, read)).filter((r) => r !== undefined)
+  return [...groups.values()].map((g) => inspect(g, read, context)).filter((r) => r !== undefined)
 }
 export type OpenRequest = ReturnType<typeof openRequests>[number]

@@ -4,8 +4,9 @@ import { sensitivities } from "./calibrate.ts"
 import { source } from "./git.ts"
 import { fingerprint, project, projectList } from "./projects.ts"
 import { openRequests } from "./requests.ts"
-import { selection as suite, unresolved } from "./summary.ts"
-import { pending, projectHistory, recent } from "./store.ts"
+import { selection as suite } from "./summary.ts"
+import { unresolved } from "./history.ts"
+import { pending, projectHistory, recent, reviewContext } from "./store.ts"
 import type { CheckResult, Summary, Work } from "./types.ts"
 
 type ProjectEntry = ReturnType<typeof projectList>["projects"][number]
@@ -21,7 +22,8 @@ function selection({ item, result }: Sample) {
   return suite(item, result)
 }
 
-function insight(latest: Sample, prior: Sample[]): Lesson | undefined {
+type Review = ReturnType<typeof reviewContext>
+function insight(latest: Sample, prior: Sample[], context: Review): Lesson | undefined {
   const { item, result } = latest
   const a = result.attempts[0]!
   const refs = [item.id]
@@ -85,10 +87,15 @@ function insight(latest: Sample, prior: Sample[]): Lesson | undefined {
       references: refs.concat(repeats.slice(0, 9).map((p) => p.item.id)),
     }
   }
-  const previous = unresolved([item, ...prior.map((p) => p.item)], result.id)[0]
+  const previous = unresolved(
+    [item, ...prior.map((p) => p.item)],
+    result.id,
+    context.failed(item.plan.order.project),
+    context.later,
+  )[0]
   if (previous) {
     return {
-      kind: "changed",
+      kind: previous.kind === "mixed" ? "inconsistent" : "changed",
       title: previous.reason,
       action: "Compare the test selection with the earlier failure before treating it as resolved.",
       references: previous.removed ? refs : refs.concat(previous.id),
@@ -126,7 +133,7 @@ function sample(item: Work, id: string): CheckResult | undefined {
   }
 }
 
-function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work) {
+function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work, context: Review) {
   const history = projectHistory(entry.id, true)
   const visible = history.filter((w) => !w.removed && !w.plan.control && !w.plan.isolation)
   let controls: ReturnType<typeof sensitivities> = []
@@ -161,7 +168,7 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
     const earlier = !last && prior ? observe(prior) : undefined
     const previous = last ? matches.slice(currentIndex + 1).map(observe) : []
     const lesson: Lesson | undefined = last
-      ? insight(last, previous)
+      ? insight(last, previous, context)
       : earlier && earlier.result.outcome !== "pass"
         ? {
             kind: "stale",
@@ -225,15 +232,16 @@ export function board() {
     if (!verified.has(w.id)) verified.set(w.id, assessed(w))
     return verified.get(w.id)!
   }
-  const history = recent(undefined, 60, read, false)
-  const projects = found.projects.map((p) => inspect(p, active, read))
+  const context = reviewContext()
+  const history = recent(undefined, 60, read, false, context)
+  const projects = found.projects.map((p) => inspect(p, active, read, context))
   return {
     format: "qa.projects/v1" as const,
     projects,
     unavailable: found.unavailable,
     active,
     history,
-    requests: openRequests(undefined, read),
+    requests: openRequests(undefined, read, context),
   }
 }
 export type Board = ReturnType<typeof board>

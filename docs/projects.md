@@ -122,7 +122,7 @@ qa work revise "$id" --file assignments.json --summary
 
 Each revision keeps the earlier check selection, adds newly assigned checks and reruns the original commit unless `ref` is supplied in the file. A new measurement links back to the original. A later unrelated pass cannot close it. Different test names after a failure, a changed setup or contradictory results on the same commit keep the request in review. Lost evidence reopens it. Cancellation abandons that attempt and leaves prior results available.
 
-A linked request can move only to a descendant of the tested commit. Use a separate `qa work run PROJECT --ref REVISION` to explore an ancestor or another branch. An interrupted or contradictory pass cannot settle a prior failure. Skipped tests leave reference comparisons uncertain.
+A linked request can move only to a descendant of the tested commit. Use a separate `qa work run PROJECT --ref REVISION` to explore an ancestor or another branch. To settle a failure before a test is dropped, the complete matching pass must follow that failure in Git and lead to the revision under review. Workbench keeps the issue visible if history is unavailable, the pass was interrupted, or another run contradicted it on the same commit. A conflicting run can reopen a request even when submitted separately. Skipped tests leave reference comparisons uncertain.
 
 Removing a failed receipt deletes its details, files and patch. While later measurements of that project remain, the bench keeps the affected check IDs and fingerprints, commit and receipt identifiers so removing evidence cannot certify a replacement test. The marker is excluded from work listings and disappears when the later measurements are removed.
 

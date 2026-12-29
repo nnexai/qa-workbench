@@ -232,6 +232,9 @@ async function run(w: Work, shutdown: AbortSignal) {
         await measure(r.id, "reference")
       }
     }
+    // The final attempt can consume the whole remaining budget, including
+    // when neither comparison nor confirmation follows the candidate.
+    ready()
     installed(w)
     if (signal.aborted && !stopping(w.id)) throw new InputError("Worker interrupted.")
   } catch (e) {

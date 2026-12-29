@@ -6,7 +6,8 @@ import { z } from "zod"
 import { InputError } from "../model.ts"
 import { assessed, evidenceDir, workDir } from "./artifacts.ts"
 import { cleanDirectory } from "./cleanup.ts"
-import { selection, unresolved } from "./summary.ts"
+import { selection } from "./summary.ts"
+import { ancestry, unresolved } from "./history.ts"
 import { advances } from "./git.ts"
 import { hash, project as registration } from "./projects.ts"
 import { summary, type Order, type Patch, type Summary, type Work, type WorkPlan } from "./types.ts"
@@ -231,14 +232,12 @@ export function enqueue(
           )
       }
     }
-    db.prepare("INSERT INTO work(id,project,delivery,verdict,detail,summary) VALUES (?,?,?,?,?,?)").run(
-      w.id,
-      project,
-      key ?? null,
-      w.verdict,
-      JSON.stringify(w),
-      JSON.stringify(summary(w)),
-    )
+    // A withdrawn last row can still qualify an earlier pass. Never reuse
+    // its sequence number while the marker is needed for review.
+    db.prepare(
+      "INSERT INTO work(rowid,id,project,delivery,verdict,detail,summary) " +
+        "VALUES (max(COALESCE((SELECT max(rowid) FROM work),0),COALESCE((SELECT max(pos) FROM withdrawn),0))+1,?,?,?,?,?,?)",
+    ).run(w.id, project, key ?? null, w.verdict, JSON.stringify(w), JSON.stringify(summary(w)))
     if (plan.source.patch) {
       if (!bytes || hash(bytes) !== plan.source.patch.sha256)
         throw new InputError("The trial patch changed before submission.")
@@ -261,25 +260,55 @@ export function claim() {
   })
 }
 
-// Only earlier rows can support a request at the time it was measured.
-// Reassess the supporting files on read along with the latest evidence.
-export function reviewed(w: Work, previous?: Work[]): Work {
-  if (!w.previous) return w
-  if (!store().prepare("SELECT 1 FROM work WHERE id=?").get(w.previous)) w = { ...w, previousRemoved: true }
+export function reviewContext() {
+  const failures = new Map<string, Work[]>()
+  return {
+    later: ancestry(),
+    failed(id: string) {
+      if (!failures.has(id))
+        failures.set(
+          id,
+          store()
+            .prepare(
+              "SELECT detail FROM " +
+                chronology +
+                " WHERE project=? AND verdict IN ('fail','removed') AND json_type(detail,'$.plan.source.patch') IS NULL " +
+                "AND json_type(detail,'$.plan.isolation') IS NULL ORDER BY pos DESC",
+            )
+            .all(id)
+            .map(get),
+        )
+      return failures.get(id)!
+    },
+  }
+}
+
+// Only prior linked receipts can support a request. Conflicting observations
+// of the very same tests count even if they came from an independent run.
+export function reviewed(w: Work, previous?: Work[], context = reviewContext()) {
+  if (w.previous && !store().prepare("SELECT 1 FROM work WHERE id=?").get(w.previous))
+    w = { ...w, previousRemoved: true }
   if (!w.request || w.verdict !== "pass") return w
   const older =
     previous ??
-    store()
-      .prepare(
-        "SELECT detail FROM " +
-          chronology +
-          " WHERE project=? AND pos < (SELECT rowid FROM work WHERE id=?) " +
-          "AND (id=? OR json_extract(detail,'$.request')=?) AND verdict!='cancelled' ORDER BY pos DESC",
-      )
-      .all(w.plan.order.project, w.id, w.request, w.request)
-      .map(get)
-  const concerns = unresolved([w, ...older.map(assessed)])
-  return concerns.length ? { ...w, concerns, verdict: "review" } : w
+    (!w.previous
+      ? []
+      : store()
+          .prepare(
+            "SELECT detail FROM " +
+              chronology +
+              " WHERE project=? AND pos < (SELECT rowid FROM work WHERE id=?) " +
+              "AND (id=? OR json_extract(detail,'$.request')=?) AND verdict!='cancelled' ORDER BY pos DESC",
+          )
+          .all(w.plan.order.project, w.id, w.request, w.request)
+          .map(get))
+  const concerns = unresolved(
+    [w, ...older.map(assessed)],
+    undefined,
+    context.failed(w.plan.order.project),
+    context.later,
+  )
+  return concerns.length ? { ...w, concerns, verdict: "review" as const } : w
 }
 
 export function work(id: string): Work {
@@ -309,7 +338,13 @@ function recoverIfNeeded() {
   const running = store().prepare("SELECT owner FROM work WHERE verdict='running'").get()
   if (running && !live(String(running.owner))) edit(recover)
 }
-export function recent(project?: string, limit = 50, read = assessed, includeDiagnostics = true): Summary[] {
+export function recent(
+  project?: string,
+  limit = 50,
+  read = assessed,
+  includeDiagnostics = true,
+  context = reviewContext(),
+): Summary[] {
   if (!existsSync(file)) return []
   recoverIfNeeded()
   return store()
@@ -317,7 +352,7 @@ export function recent(project?: string, limit = 50, read = assessed, includeDia
       "SELECT detail FROM work WHERE (? IS NULL OR project=?) AND (? OR (json_type(detail,'$.plan.control') IS NULL AND json_type(detail,'$.plan.isolation') IS NULL)) ORDER BY rowid DESC LIMIT ?",
     )
     .all(project ?? null, project ?? null, Number(includeDiagnostics), limit)
-    .map((r) => summary(reviewed(read(get(r)))))
+    .map((r) => summary(reviewed(read(get(r)), undefined, context)))
 }
 export function pending(): Summary[] {
   if (!existsSync(file)) return []
@@ -440,9 +475,12 @@ export function deleteWork(id: string) {
     }
     db.prepare("DELETE FROM work WHERE id=?").run(id)
     db.prepare(
-      "DELETE FROM withdrawn WHERE project=? AND pos >= COALESCE((" +
-        "SELECT MAX(rowid) FROM work WHERE project=? AND verdict!='cancelled' AND json_type(detail,'$.plan.source.patch') IS NULL AND json_type(detail,'$.plan.isolation') IS NULL),0)",
-    ).run(project, project)
+      "DELETE FROM withdrawn WHERE project=? AND NOT EXISTS (" +
+        "SELECT 1 FROM work w WHERE w.project=withdrawn.project AND verdict!='cancelled' " +
+        "AND json_type(w.detail,'$.plan.source.patch') IS NULL AND json_type(w.detail,'$.plan.isolation') IS NULL " +
+        "AND (w.rowid > withdrawn.pos OR (json_extract(w.detail,'$.plan.source.commit')=json_extract(withdrawn.detail,'$.plan.source.commit') " +
+        "AND json_extract(w.detail,'$.plan.profile')=json_extract(withdrawn.detail,'$.plan.profile'))))",
+    ).run(project)
   })
   return { id, removed: true }
 }

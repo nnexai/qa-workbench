@@ -433,3 +433,127 @@ test(
     assert.equal(receipt(w).criteria?.[0]?.outcome, "review")
   },
 )
+
+test(
+  "an independent contrary observation disqualifies a matching request and its learned mapping",
+  linux,
+  async () => {
+    for (const later of [false, true]) {
+      const id = later ? "conflict-after" : "conflict-before"
+      const { order, resolved, commit } = checkout(id, false)
+      const input = { ...order, ...resolved }
+      const original = await submit(input, undefined, true)
+      const matching = commit("visible")
+      const fail = async () => {
+        const bad = await submit(
+          { project: id, ref: original.plan.source.commit, confirm: false },
+          undefined,
+          true,
+        )
+        assert.equal(bad.verdict, "fail")
+        // Reproduce a flaky test deterministically without depending on the wall
+        // clock. The same test name and profile gave the other result at B.
+        const db = new DatabaseSync(join(workDir, "queue.sqlite"))
+        try {
+          db.prepare("UPDATE work SET detail=json_set(detail,'$.plan.source.commit',?) WHERE id=?").run(
+            matching,
+            bad.id,
+          )
+        } finally {
+          db.close()
+        }
+        return bad.id
+      }
+      const earlier = !later && (await fail())
+      const pass = await retry(original.id, "HEAD", undefined, true)
+      assert.equal(pass.verdict, later ? "pass" : "review")
+      const independent = earlier || (await fail())
+      const check = (status: "fail" | "review") => {
+        assert.equal(work(pass.id).verdict, "review")
+        assert.equal(openRequests(id)[0]?.conflict?.kind, "mixed")
+        assert.equal(receipt(work(pass.id)).criteria?.[0]?.outcome, "review")
+        assert.equal(draft({ project: id, brief: order.brief }).mappings[0]?.basis, "unmapped")
+        assert.equal(board().projects.find((p) => p.id === id)?.verdict, status)
+      }
+      check(later ? "fail" : "review")
+      deleteWork(independent)
+      check("review")
+      assert.equal(openRequests(id)[0]?.conflict?.removed, true)
+      const another = await submit({ project: id }, undefined, true)
+      assert.notEqual(another.id, independent)
+      commit("visible", "Replacement")
+      const dropped = await retry(pass.id, "HEAD", undefined, true)
+      assert.equal(dropped.verdict, "review")
+      commit("visible")
+      const clean = await retry(dropped.id, "HEAD", undefined, true)
+      assert.equal(clean.verdict, "pass")
+      assert.deepEqual(openRequests(id), [])
+    }
+  },
+)
+
+test(
+  "support must follow the failure and lead to the current revision, including after a branch change",
+  linux,
+  async () => {
+    const id = "branch-proof"
+    const { order, resolved, base, commit, dir } = checkout(id)
+    const bad = commit("stale")
+    const failed = await submit({ ...order, ...resolved }, undefined, true)
+    assert.equal(failed.verdict, "fail")
+    const early = await submit({ project: id, ref: base }, undefined, true)
+    assert.equal(early.verdict, "pass")
+    git(dir, "switch", "-qc", "alternate")
+    commit("visible")
+    const side = await submit({ project: id }, undefined, true)
+    assert.equal(side.verdict, "pass")
+    git(dir, "switch", "-qc", "current", bad)
+    commit("visible", "Replacement")
+    const latest = await retry(failed.id, "HEAD", undefined, true)
+    assert.equal(latest.verdict, "review")
+    const result = () => board().projects.find((p) => p.id === id)!
+    assert.equal(result().verdict, "review")
+    assert.equal(result().checks[0]?.lesson?.kind, "changed")
+    assert.equal((await sweep({ mode: "attention", projects: [id], plan: true }, true)).plans.length, 1)
+    commit("visible")
+    const fixed = await retry(latest.id, "HEAD", undefined, true)
+    assert.equal(fixed.verdict, "pass")
+    commit("visible", "Broader suite")
+    assert.equal((await retry(fixed.id, "HEAD", undefined, true)).verdict, "pass")
+    assert.equal(result().verdict, "pass")
+  },
+)
+
+test(
+  "a last attempt that exceeds the budget without confirmation cannot supply a missing later test",
+  linux,
+  async () => {
+    const id = "last-budget"
+    const { order, resolved, commit, dir } = checkout(id, false)
+    const p = project(id)
+    const file = p.profile.checks.find((c) => c.id === "file")!
+    file.timeout = 9
+    file.command = ["node", "-e", "if(require('fs').existsSync('slow'))setTimeout(()=>{},6800)"]
+    installProject(p, true)
+    const failed = await submit({ ...order, ...resolved, budget: 2, confirm: false }, undefined, true)
+    assert.equal(failed.verdict, "fail")
+    writeFileSync(join(dir, "slow"), "wait")
+    commit("visible")
+    const interrupted = await retry(failed.id, "HEAD", undefined, true)
+    assert.equal(interrupted.results[0]?.outcome, "pass")
+    assert.equal(interrupted.results[1]?.outcome, "inconclusive")
+    assert.match(interrupted.error!, /budget/)
+    rmSync(join(dir, "slow"))
+    commit("visible", "Replacement")
+    const after = await retry(interrupted.id, "HEAD", undefined, true)
+    assert.equal(after.verdict, "review")
+    const db = new DatabaseSync(join(workDir, "queue.sqlite"))
+    try {
+      db.prepare("UPDATE work SET detail=json_remove(detail,'$.error') WHERE id=?").run(interrupted.id)
+      assert.equal(work(after.id).verdict, "review", "legacy receipt missing its final error")
+      assert.equal(board().projects.find((p) => p.id === id)?.verdict, "review")
+    } finally {
+      db.close()
+    }
+  },
+)
