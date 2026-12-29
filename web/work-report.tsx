@@ -5,6 +5,7 @@ import type { Board } from "../src/work/insights.ts"
 import { ProjectForm } from "./work-form.tsx"
 import { controlResult } from "../src/work/control-result.ts"
 import { FaultState } from "./calibration.tsx"
+import { FindChange } from "./isolate.tsx"
 import { acceptance, evidenceCount, namedCases, testCounts } from "../src/work/summary.ts"
 import { api, Badge, displayDate, duration, Icon, message, Modal, Notice } from "./ui.tsx"
 
@@ -299,6 +300,7 @@ function Result({ w, result: r, focus }: { w: Work; result: CheckResult; focus: 
           </div>
         )}
         <AttemptFiles a={a} w={w} selected={selected} key={a.kind} />
+        <FindChange work={w} check={r} />
       </div>
     </details>
   )
@@ -512,13 +514,13 @@ export function WorkReport({ id }: { id: string }) {
                 <Icon name="export" />
                 Export
               </button>
-              {!control && (
+              {!control && !plan.isolation && (
                 <button class="btn" disabled={!!busy} onClick={() => change("retry")}>
                   <Icon name="refresh" />
                   {plan.source.patch ? "Repeat trial" : "Run again"}
                 </button>
               )}
-              {!plan.source.patch && (
+              {!plan.source.patch && !plan.isolation && (
                 <button class="btn primary" disabled={!!busy} onClick={compare}>
                   Check a fix
                 </button>
@@ -560,6 +562,15 @@ export function WorkReport({ id }: { id: string }) {
             )
           )}
         </div>
+        {plan.isolation && (
+          <Notice>
+            Diagnostic run for <strong>{plan.isolation.check}</strong>. This revision stays separate from
+            project results.{" "}
+            <a class="link" href={"#projects/" + plan.isolation.id + "/" + plan.isolation.check}>
+              Original regression
+            </a>
+          </Notice>
+        )}
         {control && (
           <div class="fault-context">
             <strong>Deliberate fault · {control.reason}</strong>

@@ -325,7 +325,13 @@ export async function serve(port: number, signIn = new SignIn()) {
     )
       return json(res, { error: "Invalid local request." }, 403)
     const raw = await body(req)
-    if (path.startsWith("/api/work/")) return json(res, await workPost(path, raw))
+    if (path.startsWith("/api/work/")) {
+      const request = new AbortController()
+      res.once("close", () => {
+        if (!res.writableEnded) request.abort()
+      })
+      return json(res, await workPost(path, raw, request.signal))
+    }
     if (path === "/api/mark") return json(res, editMarker(raw))
     if (path === "/api/lab/rate") {
       rateLab(raw)

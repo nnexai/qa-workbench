@@ -113,6 +113,12 @@ function scope(r: Packet) {
       "The checkout was at a different revision · " + r.source.checkout,
     r.unfinished.length && "Unfinished checks · " + r.unfinished.join(", "),
     r.omitted.length && "Outside this run · " + r.omitted.join(", "),
+    r.isolation &&
+      "Diagnostic run for a regression in " +
+        r.isolation.check +
+        " · Original work " +
+        r.isolation.id +
+        ". Project status stays separate.",
     ...(r.concerns ?? []).map((c) => c.check + " · " + c.reason + " Earlier work · " + c.id),
     ...(r.calibration
       ? [

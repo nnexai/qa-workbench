@@ -84,8 +84,13 @@ function addAttempt(r: CheckResult, a: Attempt) {
   // Keep the measured failure, but never claim reproduction or improvement
   // from an attempt that did not supply its required proof.
   if (first.issues?.length || a.issues?.length || first.tests?.skipped || a.tests?.skipped) {
-    if (a.kind === "confirmation") r.confirmation = "unverified"
-    else {
+    if (a.kind === "confirmation") {
+      r.confirmation = "unverified"
+      if (first.outcome === "pass") {
+        r.outcome = "inconclusive"
+        r.reason = "The repeat skipped tests or did not supply the required evidence."
+      }
+    } else {
       r.comparison = "uncertain"
       if (r.outcome === "pass") {
         const partial = !!a.tests?.skipped && !a.issues?.length
@@ -105,6 +110,13 @@ function addAttempt(r: CheckResult, a: Attempt) {
     if (first.outcome === "pass") {
       r.confirmation =
         a.outcome === "pass" && comparable ? "consistent" : a.outcome === "fail" ? "changed" : "unverified"
+      if (r.confirmation !== "consistent") {
+        r.outcome = r.confirmation === "changed" ? "review" : "inconclusive"
+        r.reason =
+          r.confirmation === "changed"
+            ? "The repeat failed after an initial pass."
+            : "The repeat did not produce comparable evidence."
+      }
       return
     }
     r.confirmation =
@@ -210,7 +222,7 @@ async function run(w: Work, shutdown: AbortSignal) {
     if (order.confirm)
       for (const r of w.results) {
         if (!ready()) break
-        if (r.outcome === "fail" || (w.plan.control && r.outcome === "pass"))
+        if (r.outcome === "fail" || ((w.plan.control || w.plan.isolation) && r.outcome === "pass"))
           await measure(r.id, "confirmation")
       }
     if (reference && ready()) {

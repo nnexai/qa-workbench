@@ -309,14 +309,14 @@ function recoverIfNeeded() {
   const running = store().prepare("SELECT owner FROM work WHERE verdict='running'").get()
   if (running && !live(String(running.owner))) edit(recover)
 }
-export function recent(project?: string, limit = 50, read = assessed, includeControls = true): Summary[] {
+export function recent(project?: string, limit = 50, read = assessed, includeDiagnostics = true): Summary[] {
   if (!existsSync(file)) return []
   recoverIfNeeded()
   return store()
     .prepare(
-      "SELECT detail FROM work WHERE (? IS NULL OR project=?) AND (? OR json_type(detail,'$.plan.control') IS NULL) ORDER BY rowid DESC LIMIT ?",
+      "SELECT detail FROM work WHERE (? IS NULL OR project=?) AND (? OR (json_type(detail,'$.plan.control') IS NULL AND json_type(detail,'$.plan.isolation') IS NULL)) ORDER BY rowid DESC LIMIT ?",
     )
-    .all(project ?? null, project ?? null, Number(includeControls), limit)
+    .all(project ?? null, project ?? null, Number(includeDiagnostics), limit)
     .map((r) => summary(reviewed(read(get(r)))))
 }
 export function pending(): Summary[] {
@@ -335,6 +335,16 @@ export function projectHistory(id: string, failures = false): Work[] {
       .map(get)
   if (!existsSync(file)) return []
   return store().prepare("SELECT detail FROM work WHERE project=? ORDER BY rowid DESC").all(id).map(get)
+}
+export function isolationProbes(id: string, check?: string): string[] {
+  if (!existsSync(file)) return []
+  return store()
+    .prepare(
+      "SELECT id FROM work WHERE json_extract(detail,'$.plan.isolation.id')=? AND " +
+        "(? IS NULL OR json_extract(detail,'$.plan.isolation.check')=?) ORDER BY rowid DESC LIMIT 16",
+    )
+    .all(z.uuidv4().parse(id), check ?? null, check ?? null)
+    .map((row) => String(row.id))
 }
 export function requests(project?: string) {
   if (!existsSync(file)) return []
@@ -402,7 +412,7 @@ export function deleteWork(id: string) {
     // still depend on them, never the order, text, ref, logs or patch.
     const project = w.plan.order.project
     const failed = w.results.filter((r) => r.outcome === "fail")
-    if (failed.length && !w.plan.source.patch && w.verdict !== "cancelled") {
+    if (failed.length && !w.plan.source.patch && !w.plan.isolation && w.verdict !== "cancelled") {
       const marker: Work = {
         format: w.format,
         id,
@@ -431,7 +441,7 @@ export function deleteWork(id: string) {
     db.prepare("DELETE FROM work WHERE id=?").run(id)
     db.prepare(
       "DELETE FROM withdrawn WHERE project=? AND pos >= COALESCE((" +
-        "SELECT MAX(rowid) FROM work WHERE project=? AND verdict!='cancelled' AND json_type(detail,'$.plan.source.patch') IS NULL),0)",
+        "SELECT MAX(rowid) FROM work WHERE project=? AND verdict!='cancelled' AND json_type(detail,'$.plan.source.patch') IS NULL AND json_type(detail,'$.plan.isolation') IS NULL),0)",
     ).run(project, project)
   })
   return { id, removed: true }

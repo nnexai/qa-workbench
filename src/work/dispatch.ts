@@ -106,6 +106,14 @@ export function retry(id: string, ref?: string, against?: string, foreground = f
   const prior = work(id)
   if (!prior.ended) throw new InputError("The original work is still in progress.")
   const { plan } = prior
+  if (plan.isolation)
+    throw new InputError(
+      "Repeat a regression investigation with qa work isolate " +
+        plan.isolation.id +
+        " --check " +
+        plan.isolation.check +
+        ".",
+    )
   if (plan.control)
     throw new InputError(
       "Repeat a known fault with qa work calibrate " +

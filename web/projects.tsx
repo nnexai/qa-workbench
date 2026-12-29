@@ -437,6 +437,7 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
           {active.length > 0 && (
             <a class="work-active row wrap" href={workLink(active[0]!.id)}>
               <Mark value="running" /> {active[0]!.control && "Test reliability · "}
+              {active[0]!.isolation && "Finding a regression · "}
               {active[0]!.title}
               <span>{active[0]?.current?.check ?? "Preparing"}</span>
               {active.length > 1 && <span>+ {active.length - 1} queued</span>}

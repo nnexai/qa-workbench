@@ -212,6 +212,7 @@ export type Source = {
 export type WorkPlan = {
   stamp?: string
   control?: ControlPlan
+  isolation?: { id: string; check: string; stamp: string; run: string; limit: number; step: number }
   order: Order
   project: string
   title: string
@@ -308,6 +309,7 @@ export function summary(w: Work) {
     commit: source.commit,
     patch: source.patch,
     control: plan.control?.id,
+    isolation: plan.isolation?.id,
     total: plan.checks.length,
     finished: results.length,
     passed: results.filter((r) => r.outcome === "pass").length,

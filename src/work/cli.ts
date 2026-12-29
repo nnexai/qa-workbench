@@ -27,6 +27,7 @@ import { openRequests, revise } from "./requests.ts"
 import { board } from "./insights.ts"
 import { sweep } from "./sweep.ts"
 import { calibrate } from "./calibrate.ts"
+import { isolate } from "./isolate.ts"
 import { orderSchema, summary, type Work } from "./types.ts"
 
 export function projectCommand(args: string[]) {
@@ -145,6 +146,7 @@ export async function workCommand(args: string[]) {
       "requirement",
       "expect",
       "controls",
+      "limit",
     ],
     ["no-confirm", "summary", "schema", "background", "tracked", "open", "plan", "again"],
   )
@@ -276,6 +278,18 @@ export async function workCommand(args: string[]) {
     return audit
   }
   if (!id) throw new InputError("Choose a work ID. See qa work --help.")
+  if (op === "isolate") {
+    only("limit", "check", "plan", "expect")
+    const report = await isolate(id, {
+      check: v.check,
+      limit: v.limit === undefined ? undefined : count(v.limit, 6, 16),
+      plan: v.plan,
+      expect: v.expect,
+    })
+    process.exitCode =
+      report.status === "cancelled" ? 130 : ["planned", "isolated"].includes(report.status) ? 0 : 2
+    return report
+  }
   if (op === "revise") {
     if (v.plan) only("file", "plan")
     else only("file", "summary", "background", "expect")

@@ -110,6 +110,7 @@ isolation and selected bindings without running project commands or installing d
                 [--plan | --background] [--expect HASH]
   qa work calibrate [PROJECT] [--controls ID,...] [--again]
                     [--plan | --background] [--expect HASH]
+  qa work isolate ID [--check ID] [--limit N] [--plan | --expect HASH]
   qa work show ID|latest [--summary]
   qa work wait ID|latest [--summary] [--timeout SECONDS]
   qa work stop ID
@@ -140,6 +141,8 @@ results. The foreground exit code covers all selected projects' default checks.
 Calibrate inserts registered faults in private copies. A control counts as caught
 only when its expected test fails twice and passes unchanged. Use --again to
 repeat verified controls. The modified copy keeps its separate failing verdict.
+Isolate narrows a confirmed regression to a passing parent and a failing child
+on the first-parent path. The default limit is six additional revisions.
 
 Use --patch or --tracked to compare a text change against its original commit.
 Tracked includes staged and unstaged edits and excludes untracked files. The

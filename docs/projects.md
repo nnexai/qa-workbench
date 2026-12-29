@@ -192,6 +192,8 @@ By default the worker reads committed bytes only. `--patch FILE` applies a text 
 
 `qa work verify ID` also checks the locally stored patch against its original length and hash. If it is unavailable, the historical measurements remain visible, verification reports `patchIntact: false` and Workbench cannot replay or export that trial.
 
+After a confirmed regression between two local commits, select **Find the change** in the failed check. The [regression guide](regression-isolation.md) explains how to narrow the range, inspect adjacent commits and see why a search stopped. The CLI can do this unattended with `qa work isolate ID`.
+
 ## Keep or share proof
 
 ```sh

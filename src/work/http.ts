@@ -11,6 +11,7 @@ import { revise } from "./requests.ts"
 import { deleteWork, stopWork, work } from "./store.ts"
 import { sweep } from "./sweep.ts"
 import { calibrate } from "./calibrate.ts"
+import { isolate, latestIsolation } from "./isolate.ts"
 import { orderSchema, refName, summary } from "./types.ts"
 
 // Called only after the Workbench's origin, method and API key checks.
@@ -21,6 +22,8 @@ export function workGet(path: string, res: ServerResponse) {
     res.end(JSON.stringify(data))
   }
   if (path === "/api/work") return json(board())
+  const search = /^\/api\/work\/([0-9a-f-]+)\/isolate\/([a-z][a-z0-9-]{0,47})$/.exec(path)
+  if (search) return json(latestIsolation(z.uuidv4().parse(search[1]), search[2]) ?? null)
   const match =
     /^\/api\/work\/([0-9a-f-]+)(?:\/(verify|result\.json|(?:summary|evidence|all)\.zip|files\/([a-z0-9-]+)\/([a-z]+)\/(\d+)))?$/.exec(
       path,
@@ -52,7 +55,7 @@ export function workGet(path: string, res: ServerResponse) {
   res.end(bytes)
 }
 
-export async function workPost(path: string, raw: unknown) {
+export async function workPost(path: string, raw: unknown, signal?: AbortSignal) {
   if (path === "/api/work/draft") return draft(raw)
   if (path === "/api/work/preview" || path === "/api/work/queue") {
     const { order, previous, tracked, stamp } = z
@@ -83,6 +86,19 @@ export async function workPost(path: string, raw: unknown) {
   if (path === "/api/work/tracked") return summary(await submit(raw, undefined, false, "tracked"))
   if (path === "/api/work/sweep") return sweep(raw, true)
   if (path === "/api/work/calibrate") return calibrate(raw, true)
+  if (path === "/api/work/isolate") {
+    const { id, ...options } = z
+      .strictObject({
+        id: z.uuidv4(),
+        check: z.string(),
+        limit: z.int().optional(),
+        plan: z.boolean().optional(),
+        expect: z.string().optional(),
+      })
+      .parse(raw)
+    if (!options.plan && !options.expect) throw new InputError("Preview the regression first.")
+    return isolate(id, options, { signal, stopOnSignal: false })
+  }
   if (path === "/api/work/retry") {
     const { id, ref, against } = z
       .strictObject({

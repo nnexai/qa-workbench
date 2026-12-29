@@ -458,3 +458,58 @@ test(
     assert.deepEqual(errors, [])
   },
 )
+
+test(
+  "investigate a real Git range in Chrome and recover the verified boundary after a reload",
+  { ...linux, timeout: 48000 },
+  async (t) => {
+    const id = "bisect"
+    const { commit, dir } = register(id)
+    const base = commit("saved")
+    git(dir, "commit", "--allow-empty", "-qm", "Still saved")
+    const good = git(dir, "rev-parse", "HEAD")
+    const broken = commit("waiting")
+    commit("draft again")
+    const w = await submit({ project: id, against: base }, undefined, true)
+    assert.equal(w.results[0]!.comparison, "regression")
+    const ui = await serve(0)
+    t.after(() => ui.close())
+    const browser = await launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    page.setDefaultTimeout(11000)
+    const errors: string[] = []
+    page.on("pageerror", (e) => errors.push(e.message))
+    const button = (name: string) => page.getByRole("button", { name, exact: true })
+    const range = page.locator(".investigation")
+    await page.goto(ui.url + "/#projects/" + w.id)
+    await button("Find the change").click()
+    await range.getByText("Regression range").waitFor()
+    await range.getByText(/3 steps apart/).waitFor()
+    await page.evaluate(axe.source)
+    await fits(page)
+    await accessible(page)
+    assert.equal(recent(id).length, 1)
+    await button("Narrow the range").click()
+    await range.getByText("Passing parent and failing child").waitFor({ timeout: 20000 })
+    const phase = async () => {
+      await range.getByText(/1 step apart/).waitFor()
+      await range.locator("code[title='" + good + "']").waitFor()
+      await range.locator("code[title='" + broken + "']").waitFor()
+      assert.equal(await range.locator("a").count(), 2)
+      assert.equal(recent(id).length, 3)
+    }
+    await phase()
+    await fits(page)
+    await accessible(page)
+    await page.reload()
+    await phase()
+    await range.locator("a").first().click()
+    await page.getByText(/Diagnostic run for/).waitFor()
+    assert.equal(await button("Run again").count(), 0)
+    assert.equal(await button("Check a fix").count(), 0)
+    await page.getByRole("link", { name: "Original regression" }).click()
+    await phase()
+    assert.deepEqual(errors, [])
+  },
+)

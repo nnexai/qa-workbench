@@ -154,6 +154,7 @@ export function receipt(w: Work) {
     concerns: w.concerns,
     verdict: w.verdict,
     calibration: controlResult(w),
+    isolation: w.plan.isolation,
     current: w.current,
     error: w.error,
     tests: testCounts(w),

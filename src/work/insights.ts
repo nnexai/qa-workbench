@@ -128,7 +128,7 @@ function sample(item: Work, id: string): CheckResult | undefined {
 
 function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work) {
   const history = projectHistory(entry.id, true)
-  const visible = history.filter((w) => !w.removed && !w.plan.control)
+  const visible = history.filter((w) => !w.removed && !w.plan.control && !w.plan.isolation)
   let controls: ReturnType<typeof sensitivities> = []
   const defaults = entry.defaults ?? entry.checks.map((c) => c.id)
   let current: ReturnType<typeof source> | undefined, profile: string | undefined, problem: string | undefined
@@ -144,6 +144,7 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
     (w) =>
       (w.ended || w.removed) &&
       !w.plan.source.patch &&
+      !w.plan.isolation &&
       w.verdict !== "cancelled" &&
       w.plan.profile === profile,
   )
