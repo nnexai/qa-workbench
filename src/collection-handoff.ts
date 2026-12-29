@@ -395,7 +395,7 @@ export function exportMarkdown(b: ExportReport) {
   return lines.join("\n")
 }
 
-function collectionFiles(b: CollectionHandoff | SavedTests, images: boolean) {
+export function collectionFiles(b: CollectionHandoff | SavedTests, images: boolean) {
   const schema = b.format === "qa-workbench/saved-tests-v1" ? savedTestsSchema : collectionSchema
   const files: Record<string, Uint8Array> = {
     "brief.md": Buffer.from(exportMarkdown(b)),

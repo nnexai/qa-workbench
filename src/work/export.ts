@@ -1,4 +1,4 @@
-import { unzipSync, zipSync } from "fflate"
+import { pack, unpack, bundleLimit, fileLimit, maxFiles } from "../proof-zip.ts"
 import { z } from "zod"
 import { md } from "../handoff.ts"
 import { InputError, key } from "../model.ts"
@@ -18,9 +18,7 @@ export type BundleAudit = {
   logs: number
   reasons: string[]
 }
-export const bundleLimit = 96 * 1024 * 1024
-const fileLimit = 8 * 1024 * 1024
-const maxFiles = 8192
+export { bundleLimit }
 const documents = ["index.html", "brief.md", "receipt.json"]
 const manifestName = "manifest.json"
 const format = "qa.work.bundle/v1"
@@ -270,14 +268,10 @@ ${a.tests?.failures.length ? `<ul>${a.tests.failures.map((s) => `<li>${e(s)}</li
 <p>${privacy} ${limits}</p></footer></body></html>`
 }
 
-// Use one reproducible, uncompressed ZIP layout. The verifier can reject
-// compressed input before inflation and check local headers as well as payloads.
-function pack(files: Record<string, Uint8Array>) {
-  const data = zipSync(files, { level: 0, mtime: new Date(2000, 0, 1) })
-  return Buffer.from(data.buffer, data.byteOffset, data.byteLength)
-}
-
 export function exportBundle(w: Work, include: BundleMode = "summary"): Buffer {
+  return pack(workFiles(w, include))
+}
+export function workFiles(w: Work, include: BundleMode) {
   if (!modes.safeParse(include).success) throw new InputError("Choose summary, evidence or all.")
   if (!w.ended || w.current || w.verdict === "queued" || w.verdict === "running")
     throw new InputError("Wait for the work to finish before exporting.")
@@ -321,37 +315,15 @@ export function exportBundle(w: Work, include: BundleMode = "summary"): Buffer {
       })),
     }),
   )
-  return pack(files)
+  return files
 }
 
 export function verifyBundle(buffer: Buffer): BundleAudit {
   const audit: BundleAudit = { intact: false, checked: 0, evidence: 0, logs: 0, reasons: [] }
   try {
-    if (buffer.length > bundleLimit || buffer.length < 22) throw new InputError("Invalid bundle size.")
-    const seen = new Set<string>()
-    let total = 0
-    const files = unzipSync(buffer, {
-      filter: (f) => {
-        total += f.originalSize
-        if (
-          f.compression ||
-          f.attrs ||
-          f.size !== f.originalSize ||
-          f.size <= 0 ||
-          f.size > fileLimit ||
-          total > bundleLimit ||
-          !safeName(f.name) ||
-          seen.has(f.name) ||
-          seen.size >= maxFiles
-        )
-          throw new InputError("Unsupported, duplicate or oversized ZIP entry.")
-        seen.add(f.name)
-        return true
-      },
-    })
+    const { files, seen, json, checkHeaders } = unpack(buffer, safeName)
     if (![...documents, manifestName].every((name) => seen.has(name)))
       throw new InputError("The handoff is missing a required document.")
-    const json = (path: string) => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(files[path]))
     const listingData = json(manifestName),
       receiptData = json("receipt.json")
     // Bound the number of schema checks even for invalid, tightly packed JSON.
@@ -414,7 +386,7 @@ export function verifyBundle(buffer: Buffer): BundleAudit {
       audit.checked++
     }
     if (seen.size || expected.size) throw new InputError("The report contains unlisted or missing files.")
-    if (!buffer.equals(pack(files))) throw new InputError("The original ZIP headers or checksums changed.")
+    checkHeaders()
     audit.intact = true
   } catch (error) {
     audit.reasons.push(error instanceof InputError ? error.message : "Invalid ZIP, manifest or receipt.")
