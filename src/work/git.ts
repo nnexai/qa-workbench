@@ -1,0 +1,243 @@
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, isAbsolute, join, relative, resolve } from "node:path"
+import { InputError } from "../model.ts"
+import { refName, type Patch, type Source } from "./types.ts"
+
+// Use Git only as a local object reader. Do not fetch missing objects, run
+// checkout hooks, smudge files, refresh the user's index or honor replacements.
+function git(
+  root: string,
+  args: string[],
+  input?: string | Buffer,
+  maxBuffer = 8 * 1024 * 1024,
+  deadline = Infinity,
+) {
+  if (Date.now() >= deadline) throw new InputError("Work budget exhausted while reading the Git tree.")
+  const cmd = spawnSync(
+    "git",
+    ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args],
+    {
+      cwd: root,
+      env: {
+        PATH: process.env.PATH,
+        LANG: "C",
+        GIT_NO_LAZY_FETCH: "1",
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_ALLOW_PROTOCOL: "",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CEILING_DIRECTORIES: dirname(resolve(root)),
+        GIT_OPTIONAL_LOCKS: "0",
+        GIT_NO_REPLACE_OBJECTS: "1",
+      },
+      input,
+      timeout: Math.max(1, Math.min(15000, deadline - Date.now())),
+      maxBuffer,
+    },
+  )
+  if (cmd.status === 0 && !cmd.error) return cmd.stdout
+}
+
+export function repository(dir: string) {
+  const root = git(dir, ["rev-parse", "--show-toplevel"])?.toString().trimEnd()
+  if (!root || realpathSync(dir) !== realpathSync(root))
+    throw new InputError("Choose the root directory of a local Git checkout.")
+  return realpathSync(root)
+}
+
+function commit(root: string, ref: string) {
+  refName.parse(ref)
+  const id = git(root, ["rev-parse", "--verify", "--end-of-options", ref + "^{commit}"])
+    ?.toString()
+    .trim()
+  if (!id || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(id))
+    throw new InputError("Cannot resolve " + ref + " to a local commit. No fetch was attempted.")
+  return id
+}
+
+export function source(root: string, ref: string): Source {
+  if (repository(root) !== root) throw new InputError("The registered checkout moved.")
+  const checkout = commit(root, "HEAD")
+  const id = ref === "HEAD" ? checkout : commit(root, ref)
+  const status = git(root, ["status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=all"])
+  if (!status) throw new InputError("Could not check the state of this checkout.")
+  return { ref, commit: id, checkout, trackedChanges: !!status.length }
+}
+
+export function trackedFile(root: string, sha: string, name: string) {
+  return git(root, ["cat-file", "blob", sha + ":" + name], undefined, 1024 * 1024)
+}
+
+export const patchLimit = 2 * 1024 * 1024
+export type PatchInput = { origin: Patch["origin"]; bytes: Buffer }
+export function trackedPatch(root: string, base: Source): PatchInput {
+  if (base.checkout !== base.commit)
+    throw new InputError("Local edits can only be tested against the checked-out commit. Choose --ref HEAD.")
+  if (git(root, ["ls-files", "-u", "-z"])?.length !== 0)
+    throw new InputError("Resolve the checkout's merge conflicts before testing local edits.")
+  const bytes = git(
+    root,
+    [
+      "diff",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+      "--binary",
+      base.commit,
+      "--",
+    ],
+    undefined,
+    patchLimit,
+  )
+  if (!bytes) throw new InputError("Could not read the tracked changes within the 2 MiB limit.")
+  if (base.commit !== commit(root, "HEAD")) throw new InputError("The checkout changed. Try again.")
+  return { origin: "tracked", bytes }
+}
+
+// Use a disposable bare repository with read access to the project's objects.
+// Only its private index and object database receive writes. Project hooks,
+// attributes and smudge filters cannot run a checkout on the host.
+export function withPatch<T>(
+  root: string,
+  sha: string,
+  bytes: Buffer,
+  visit: (repo: string, tree: string, files: number) => T,
+  deadline = Infinity,
+  parent = tmpdir(),
+) {
+  if (!bytes.length) throw new InputError("No changes to test. Untracked files are excluded.")
+  if (bytes.length > patchLimit || bytes.includes(0) || bytes.includes("\nGIT binary patch"))
+    throw new InputError("Choose a text patch of at most 2 MiB.")
+  const objects = git(
+    root,
+    ["rev-parse", "--path-format=absolute", "--git-path", "objects"],
+    undefined,
+    undefined,
+    deadline,
+  )
+    ?.toString()
+    .replace(/\n$/, "")
+  if (!objects || !isAbsolute(objects) || /[\r\n]/.test(objects))
+    throw new InputError("Cannot locate the project's Git objects.")
+  const dir = mkdtempSync(join(parent, "qa-index-"))
+  try {
+    const run = (args: string[], input?: Buffer) => git(dir, args, input, undefined, deadline)
+    if (
+      !run([
+        "init",
+        "-q",
+        "--bare",
+        "--template=",
+        "--object-format=" + (sha.length === 64 ? "sha256" : "sha1"),
+      ])
+    )
+      throw new InputError("Cannot create the temporary Git index.")
+    writeFileSync(join(dir, "objects/info/alternates"), objects + "\n", { mode: 0o600, flag: "wx" })
+    if (
+      !run(["read-tree", sha]) ||
+      !run(["apply", "--cached", "--whitespace=nowarn", "--no-unsafe-paths"], bytes)
+    )
+      throw new InputError("The patch could not be applied cleanly to the selected commit.")
+    const tree = run(["write-tree"])?.toString().trim()
+    const changed = run(["diff", "--cached", "--no-renames", "--name-only", "-z", sha, "--"])
+    if (!tree || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(tree) || !changed?.length)
+      throw new InputError("The patch produced no testable changes.")
+    return visit(dir, tree, changed.toString().split("\0").length - 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function within(root: string, name: string) {
+  const path = relative(root, resolve(root, name))
+  return !!path && path !== ".." && !path.startsWith("../") && !isAbsolute(path)
+}
+
+// Reconstruct the committed bytes rather than copying a checkout or applying
+// export-ignore and export-subst. A symlink is never used as a parent directory.
+export function materialize(
+  root: string,
+  sha: string,
+  dest: string,
+  deadline = Infinity,
+  ready = () => true,
+  input?: { tree: string; bytes: Buffer },
+) {
+  if (repository(root) !== root) throw new InputError("The registered checkout moved.")
+  if (commit(root, sha) !== sha) throw new InputError("The pinned commit is no longer available.")
+  if (input)
+    return withPatch(
+      root,
+      sha,
+      input.bytes,
+      (repo, tree) => {
+        if (tree !== input.tree) throw new InputError("The trial patch produced a different source tree.")
+        writeTree(repo, tree, dest, deadline, ready)
+      },
+      deadline,
+      dirname(dest),
+    )
+  writeTree(root, sha, dest, deadline, ready)
+}
+
+function writeTree(root: string, sha: string, dest: string, deadline: number, ready: () => boolean) {
+  const listing = git(root, ["ls-tree", "-rlz", sha], undefined, undefined, deadline)
+  if (!listing) throw new InputError("Could not list the pinned Git tree.")
+  const entries = listing
+    .toString()
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => {
+      const parts = /^(100644|100755|120000) blob ([a-f0-9]+) +(\d+)\t(.+)$/s.exec(line)
+      if (!parts) throw new InputError("Use a complete local Git tree without submodules.")
+      const [, mode, oid, size, name] = parts
+      if (
+        !within(dest, name!) ||
+        name!.split("/").some((x) => ["", ".", "..", ".git"].includes(x)) ||
+        name!.includes("\uFFFD")
+      )
+        throw new InputError("The project contains an unsupported file path.")
+      return { mode, oid: oid!, size: Number(size), name: name! }
+    })
+  if (entries.length > 50000 || entries.reduce((sum, e) => sum + e.size, 0) > 512 * 1024 * 1024)
+    throw new InputError("The Git tree exceeds the local limit of 50,000 files or 512 MiB.")
+  mkdirSync(dest, { mode: 0o700 })
+  const links: [string, string][] = []
+  for (let i = 0; i < entries.length;) {
+    if (!ready()) throw new InputError("Stopped while reading the project.")
+    let n = 0
+    const from = i
+    while (i < entries.length && i - from < 2000 && n < 8 * 1024 * 1024) n += entries[i++]!.size + 128
+    const files = entries.slice(from, i)
+    const raw = git(root, ["cat-file", "--batch"], files.map((e) => e.oid + "\n").join(""), n, deadline)
+    if (!raw) throw new InputError("Some blobs are missing from the local checkout.")
+    let offset = 0
+    for (const { name, mode, size, oid } of files) {
+      const header = oid + " blob " + size + "\n"
+      if (
+        raw.toString("ascii", offset, offset + header.length) !== header ||
+        raw[offset + header.length + size] !== 10
+      )
+        throw new InputError("Git returned an incomplete file. Check the local object database.")
+      offset += header.length
+      const data = raw.subarray(offset, offset + size)
+      offset += size + 1
+      const p = join(dest, name)
+      mkdirSync(dirname(p), { recursive: true, mode: 0o700 })
+      if (mode === "120000") {
+        const to = data.toString()
+        if (isAbsolute(to) || !within(dest, resolve(dirname(p), to)))
+          throw new InputError("This project links outside its checkout.")
+        links.push([to, p])
+      } else {
+        writeFileSync(p, data, { mode: mode === "100755" ? 0o700 : 0o600, flag: "wx" })
+      }
+    }
+  }
+  for (const [target, link] of links) symlinkSync(target, link)
+}

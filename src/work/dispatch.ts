@@ -1,0 +1,147 @@
+import { fork } from "node:child_process"
+import { join, resolve } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
+import { configDir, dataDir, root } from "../local.ts"
+import { InputError } from "../model.ts"
+import type { PatchInput } from "./git.ts"
+import { prepareWork } from "./projects.ts"
+import { enqueue, patchFor, readyToRun, redelivery, stopWork, work } from "./store.ts"
+import { orderSchema, type Work } from "./types.ts"
+
+// Starts on demand and drains outstanding items in order. Concurrent wakeups
+// are harmless. The database, not the spawning UI, assigns ownership.
+export async function wake() {
+  if (!readyToRun()) return
+  const child = fork(join(root, "src/work/worker.ts"), [], {
+    cwd: root,
+    detached: true,
+    execArgv: [],
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+    env: {
+      HOME: process.env.HOME,
+      PATH: process.env.PATH,
+      CHROME: process.env.CHROME,
+      QA_WORKBENCH_HOME: process.env.QA_WORKBENCH_HOME && resolve(process.env.QA_WORKBENCH_HOME),
+      XDG_DATA_HOME: process.env.XDG_DATA_HOME && resolve(process.env.XDG_DATA_HOME),
+      XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME && resolve(process.env.XDG_CONFIG_HOME),
+      QA_PARENT_DATA: dataDir,
+      QA_PARENT_CONFIG: configDir,
+    },
+  })
+  await new Promise<void>((resolve, reject) => {
+    const fail = () => {
+      clearTimeout(timeout)
+      reject(new InputError("Could not start the worker. Check qa work list before retrying."))
+    }
+    const timeout = setTimeout(fail, 15000)
+    child.once("error", fail)
+    child.once("exit", () => {
+      clearTimeout(timeout)
+      fail()
+    })
+    child.once("message", (message) => {
+      clearTimeout(timeout)
+      if (message === "ready") resolve()
+      else fail()
+    })
+  }).finally(() => {
+    if (child.connected) child.disconnect()
+    child.unref()
+  })
+}
+
+// An open server can pick up existing deliveries after another CLI worker
+// exits unexpectedly. A completed or interrupted item is never repeated.
+export function supervise() {
+  let closed = false,
+    errors = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  async function check() {
+    try {
+      await wake()
+      errors = 0
+    } catch {
+      if (!errors) console.error("Could not resume queued project work. See qa work board.")
+      errors++
+    } finally {
+      if (!closed) timer = setTimeout(check, Math.min(60000, 3000 * (1 + errors))).unref()
+    }
+  }
+  void check()
+  return () => {
+    closed = true
+    clearTimeout(timer)
+  }
+}
+
+export async function submit(
+  raw: unknown,
+  previous?: string,
+  foreground = false,
+  change?: PatchInput | "tracked",
+) {
+  const order = orderSchema.parse(raw)
+  let item = !change ? redelivery(order, previous) : undefined
+  if (!item) {
+    const { plan, input } = prepareWork(order, change)
+    item = enqueue(plan, previous, false, input?.bytes)
+  }
+  if (foreground) return wait(item.id, { stopOnSignal: true })
+  if (item.verdict === "queued") await wake()
+  return item.ended || item.verdict === "running" ? work(item.id) : item
+}
+
+export function retry(id: string, ref?: string, against?: string, foreground = false) {
+  const prior = work(id)
+  if (!prior.ended) throw new InputError("The original work is still in progress.")
+  const { plan } = prior
+  const change = plan.source.patch ? patchFor(prior) : undefined
+  return submit(
+    {
+      ...plan.order,
+      key: undefined,
+      ref: ref ?? plan.source.commit,
+      checks: plan.checks.map((c) => c.id),
+      against: against ?? (change ? undefined : plan.reference?.commit),
+    },
+    prior.id,
+    foreground,
+    change,
+  )
+}
+
+export async function wait(id: string, opts: { stopOnSignal?: boolean; timeout?: number } = {}) {
+  const started = Date.now()
+  let check = started,
+    wakes = 0
+  let item: Work = work(id)
+  function stop() {
+    try {
+      stopWork(item.id)
+    } catch {
+      /* Completed at the same time. */
+    }
+  }
+  if (opts.stopOnSignal) {
+    process.once("SIGTERM", stop)
+    process.once("SIGINT", stop)
+  }
+  try {
+    if (item.verdict === "queued") await wake()
+    while (!item.ended && (!opts.timeout || Date.now() - started < opts.timeout * 1000)) {
+      if (item.verdict === "queued" && Date.now() - check >= 3000) {
+        check = Date.now()
+        if (readyToRun()) {
+          if (++wakes > 2) throw new InputError("Could not claim the pending item. Inspect qa work list.")
+          await wake()
+        }
+      }
+      await delay(250)
+      item = work(item.id)
+    }
+    return item
+  } finally {
+    process.off("SIGTERM", stop)
+    process.off("SIGINT", stop)
+  }
+}

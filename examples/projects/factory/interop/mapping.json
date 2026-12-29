@@ -1,0 +1,10 @@
+{
+  "snapshot": "7602df363a19c993555eaa26acb33c97958ca05e16f00aa4f18189fde1256418",
+  "tests": [
+    {
+      "number": 1,
+      "text": "A later reply stops the previous assessment from counting as current proof.",
+      "checks": ["acceptance"]
+    }
+  ]
+}

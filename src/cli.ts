@@ -53,6 +53,10 @@ async function cli() {
   const print = (value: unknown) => console.log(JSON.stringify(value, null, 2))
   if (!name || name === "help" || name === "--skill" || argv.includes("--help") || argv.includes("-h"))
     return cliHelp(argv)
+  if (name === "project" || name === "work") {
+    const { projectCommand, workCommand } = await import("./work/cli.ts")
+    return print(name === "project" ? projectCommand(tail) : await workCommand(tail))
+  }
   if (name === "lab") return labCommand(tail)
   if (name === "source") return sourceCommand(tail)
   if (name === "env" || name === "journey") return print(environmentCommand(name, tail))
@@ -321,6 +325,11 @@ async function cli() {
     return
   }
   if (cmd === "doctor") {
+    const { isolationProbe } = await import("./work/sandbox.ts")
+    const { projectList } = await import("./work/projects.ts")
+    const projects = projectList()
+    const isolation = isolationProbe()
+    if (projects.unavailable.length || (projects.projects.length && !isolation.available)) process.exitCode = 2
     let path: string | undefined
     try {
       path = chrome()
@@ -332,6 +341,9 @@ async function cli() {
     if (unavailableCases.length) process.exitCode = 2
     return print({
       unavailableCases,
+      projectWork: {
+        isolation, registered: projects.projects.map((p) => p.id), unavailable: projects.unavailable,
+      },
       node: process.version,
       browser: path || "Missing. Set CHROME to the executable.",
       pi: hasPi(),

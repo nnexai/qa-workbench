@@ -1,0 +1,40 @@
+{
+  "format": "qa.project/v1",
+  "name": "QA Workbench",
+  "description": "Check the evidence engine and browser itself on a committed revision. Uses a fresh local workspace.",
+  "checks": [
+    {
+      "id": "types",
+      "title": "TypeScript compiles without errors",
+      "modules": ["."],
+      "command": ["node", "node_modules/typescript/bin/tsc", "--noEmit"],
+      "report": "exit"
+    },
+    {
+      "id": "evidence",
+      "browser": true,
+      "title": "Coverage and recheck rules",
+      "modules": ["."],
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", "test/requirements.test.ts", "test/recheck.test.ts"],
+      "report": "tap",
+      "minimum": 7
+    },
+    {
+      "id": "proof",
+      "title": "Project measurements, evidence integrity and handoff contract",
+      "modules": ["."],
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", "test/work-reports.test.ts", "test/work-export.test.ts", "test/work-interop.test.ts"],
+      "report": "tap",
+      "minimum": 25
+    },
+    {
+      "id": "browser",
+      "title": "Browser smoke measurements",
+      "browser": true,
+      "modules": ["."],
+      "command": ["node", "--test", "--test-reporter=tap", "test/smoke.test.ts"],
+      "report": "tap",
+      "minimum": 6
+    }
+  ]
+}

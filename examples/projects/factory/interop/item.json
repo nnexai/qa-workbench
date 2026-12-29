@@ -1,0 +1,20 @@
+{
+  "id": 7301,
+  "kind": "test",
+  "project": "factory",
+  "base": "822b473440e924a55be3ab91f7861a2e956afa2e",
+  "candidate": null,
+  "specification": {
+    "current": {
+      "message": 9201,
+      "followups": [],
+      "objective": "Check how a changed agreement affects earlier evidence in the Decision Desk.",
+      "decisions": "Use local fixtures. Leave visual review to the reviewer.",
+      "criteria": [
+        { "text": "A later reply stops the previous assessment from counting as current proof.", "proof": "Test" },
+        { "text": "The updated evidence fits a phone screen.", "proof": "Screenshot", "observer": "browser" },
+        { "text": "Readers can tell which agreement the displayed evidence belongs to.", "proof": "Observation" }
+      ]
+    }
+  }
+}

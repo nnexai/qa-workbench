@@ -1,5 +1,7 @@
 # QA Workbench
 
+**Testing a Git project?** Hand the workbench a revision, acceptance criteria or a proposed patch. It prepares isolated copies, runs the checks, repeats failures, compares results and keeps the evidence. The [project guide](docs/projects.md) covers the queue, built-in profiles and portable reports.
+
 Give the workbench a requirement and a URL or test environment. It can inspect the starting page, plan acceptance checks, drive a real browser, write small scripts, check independent records, review its evidence and return to the page for a follow-up. Every result includes what was expected, what happened and which parts of the request remain unverified.
 
 The headless TypeScript runner powers both the local web app and the CLI. Use the app to create tests, inspect failures and compare runs. Use the CLI to run unattended tests, read live events or give structured results to another agent.
@@ -19,6 +21,19 @@ npm start
 Open the loopback address that the server prints. The demo tests a bundled editor with deliberate defects and a corrected control. Expect a failed run and a passing run. It needs no model, account or external application.
 
 If browser discovery fails, set `CHROME` to the executable path. Run `npm run qa -- doctor` to check local paths, the browser, the optional agent runner and isolated script support. Use `npm start -- --port 0` for a free port.
+
+## Verify a project
+
+On Linux with bubblewrap, try the current Workbench commit after installing its dependencies.
+
+```sh
+node src/cli.ts project inspect .
+node src/cli.ts project add .
+node src/cli.ts project doctor qa-workbench
+node src/cli.ts work run qa-workbench --summary
+```
+
+Open **Projects** to see current results, evidence gaps and what to recheck. `qa work sweep --mode attention` covers missing and unresolved default checks across the registered projects. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.
 
 ## Check a new page in seconds
 

@@ -2,7 +2,7 @@
   "name": "qa-workbench",
   "version": "0.1.0",
   "private": true,
-  "description": "A local, evidence-first browser QA runner with a CLI and web interface",
+  "description": "Local project verification and browser QA with a work queue, evidence and a web interface",
   "type": "module",
   "engines": {
     "node": ">=22.18"

@@ -1,0 +1,311 @@
+import { createHash } from "node:crypto"
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs"
+import { homedir } from "node:os"
+import { basename, join, resolve } from "node:path"
+import { z } from "zod"
+import { configDir, read, root, withLocalEdit, write } from "../local.ts"
+import { InputError, key } from "../model.ts"
+import { repository, source, trackedFile, trackedPatch, withPatch, type PatchInput } from "./git.ts"
+import {
+  orderSchema,
+  profileSchema,
+  projectSchema,
+  type CheckSpec,
+  type Profile,
+  type Project,
+  type WorkPlan,
+} from "./types.ts"
+
+const dir = join(configDir, "projects")
+const pathFor = (id: string) => join(dir, key.parse(id) + ".json")
+export const recipes = join(root, "examples", "projects")
+export const hash = (data: string | Buffer) => createHash("sha256").update(data).digest("hex")
+
+export function project(id: string): Project {
+  const name = pathFor(id)
+  if (!existsSync(name))
+    throw new InputError("Project not found. Register a local checkout with qa project add.")
+  try {
+    const p = projectSchema.parse(read(name))
+    if (p.id === id) return p
+  } catch {
+    // Don't expose the contents of a damaged local profile.
+  }
+  throw new InputError("Cannot read the installed project " + id + ". Check its profile.")
+}
+
+function executableOnPath(name: string) {
+  return process.env.PATH?.split(":")
+    .map((bin) => join(bin, name))
+    .find((p) => existsSync(p))
+}
+function nodeFor(major: number) {
+  const nvm = join(homedir(), ".nvm", "versions", "node")
+  const candidates = [
+    "/usr/bin/node-" + major,
+    ...(existsSync(nvm)
+      ? readdirSync(nvm)
+          .filter((v) => v.startsWith("v" + major + "."))
+          .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
+          .map((v) => join(nvm, v, "bin", "node"))
+      : []),
+  ]
+  return candidates.find((p) => existsSync(p))
+}
+function frozenFixtures(directory: string) {
+  const fixtures: Record<string, string> = {}
+  let total = 0
+  for (const name of readdirSync(directory).sort()) {
+    if (!/\.(?:mjs|py|dart|sh)$/.test(name)) continue
+    const file = join(directory, name)
+    const stat = lstatSync(file)
+    total += stat.size
+    if (!stat.isFile() || total > 512 * 1024)
+      throw new InputError("Use regular fixture scripts totaling at most 512 KiB.")
+    fixtures[name] = readFileSync(file, "utf8")
+  }
+  return fixtures
+}
+
+export function projectInfo(p: Project) {
+  const { fixtures, ...info } = p
+  return {
+    ...info,
+    fixtures:
+      fixtures &&
+      Object.entries(fixtures).map(([name, text]) => ({
+        name,
+        sha256: hash(text),
+        bytes: Buffer.byteLength(text),
+      })),
+  }
+}
+
+function detect(root: string, commit: string): { recipe?: string; profile: Profile } {
+  const file = (name: string) => trackedFile(root, commit, name)
+  const pkg = file("package.json")
+  let manifest
+  try {
+    manifest = pkg && JSON.parse(pkg.toString())
+  } catch {
+    throw new InputError("The committed package.json is invalid. Inspect it or supply a custom profile.")
+  }
+  const name = manifest?.name
+  const flutter = file("pubspec.yaml")?.toString()
+  let recipe: string | undefined
+  if (name === "onlink-v5" && file("test/network-next-door.e2e.mjs") && file("test/eastport-return.test.mjs"))
+    recipe = "onlink"
+  else if (name === "qa-workbench") recipe = "workbench"
+  else if (name === "dynamite-deluxe" && file("scripts/run-playtest.mjs")) recipe = "dynamite"
+  else if (file("factory/checks/preview.py") && file("factory/test_specifications.py")) recipe = "factory"
+  else if (/^name:\s*timekeeper\s*$/m.test(flutter ?? "")) recipe = "timekeeper"
+  else if (file("backend/package.json")?.includes('"family-week-planner-backend"')) recipe = "planner"
+  if (recipe) return { recipe, profile: profileSchema.parse(read(join(recipes, recipe, "project.json"))) }
+  let checks: unknown[]
+  if (typeof manifest?.scripts?.test === "string" && manifest.scripts.test.trim()) {
+    const test = manifest.scripts.test.trim()
+    const simple = !manifest.scripts.pretest && !manifest.scripts.posttest
+    // Preserve the full npm lifecycle for scripts, shell logic and options
+    // we cannot translate exactly. Never claim case counts for an exit check.
+    const nodeTest =
+      simple &&
+      /^node --test(?: [\w./*-]+)*$/.test(test) &&
+      test
+        .split(" ")
+        .slice(2)
+        .every((arg: string) => !arg.startsWith("-") && !arg.startsWith("/"))
+    const vitest = simple && /^vitest(?: run)?$/.test(test)
+    checks = [
+      {
+        id: "test",
+        title: nodeTest
+          ? "Node tests"
+          : vitest
+            ? "Vitest suite"
+            : "The package test command exits successfully",
+        command: nodeTest
+          ? ["node", "--test", "--test-reporter=tap", ...test.split(" ").slice(2)]
+          : vitest
+            ? ["node", "node_modules/vitest/vitest.mjs", "run", "--reporter=json"]
+            : ["npm", "test"],
+        report: nodeTest ? "tap" : vitest ? "vitest" : "exit",
+        ...(file("package-lock.json") && existsSync(join(root, "node_modules")) ? { modules: ["."] } : {}),
+      },
+    ]
+  } else if (flutter?.includes("sdk: flutter")) {
+    checks = [
+      {
+        id: "test",
+        title: "Flutter tests",
+        report: "flutter",
+        flutter: true,
+        setup: [["flutter", "pub", "get", "--offline", "--enforce-lockfile"]],
+        command: ["flutter", "test", "--no-pub", "--machine"],
+      },
+    ]
+  } else if (file("pyproject.toml") || file("setup.py")) {
+    checks = [
+      {
+        id: "test",
+        title: "Python unit tests",
+        report: "unittest",
+        command: ["python3", "-B", "-m", "unittest", "discover", "-v"],
+      },
+    ]
+  } else
+    throw new InputError("No matching test recipe. Use qa project --schema and supply --file PROFILE.json.")
+  return { profile: profileSchema.parse({ format: "qa.project/v1", name: basename(root), checks }) }
+}
+
+export function inspectProject(
+  path: string,
+  options: {
+    id?: string
+    profile?: unknown
+    ref?: string
+    node?: string
+    flutter?: string
+    pub?: string
+    fixtures?: string
+  } = {},
+) {
+  const root = repository(resolve(path))
+  const ref = options.ref ?? "HEAD"
+  const snapshot = source(root, ref)
+  const { profile, recipe } =
+    options.profile === undefined
+      ? detect(root, snapshot.commit)
+      : { profile: profileSchema.parse(options.profile), recipe: undefined }
+  const usesFlutter = profile.checks.some((c) => c.flutter)
+  const tool = usesFlutter && executableOnPath("flutter")
+  const sdk = usesFlutter
+    ? (options.flutter ?? (tool ? realpathSync(tool).replace(/\/bin\/flutter$/, "") : undefined))
+    : undefined
+  const node = options.node ?? (profile.nodeMajor ? nodeFor(profile.nodeMajor) : undefined)
+  const id =
+    options.id ??
+    basename(root)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+  if (recipe && options.fixtures) throw new InputError("Use --fixtures with a custom --file profile.")
+  const folder = recipe ? join(recipes, recipe) : options.fixtures
+  return {
+    project: projectSchema.parse({
+      root,
+      id,
+      ref,
+      profile,
+      recipe,
+      fixtures: folder ? frozenFixtures(folder) : undefined,
+      node: node && resolve(node),
+      flutter: sdk && resolve(sdk),
+      pub: usesFlutter
+        ? resolve(options.pub ?? process.env.PUB_CACHE ?? join(homedir(), ".pub-cache"))
+        : undefined,
+      installed: new Date().toISOString(),
+    }),
+    snapshot,
+  }
+}
+
+export function installProject(p: Project, replace = false) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const file = pathFor(p.id)
+  withLocalEdit(file, "this project", () => {
+    if (existsSync(file) && !replace)
+      throw new InputError("That project already exists. Inspect the new profile before using --replace.")
+    write(file, projectSchema.parse(p))
+  })
+}
+export function forgetProject(id: string) {
+  const p = project(id)
+  withLocalEdit(pathFor(id), "this project", () => {
+    if (project(id).installed !== p.installed) throw new InputError("Project setup changed. Check it again.")
+    rmSync(pathFor(id))
+  })
+  return { id, removed: true, kept: "Checkout and work history" }
+}
+
+export function checkInfo({ id, title, timeout, report, artifacts, minimum }: CheckSpec) {
+  return { id, title, timeout, report, artifacts, minimum }
+}
+export function projectList() {
+  const projects = []
+  const unavailable = []
+  for (const filename of existsSync(dir) ? readdirSync(dir).sort() : []) {
+    if (!/^[a-z][a-z0-9-]{0,47}\.json$/.test(filename)) continue
+    const id = filename.slice(0, -5)
+    try {
+      const { ref, profile } = project(id)
+      projects.push({
+        id,
+        ref,
+        name: profile.name,
+        description: profile.description,
+        checks: profile.checks.map(checkInfo),
+        defaults: profile.defaults,
+      })
+    } catch {
+      unavailable.push(id)
+    }
+  }
+  return { projects, unavailable }
+}
+
+// A queued command must not inherit changed permissions, a different checkout
+// or an edited browser harness. Installation time isn't part of the test.
+export function fingerprint(p: Project) {
+  const { installed, ...config } = p
+  return hash(JSON.stringify(config))
+}
+
+export function prepareWork(
+  raw: unknown,
+  change?: PatchInput | "tracked",
+): { plan: WorkPlan; input?: PatchInput } {
+  const order = orderSchema.parse(raw)
+  const p = project(order.project)
+  const selected = order.checks ?? p.profile.defaults ?? p.profile.checks.map((c) => c.id)
+  const ids = new Set([...selected, ...(order.criteria?.flatMap((a) => a.checks ?? []) ?? [])])
+  const checks = p.profile.checks.filter((c) => ids.has(c.id)).map(checkInfo)
+  if (checks.length !== ids.size)
+    throw new InputError("Choose registered checks from this project's profile.")
+  const gaps = order.criteria?.filter((a) => !a.checks?.length).map((a) => a.text) ?? []
+  const candidate = source(p.root, order.ref ?? p.ref)
+  if (change && order.against)
+    throw new InputError("Patch trials are already compared with their base commit. Omit --against.")
+  const input = change === "tracked" ? trackedPatch(p.root, candidate) : change
+  const reference = input ? { ...candidate } : order.against ? source(p.root, order.against) : undefined
+  if (!input && reference && reference.commit === candidate.commit)
+    throw new InputError("Choose a different commit for the reference run.")
+  if (input) {
+    const { bytes, origin } = input
+    candidate.patch = withPatch(p.root, candidate.commit, bytes, (_, tree, files) => ({
+      origin,
+      tree,
+      files,
+      size: bytes.length,
+      sha256: hash(bytes),
+    }))
+  }
+  const plan: WorkPlan = {
+    order,
+    project: p.profile.name,
+    title: order.title ?? p.profile.name,
+    profile: fingerprint(p),
+    source: candidate,
+    reference,
+    checks,
+    gaps,
+    omitted: p.profile.checks.filter((c) => !ids.has(c.id)).map((c) => c.id),
+  }
+  return { plan, input }
+}
+
+export function planWork(raw: unknown) {
+  return prepareWork(raw).plan
+}
+
+export function projectSchemaDocument() {
+  return z.toJSONSchema(profileSchema, { io: "input" })
+}

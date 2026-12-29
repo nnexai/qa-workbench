@@ -1,0 +1,67 @@
+{
+  "format": "qa.project/v1",
+  "name": "Timekeeper",
+  "description": "Check time tracking, reports and CSV boundaries in disposable Flutter test databases. These checks do not certify a physical Android device.",
+  "defaults": ["tracking", "reports", "download", "navigation"],
+  "checks": [
+    {
+      "id": "tracking",
+      "title": "Switching and stopping tasks preserves the saved timeline",
+      "flutter": true,
+      "setup": [
+        ["/sdk/bin/cache/dart-sdk/bin/dart", "pub", "--suppress-analytics", "--directory", "/sdk/packages/flutter_tools", "get", "--offline", "--enforce-lockfile"],
+        ["flutter", "pub", "get", "--offline", "--enforce-lockfile"]
+      ],
+      "command": ["flutter", "test", "--no-pub", "--machine", "test/widget/home_tracking_test.dart", "test/integration/persistence_integrity_test.dart"],
+      "report": "flutter",
+      "minimum": 18
+    },
+    {
+      "id": "reports",
+      "title": "Reports clip at day boundaries while exports keep whole sessions",
+      "flutter": true,
+      "setup": [
+        ["/sdk/bin/cache/dart-sdk/bin/dart", "pub", "--suppress-analytics", "--directory", "/sdk/packages/flutter_tools", "get", "--offline", "--enforce-lockfile"],
+        ["flutter", "pub", "get", "--offline", "--enforce-lockfile"]
+      ],
+      "command": ["flutter", "test", "--no-pub", "--machine", "test/integration/export_test.dart", "test/unit/report_service_test.dart"],
+      "report": "flutter",
+      "minimum": 25
+    },
+    {
+      "id": "download",
+      "title": "The browser crops reports by week and downloads both complete CSVs",
+      "flutter": true,
+      "browser": true,
+      "setup": [["node", "/bench/examples/projects/timekeeper/prepare.mjs"]],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/examples/projects/timekeeper/journey.mjs"],
+      "report": "tap",
+      "timeout": 390,
+      "artifacts": ["this-week.png", "last-week.png", "this-week.csv", "last-week.csv", "report-export.json"]
+    },
+    {
+      "id": "navigation",
+      "title": "Tapping Next period advances the report with or without Flutter semantics",
+      "flutter": true,
+      "browser": true,
+      "setup": [["node", "/bench/examples/projects/timekeeper/prepare.mjs"]],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/examples/projects/timekeeper/navigation.mjs"],
+      "report": "tap",
+      "timeout": 390,
+      "artifacts": ["next-target.png", "next-canvas.png", "next-semantics.png", "next-period.json"]
+    },
+    {
+      "id": "full",
+      "title": "Full Flutter suite including widget and database tests",
+      "flutter": true,
+      "setup": [
+        ["/sdk/bin/cache/dart-sdk/bin/dart", "pub", "--suppress-analytics", "--directory", "/sdk/packages/flutter_tools", "get", "--offline", "--enforce-lockfile"],
+        ["flutter", "pub", "get", "--offline", "--enforce-lockfile"]
+      ],
+      "command": ["flutter", "test", "--no-pub", "--machine", "--concurrency=4"],
+      "report": "flutter",
+      "minimum": 421,
+      "timeout": 600
+    }
+  ]
+}

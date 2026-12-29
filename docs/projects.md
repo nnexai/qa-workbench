@@ -1,0 +1,155 @@
+# Verify a local project
+
+Use **Projects** to answer “What did this commit actually pass?”, investigate a failure or test a patch before applying it. A work item records its request, exact inputs, measurements and evidence. No model or running UI is required. The existing [browser workflows](cli.md) handle a live URL or a saved environment.
+
+## First run
+
+Run from the Workbench checkout with `node src/cli.ts` in place of `qa` if needed. Project execution needs Linux with working bubblewrap namespaces and temporary overlays, Git, Python 3 and the tools required by the project. Run `qa doctor` to probe the host.
+
+```sh
+qa project inspect ../factory
+qa project add ../factory
+qa project doctor factory
+qa work run factory --summary
+qa ui
+```
+
+Inspect reads a local Git revision, proposes a check profile and lists the fixture hashes. Register only trusted projects and commands. Registration saves the profile and copies its fixture scripts into private configuration. It never installs dependencies, changes the checkout or starts a test. Doctor checks source snapshots, mounts and lockfile metadata. The first run tests whether the actual build, tools and checks work.
+
+Open **Projects** in the local app. Click the project name to see the evidence for each check. **Verify** runs the defaults. The controls beside it select a different revision, check set or acceptance criteria. The current status covers defaults at the registered revision and profile. A passed subset does not turn untested defaults green. Optional checks and individual work requests have their own results.
+
+## Built-in profiles
+
+These recipes target particular applications. Each needs its source and normal development dependencies already available locally. No checkout is bundled with Workbench.
+
+| Profile | Measured scope | Additional requirements |
+| --- | --- | --- |
+| [Factory](../examples/projects/factory/README.md) | Specification tests, gateway contracts and Decision Desk reports compared with downloaded CSVs | Install the web dependencies in `factory/web`. The desk uses scripted workers and an isolated ledger |
+| [Onlink V](../examples/projects/onlink/README.md) | Player memory, number exchange and a private gift across restarts. `world` adds the wider rule suite | A local revision containing the Eastport tests. Chrome for multiplayer |
+| [Family Week Planner](../examples/projects/planner/README.md) | Backend, identity and a two-person carry-over at the ISO year boundary | Matching frontend and backend installs, Node 20 for native SQLite, Chrome. Synthetic family accounts only |
+| [Timekeeper](../examples/projects/timekeeper/README.md) | Tracking, report boundaries, real CSV downloads and Flutter web touch controls. `full` adds the Flutter suite | Cached Flutter SDK, web artifacts and locked pub packages. Chrome touch emulation is separate from physical device checks |
+| [Dynamite Deluxe](../examples/projects/dynamite/README.md) | Input replay, relay outcomes, local two-seat controls, types and Vitest rules | Matching npm install, Chrome |
+| [QA Workbench](../examples/projects/workbench/project.json) | Types, coverage and browser smoke checks | Matching npm install, Chrome |
+
+For example, `qa project add ../game/onlink-v5 --ref origin/main` uses the locally stored remote-tracking ref. No fetch is performed. `qa project add ../todo --id family-week-planner` supplies a meaningful short ID when the directory has a different name. `--node EXECUTABLE`, `--flutter SDK` and `--pub CACHE` override tool discovery. The Flutter SDK and cache paths should be dedicated tool directories without private data.
+
+After a profile update, inspect it again and repeat the registration with `--replace`. Jobs queued under a different profile stop before using the changed setup. Old results remain accessible. `qa project remove ID` disconnects the checkout and keeps work history. Never include a credential in a profile, command, argument, request or fixture.
+
+## Submit once and collect later
+
+```sh
+qa work plan timekeeper --checks reports,download
+qa work submit timekeeper --checks reports,download --key ticket-421-rev3
+qa work list --project timekeeper
+qa work wait ID --summary
+qa work show ID
+qa work verify ID
+```
+
+Replace `ID` with the UUID from the receipt. A submission acknowledges a delivery. `wait` and `run` return a test exit code. Reads such as `show` succeed independently of the verdict. The optional delivery key is unique per project. Resending the same order recovers its receipt even if its original branch no longer exists. Reusing the key for a different order fails. A new measurement needs a new key. Removing the work also removes its key.
+
+`qa work wait ID --timeout 120` stops waiting after two minutes without stopping the work. `qa work stop ID` requests cancellation. `qa work resume` drains outstanding deliveries if the submitter or machine was interrupted. The local server also supervises the queue while open. A job interrupted while running retains completed attempts and an interruption reason. It never silently starts that item over.
+
+### Use a ticket or agreement
+
+Pass an order with `qa work plan --file order.json`. Replace `plan` with `run` or `submit` when ready. Pipe JSON with `--file -`. See `qa work --schema` for the accepted fields.
+
+```json
+{
+  "project": "timekeeper",
+  "key": "report-check-17",
+  "title": "Weekly report and CSV",
+  "checks": ["reports"],
+  "criteria": [
+    { "text": "Clip report totals at midnight", "checks": ["reports"] },
+    { "text": "Download both weekly files with the whole session", "checks": ["download"] },
+    { "text": "Verify the share sheet on an Android device" }
+  ],
+  "budget": 900
+}
+```
+
+The title is a label. Criteria express what to verify. Mappings add required checks to the explicit selection, or to the defaults if `checks` is absent. Each linked check must pass for that criterion to pass. The last criterion above remains unverified even if all the executed tests pass. A green check only establishes what its assertions actually measure. For a Factory agreement, the [offline bridge](../examples/projects/factory/interop/README.md) binds selected checks to a saved request and produces a reviewer note. It never submits work to Factory or grants approval.
+
+| Exit | Meaning for a foreground run |
+| --- | --- |
+| 0 | All selected checks and mapped criteria passed |
+| 1 | At least one measured failure |
+| 2 | Incomplete work, invalid input, timeout, missing evidence or blocked setup |
+| 3 | Review needed, for example skipped cases or a changed comparison suite |
+| 130 | Cancelled |
+
+Read stdout even after a nonzero test exit. `--summary` returns a `qa.work.receipt/v1` object with a link, primary test counts, criteria, failures, comparisons, missing and omitted checks. The full `qa.work/v1` object records each attempt. A check can cover many tests. Totals exclude confirmations and comparisons. A command-only check contributes no test count. Optional larger suites can overlap other checks, so counts across checks need not represent unique tests.
+
+## Work across projects
+
+```sh
+qa work board
+qa work sweep --mode missing
+qa work sweep --project factory,timekeeper --mode attention
+qa work sweep --background
+```
+
+The default sweep runs all defaults in each registered project. `missing` selects defaults with no current measurement. `attention` includes other unresolved default checks as well. A broken or already busy project is reported separately so the others can continue. Foreground results include final project status, even on a no-op sweep. Background results acknowledge the queued items. Each project runs in the same FIFO queue. A project test needs no live browser QA session.
+
+The board distinguishes current measurements, failures that reproduced in clean copies, mixed results, coverage changes and failures seen on earlier revisions. A different passing test cannot verify the one that failed. A stopped run never clears a failure. The board and each report recheck stored evidence. A damaged proof invalidates the affected pass while preserving the original measurement and test counts. Use `qa work verify ID` to re-read every recorded artifact.
+
+## Compare a change
+
+```sh
+qa work retry ID --summary
+qa work retry ID --ref NEW_COMMIT --against OLD_COMMIT --summary
+qa work run family-week-planner --checks carry --patch fix.patch --summary
+qa work run timekeeper --checks navigation --tracked --summary
+```
+
+A retry pins the old commit and the same check IDs unless given another ref. The current installed profile supplies the commands. For a code comparison, the same profile runs on both revisions. A changed set of named tests, incomplete output or a missing reference prevents a passing comparison. A repeated failure means the same uniquely identified test cases failed again. Check their diagnostics before attributing a common cause.
+
+By default the worker reads committed bytes only. `--patch FILE` applies a text diff to a private Git index and compares the resulting tree with that commit. `--tracked` includes the staged and unstaged difference against the checked-out HEAD, including staged additions. It excludes untracked files. Inspect changes for secrets first. Both forms accept up to 2 MiB. The exact patch stays in private local history for replay. `qa work patch ID --out copy.patch` retrieves it. Patch bytes are excluded from exports. Trial results never certify the unpatched revision. The source checkout, its index, refs and object store stay unchanged.
+
+## Keep or share proof
+
+```sh
+qa work evidence ID
+qa work evidence ID --check download --name last-week.csv --out review.csv
+qa work export ID --out result.zip
+qa work export ID --include evidence --out with-evidence.zip
+qa work verify --file with-evidence.zip
+```
+
+Every ZIP contains a script-free HTML report, Markdown brief, JSON receipt and hash manifest. The default omits artifacts, raw logs and assertion excerpts. `evidence` adds captured test files. `all` includes command lines and logs. Review all labels, screenshots and file contents before sharing. Downloads and extraction verify hashes, refuse missing proof and never overwrite an existing destination from the CLI.
+
+Verify the original uncompressed ZIP before unpacking. The verifier checks internal consistency and file hashes. It cannot authenticate the author, prove the quality of an assertion or verify omitted bytes. The archive limit is 96 MiB overall and 8 MiB per file. Use `qa work remove ID` to permanently delete a completed receipt, its stored change and local evidence.
+
+## Bring another project
+
+For simple Node, Vitest, Python unittest or Flutter projects, inspect the detected profile. A custom trusted profile is an ordinary JSON file. The smallest example for a repository with Node tests and no external dependencies follows.
+
+```json
+{
+  "format": "qa.project/v1",
+  "name": "Calendar",
+  "checks": [
+    {
+      "id": "rules",
+      "title": "Calendar rollover rules",
+      "command": ["node", "--test", "--test-reporter=tap", "test/rules.test.mjs"],
+      "report": "tap",
+      "minimum": 3,
+      "timeout": 60
+    }
+  ]
+}
+```
+
+Register with `qa project add PATH --file profile.json --id calendar`. Inspect `qa project --schema` and the [bundled profiles](../examples/projects) for optional fields. Commands and preparation steps are argument arrays. Supply `cwd` relative to the project, `modules` as package directory names (`.` for the root), `browser` for Chrome and Workbench's Playwright, or `flutter` for the offline SDK. `--fixtures DIR` freezes top-level `.mjs`, `.py`, `.sh` and `.dart` helpers, up to 512 KiB, under `/bench/fixtures` in a custom profile.
+
+Use `tap` for Node's complete TAP report, `unittest` for verbose Python results, `vitest` for JSON stdout and `flutter` for machine events. Only `exit` explicitly accepts a successful command without counting tests. Checks may require named PNG, JSON, CSV and text files under `$QA_ARTIFACTS`. Absent or malformed required evidence prevents a pass.
+
+### Isolation and limits
+
+The workspace uses `QA_WORKBENCH_HOME` when set, otherwise the normal XDG configuration and local data directories. Under these directories, project definitions live in `projects/` and the queue, local inputs and evidence in `work/`. Source copies are temporary. GPU, desktop, microphone and physical device testing are outside this harness.
+
+Each attempt starts in a fresh writable view of the Git tree with a temporary home, private loopback networking, a restricted set of tool directories and no inherited credentials. Dependencies and SDK paths are trusted inputs. npm bindings compare installed lock metadata with the selected commit. They do not authenticate every installed file. A mismatched dependency tree needs a matching installation. Tests can still fabricate output, so register only code and profiles you trust.
+
+A run has a default 30-minute execution budget, separate from queue time. The runner tries each selected check before spending remaining time on confirmations and reference checks. Failed checks repeat once unless `--no-confirm` is set. Per attempt the combined log limit is 8 MiB and imported evidence is limited to 64 files totaling 32 MiB. Git trees can contain up to 50,000 entries and 512 MiB of file data. Repositories with submodules or symlinks outside the checkout need a different source layout.

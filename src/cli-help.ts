@@ -6,6 +6,7 @@ import { sourceUsage } from "./source-cli.ts"
 import { usage as labUsage } from "./lab-cli.ts"
 
 const topics = {
+  Projects: ["project", "work"],
   Inspect: ["state", "status", "history", "list", "show", "events", "wait", "doctor"],
   "Set up": ["env", "account", "data", "skill", "source", "journey", "models", "login"],
   Test: ["run", "plan", "smoke", "replay", "test", "demo"],
@@ -16,6 +17,8 @@ const topics = {
 }
 const intro = `QA Workbench
 
+  qa project inspect PATH                       Find checks for a local Git project
+  qa work run PROJECT --summary                  Verify a commit in a disposable copy
   qa state                                      Inspect this workspace and current work
   qa env show ENV                               Check permissions, accounts and available data
   qa run ENV --requirement - --agent --summary  Test a ticket supplied on stdin
@@ -79,6 +82,58 @@ inconclusive results. --unassigned finds work outside collections.
 and keeps links to earlier results. --last limits the number of groups.`
 
 const manual: Record<string, string> = {
+  project: `  qa project inspect PATH [--file PROFILE.json] [--ref REF] [--id ID]
+  qa project add PATH [--file PROFILE.json] [--fixtures DIR] [--ref REF] [--id ID] [--replace]
+  qa project list
+  qa project doctor [ID]
+  qa project show ID
+  qa project remove ID
+  qa project --schema
+
+Inspect the commands before registering trusted local code. Add and inspect also
+accept --node EXECUTABLE, --flutter SDK and --pub CACHE. Registration and removal
+leave the checkout and existing work receipts alone. Doctor checks Git snapshots,
+isolation and selected bindings without running project commands or installing dependencies.`,
+  work: `  qa work plan PROJECT [--checks ID,...] [--ref REF] [--against REF]
+  qa work run PROJECT [--title TEXT] [--checks ID,...] [--ref REF] [--against REF] [--summary]
+  qa work submit PROJECT [--key DELIVERY] [--budget SECONDS] [--no-confirm]
+  qa work plan|run|submit --file ORDER.json|-
+  qa work run PROJECT [--patch FILE.patch | --tracked] [--checks ID,...]
+  qa work patch ID --out FILE.patch
+  qa work list [--project ID] [--last N]
+  qa work board
+  qa work sweep [--project ID,...] [--mode all|missing|attention] [--background]
+  qa work show ID|latest [--summary]
+  qa work wait ID|latest [--summary] [--timeout SECONDS]
+  qa work stop ID
+  qa work retry ID [--ref REF] [--against REF] [--summary]
+  qa work verify ID
+  qa work export ID --out FILE.zip [--include summary|evidence|all]
+  qa work verify --file FILE.zip
+  qa work evidence ID [--check ID --name FILE --out PATH [--attempt KIND]]
+  qa work resume
+  qa work remove ID
+  qa work --schema
+
+Plan, run and submit accept the same project options. Plan opens no browser and
+runs no tests. Submit returns immediately. Run waits for the receipt. Each job
+pins a local Git commit. Local edits are excluded by default. Linux and bubblewrap are
+required. Failed checks repeat once unless --no-confirm is set. Use --against
+to measure the same checks on a second commit. A title names work. Use --file
+for explicit acceptance criteria and check mappings. Unmapped criteria block
+a pass. Retry uses the original commit unless --ref is supplied. Resume picks
+up queued work only. Verify checks stored artifact hashes, independent of verdict.
+Board summarizes current defaults per commit. Sweep checks the default scope
+of each project. Missing selects unmeasured checks and attention adds unresolved
+results. The foreground exit code covers all selected projects' default checks.
+
+Use --patch or --tracked to compare a text change against its original commit.
+Tracked includes staged and unstaged edits and excludes untracked files. The
+patch stays in private local history for retries. Trials never sign off a commit.
+
+Export writes a new ZIP with a standalone report, Markdown, JSON and a manifest.
+Evidence adds test files. All also includes raw logs. Review before sharing.
+Verify --file checks the bundle's internal hashes offline.`,
   run,
   test: "Alias for qa run.\n" + run,
   plan:
@@ -292,6 +347,8 @@ Execute with qa run --case NAME. Removal keeps runs.
 Add/remove changes one membership. Assign sets the item's complete membership.
 Members replaces the group's contents using {"tests":["name"],"runs":["id"]}.
 Preview checks readiness without executing. Recheck repeats unresolved results.
+Withdrawn expectations are excluded. Remaining untested, stale, unavailable
+or withdrawn cases prevent a successful recheck from returning exit code 0.
 --agent authorizes model calls. --background needs qa ui. Submissions run separately.
 Deleting a collection keeps tests and runs. ` + confirm,
   smoke:

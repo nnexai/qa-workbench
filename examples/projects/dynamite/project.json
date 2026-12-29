@@ -1,0 +1,43 @@
+{
+  "format": "qa.project/v1",
+  "name": "Dynamite Deluxe",
+  "description": "Play a full Foundry match, replay its inputs, contest the winning relay and use both players' keyboard controls in the production build. Uses the current arena rules.",
+  "checks": [
+    {
+      "id": "replay",
+      "title": "Replay a complete duel and switch control of a contested relay",
+      "modules": ["."],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/dynamite}/replay.mjs"],
+      "report": "tap",
+      "minimum": 2,
+      "artifacts": ["duel.json", "duel-inputs.json", "relay.json"]
+    },
+    {
+      "id": "controls",
+      "title": "Start a shared-screen match and build both home generators with the keyboard",
+      "modules": ["."],
+      "browser": true,
+      "setup": [["node", "node_modules/vite/bin/vite.js", "build"]],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/dynamite}/controls.mjs"],
+      "report": "tap",
+      "minimum": 1,
+      "artifacts": ["01-start.png", "02-offline.png", "03-player-one.png", "04-both-online.png", "controls.json"]
+    },
+    {
+      "id": "types",
+      "title": "Check the game and playtest scripts with TypeScript",
+      "modules": ["."],
+      "command": ["sh", "-ec", "node node_modules/typescript/bin/tsc --noEmit && exec node node_modules/typescript/bin/tsc -p tsconfig.scripts.json"],
+      "report": "exit"
+    },
+    {
+      "id": "rules",
+      "title": "Run the project's Vitest suite with two workers",
+      "modules": ["."],
+      "command": ["node", "node_modules/vitest/vitest.mjs", "run", "--maxWorkers=2", "--reporter=json"],
+      "report": "vitest",
+      "minimum": 530,
+      "timeout": 600
+    }
+  ]
+}

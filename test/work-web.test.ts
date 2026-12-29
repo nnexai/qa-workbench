@@ -1,0 +1,242 @@
+import "./support.ts"
+import { directory, git, linux } from "./work-fixture.ts"
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import axe from "axe-core"
+import type { Page } from "playwright-core"
+import { PNG } from "pngjs"
+import { launch } from "../src/browser.ts"
+import { init } from "../src/local.ts"
+import { serve } from "../src/server.ts"
+import { evidenceDir } from "../src/work/artifacts.ts"
+import { wait } from "../src/work/dispatch.ts"
+import { verifyBundle } from "../src/work/export.ts"
+import { inspectProject, installProject } from "../src/work/projects.ts"
+import { recent, work } from "../src/work/store.ts"
+
+init()
+function register(id: string) {
+  const dir = directory()
+  git(dir, "init", "-q")
+  writeFileSync(join(dir, "shot.png"), PNG.sync.write(new PNG({ width: 10, height: 20 })))
+  writeFileSync(
+    join(dir, "check.mjs"),
+    [
+      'import {test} from "node:test"',
+      'import assert from "node:assert/strict"',
+      'import {readFileSync,writeFileSync,copyFileSync} from "node:fs"',
+      'test("Save <item>", () => {',
+      '  const value = readFileSync("value", "utf8")',
+      '  writeFileSync("/proofs/data.json", JSON.stringify({ value }))',
+      '  copyFileSync("shot.png", "/proofs/shot.png")',
+      '  assert.equal(value, "saved", "The item still shows up in drafts")',
+      "})",
+    ].join("\n"),
+  )
+  function commit(value: string) {
+    writeFileSync(join(dir, "value"), value)
+    git(dir, "add", ".")
+    git(dir, "commit", "-qm", value)
+    return git(dir, "rev-parse", "HEAD")
+  }
+  const base = commit("draft")
+  const profile = {
+    format: "qa.project/v1",
+    name: "Review " + id,
+    defaults: ["save"],
+    description: "Verify saved items.",
+    checks: [
+      {
+        id: "save",
+        title: "Changes persist",
+        report: "tap",
+        artifacts: ["shot.png", "data.json"],
+        command: ["node", "--test", "--test-reporter=tap", "check.mjs"],
+      },
+      { id: "extra", title: "Extra probe", report: "exit", command: ["true"] },
+    ],
+  }
+  installProject(inspectProject(dir, { profile, id }).project)
+  return { dir, base, commit }
+}
+
+test("project API enforces the local boundary from review to file retrieval and export", linux, async (t) => {
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const { dir, base } = register("api")
+  const token = (await (await fetch(ui.url)).text()).match(/name="qa-key" content="([^"]+)"/)?.[1]
+  assert(token)
+  const headers = { "X-QA-Key": token }
+  const url = ui.url + "/api/work"
+  const post = (path: string, value: unknown, origin = ui.url) =>
+    fetch(url + "/" + path, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json", origin },
+      body: JSON.stringify(value),
+    })
+  const order = { project: "api", key: "from-api" }
+  assert.equal((await fetch(url)).status, 403)
+  assert.equal((await post("submit", order, "http://localhost:5000")).status, 403)
+  assert.equal((await post("submit", { ...order, command: ["ls"] })).status, 400)
+  assert.equal((await post("submit", { ...order, ref: "-a" })).status, 400)
+  assert.equal((await post("add", { id: "api" })).status, 400)
+  const plan = await (await post("plan", order)).json()
+  assert.equal(plan.source.commit, base)
+  assert.equal(JSON.stringify(plan).includes(dir), false)
+  assert.equal(JSON.stringify(plan).includes("check.mjs"), false)
+  assert.equal(recent("api").length, 0)
+  const { id } = await (await post("submit", order)).json()
+  assert(id)
+  assert.equal((await (await post("submit", order)).json()).id, id)
+  const done = await wait(id)
+  assert.equal(done.verdict, "fail")
+  const get = (path = "") => fetch(url + "/" + id + path, { headers })
+  assert.equal((await (await get()).json()).results[0].confirmation, "reproduced")
+  assert.equal((await (await get("/verify")).json()).intact, true)
+  assert.equal((await (await get("/result.json")).json()).id, id)
+  assert.equal((await get("/files/save/bogus/1")).status, 400)
+  assert.equal((await get("/files/save/candidate/999")).status, 400)
+  const attempt = done.results[0]!.attempts[0]!
+  const index = attempt.artifacts.findIndex((a) => a.name === "shot.png")
+  const file = "/files/save/candidate/" + index
+  assert.equal((await fetch(url + "/" + id + file)).status, 403)
+  const png = await get(file)
+  assert.equal(png.headers.get("content-type"), "image/png")
+  assert.equal(png.headers.get("x-qa-sha256"), attempt.artifacts[index]?.sha256)
+  assert.deepEqual(Buffer.from(await png.arrayBuffer()), readFileSync(join(dir, "shot.png")))
+  const bundle = await get("/evidence.zip")
+  assert.equal(bundle.headers.get("content-type"), "application/zip")
+  const audit = verifyBundle(Buffer.from(await bundle.arrayBuffer()))
+  assert.equal(audit.intact, true)
+  assert.equal(audit.evidence, 4)
+  assert.equal(audit.logs, 0)
+  rmSync(join(evidenceDir(id), "save", "candidate", String(index)))
+  assert.equal((await get(file)).status, 400)
+  assert.equal((await get("/summary.zip")).status, 400)
+  assert.equal((await (await get("/verify")).json()).intact, false)
+  const damaged = await (await get()).json()
+  assert.equal(damaged.verdict, "fail")
+  assert.equal(damaged.integrity.recorded, "fail")
+  assert.equal(damaged.results[0].confirmation, undefined)
+  assert.equal((await post("remove", { id })).status, 200)
+  assert.equal((await get()).status, 400)
+})
+
+async function accessible(page: Page) {
+  const issues = await page.evaluate(async () => {
+    const { violations } = await (window as any).axe.run(document, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+    })
+    return violations.map((v: { id: string; nodes: { html: string }[] }) => ({
+      id: v.id,
+      nodes: v.nodes.map((n) => n.html),
+    }))
+  })
+  assert.deepEqual(issues, [])
+}
+
+async function fits(page: Page) {
+  for (const width of [320, 390, 812, 1024, 1320]) {
+    await page.setViewportSize({ width, height: 825 })
+    const overflow = await page.evaluate(() => {
+      const dialog = document.querySelector("dialog")
+      return (
+        document.documentElement.scrollWidth > document.documentElement.clientWidth ||
+        !!(dialog && dialog.scrollWidth > dialog.clientWidth)
+      )
+    })
+    assert.equal(overflow, false, "Horizontal overflow at " + width)
+  }
+}
+
+test(
+  "project work in Chrome maps criteria, confirms a failure, inspects proof, exports and checks a fix",
+  {
+    ...linux,
+    timeout: 50000,
+  },
+  async (t) => {
+    const { base, commit } = register("browser")
+    const ui = await serve(0)
+    t.after(() => ui.close())
+    const browser = await launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    const errors: string[] = []
+    page.on("pageerror", (e) => errors.push(e.message))
+    page.setDefaultTimeout(7500)
+    const button = (name: string) => page.getByRole("button", { name, exact: true })
+    const modal = page.getByRole("dialog")
+    await page.goto(ui.url + "/#projects")
+    await button("Choose checks for Review browser").waitFor()
+    await page.evaluate(axe.source)
+    await fits(page)
+    await accessible(page)
+    await button("Choose checks for Review browser").click()
+    await page.getByLabel("Work title", { exact: false }).fill("Save my changes")
+    await button("Add acceptance criterion").click()
+    await modal.getByLabel("Acceptance criterion 1").fill("The saved item leaves drafts")
+    await modal.getByText(/criterion without a check/).waitFor()
+    await modal.getByLabel("Evidence").selectOption("save")
+    await fits(page)
+    await accessible(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await button("Queue 1 check").click()
+    await page.getByText("Reproduced in a fresh copy").waitFor()
+    await page.getByText("The item still shows up in drafts", { exact: false }).first().waitFor()
+    await page.getByText("The saved item leaves drafts").waitFor()
+    const id = recent("browser")[0]!.id
+    assert.equal(work(id).verdict, "fail")
+    assert.equal(work(id).plan.source.commit, base)
+    await fits(page)
+    await accessible(page)
+    await button("Confirmation").click()
+    await button("shot.png").click()
+    await modal.getByRole("img").waitFor()
+    assert.ok(await modal.getByRole("img").evaluate((img: HTMLImageElement) => img.naturalHeight === 20))
+    await page.keyboard.press("Escape")
+    await page.getByRole("button", { name: /data\.json/ }).click()
+    await modal.locator("pre").filter({ hasText: "draft" }).waitFor()
+    await page.keyboard.press("Escape")
+    await button("Export").click()
+    await modal.getByLabel(/Include evidence and logs/).check()
+    await modal.getByText(/Raw logs can reveal/).waitFor()
+    await fits(page)
+    await accessible(page)
+    const [download] = await Promise.all([page.waitForEvent("download"), button("Download ZIP").click()])
+    const audit = verifyBundle(readFileSync(await download.path()))
+    assert.equal(audit.intact, true)
+    assert.equal(audit.id, id)
+    assert.equal(audit.include, "all")
+    assert.ok(audit.logs > 0)
+    await page.getByRole("link", { name: "Projects", exact: true }).last().click()
+    await page.getByText("Reproduced", { exact: true }).waitFor()
+    await page.locator(".project-lesson").first().click()
+    await button("Check a fix").click()
+    const fixed = commit("saved")
+    await button("Compare revisions").click()
+    await page.getByText("Failed on the reference").waitFor()
+    const next = work(recent("browser")[0]!.id)
+    assert.equal(next.previous, id)
+    assert.equal(next.verdict, "pass")
+    assert.equal(next.plan.source.commit, fixed)
+    assert.equal(next.plan.reference?.commit, base)
+    assert.equal(next.results[0]!.comparison, "improved")
+    await button("Reference").click()
+    await page.getByText(/The item still shows up/).waitFor()
+    await page.getByText(/files verified/).waitFor()
+    const attempt = next.results[0]!.attempts[0]!
+    const position = attempt.artifacts.findIndex((a) => a.name === "data.json")
+    rmSync(join(evidenceDir(next.id), "save", "candidate", String(position)))
+    await button("Verify again").click()
+    await page
+      .locator(".work-overview")
+      .getByText(/Evidence changed after/)
+      .waitFor()
+    assert.equal(await page.locator(".work-overview .badge").first().innerText(), "Inconclusive")
+    assert.equal(await page.locator(".work-criteria .badge").innerText(), "Inconclusive")
+    assert.deepEqual(errors, [])
+  },
+)

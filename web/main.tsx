@@ -8,6 +8,7 @@ import { Environments } from "./environment.tsx"
 import { Planning } from "./planning.tsx"
 import { Composer } from "./composer.tsx"
 import { Collections, Organize, CollectionFilter, applies, UnavailableTests } from "./collections.tsx"
+import { Projects } from "./projects.tsx"
 import { Requirement, Runs } from "./run-view.tsx"
 import {
   api,
@@ -365,6 +366,7 @@ function App() {
           <nav aria-label="Workspace">
             {[
               ["runs", "Runs"],
+              ["projects", "Projects", "Work"],
               ["collections", "Collections"],
               ["saved", "Saved tests", "Saved"],
               ["environments", "Environments"],
@@ -440,6 +442,8 @@ function App() {
             <Planning key={selected} id={selected} select={select} open={setCompose} refresh={refresh} />
           ) : section === "collections" ? (
             <Collections {...shared} selected={selected} />
+          ) : section === "projects" ? (
+            <Projects id={selected} />
           ) : section === "saved" ? (
             <Saved {...shared} />
           ) : section === "environments" ? (

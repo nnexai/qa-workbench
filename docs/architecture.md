@@ -1,5 +1,15 @@
 # How a run works
 
+## Local Git projects
+
+[Project verification](projects.md) has a durable queue independent of live browser sessions. The CLI installs trusted profiles and fixture scripts. [Planning](../src/work/projects.ts) resolves local objects, check selections, criteria and limits. [Storage](../src/work/store.ts) assigns one item at a time in submission order. A worker launched by either client owns the item until completion. The UI can close without stopping that worker.
+
+[Git materialization](../src/work/git.ts) copies committed bytes and reconstructs optional patch trials using a private index. Each [execution](../src/work/sandbox.ts) receives a clean Linux namespace. [Reports](../src/work/reports.ts) reconcile named tests with the exit status, test count, skipped tests and completeness. The [runner](../src/work/runner.ts) retains separate attempts for confirmations and reference checks. An interrupted worker leaves completed evidence behind and the next delivery can proceed.
+
+[Evidence](../src/work/artifacts.ts) is bound to the check and attempt. The [board](../src/work/insights.ts) considers current profiles and revisions, keeping patch trials separate. [Bundles](../src/work/export.ts) can be inspected without access to the original workspace.
+
+## Browser and response runs
+
 The same headless functions serve two clients. The CLI runs directly and exits with a result code. The local web app keeps the worker running if the browser tab closes. Restarting the server interrupts any worker it owns.
 
 ```text

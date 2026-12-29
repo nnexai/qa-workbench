@@ -1,0 +1,216 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { explain, InputError, type Verdict } from "../model.ts"
+import { collect } from "./artifacts.ts"
+import { materialize } from "./git.ts"
+import { fingerprint, project } from "./projects.ts"
+import { judge } from "./reports.ts"
+import { execute } from "./sandbox.ts"
+import { checkpoint, claim, patchFor, scratch, stopping } from "./store.ts"
+import type { Attempt, CheckResult, CheckSpec, Project, Work } from "./types.ts"
+
+function installed(w: Work) {
+  const p = project(w.plan.order.project)
+  if (fingerprint(p) !== w.plan.profile)
+    throw new InputError(
+      "Project setup changed after submission. Review the current profile and submit again.",
+    )
+  return p
+}
+
+async function attempt(
+  w: Work,
+  p: Project,
+  spec: CheckSpec,
+  dir: string,
+  kind: Attempt["kind"],
+  signal: AbortSignal,
+  until: number,
+): Promise<Attempt> {
+  const start = Date.now()
+  const current = { check: spec.id, kind, started: new Date(start).toISOString() }
+  w.current = current
+  checkpoint(w)
+  const proof = join(dir, spec.id + "-" + kind)
+  const { commit, patch } = kind === "reference" ? w.plan.reference! : w.plan.source
+  try {
+    if (w.stopped || signal.aborted) throw new InputError("Stop requested.")
+    mkdirSync(proof, { mode: 0o700 })
+    const result = await execute(p, spec, join(dir, patch?.tree ?? commit), proof, signal, until - Date.now())
+    const { exit, stdout, stderr, blocked } = result
+    const receipt = collect(w.id, current, proof, result, spec, commit, patch)
+    const judgment =
+      exit === null || blocked
+        ? { outcome: "inconclusive" as const, reason: blocked ?? "No command exit code." }
+        : judge(spec, exit, stdout, stderr)
+    if (receipt.issues && judgment.outcome !== "fail") {
+      judgment.outcome = "inconclusive"
+      judgment.reason = receipt.issues.join(" ")
+    }
+    return {
+      ...current,
+      durationMs: Date.now() - start,
+      exit,
+      signal: result.signal,
+      ...judgment,
+      ...receipt,
+    }
+  } catch (e) {
+    return {
+      ...current,
+      durationMs: Date.now() - start,
+      outcome: "inconclusive",
+      reason: explain(e),
+      exit: null,
+      artifacts: [],
+    }
+  } finally {
+    delete w.current
+    rmSync(proof, { recursive: true, force: true })
+  }
+}
+
+// A passing retry never erases a failure. Only the matching failed tests
+// support a reproduction claim. A new suite is not proof of a previous fix.
+function addAttempt(r: CheckResult, a: Attempt) {
+  const first = r.attempts[0]!
+  r.attempts.push(a)
+  const comparable =
+    (!first.tests && !a.tests) || (!!first.tests?.namesHash && first.tests.namesHash === a.tests?.namesHash)
+  const sameFailures =
+    comparable && !!first.tests?.failuresHash && first.tests.failuresHash === a.tests?.failuresHash
+  if (a.kind === "confirmation") {
+    r.confirmation =
+      a.outcome === "fail" && sameFailures
+        ? "reproduced"
+        : a.outcome === "pass" || (a.outcome === "fail" && first.tests?.failuresHash && a.tests?.failuresHash)
+          ? "changed"
+          : "unverified"
+    return
+  }
+  if (
+    !comparable ||
+    r.confirmation === "changed" ||
+    r.confirmation === "unverified" ||
+    !["pass", "fail"].includes(a.outcome) ||
+    !["pass", "fail"].includes(first.outcome)
+  ) {
+    r.comparison = "uncertain"
+    if (r.outcome === "pass") {
+      r.outcome = a.outcome === "inconclusive" ? "inconclusive" : "review"
+      r.reason = "Candidate passed, but the reference did not produce comparable evidence."
+    }
+    return
+  }
+  r.comparison =
+    first.outcome === "pass"
+      ? a.outcome === "pass"
+        ? "unchanged"
+        : "improved"
+      : a.outcome === "pass"
+        ? "regression"
+        : sameFailures
+          ? "still-failing"
+          : "uncertain"
+}
+
+export function verdict(w: Work): Verdict {
+  if (w.stopped) return "cancelled"
+  if (w.results.some((r) => r.outcome === "fail")) return "fail"
+  if (
+    w.error ||
+    w.plan.gaps.length ||
+    !w.results.length ||
+    w.results.length !== w.plan.checks.length ||
+    w.results.some((r) => r.outcome === "inconclusive") ||
+    (w.plan.reference && w.results.some((r) => !r.comparison))
+  )
+    return "inconclusive"
+  return w.results.some((r) => r.outcome === "review") ? "review" : "pass"
+}
+
+async function run(w: Work, shutdown: AbortSignal) {
+  const dir = scratch(w.id)
+  const end = Date.now() + w.plan.order.budget * 1000
+  const cancel = new AbortController()
+  const signal = AbortSignal.any([cancel.signal, shutdown])
+  const poll = setInterval(() => {
+    try {
+      if (stopping(w.id)) cancel.abort()
+    } catch {
+      cancel.abort()
+    }
+  }, 200)
+  function ready() {
+    if (w.stopped || signal.aborted || stopping(w.id)) return false
+    if (Date.now() >= end) throw new InputError("Work budget exhausted. Unfinished checks remain unverified.")
+    return true
+  }
+  async function measure(id: string, kind: Attempt["kind"]) {
+    const p = installed(w)
+    const spec = p.profile.checks.find((s) => s.id === id)!
+    const a = await attempt(w, p, spec, dir, kind, signal, end)
+    if (kind === "candidate") {
+      w.results.push({ id, title: spec.title, outcome: a.outcome, reason: a.reason, attempts: [a] })
+    } else
+      addAttempt(
+        w.results.find((r) => r.id === id)!,
+        a,
+      )
+    checkpoint(w)
+  }
+  try {
+    const p = installed(w)
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    if (p.fixtures) {
+      mkdirSync(join(dir, "fixtures"), { mode: 0o700 })
+      for (const [name, text] of Object.entries(p.fixtures))
+        writeFileSync(join(dir, "fixtures", name), text, { flag: "wx", mode: 0o600 })
+    }
+    const { source, reference, checks, order } = w.plan
+    const input = source.patch && { tree: source.patch.tree, bytes: patchFor(w).bytes }
+    if (ready())
+      materialize(p.root, source.commit, join(dir, source.patch?.tree ?? source.commit), end, ready, input)
+    // Give each chosen check a first look before spending time on follow-ups.
+    for (const check of checks) {
+      if (!ready()) break
+      await measure(check.id, "candidate")
+    }
+    if (order.confirm)
+      for (const r of w.results) {
+        if (!ready()) break
+        if (r.outcome === "fail") await measure(r.id, "confirmation")
+      }
+    if (reference && ready()) {
+      materialize(p.root, reference.commit, join(dir, reference.commit), end, ready)
+      for (const r of w.results) {
+        if (!ready()) break
+        await measure(r.id, "reference")
+      }
+    }
+    installed(w)
+    if (signal.aborted && !stopping(w.id)) throw new InputError("Worker interrupted.")
+  } catch (e) {
+    w.error = explain(e)
+  } finally {
+    clearInterval(poll)
+    try {
+      rmSync(dir, { force: true, recursive: true })
+    } catch {
+      w.error ??= "Could not remove the temporary project copy."
+    }
+    w.ended = new Date().toISOString()
+    w.verdict = verdict(w)
+    checkpoint(w)
+  }
+}
+
+export async function drain(shutdown: AbortSignal, started?: () => void) {
+  while (!shutdown.aborted) {
+    const next = claim()
+    started?.()
+    started = undefined
+    if (!next) return
+    await run(next, shutdown)
+  }
+}

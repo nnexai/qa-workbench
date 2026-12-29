@@ -1,0 +1,321 @@
+import { spawn, spawnSync } from "node:child_process"
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { dirname, join, relative, resolve } from "node:path"
+import { chrome } from "../browser.ts"
+import { root } from "../local.ts"
+import { InputError } from "../model.ts"
+import type { CheckSpec, Project } from "./types.ts"
+
+const bwrap = "/usr/bin/bwrap"
+const tools = [bwrap, "/usr/bin/python3", "/usr/bin/git"]
+export const isolated = () => process.platform === "linux" && tools.every((file) => existsSync(file))
+
+// Checking for the bwrap executable alone misses hosts that cannot create
+// user namespaces, and versions without temporary overlay support.
+export function isolationProbe() {
+  if (!isolated())
+    return { available: false, issue: "Project checks need Linux, Git, Python 3 and bubblewrap." }
+  const dir = mkdtempSync(join(tmpdir(), "qa-isolation-"))
+  try {
+    const probe = spawnSync(
+      bwrap,
+      [
+        "--unshare-all",
+        "--die-with-parent",
+        "--new-session",
+        "--clearenv",
+        "--ro-bind",
+        "/usr",
+        "/usr",
+        ...["/lib", "/lib64"].filter(existsSync).flatMap((lib) => ["--ro-bind", lib, lib]),
+        "--overlay-src",
+        dir,
+        "--tmp-overlay",
+        "/example",
+        "--",
+        "/usr/bin/true",
+      ],
+      { env: { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" }, timeout: 3500 },
+    )
+    return probe.status === 0
+      ? { available: true }
+      : {
+          available: false,
+          issue: "This host cannot create private bubblewrap namespaces and temporary overlays.",
+        }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// Dependencies are the only paths taken from the working tree. Never follow
+// a symlink outside it or quietly use packages for a different lockfile.
+function modules(p: Project, tree: string, dir: string) {
+  const local = resolve(p.root, dir, "node_modules")
+  const target = join(tree, dir, "package-lock.json")
+  try {
+    if (
+      realpathSync(local) !== local ||
+      !lstatSync(local).isDirectory() ||
+      realpathSync(target) !== target ||
+      !lstatSync(target).isFile()
+    )
+      throw new Error()
+    const file = join(local, ".package-lock.json")
+    if (!lstatSync(file).isFile()) throw new Error()
+    const installed = JSON.parse(readFileSync(file, "utf8")).packages
+    const pinned = JSON.parse(readFileSync(target, "utf8")).packages
+    const mismatch = Object.keys(installed).some(
+      (k) =>
+        !pinned[k] ||
+        installed[k].version !== pinned[k].version ||
+        installed[k].integrity !== pinned[k].integrity,
+    )
+    const missing = Object.keys(pinned).some((k) => k && !pinned[k].optional && !installed[k])
+    if (mismatch || missing) throw new Error()
+  } catch {
+    throw new InputError("Install dependencies matching the committed npm lockfile in " + dir + ".")
+  }
+  return local
+}
+
+function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string) {
+  if (!isolated())
+    throw new InputError(
+      "Project checks require Linux, bubblewrap, Git and Python 3. No host command was run.",
+    )
+  const args = [
+    "--unshare-all",
+    "--die-with-parent",
+    "--new-session",
+    "--clearenv",
+    "--hostname",
+    "qa",
+    "--ro-bind",
+    "/usr",
+    "/usr",
+    "--proc",
+    "/proc",
+    "--dev",
+    "/dev",
+    "--size",
+    String(2 * 1024 ** 3),
+    "--tmpfs",
+    "/tmp",
+    "--dir",
+    "/tmp/home",
+    "--dir",
+    "/run",
+    "--dir",
+    "/tools",
+    "--overlay-src",
+    tree,
+    "--tmp-overlay",
+    "/work",
+    "--bind",
+    artifacts,
+    "/proofs",
+    "--ro-bind",
+    join(root, "src/work/launch.py"),
+    "/bench/launch.py",
+  ]
+  for (const dir of [
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib64",
+    "/etc/fonts",
+    "/etc/ld.so.cache",
+    "/etc/localtime",
+    "/etc/hosts",
+    "/etc/nsswitch.conf",
+    "/etc/alternatives",
+  ])
+    if (existsSync(dir)) args.push("--ro-bind", dir, dir)
+  const env: Record<string, string> = {
+    PATH: "/tools:/usr/bin:/bin",
+    HOME: "/tmp/home",
+    TMPDIR: "/tmp",
+    LANG: "C.UTF-8",
+    USER: "qa",
+    LOGNAME: "qa",
+    TZ: "UTC",
+    CI: "true",
+    NO_COLOR: "1",
+    QA_ARTIFACTS: "/proofs",
+    npm_config_offline: "true",
+  }
+  if (p.node) {
+    if (!statSync(p.node, { throwIfNoEntry: false })?.isFile())
+      throw new InputError("The configured Node executable is unavailable.")
+    args.push("--ro-bind", realpathSync(p.node), "/tools/node")
+  } else if (p.profile.nodeMajor)
+    throw new InputError("Register this project with Node " + p.profile.nodeMajor + ".")
+  if (check.browser) {
+    const browser = realpathSync(chrome())
+    const folder = dirname(browser)
+    if (!browser.startsWith("/usr/")) {
+      // Only a dedicated browser distribution may be mounted here.
+      if (!existsSync(join(folder, "locales")) || !existsSync(join(folder, "icudtl.dat")))
+        throw new InputError("Choose a standalone Chromium installation for isolated project tests.")
+      args.push("--ro-bind", folder, "/browser")
+    }
+    env.CHROME = env.CHROME_BIN = browser.startsWith("/usr/")
+      ? browser
+      : join("/browser", relative(folder, browser))
+    env.NODE_PATH = "/bench/node_modules"
+    for (const name of ["playwright-core", "csv-parse"])
+      args.push("--ro-bind", join(root, "node_modules", name), "/bench/node_modules/" + name)
+  }
+  if (p.fixtures)
+    args.push(
+      "--ro-bind",
+      join(dirname(tree), "fixtures"),
+      p.recipe ? "/bench/examples/projects/" + p.recipe : "/bench/fixtures",
+    )
+  for (const dir of check.modules ?? []) {
+    const src = modules(p, tree, dir)
+    args.push("--overlay-src", src, "--tmp-overlay", join("/work", dir, "node_modules"))
+  }
+  if (check.flutter) {
+    if (
+      !p.flutter ||
+      !p.pub ||
+      !existsSync(join(p.flutter, "bin", "flutter")) ||
+      !existsSync(join(p.flutter, "bin/cache/dart-sdk/bin/dart")) ||
+      !existsSync(join(p.flutter, "packages/flutter_tools/pubspec.yaml")) ||
+      !existsSync(join(p.pub, "hosted")) ||
+      ["/", homedir()].includes(realpathSync(p.flutter)) ||
+      ["/", homedir()].includes(realpathSync(p.pub))
+    )
+      throw new InputError("Install Flutter and cache the locked packages before running this check.")
+    args.push("--overlay-src", realpathSync(p.flutter), "--tmp-overlay", "/sdk", "--dir", "/pub")
+    // Keep pub credentials, active roots and unrelated Git projects out.
+    // Flutter's tool workspace also pins two public Git packages.
+    const cache = realpathSync(p.pub)
+    const expose = (part: string) => {
+      const path = join(cache, part)
+      if (existsSync(path) && realpathSync(path) === path)
+        args.push("--overlay-src", path, "--tmp-overlay", join("/pub", part))
+    }
+    expose("hosted")
+    expose("hosted-hashes")
+    for (const dir of ["git", "git/cache"]) {
+      const base = join(cache, dir)
+      if (existsSync(base) && realpathSync(base) === base)
+        for (const name of readdirSync(base))
+          if (/^(goldens|skills)-[a-f0-9]{40}$/.test(name)) expose(dir + "/" + name)
+    }
+    Object.assign(env, {
+      PATH: "/sdk/bin:" + env.PATH,
+      FLUTTER_ROOT: "/sdk",
+      PUB_CACHE: "/pub",
+      FLUTTER_SUPPRESS_ANALYTICS: "true",
+      DART_SUPPRESS_ANALYTICS: "true",
+    })
+  }
+  for (const [k, v] of Object.entries({ ...check.env, ...env })) args.push("--setenv", k, v)
+  args.push(
+    "--chdir",
+    join("/work", check.cwd ?? "."),
+    "--",
+    "/usr/bin/python3",
+    "-ISB",
+    "/bench/launch.py",
+    JSON.stringify({ setup: check.setup ?? [], command: check.command, node: p.profile.nodeMajor }),
+  )
+  return args
+}
+
+// Resolve the same bindings as a real check, without executing any project
+// command. One missing SDK should not hide a second, usable check.
+export function checkBindings(p: Project, spec: CheckSpec, tree: string) {
+  sandbox(p, spec, tree, "/proofs")
+  const cwd = join(tree, spec.cwd ?? ".")
+  if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory())
+    throw new InputError("The check's working directory is missing on this revision.")
+}
+
+export type Execution = {
+  exit: number | null
+  signal?: string
+  blocked?: string
+  setup: string
+  stdout: string
+  stderr: string
+}
+const maxBytes = 8 * 1024 * 1024
+
+export async function execute(
+  p: Project,
+  check: CheckSpec,
+  tree: string,
+  artifacts: string,
+  signal: AbortSignal,
+  budget: number,
+): Promise<Execution> {
+  const args = sandbox(p, check, tree, artifacts)
+  if (signal.aborted || budget <= 0) throw new InputError("Execution stopped before this check started.")
+  const child = spawn(bwrap, args, {
+    cwd: "/",
+    env: { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" },
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  let size = 0
+  let blocked: string | undefined
+  function stop(reason: string) {
+    if (blocked) return
+    blocked = reason
+    // Killing the namespace supervisor also kills its PID 1 and descendants.
+    child.kill("SIGKILL")
+  }
+  const abort = () => stop("Check cancelled.")
+  signal.addEventListener("abort", abort, { once: true })
+  const timer = setTimeout(
+    () => stop("Check exceeded its time budget."),
+    Math.min(budget, check.timeout * 1000),
+  )
+  function capture(stream: NodeJS.ReadableStream) {
+    const chunks: Buffer[] = []
+    stream.on("data", (chunk: Buffer) => {
+      size += chunk.length
+      if (size > maxBytes) stop("Check output exceeded 8 MiB. The report is incomplete.")
+      else chunks.push(chunk)
+    })
+    return () => Buffer.concat(chunks).toString()
+  }
+  const out = capture(child.stdout)
+  const err = capture(child.stderr)
+  const { exit, cause } = await new Promise<{ exit: number | null; cause: NodeJS.Signals | null }>((done) => {
+    child.once("error", () => {
+      blocked = "The isolated check could not start."
+    })
+    child.once("close", (exit, cause) => done({ exit, cause }))
+  })
+  clearTimeout(timer)
+  signal.removeEventListener("abort", abort)
+  const log = err()
+  const marker = "\0qa:started\0"
+  const split = log.indexOf(marker)
+  if (split < 0) blocked ??= "Isolated setup did not finish. Inspect the preparation log."
+  if (log.includes("\0qa:missing\0")) blocked ??= "The configured command could not start."
+  if (cause || exit === null) blocked ??= "Check interrupted before reporting a result."
+  return {
+    exit,
+    signal: cause ?? undefined,
+    blocked,
+    stdout: out(),
+    setup: split < 0 ? log : log.slice(0, split),
+    stderr: split < 0 ? "" : log.slice(split + marker.length),
+  }
+}

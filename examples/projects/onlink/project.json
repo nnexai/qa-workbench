@@ -1,0 +1,44 @@
+{
+  "format": "qa.project/v1",
+  "name": "Onlink V",
+  "description": "Exercise a disposable Eastport world, private contacts, and a gift that changes what a returning player can do. Browser checks use fresh guests and a controlled clock.",
+  "defaults": ["return", "neighbours", "gift"],
+  "checks": [
+    {
+      "id": "return",
+      "title": "The city remembers what players did and who should know",
+      "report": "tap",
+      "minimum": 20,
+      "command": ["node", "--test", "--test-reporter=tap", "test/coast-help.test.mjs", "test/eastport-return.test.mjs"]
+    },
+    {
+      "id": "neighbours",
+      "title": "Two guests meet and exchange numbers at 320, 390 and 1440 px",
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "--test-name-pattern=^knock-knock-", "test/network-next-door.e2e.mjs"],
+      "env": {
+        "EASTPORT_CAPTURES": "/proofs"
+      },
+      "report": "tap",
+      "minimum": 3,
+      "artifacts": ["door-320/04-known.png", "door-390/04-known.png", "door-1440/04-known.png"]
+    },
+    {
+      "id": "gift",
+      "title": "Three neighbours, two consenting friends and a working second line after a restart",
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/onlink}/gift.mjs"],
+      "report": "tap",
+      "minimum": 1,
+      "artifacts": ["01-bystander.png", "02-confirm.png", "03-return.png", "04-two-lines.png", "gift.json"]
+    },
+    {
+      "id": "world",
+      "title": "All world rule tests with three workers",
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=3", "test/*.test.mjs"],
+      "report": "tap",
+      "minimum": 1277,
+      "timeout": 900
+    }
+  ]
+}

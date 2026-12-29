@@ -14,6 +14,12 @@ qa --skill
 
 `qa --skill` prints the [agent guide](../skills/qa-workbench/SKILL.md) with its skill metadata. A caller can read it on demand. `qa --help --json` lists commands. `qa help env --json` and `qa env add --help` give focused syntax. Input and output schemas are available without creating a workspace.
 
+## Test a Git project
+
+Use `qa project list` to find a registered checkout and `qa work board` for current revision coverage. Submit an explicit work order with `qa work submit --file -`, save its ID and use `qa work wait ID --summary`. A project work ID belongs to the `qa work` commands. A browser run ID belongs to `qa status` and `qa export`.
+
+The [project guide](projects.md) covers trusted profiles, patch trials, acceptance criteria, project sweeps, evidence and exit codes. `qa state` includes queued project work and recent receipts in `projectWork`. `qa state --full` includes the project board.
+
 ## Test a ticket
 
 1. Check `qa state` and `qa env show staging`. Choose the authorized application, test data and account. A pasted URL also works. No environment needs to be created for each starting point.

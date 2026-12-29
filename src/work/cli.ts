@@ -1,0 +1,281 @@
+import { closeSync, constants, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { z } from "zod"
+import { cliArgs, count, csv, objectInput } from "../cli-input.ts"
+import { init } from "../local.ts"
+import { InputError, key } from "../model.ts"
+import { code } from "../results.ts"
+import { attemptFor, auditEvidence, evidence } from "./artifacts.ts"
+import { retry, submit, wait, wake } from "./dispatch.ts"
+import { projectDoctor } from "./doctor.ts"
+import { bundleLimit, exportBundle, verifyBundle } from "./export.ts"
+import { patchLimit } from "./git.ts"
+import {
+  project,
+  projectInfo,
+  projectList,
+  inspectProject,
+  installProject,
+  forgetProject,
+  prepareWork,
+  projectSchemaDocument,
+} from "./projects.ts"
+import { deleteWork, patchFor, pending, recent, stopWork, work } from "./store.ts"
+import { receipt } from "./summary.ts"
+import { board } from "./insights.ts"
+import { sweep } from "./sweep.ts"
+import { orderSchema, summary, type Work } from "./types.ts"
+
+export function projectCommand(args: string[]) {
+  const { p, v, only } = cliArgs(
+    args,
+    ["id", "file", "ref", "node", "flutter", "pub", "fixtures"],
+    ["replace", "schema"],
+  )
+  if (!p.length && v.schema) {
+    only("schema")
+    return projectSchemaDocument()
+  }
+  const [op, dir] = p
+  if (op === "doctor" && p.length <= 2) {
+    only()
+    const data = projectDoctor(dir)
+    if (!data.available) process.exitCode = 2
+    return data
+  }
+  if (op === "list" && p.length === 1) {
+    only()
+    return projectList()
+  }
+  if (dir && p.length === 2) {
+    if (op === "show") {
+      only()
+      return projectInfo(project(dir))
+    }
+    if (op === "remove") {
+      only()
+      return forgetProject(dir)
+    }
+    if (op === "add" || op === "inspect") {
+      only(
+        "id",
+        "file",
+        "ref",
+        "node",
+        "flutter",
+        "pub",
+        "fixtures",
+        ...(op === "add" ? ["replace" as const] : []),
+      )
+      const inspected = inspectProject(dir, {
+        id: v.id,
+        ref: v.ref,
+        node: v.node,
+        flutter: v.flutter,
+        pub: v.pub,
+        fixtures: v.fixtures,
+        profile: v.file === undefined ? undefined : objectInput(v.file),
+      })
+      if (op === "add") {
+        init()
+        installProject(inspected.project, v.replace)
+      }
+      return { registered: op === "add", ...inspected, project: projectInfo(inspected.project) }
+    }
+  }
+  throw new InputError("Use qa project inspect PATH or qa project --help.")
+}
+
+function result(w: Work, compact?: boolean) {
+  process.exitCode = w.verdict === "queued" ? 2 : code(w.verdict)
+  return compact ? receipt(w) : w
+}
+function saveFile(id: string, dest: string, bytes: Buffer) {
+  const path = resolve(dest)
+  try {
+    writeFileSync(path, bytes, { flag: "wx", mode: 0o600 })
+  } catch {
+    throw new InputError("Choose a new, writable destination.")
+  }
+  return { id, path, bytes: bytes.length }
+}
+
+function localFile(path: string, limit: number) {
+  let fd: number | undefined
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW)
+    const stats = fstatSync(fd)
+    if (!stats.isFile() || stats.size > limit) throw new Error()
+    return readFileSync(fd)
+  } catch {
+    throw new InputError("Choose a regular file of at most " + limit / 1024 ** 2 + " MiB.")
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
+export async function workCommand(args: string[]) {
+  const { p, v, only } = cliArgs(
+    args,
+    [
+      "ref",
+      "against",
+      "title",
+      "checks",
+      "key",
+      "file",
+      "budget",
+      "project",
+      "last",
+      "timeout",
+      "check",
+      "attempt",
+      "name",
+      "out",
+      "mode",
+      "include",
+      "patch",
+    ],
+    ["no-confirm", "summary", "schema", "background", "tracked"],
+  )
+  const [op, id] = p
+  if (!op && v.schema) {
+    only("schema")
+    return z.toJSONSchema(orderSchema, { io: "input" })
+  }
+  if (p.length > 2) throw new InputError("See qa work --help.")
+  if (op === "board" && !id) {
+    only()
+    return board()
+  }
+  if (op === "sweep" && !id) {
+    only("mode", "project", "background")
+    const data = await sweep(
+      {
+        mode: v.mode,
+        projects: v.project !== undefined ? csv(v.project) : undefined,
+      },
+      !!v.background,
+    )
+    const statuses = [...data.items, ...(data.status ?? [])].map((w) => w.verdict)
+    process.exitCode = statuses.includes("cancelled")
+      ? 130
+      : statuses.includes("fail")
+        ? 1
+        : data.blocked.length ||
+            statuses.includes("inconclusive") ||
+            statuses.includes("untested") ||
+            data.status?.some((p) => p.active.length) ||
+            (data.status && data.status.length !== data.items.length + data.skipped.length)
+          ? 2
+          : statuses.includes("review")
+            ? 3
+            : 0
+    return data
+  }
+  if (op === "list" && !id) {
+    only("project", "last")
+    return recent(v.project === undefined ? undefined : key.parse(v.project), count(v.last, 50, 500))
+  }
+  if (op === "resume" && !id) {
+    only()
+    await wake()
+    return pending()
+  }
+  if (op === "run" || op === "submit" || op === "plan") {
+    const flags = ["patch", "tracked", ...(op === "run" ? ["summary" as const] : [])] as const
+    let input: unknown
+    if (v.file !== undefined && !id) {
+      only("file", ...flags)
+      input = objectInput(v.file)
+    } else if (id && v.file === undefined) {
+      only("title", "checks", "ref", "against", "key", "no-confirm", "budget", ...flags)
+      input = {
+        project: id,
+        title: v.title,
+        ref: v.ref,
+        against: v.against,
+        key: v.key,
+        checks: v.checks === undefined ? undefined : csv(v.checks),
+        budget: v.budget === undefined ? undefined : Number(v.budget),
+        confirm: !v["no-confirm"],
+      }
+    } else throw new InputError("Choose a project ID or --file ORDER.json.")
+    if (v.tracked && v.patch !== undefined) throw new InputError("Choose either --tracked or --patch FILE.")
+    const change = v.tracked
+      ? "tracked"
+      : v.patch !== undefined
+        ? { origin: "file" as const, bytes: localFile(v.patch, patchLimit) }
+        : undefined
+    if (op === "plan") return prepareWork(input, change).plan
+    const w = await submit(input, undefined, op === "run", change)
+    if (op === "submit") return summary(w)
+    return result(w, v.summary)
+  }
+  if (op === "verify" && !id && v.file) {
+    only("file")
+    const audit = verifyBundle(localFile(v.file, bundleLimit))
+    if (!audit.intact) process.exitCode = 2
+    return audit
+  }
+  if (!id) throw new InputError("Choose a work ID. See qa work --help.")
+  if (op === "wait") {
+    only("timeout", "summary")
+    return result(await wait(id, { timeout: v.timeout ? count(v.timeout, 60, 86400) : undefined }), v.summary)
+  }
+  if (op === "show") {
+    only("summary")
+    const w = work(id)
+    return v.summary ? receipt(w) : w
+  }
+  if (op === "retry") {
+    only("ref", "against", "summary")
+    return result(await retry(id, v.ref, v.against, true), v.summary)
+  }
+  if (op === "stop") {
+    only()
+    return stopWork(id)
+  }
+  if (op === "remove") {
+    only()
+    return deleteWork(id)
+  }
+  if (op === "verify") {
+    only()
+    const audit = auditEvidence(work(id))
+    if (!audit.intact) process.exitCode = 2
+    return audit
+  }
+  if (op === "export") {
+    only("out", "include")
+    if (!v.out) throw new InputError("Choose a new ZIP file with --out FILE.zip.")
+    const w = work(id)
+    const mode = z.enum(["summary", "evidence", "all"]).parse(v.include ?? "summary")
+    const bytes = exportBundle(w, mode)
+    return { ...saveFile(w.id, v.out, bytes), include: mode }
+  }
+  if (op === "patch") {
+    only("out")
+    if (!v.out) throw new InputError("Choose a new file with --out FILE.patch.")
+    const w = work(id)
+    return saveFile(w.id, v.out, patchFor(w).bytes)
+  }
+  if (op === "evidence") {
+    only("check", "attempt", "name", "out")
+    const w = work(id)
+    if (!v.check && !v.name && !v.out && !v.attempt)
+      return w.results.flatMap((r) =>
+        r.attempts.map(({ check, kind, artifacts }) => ({ check, kind, artifacts })),
+      )
+    if (!v.check || !v.name || !v.out)
+      throw new InputError("Choose --check ID --name FILE --out PATH and optionally --attempt KIND.")
+    const a = attemptFor(w, v.check, v.attempt ?? "candidate")
+    const bytes = evidence(
+      w.id,
+      a,
+      a.artifacts.findIndex((art) => art.name === v.name),
+    )
+    return saveFile(w.id, v.out, bytes)
+  }
+  throw new InputError("See qa work --help.")
+}

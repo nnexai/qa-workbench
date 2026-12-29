@@ -1,4 +1,6 @@
 import { registerService } from "./live.ts"
+import { workGet, workPost } from "./work/http.ts"
+import { supervise } from "./work/dispatch.ts"
 import { SkillSetupRequest } from "./skills.ts"
 import { catalog, setModels } from "./workspace.ts"
 import { addJourney, newEnvironment, permissions } from "./environment-setup.ts"
@@ -115,7 +117,8 @@ export async function serve(port: number, signIn = new SignIn()) {
       readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
     ],
     "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
-    "/app.css": ["text/css; charset=utf-8", readFileSync(join(root, "web/app.css"))],
+    "/app.css": ["text/css; charset=utf-8", ["app", "projects"]
+      .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }
   const previews = new Map<string, Pending>()
@@ -183,6 +186,7 @@ export async function serve(port: number, signIn = new SignIn()) {
     if (!header && !(req.method === "GET" && req.headers["sec-fetch-site"] === "same-origin"))
       return json(res, { error: "Refresh the local app." }, 403)
     if (req.method === "GET") {
+      if (path === "/api/work" || path.startsWith("/api/work/")) return workGet(path, res)
       if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))
       if (path === "/api/lab") {
         const filter = new URL(req.url!, url).searchParams.get("collection")
@@ -313,6 +317,7 @@ export async function serve(port: number, signIn = new SignIn()) {
     )
       return json(res, { error: "Invalid local request." }, 403)
     const raw = await body(req)
+    if (path.startsWith("/api/work/")) return json(res, await workPost(path, raw))
     if (path === "/api/mark") return json(res, editMarker(raw))
     if (path === "/api/lab/rate") {
       rateLab(raw)
@@ -569,9 +574,13 @@ export async function serve(port: number, signIn = new SignIn()) {
     server.close()
     throw e
   }
+  // Previously submitted work belongs to the queue. Closing this UI does
+  // not cancel it, and interrupted attempts are never silently repeated.
+  const stopSupervising = supervise()
   return {
     url,
     async close() {
+      stopSupervising()
       const task = current
       const group = batch
       unregister()

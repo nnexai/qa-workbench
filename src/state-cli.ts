@@ -29,12 +29,20 @@ function approval(id?: string) {
 }
 
 async function workspace(port?: string, full = false, last?: string) {
+  const { projectList } = await import("./work/projects.ts")
+  const { pending, recent } = await import("./work/store.ts")
+  const projects = projectList()
+  const projectWork = full ? (await import("./work/insights.ts")).board() : {
+    view: "#projects", registered: projects.projects.map((p) => p.id), unavailable: projects.unavailable,
+    active: pending(), recent: recent(undefined, count(last, 5, 500)),
+  }
   const server = await connect(port, true)
   const { catalog: c, ...transient } = server
     ? await server.api<{ catalog: Catalog } & Record<string, unknown>>("state")
     : { catalog: catalog() }
   const common = {
     format: "qa.workspace/v1",
+    projectWork,
     server: server
       ? { online: true, port: server.port, url: "http://127.0.0.1:" + server.port }
       : { online: false },

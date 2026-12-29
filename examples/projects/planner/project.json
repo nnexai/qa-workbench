@@ -1,0 +1,42 @@
+{
+  "format": "qa.project/v1",
+  "name": "Family Week Planner",
+  "description": "Use synthetic family members, fresh SQLite databases and two browsers. Includes deletion tests outside the usual package test command.",
+  "nodeMajor": 20,
+  "checks": [
+    {
+      "id": "storage",
+      "title": "Backend rules, migrations and deletion of carried tasks",
+      "cwd": "backend",
+      "modules": ["backend"],
+      "command": ["sh", "-ec", "exec ./node_modules/.bin/tsx --test --test-reporter=tap src/lib/*.test.ts tests/*.test.ts"],
+      "env": {
+        "DB_PATH": "/tmp/planner-test.db"
+      },
+      "report": "tap",
+      "minimum": 34
+    },
+    {
+      "id": "identity",
+      "title": "Active and inactive identities after a refresh",
+      "cwd": "frontend",
+      "modules": ["frontend"],
+      "command": ["./node_modules/.bin/tsx", "--test", "--test-reporter=tap", "src/utils/identity.test.ts"],
+      "report": "tap",
+      "minimum": 2
+    },
+    {
+      "id": "carry",
+      "title": "Two people carry, complete and reopen a task across an ISO year boundary",
+      "modules": ["backend", "frontend"],
+      "browser": true,
+      "setup": [
+        ["sh", "-ec", "cd frontend && exec node node_modules/vite/bin/vite.js build"]
+      ],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/examples/projects/planner/journey.mjs"],
+      "report": "tap",
+      "minimum": 2,
+      "artifacts": ["01-sam-completed-desktop.png", "02-alex-reopened-mobile.png", "03-alex-live-offers.png", "04-alex-reloaded-offers.png", "task-history.json", "carry-over.json"]
+    }
+  ]
+}
