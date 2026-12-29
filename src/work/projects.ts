@@ -97,6 +97,7 @@ function detect(root: string, commit: string): { recipe?: string; profile: Profi
     recipe = "onlink"
   else if (name === "qa-workbench") recipe = "workbench"
   else if (name === "dynamite-deluxe" && file("scripts/run-playtest.mjs")) recipe = "dynamite"
+  else if (file("pointtake.py") && file("annotations.py") && file("tests/workflow.py")) recipe = "pointtake"
   else if (file("factory/checks/preview.py") && file("factory/test_specifications.py")) recipe = "factory"
   else if (/^name:\s*timekeeper\s*$/m.test(flutter ?? "")) recipe = "timekeeper"
   else if (file("backend/package.json")?.includes('"family-week-planner-backend"')) recipe = "planner"

@@ -1,0 +1,33 @@
+{
+  "format": "qa.project/v1",
+  "name": "Pointtake",
+  "description": "Check the local library, generated footage, and one minute of replay and export with synthetic narration and supplied transcript timings. No live capture or speech recognition.",
+  "checks": [
+    {
+      "id": "fast",
+      "title": "Python unit tests and the project's Python, JavaScript and shell syntax checks",
+      "command": ["sh", "check.sh"],
+      "env": { "POINTTAKE_HOME": "/tmp/library" },
+      "report": "unittest",
+      "minimum": 122
+    },
+    {
+      "id": "sync",
+      "title": "Replay and export a synthetic minute with a silent mark and a drawing across two phrases",
+      "browser": true,
+      "setup": [["sh", "-ec", "command -v ffmpeg; command -v ffprobe; command -v espeak-ng"]],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/pointtake}/sync.mjs"],
+      "report": "tap",
+      "minimum": 1,
+      "artifacts": ["replay.png", "sync.json"]
+    },
+    {
+      "id": "footage",
+      "title": "Pointtake's generated footage, unmarked changes, pointer and clip checks",
+      "setup": [["sh", "-ec", "command -v ffmpeg; command -v ffprobe"]],
+      "command": ["python3", "-B", "tests/footage.py"],
+      "env": { "POINTTAKE_HOME": "/tmp/library" },
+      "report": "exit"
+    }
+  ]
+}
