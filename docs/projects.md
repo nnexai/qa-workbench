@@ -25,7 +25,7 @@ These recipes target particular applications. Each needs its source and normal d
 | Profile | Measured scope | Additional requirements |
 | --- | --- | --- |
 | [Factory](../examples/projects/factory/README.md) | Specification tests, gateway contracts and Decision Desk reports compared with downloaded CSVs. `lifecycle` adds correction, revision and replay checks | Install the web dependencies in `factory/web`. The desk uses scripted workers and an isolated ledger |
-| [Onlink V](../examples/projects/onlink/README.md) | Player memory, number exchange and a private gift across restarts. `world` adds the wider rule suite | A local revision containing the Eastport tests. Chrome for multiplayer |
+| [Onlink V](../examples/projects/onlink/README.md) | Player memory, number exchange and a private gift across restarts. `ferry` tests a public crossing with three guests and `world` adds the wider rule suite | A local revision containing the Eastport tests. Chrome for multiplayer |
 | [Family Week Planner](../examples/projects/planner/README.md) | Backend, identity and a two-person carry-over at the ISO year boundary | Matching frontend and backend installs, Node 20 for native SQLite, Chrome. Synthetic family accounts only |
 | [Timekeeper](../examples/projects/timekeeper/README.md) | Tracking, report boundaries, real CSV downloads and Flutter web touch controls. `full` adds the Flutter suite | Cached Flutter SDK, web artifacts and locked pub packages. Chrome touch emulation is separate from physical device checks |
 | [Dynamite Deluxe](../examples/projects/dynamite/README.md) | Input replay, relay outcomes, local two-seat controls, types and Vitest rules | Matching npm install, Chrome |

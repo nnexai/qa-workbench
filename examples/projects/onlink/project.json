@@ -56,6 +56,16 @@
       "artifacts": ["01-bystander.png", "02-confirm.png", "03-return.png", "04-two-lines.png", "gift.json"]
     },
     {
+      "id": "ferry",
+      "title": "Two offices change the night ferry and a stranger uses the Market Steps booth",
+      "keywords": ["City Hall Westbay sailing timetable publication split fee public payphone"],
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/onlink}/ferry.mjs"],
+      "report": "tap",
+      "minimum": 1,
+      "artifacts": ["ferry-incoming.png", "ferry-closed.png", "ferry-outcome.png", "ferry.json"]
+    },
+    {
       "id": "world",
       "title": "All world rule tests with three workers",
       "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=3", "test/*.test.mjs"],
