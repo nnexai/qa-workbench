@@ -91,13 +91,15 @@ const manual: Record<string, string> = {
   qa project --schema
 
 Inspect the commands before registering trusted local code. Add and inspect also
-accept --node EXECUTABLE, --flutter SDK and --pub CACHE. Registration and removal
+accept --node EXECUTABLE, --bun EXECUTABLE, --flutter SDK and --pub CACHE. Registration and removal
 leave the checkout and existing work receipts alone. Doctor checks Git snapshots,
 isolation and selected bindings without running project commands or installing dependencies.`,
-  work: `  qa work plan PROJECT [--checks ID,...] [--ref REF] [--against REF]
+  work: `  qa work draft PROJECT --requirement FILE|-
+  qa work plan PROJECT [--checks ID,...] [--ref REF] [--against REF]
   qa work run PROJECT [--title TEXT] [--checks ID,...] [--ref REF] [--against REF] [--summary]
   qa work submit PROJECT [--key DELIVERY] [--budget SECONDS] [--no-confirm]
   qa work plan|run|submit --file ORDER.json|-
+  qa work plan|run|submit PROJECT --requirement FILE|-
   qa work run PROJECT [--patch FILE.patch | --tracked] [--checks ID,...]
   qa work patch ID --out FILE.patch
   qa work list [--project ID] [--last N]
@@ -120,7 +122,9 @@ runs no tests. Submit returns immediately. Run waits for the receipt. Each job
 pins a local Git commit. Local edits are excluded by default. Linux and bubblewrap are
 required. Failed checks repeat once unless --no-confirm is set. Use --against
 to measure the same checks on a second commit. A title names work. Use --file
-for explicit acceptance criteria and check mappings. Unmapped criteria block
+for an order or --requirement for a text request. Prefix a criterion with
+[check/case] to assign a specific test. Draft suggests matches and returns an
+editable order without running checks. Unmapped criteria block
 a pass. Retry uses the original commit unless --ref is supplied. Resume picks
 up queued work only. Verify checks stored artifact hashes, independent of verdict.
 Board summarizes current defaults per commit. Sweep checks the default scope

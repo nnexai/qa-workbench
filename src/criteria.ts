@@ -1,3 +1,18 @@
+export function acceptanceLine(input: string) {
+  const line = input.trim()
+  const title = line
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/[*_:]/g, "")
+    .trim()
+  const heading =
+    /^(acceptance criteria|additional acceptance criterion|acceptance checks|akzeptanzkriterien|critères d.acceptation)$/i.test(
+      title,
+    )
+  const bullet = line.match(/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$/)?.[1]
+  const marked = (bullet ?? line).match(/^(?:\*\*)?AC[ -]?\d+[.:)\-]\s*(?:\*\*)?\s*(.+)$/i)?.[1]
+  return { heading, bullet, marked }
+}
+
 // A story can be completely free-form. Recognize explicit acceptance lists
 // conservatively so the planner cannot silently drop a numbered requirement.
 export function acceptanceItems(goal: string) {
@@ -6,22 +21,13 @@ export function acceptanceItems(goal: string) {
   for (const raw of goal.split(/\r?\n/)) {
     const line = raw.trim()
     if (!line) continue
-    const heading = line
-      .replace(/^#{1,6}\s+/, "")
-      .replace(/[*_:]/g, "")
-      .trim()
-    if (
-      /^(acceptance criteria|additional acceptance criterion|acceptance checks|akzeptanzkriterien|critères d.acceptation)$/i.test(
-        heading,
-      )
-    ) {
+    const { heading, bullet, marked } = acceptanceLine(line)
+    if (heading) {
       list = true
       continue
     }
-    const bullet = line.match(/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$/)
-    const marked = (bullet?.[1] ?? line).match(/^(?:\*\*)?AC[ -]?\d+[.:)\-]\s*(?:\*\*)?\s*(.+)$/i)
     if (!marked && !bullet) list = false
-    const clause = (marked?.[1] ?? (list && bullet?.[1])) || ""
+    const clause = (marked ?? (list && bullet)) || ""
     // Conditions and setup are context for the model. The absence of an
     // optional prompt must never become an automatic coverage failure.
     if (

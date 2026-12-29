@@ -11,11 +11,14 @@ resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 resource.setrlimit(resource.RLIMIT_FSIZE, (256 << 20, 256 << 20))
 print("Python", sys.version.split()[0], file=sys.stderr)
 if spec.get("node") or os.path.isfile("/tools/node") or os.path.isfile("/usr/bin/node"):
-    version = subprocess.check_output(["node", "--version"], text=True).strip()
+    node = "/tools/node" if os.path.isfile("/tools/node") else "node"
+    version = subprocess.check_output([node, "--version"], text=True).strip()
     print("Node", version, file=sys.stderr)
     if spec.get("node") and not version.startswith("v" + str(spec["node"]) + "."):
         print("This project requires Node", spec["node"], file=sys.stderr)
         sys.exit(125)
+if os.path.isfile("/tools/bun"):
+    print("Bun", subprocess.check_output(["/tools/bun", "--version"], text=True).strip(), file=sys.stderr)
 for argv in spec["setup"]:
     # Keep preparation output separate from the test protocol on stdout.
     print("Preparing with", argv[0], file=sys.stderr, flush=True)

@@ -1,0 +1,18 @@
+{
+  "format": "qa.project/v1",
+  "name": "md-search",
+  "description": "Check the real CLI and SQLite index against generated Markdown with deterministic vectors. No personal files, trained models or external services.",
+  "checks": [
+    {
+      "id": "corpus",
+      "title": "Keep results, tags and passage lines current across edits, moves and deletions",
+      "bun": true,
+      "modules": ["."],
+      "env": { "XDG_CACHE_HOME": "/tmp/cache", "XDG_CONFIG_HOME": "/tmp/config", "XDG_DATA_HOME": "/tmp/data" },
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/md-search}/corpus.mjs"],
+      "report": "tap",
+      "minimum": 1,
+      "artifacts": ["corpus.json"]
+    }
+  ]
+}

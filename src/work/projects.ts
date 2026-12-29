@@ -97,6 +97,7 @@ function detect(root: string, commit: string): { recipe?: string; profile: Profi
     recipe = "onlink"
   else if (name === "qa-workbench") recipe = "workbench"
   else if (name === "dynamite-deluxe" && file("scripts/run-playtest.mjs")) recipe = "dynamite"
+  else if (name === "md-search" && file("bun.lock") && file("src/cli/index-cmd.ts")) recipe = "md-search"
   else if (file("pointtake.py") && file("annotations.py") && file("tests/workflow.py")) recipe = "pointtake"
   else if (file("factory/checks/preview.py") && file("factory/test_specifications.py")) recipe = "factory"
   else if (/^name:\s*timekeeper\s*$/m.test(flutter ?? "")) recipe = "timekeeper"
@@ -165,6 +166,7 @@ export function inspectProject(
     profile?: unknown
     ref?: string
     node?: string
+    bun?: string
     flutter?: string
     pub?: string
     fixtures?: string
@@ -183,6 +185,7 @@ export function inspectProject(
     ? (options.flutter ?? (tool ? realpathSync(tool).replace(/\/bin\/flutter$/, "") : undefined))
     : undefined
   const node = options.node ?? (profile.nodeMajor ? nodeFor(profile.nodeMajor) : undefined)
+  const bun = options.bun ?? (profile.checks.some((c) => c.bun) ? executableOnPath("bun") : undefined)
   const id =
     options.id ??
     basename(root)
@@ -199,6 +202,7 @@ export function inspectProject(
       recipe,
       fixtures: folder ? frozenFixtures(folder) : undefined,
       node: node && resolve(node),
+      bun: bun && resolve(bun),
       flutter: sdk && resolve(sdk),
       pub: usesFlutter
         ? resolve(options.pub ?? process.env.PUB_CACHE ?? join(homedir(), ".pub-cache"))
@@ -227,8 +231,8 @@ export function forgetProject(id: string) {
   return { id, removed: true, kept: "Checkout and work history" }
 }
 
-export function checkInfo({ id, title, timeout, report, artifacts, minimum, cases }: CheckSpec) {
-  return { id, title, timeout, report, artifacts, minimum, cases }
+export function checkInfo({ id, title, timeout, report, artifacts, minimum, cases, keywords }: CheckSpec) {
+  return { id, title, timeout, report, artifacts, minimum, cases, keywords }
 }
 export function projectList() {
   const projects = []

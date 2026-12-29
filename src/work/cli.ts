@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { z } from "zod"
-import { cliArgs, count, csv, objectInput } from "../cli-input.ts"
+import { cliArgs, count, csv, objectInput, readText } from "../cli-input.ts"
 import { init } from "../local.ts"
 import { InputError, key } from "../model.ts"
 import { code } from "../results.ts"
@@ -22,6 +22,7 @@ import {
 } from "./projects.ts"
 import { deleteWork, patchFor, pending, recent, stopWork, work } from "./store.ts"
 import { receipt } from "./summary.ts"
+import { draft } from "./intake.ts"
 import { board } from "./insights.ts"
 import { sweep } from "./sweep.ts"
 import { orderSchema, summary, type Work } from "./types.ts"
@@ -29,7 +30,7 @@ import { orderSchema, summary, type Work } from "./types.ts"
 export function projectCommand(args: string[]) {
   const { p, v, only } = cliArgs(
     args,
-    ["id", "file", "ref", "node", "flutter", "pub", "fixtures"],
+    ["id", "file", "ref", "node", "bun", "flutter", "pub", "fixtures"],
     ["replace", "schema"],
   )
   if (!p.length && v.schema) {
@@ -62,6 +63,7 @@ export function projectCommand(args: string[]) {
         "file",
         "ref",
         "node",
+        "bun",
         "flutter",
         "pub",
         "fixtures",
@@ -71,6 +73,7 @@ export function projectCommand(args: string[]) {
         id: v.id,
         ref: v.ref,
         node: v.node,
+        bun: v.bun,
         flutter: v.flutter,
         pub: v.pub,
         fixtures: v.fixtures,
@@ -135,6 +138,7 @@ export async function workCommand(args: string[]) {
       "mode",
       "include",
       "patch",
+      "requirement",
     ],
     ["no-confirm", "summary", "schema", "background", "tracked"],
   )
@@ -182,6 +186,11 @@ export async function workCommand(args: string[]) {
     await wake()
     return pending()
   }
+  if (op === "draft" && id) {
+    only("requirement")
+    if (!v.requirement) throw new InputError("Supply the request with --requirement FILE or --requirement -.")
+    return draft({ project: id, brief: readText(v.requirement) })
+  }
   if (op === "run" || op === "submit" || op === "plan") {
     const flags = ["patch", "tracked", ...(op === "run" ? ["summary" as const] : [])] as const
     let input: unknown
@@ -189,14 +198,17 @@ export async function workCommand(args: string[]) {
       only("file", ...flags)
       input = objectInput(v.file)
     } else if (id && v.file === undefined) {
-      only("title", "checks", "ref", "against", "key", "no-confirm", "budget", ...flags)
+      only("title", "checks", "ref", "against", "key", "no-confirm", "budget", "requirement", ...flags)
+      const story =
+        v.requirement === undefined ? undefined : draft({ project: id, brief: readText(v.requirement) }).order
       input = {
+        ...story,
         project: id,
-        title: v.title,
+        title: v.title ?? story?.title,
         ref: v.ref,
         against: v.against,
         key: v.key,
-        checks: v.checks === undefined ? undefined : csv(v.checks),
+        checks: v.checks === undefined ? story?.checks : csv(v.checks),
         budget: v.budget === undefined ? undefined : Number(v.budget),
         confirm: !v["no-confirm"],
       }

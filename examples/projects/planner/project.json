@@ -7,6 +7,7 @@
     {
       "id": "storage",
       "title": "Backend rules, migrations and deletion of carried tasks",
+      "keywords": ["Datenbank löschen Berechtigungen", "copy delete"],
       "cwd": "backend",
       "modules": ["backend"],
       "command": ["sh", "-ec", "exec ./node_modules/.bin/tsx --test --test-reporter=tap src/lib/*.test.ts tests/*.test.ts"],
@@ -19,6 +20,7 @@
     {
       "id": "identity",
       "title": "Active and inactive identities after a refresh",
+      "keywords": ["Anmeldung Personen aktiv inaktiv"],
       "cwd": "frontend",
       "modules": ["frontend"],
       "command": ["./node_modules/.bin/tsx", "--test", "--test-reporter=tap", "src/utils/identity.test.ts"],
@@ -28,6 +30,7 @@
     {
       "id": "carry",
       "title": "Two people carry, complete and reopen a task across an ISO year boundary",
+      "keywords": ["Übernehmen Vorwoche Woche Aufgaben Aufgabe kopieren", "Übertrag erledigt öffnen Jahreswechsel", "synchronization carry-over still offered reload"],
       "modules": ["backend", "frontend"],
       "browser": true,
       "setup": [

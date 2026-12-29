@@ -1,19 +1,26 @@
 import { spawn, spawnSync } from "node:child_process"
 import {
+  accessSync,
+  constants,
   existsSync,
   lstatSync,
   mkdtempSync,
+  opendirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
+  statfsSync,
 } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
+import { isDeepStrictEqual } from "node:util"
 import { chrome } from "../browser.ts"
 import { root } from "../local.ts"
 import { InputError } from "../model.ts"
+import { checkBunInstall } from "./bun.ts"
 import type { CheckSpec, Project } from "./types.ts"
 
 const bwrap = "/usr/bin/bwrap"
@@ -60,8 +67,12 @@ export function isolationProbe() {
 
 // Dependencies are the only paths taken from the working tree. Never follow
 // a symlink outside it or quietly use packages for a different lockfile.
-function modules(p: Project, tree: string, dir: string) {
+function modules(p: Project, tree: string, dir: string, bun = false) {
   const local = resolve(p.root, dir, "node_modules")
+  if (bun) {
+    checkBunInstall(join(tree, dir), local)
+    return local
+  }
   const target = join(tree, dir, "package-lock.json")
   try {
     if (
@@ -75,18 +86,61 @@ function modules(p: Project, tree: string, dir: string) {
     if (!lstatSync(file).isFile()) throw new Error()
     const installed = JSON.parse(readFileSync(file, "utf8")).packages
     const pinned = JSON.parse(readFileSync(target, "utf8")).packages
-    const mismatch = Object.keys(installed).some(
-      (k) =>
-        !pinned[k] ||
-        installed[k].version !== pinned[k].version ||
-        installed[k].integrity !== pinned[k].integrity,
-    )
+    if (pinned[""]) {
+      const source = JSON.parse(readFileSync(join(tree, dir, "package.json"), "utf8"))
+      for (const section of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"])
+        if (!isDeepStrictEqual(source[section] ?? {}, pinned[""][section] ?? {})) throw new Error()
+    }
+    const mismatch = Object.keys(installed).some((k) => {
+      const actual = installed[k],
+        expected = pinned[k]
+      if (
+        !expected ||
+        actual.version !== expected.version ||
+        actual.integrity !== expected.integrity ||
+        actual.link !== expected.link ||
+        (!actual.integrity && actual.resolved !== expected.resolved)
+      )
+        return true
+      // Local workspace package entries refer to the committed tree. Only
+      // examine installed package files strictly inside the module mount.
+      if (!k.startsWith("node_modules/")) return false
+      const folder = resolve(p.root, dir, k)
+      if (!folder.startsWith(local + "/")) return true
+      if (actual.link) {
+        if (realpathSync(dirname(folder)) !== dirname(folder)) return true
+        const path = readlinkSync(folder)
+        const target = resolve(dirname(folder), path)
+        return (
+          path.startsWith("/") ||
+          !target.startsWith(p.root + "/") ||
+          target !== resolve(p.root, dir, actual.resolved) ||
+          !statSync(join(tree, relative(p.root, target), "package.json"), { throwIfNoEntry: false })?.isFile()
+        )
+      }
+      const manifest = join(folder, "package.json")
+      if (realpathSync(manifest) !== manifest || !lstatSync(manifest).isFile()) return true
+      const data = JSON.parse(readFileSync(manifest, "utf8"))
+      return (
+        data.version !== expected.version || data.name !== (expected.name ?? k.split("node_modules/").at(-1))
+      )
+    })
     const missing = Object.keys(pinned).some((k) => k && !pinned[k].optional && !installed[k])
     if (mismatch || missing) throw new Error()
   } catch {
     throw new InputError("Install dependencies matching the committed npm lockfile in " + dir + ".")
   }
   return local
+}
+
+function executable(path: string | undefined, name: string) {
+  try {
+    if (path && statSync(path).isFile()) {
+      accessSync(path, constants.X_OK)
+      return realpathSync(path)
+    }
+  } catch {}
+  throw new InputError("The configured " + name + " executable is unavailable.")
 }
 
 function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string) {
@@ -156,13 +210,12 @@ function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string) 
     npm_config_offline: "true",
   }
   if (p.node) {
-    if (!statSync(p.node, { throwIfNoEntry: false })?.isFile())
-      throw new InputError("The configured Node executable is unavailable.")
-    args.push("--ro-bind", realpathSync(p.node), "/tools/node")
+    args.push("--ro-bind", executable(p.node, "Node"), "/tools/node")
   } else if (p.profile.nodeMajor)
     throw new InputError("Register this project with Node " + p.profile.nodeMajor + ".")
+  if (check.bun) args.push("--ro-bind", executable(p.bun, "Bun"), "/tools/bun")
   if (check.browser) {
-    const browser = realpathSync(chrome())
+    const browser = executable(chrome(), "Chrome")
     const folder = dirname(browser)
     if (!browser.startsWith("/usr/")) {
       // Only a dedicated browser distribution may be mounted here.
@@ -184,7 +237,7 @@ function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string) 
       p.recipe ? "/bench/examples/projects/" + p.recipe : "/bench/fixtures",
     )
   for (const dir of check.modules ?? []) {
-    const src = modules(p, tree, dir)
+    const src = modules(p, tree, dir, check.bun)
     args.push("--overlay-src", src, "--tmp-overlay", join("/work", dir, "node_modules"))
   }
   if (check.flutter) {
@@ -256,6 +309,34 @@ export type Execution = {
 }
 const maxBytes = 8 * 1024 * 1024
 
+// Bound an accidental stream of test artifacts before import. This samples
+// the private output tree, so keep the scan itself small and never follow
+// links. The independent, stricter import limits still apply at completion.
+function outputLimit(dir: string) {
+  const disk = statfsSync(dir)
+  if (disk.bavail * disk.bsize < 256 * 1024 ** 2)
+    return "Less than 256 MiB of space is available for project evidence."
+  const folders = [dir]
+  let count = 0,
+    size = 0
+  while (folders.length) {
+    const path = folders.pop()!
+    const folder = opendirSync(path)
+    try {
+      for (let file = folder.readSync(); file; file = folder.readSync()) {
+        if (++count > 240) return "Too many temporary evidence files."
+        const name = join(path, file.name)
+        const stat = lstatSync(name, { throwIfNoEntry: false })
+        if (stat?.isDirectory()) folders.push(name)
+        else if (stat?.isFile()) size += stat.size
+        if (size > 64 * 1024 ** 2) return "Temporary project evidence exceeded 64 MiB."
+      }
+    } finally {
+      folder.closeSync()
+    }
+  }
+}
+
 export async function execute(
   p: Project,
   check: CheckSpec,
@@ -265,6 +346,8 @@ export async function execute(
   budget: number,
 ): Promise<Execution> {
   const args = sandbox(p, check, tree, artifacts)
+  const issue = outputLimit(artifacts)
+  if (issue) throw new InputError(issue)
   if (signal.aborted || budget <= 0) throw new InputError("Execution stopped before this check started.")
   const child = spawn(bwrap, args, {
     cwd: "/",
@@ -285,6 +368,14 @@ export async function execute(
     () => stop("Check exceeded its time budget."),
     Math.min(budget, check.timeout * 1000),
   )
+  const watch = setInterval(() => {
+    try {
+      const issue = outputLimit(artifacts)
+      if (issue) stop(issue)
+    } catch {
+      /* A temporary output path may have just been renamed. */
+    }
+  }, 250)
   function capture(stream: NodeJS.ReadableStream) {
     const chunks: Buffer[] = []
     stream.on("data", (chunk: Buffer) => {
@@ -303,6 +394,7 @@ export async function execute(
     child.once("close", (exit, cause) => done({ exit, cause }))
   })
   clearTimeout(timer)
+  clearInterval(watch)
   signal.removeEventListener("abort", abort)
   const log = err()
   const marker = "\0qa:started\0"

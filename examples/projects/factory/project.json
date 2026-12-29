@@ -43,6 +43,7 @@
     {
       "id": "desk",
       "title": "The Desk matches the downloaded CSV and separates failed and missing proof",
+      "keywords": ["attachment preview download review triage screenshot comparison"],
       "modules": ["factory/web"],
       "browser": true,
       "setup": [
@@ -88,6 +89,7 @@
     {
       "id": "lifecycle",
       "title": "Recheck incomplete reports and prevent stale proof after revisions and replays",
+      "keywords": ["agreement corrections gaps replay missing evidence"],
       "env": { "PYTHONPATH": "/bench/fixtures:/bench/examples/projects/factory" },
       "command": ["python3", "-B", "-m", "unittest", "-v", "lifecycle"],
       "report": "unittest",

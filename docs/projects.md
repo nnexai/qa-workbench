@@ -30,6 +30,7 @@ These recipes target particular applications. Each needs its source and normal d
 | [Timekeeper](../examples/projects/timekeeper/README.md) | Tracking, report boundaries, real CSV downloads and Flutter web touch controls. `full` adds the Flutter suite | Cached Flutter SDK, web artifacts and locked pub packages. Chrome touch emulation is separate from physical device checks |
 | [Dynamite Deluxe](../examples/projects/dynamite/README.md) | Input replay, relay outcomes, local two-seat controls, types and Vitest rules | Matching npm install, Chrome |
 | [Pointtake](../examples/projects/pointtake/README.md) | Generated footage, replay frames, drawings, speech links and export timing | Python, Chrome, FFmpeg, ffprobe and eSpeak NG. The fixture supplies transcript timings. A missing optional NumPy test leaves a review |
+| [md-search](../examples/projects/md-search/README.md) | Ranking, filters, passage lines, edits, renames and deletions in a generated corpus | Bun with a matching hoisted install. A local fixture supplies fixed vectors. Model quality is outside this check |
 | [QA Workbench](../examples/projects/workbench/project.json) | Types, coverage and browser smoke checks | Matching npm install, Chrome |
 
 For example, `qa project add ../game/onlink-v5 --ref origin/main` uses the locally stored remote-tracking ref. No fetch is performed. `qa project add ../todo --id family-week-planner` supplies a meaningful short ID when the directory has a different name. `--node EXECUTABLE`, `--flutter SDK` and `--pub CACHE` override tool discovery. The Flutter SDK and cache paths should be dedicated tool directories without private data.
@@ -52,6 +53,24 @@ Replace `ID` with the UUID from the receipt. A submission acknowledges a deliver
 `qa work wait ID --timeout 120` stops waiting after two minutes without stopping the work. `qa work stop ID` requests cancellation. `qa work resume` drains outstanding deliveries if the submitter or machine was interrupted. The local server also supervises the queue while open. A job interrupted while running retains completed attempts and an interruption reason. It never silently starts that item over.
 
 ### Use a ticket or agreement
+
+Save a text request or pipe one from another tool. The example verifies the assignee and the other person’s screen separately.
+
+```sh
+qa work run family-week-planner --summary --requirement - <<'EOF'
+# Share a task over New Year
+
+Acceptance criteria
+- [carry/completion] Keep the assignee on completion and reopening.
+- [carry/live-offer] Remove the carry offer from the other screen immediately.
+EOF
+```
+
+Use `qa work draft PROJECT --requirement ticket.md` to inspect the editable `order` and recommendations without running anything. `plan` also shows the revision and missing coverage. `submit` queues the same request. The input limit is 12,000 characters, with up to 40 criteria of 1,000 characters each. Use a list, numbered ACs, or an English, German or French acceptance heading. A single plain request becomes one criterion. Background text remains in the private work record. Exports include titles and criteria.
+
+Use a bracketed link or a comma-separated list such as `[reports/midnight,download]`. Exact, unique check or case titles also assign proof. After a successful review, Workbench can reuse assignments for the identical brief and ordered criteria under the same installed profile. It rechecks the old evidence before reuse. A newer nonpassing submission or a different context prevents reuse.
+
+Words shared with test titles, test names or profile `keywords` suggest likely checks. Workbench can select relevant defaults from those suggestions, and uses the project defaults when it cannot narrow the scope. Only assigned checks can satisfy a criterion. Unmapped requirements stay open until tested. An optional check needs an explicit assignment or selection.
 
 Pass an order with `qa work plan --file order.json`. Replace `plan` with `run` or `submit` when ready. Pipe JSON with `--file -`. See `qa work --schema` for the accepted fields.
 
@@ -155,6 +174,8 @@ Use `tap` for Node's complete TAP report, `unittest` for verbose Python results,
 
 The workspace uses `QA_WORKBENCH_HOME` when set, otherwise the normal XDG configuration and local data directories. Under these directories, project definitions live in `projects/` and the queue, local inputs and evidence in `work/`. Source copies are temporary. GPU, desktop, microphone and physical device testing are outside this harness.
 
-Each attempt starts in a fresh writable view of the Git tree with a temporary home, private loopback networking, a restricted set of tool directories and no inherited credentials. Dependencies and SDK paths are trusted inputs. npm bindings compare installed lock metadata with the selected commit. They do not authenticate every installed file. A mismatched dependency tree needs a matching installation. Tests can still fabricate output, so register only code and profiles you trust.
+Each attempt starts in a fresh writable view of the Git tree with a temporary home, private loopback networking, a restricted set of tool directories and no inherited credentials. Dependencies and SDK paths are trusted inputs. npm bindings compare installed package and lock metadata with the selected commit. To use Bun, set `bun: true` on the check and optionally register with `--bun EXECUTABLE`. Its module mounts require a matching single-workspace hoisted v1 text lock. Metadata checks cannot authenticate every installed file. A mismatched dependency tree needs a matching installation. Tests can still fabricate output, so register only code and profiles you trust.
+
+The worker samples temporary evidence every 250 ms and stops an attempt if it sees more than 240 entries, over 64 MiB or less than 256 MiB of free space. A fast writer can exceed these thresholds between samples. Plan space for the source copies and retained results as well.
 
 A run has a default 30-minute execution budget, separate from queue time. The runner tries each selected check before spending remaining time on confirmations and reference checks. Failed checks repeat once unless `--no-confirm` is set. Per attempt the combined log limit is 8 MiB and imported evidence is limited to 64 files totaling 32 MiB. Git trees can contain up to 50,000 entries and 512 MiB of file data. Repositories with submodules or symlinks outside the checkout need a different source layout.

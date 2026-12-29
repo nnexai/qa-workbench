@@ -7,6 +7,7 @@
     {
       "id": "tracking",
       "title": "Switching and stopping tasks preserves the saved timeline",
+      "keywords": ["timer start stop pause resume", "Zeiterfassung Pause Wechsel Aufgabe speichern"],
       "flutter": true,
       "setup": [
         ["/sdk/bin/cache/dart-sdk/bin/dart", "pub", "--suppress-analytics", "--directory", "/sdk/packages/flutter_tools", "get", "--offline", "--enforce-lockfile"],
@@ -19,6 +20,7 @@
     {
       "id": "reports",
       "title": "Reports clip at day boundaries while exports keep whole sessions",
+      "keywords": ["Tagesgrenze Mitternacht Pausen Zeitraum", "Zeitraum Bericht overnight session CSV"],
       "flutter": true,
       "setup": [
         ["/sdk/bin/cache/dart-sdk/bin/dart", "pub", "--suppress-analytics", "--directory", "/sdk/packages/flutter_tools", "get", "--offline", "--enforce-lockfile"],
@@ -63,6 +65,7 @@
     {
       "id": "download",
       "title": "The browser crops reports by week and downloads both complete CSVs",
+      "keywords": ["download export CSV downloads session week weekly", "herunterladen Datei Export Woche Bericht"],
       "flutter": true,
       "browser": true,
       "setup": [["node", "/bench/examples/projects/timekeeper/prepare.mjs"]],
@@ -74,6 +77,7 @@
     {
       "id": "navigation",
       "title": "Tapping Next period advances the report with or without Flutter semantics",
+      "keywords": ["arrow tap touch forward accessibility screen reader", "weiter tippen Pfeil Zeitraum Barrierefreiheit"],
       "flutter": true,
       "browser": true,
       "setup": [["node", "/bench/examples/projects/timekeeper/prepare.mjs"]],

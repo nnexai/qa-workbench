@@ -26,7 +26,7 @@ import {
   projectInfo,
 } from "../src/work/projects.ts"
 import { drain } from "../src/work/runner.ts"
-import { execute } from "../src/work/sandbox.ts"
+import { checkBindings, execute } from "../src/work/sandbox.ts"
 import { enqueue, scratch, work } from "../src/work/store.ts"
 import { profileSchema, type CheckSpec } from "../src/work/types.ts"
 
@@ -280,6 +280,59 @@ function withModules() {
   materialize(root, commit, tree)
   return { root, tree, modules, metadata }
 }
+
+test("runtime preflight rejects a non-executable tool and changed installed packages", linux, () => {
+  const { root, tree, modules, metadata } = withModules()
+  const spec = check("installed", "pass", { modules: ["."] })
+  const p = inspectProject(root, { profile: profile(spec) }).project
+  const fake = join(directory(), "node")
+  put(fake, "not a runtime")
+  chmodSync(fake, 0o600)
+  assert.throws(() => checkBindings({ ...p, node: fake }, spec, tree), /configured Node/)
+  assert.throws(() => checkBindings({ ...p, bun: fake }, { ...spec, bun: true }, tree), /configured Bun/)
+  const probe = () => checkBindings(p, spec, tree)
+  probe()
+  const file = join(modules, "example/package.json")
+  for (const data of [
+    { name: "example", version: "2" },
+    { name: "replacement", version: "1" },
+  ]) {
+    put(file, JSON.stringify(data))
+    assert.throws(probe, /matching the committed npm lockfile/)
+  }
+  put(file, JSON.stringify({ name: "example", version: "1" }))
+  const pkg = (resolved: string, link = false) =>
+    JSON.stringify({ packages: { "node_modules/example": { version: "1", resolved, link } } })
+  for (const link of [false, true]) {
+    put(join(tree, "package-lock.json"), pkg("packages/left", link))
+    put(metadata, pkg("packages/right", link))
+    assert.throws(probe, /matching the committed npm lockfile/)
+  }
+  put(
+    join(tree, "package-lock.json"),
+    JSON.stringify({ packages: { "": { dependencies: { example: "1" } } } }),
+  )
+  put(join(tree, "package.json"), JSON.stringify({ dependencies: { example: "2" } }))
+  put(metadata, '{"packages":{}}')
+  assert.throws(probe, /matching the committed npm lockfile/)
+})
+
+test("a growing output is stopped during execution before the command timeout", linux, async () => {
+  const { root, commit } = checkout()
+  const tree = join(directory(), "tree")
+  materialize(root, commit, tree)
+  const spec = check(
+    "overrun",
+    [
+      "import time",
+      "with open('/proofs/big.txt','wb') as f: f.truncate(65 * 1024 * 1024)",
+      "time.sleep(10)",
+    ].join("\n"),
+  )
+  const p = inspectProject(root, { profile: profile(spec) }).project
+  const result = await execute(p, spec, tree, directory(), new AbortController().signal, 5000)
+  assert.match(result.blocked ?? "", /64 MiB/)
+})
 
 test(
   "fresh checks get private loopback, a clean home and disposable source and dependency writes",

@@ -6,6 +6,7 @@
     {
       "id": "replay",
       "title": "Replay a complete duel and switch control of a contested relay",
+      "keywords": ["Foundry duel mirror counterbuild strategy determinism"],
       "modules": ["."],
       "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/dynamite}/replay.mjs"],
       "cases": [
@@ -29,6 +30,7 @@
     {
       "id": "controls",
       "title": "Start a shared-screen match and build both home generators with the keyboard",
+      "keywords": ["keyboard P1 P2 Space Shift couch multiplayer"],
       "modules": ["."],
       "browser": true,
       "setup": [["node", "node_modules/vite/bin/vite.js", "build"]],

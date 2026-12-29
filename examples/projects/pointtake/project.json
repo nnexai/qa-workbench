@@ -14,6 +14,7 @@
     {
       "id": "sync",
       "title": "Replay and export a synthetic minute with a silent mark and a drawing across two phrases",
+      "keywords": ["timestamp drawing silent mark transcript frame playback"],
       "browser": true,
       "setup": [["sh", "-ec", "command -v ffmpeg; command -v ffprobe; command -v espeak-ng"]],
       "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/pointtake}/sync.mjs"],

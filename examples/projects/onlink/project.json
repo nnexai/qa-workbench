@@ -7,6 +7,7 @@
     {
       "id": "return",
       "title": "The city remembers what players did and who should know",
+      "keywords": ["Eastport coast help persistence street"],
       "report": "tap",
       "minimum": 20,
       "command": ["node", "--test", "--test-reporter=tap", "test/coast-help.test.mjs", "test/eastport-return.test.mjs"]
@@ -14,6 +15,7 @@
     {
       "id": "neighbours",
       "title": "Two guests meet and exchange numbers at 320, 390 and 1440 px",
+      "keywords": ["phone address book contact knock doorbell"],
       "browser": true,
       "command": ["node", "--test", "--test-reporter=tap", "--test-name-pattern=^knock-knock-", "test/network-next-door.e2e.mjs"],
       "env": {
@@ -46,6 +48,7 @@
     {
       "id": "gift",
       "title": "Three neighbours, two consenting friends and a working second line after a restart",
+      "keywords": ["consent billing modem board credits reboot privacy phone number"],
       "browser": true,
       "command": ["node", "--test", "--test-reporter=tap", "/bench/{fixtures,examples/projects/onlink}/gift.mjs"],
       "report": "tap",

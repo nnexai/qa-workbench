@@ -5,6 +5,7 @@ import { attemptFor, auditEvidence, evidence } from "./artifacts.ts"
 import { retry, submit } from "./dispatch.ts"
 import { exportBundle } from "./export.ts"
 import { board } from "./insights.ts"
+import { draft } from "./intake.ts"
 import { planWork } from "./projects.ts"
 import { deleteWork, stopWork, work } from "./store.ts"
 import { sweep } from "./sweep.ts"
@@ -50,6 +51,7 @@ export function workGet(path: string, res: ServerResponse) {
 }
 
 export async function workPost(path: string, raw: unknown) {
+  if (path === "/api/work/draft") return draft(raw)
   if (path === "/api/work/plan") return planWork(raw)
   if (path === "/api/work/submit") return summary(await submit(raw))
   if (path === "/api/work/tracked") return summary(await submit(raw, undefined, false, "tracked"))

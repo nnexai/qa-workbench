@@ -55,6 +55,7 @@ export const refName = z
 const checkSchema = z.strictObject({
   id: key,
   title: text,
+  keywords: z.array(text).max(24).optional(),
   command,
   setup: z.array(command).max(8).optional(),
   cwd: path.optional(),
@@ -70,6 +71,7 @@ const checkSchema = z.strictObject({
     .optional(),
   browser: z.boolean().optional(),
   flutter: z.boolean().optional(),
+  bun: z.boolean().optional(),
   env: z.record(z.string().regex(/^[A-Z][A-Z0-9_]{0,60}$/), arg).optional(),
 })
 export const profileSchema = z
@@ -113,6 +115,7 @@ export const projectSchema = z.strictObject({
   ref: refName,
   profile: profileSchema,
   node: arg.optional(),
+  bun: arg.optional(),
   flutter: arg.optional(),
   pub: arg.optional(),
   recipe: key.optional(),
@@ -128,25 +131,34 @@ export type Project = z.infer<typeof projectSchema>
 export type Profile = z.infer<typeof profileSchema>
 export type CheckSpec = Profile["checks"][number]
 
-const criterion = z.strictObject({
+export const criterion = z.strictObject({
   text: z.string().trim().min(1).max(1000),
   checks: links.optional(),
 })
-export const orderSchema = z.strictObject({
-  project: key,
-  title: text.optional(),
-  ref: refName.optional(),
-  against: refName.optional(),
-  checks: ids.optional(),
-  criteria: z.array(criterion).min(1).max(40).optional(),
-  // A repeated delivery of the same request returns its existing receipt.
-  key: z
-    .string()
-    .regex(/^[a-zA-Z0-9_.-]{1,100}$/)
-    .optional(),
-  confirm: z.boolean().default(true),
-  budget: z.int().min(1).max(14400).default(1800),
-})
+export const briefText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(12000)
+  .regex(/^[^\0]+$/)
+export const orderSchema = z
+  .strictObject({
+    project: key,
+    title: text.optional(),
+    brief: briefText.optional(),
+    ref: refName.optional(),
+    against: refName.optional(),
+    checks: ids.optional(),
+    criteria: z.array(criterion).min(1).max(40).optional(),
+    // A repeated delivery of the same request returns its existing receipt.
+    key: z
+      .string()
+      .regex(/^[a-zA-Z0-9_.-]{1,100}$/)
+      .optional(),
+    confirm: z.boolean().default(true),
+    budget: z.int().min(1).max(14400).default(1800),
+  })
+  .refine((o) => !o.brief || o.criteria?.length, "Give the request at least one acceptance criterion.")
 export type Order = z.infer<typeof orderSchema>
 export type Patch = {
   origin: "file" | "tracked"
