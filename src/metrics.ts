@@ -1,9 +1,9 @@
 import { blockers, simulated } from "./run-context.ts"
-import { signals } from "./signals.ts"
+import { followUp, signals } from "./signals.ts"
 import { recheck } from "./recheck.ts"
 import { interruption } from "./interruption.ts"
 import { observationRef } from "./scopes.ts"
-import type { Plan, Role, Run, Row, RunMode, Verdict } from "./model.ts"
+import type { Listing, Plan, Role, Run, Row, RunMode, Verdict } from "./model.ts"
 
 export type Usage = {
   input: number
@@ -283,22 +283,27 @@ export function compare(before: Run, after: Run) {
     changes,
   }
 }
-export function aggregate(runs: Run[]) {
-  const done = runs.filter((r) => r.ended)
+export function aggregate(runs: Run[], listings: Pick<Listing, "id" | "mark">[] = []) {
+  const done = [...new Map(runs.filter((r) => r.ended && r.verdict !== "running").map((r) => [r.id, r])).values()]
+  const withdrawn = new Set(listings.filter((r) => r.mark?.correction).map((r) => r.id))
   const stats = done.map((r) => measures(r))
   const verdicts = ["pass", "fail", "review", "inconclusive", "cancelled"] as const
-  const recurrences = new Map<string, Set<string>>()
-  for (const s of stats) {
-    for (const key of [
-      ...s.issues,
-      ...s.blocked.map((path) => "blocked · " + path),
-      ...s.failed.map((id) => "failed · " + id),
-      ...s.unverified.map((id) => "unverified · " + id),
-    ]) {
-      const ids = recurrences.get(key) ?? new Set<string>()
-      ids.add(s.id)
-      recurrences.set(key, ids)
+  const recurrences = new Map<string, { issue: string; target?: string; runs: Set<string> }>()
+  for (const [index, s] of stats.entries()) {
+    const add = (issue: string, target?: string) => {
+      const key = JSON.stringify([target, issue])
+      const group = recurrences.get(key) ?? { issue, target, runs: new Set<string>() }
+      group.runs.add(s.id)
+      recurrences.set(key, group)
     }
+    if (s.verdict === "cancelled") continue
+    // Infrastructure issues span environments. Check IDs and paths are local.
+    for (const issue of s.issues) add(issue)
+    if (withdrawn.has(s.id)) continue
+    const target = done[index]!.plan.target
+    for (const path of s.blocked) add("blocked · " + path, target)
+    for (const id of s.failed) add("failed · " + id, target)
+    for (const id of s.unverified) add("unverified · " + id, target)
   }
   const metrics = (items: typeof stats) => ({
     samples: items.length,
@@ -326,7 +331,8 @@ export function aggregate(runs: Run[]) {
   })
   return {
     ...metrics(stats),
-    signals: signals(done),
+    followUp: followUp(done, withdrawn),
+    signals: signals(done.filter((r) => !withdrawn.has(r.id))),
     usage: usageTotals(done.flatMap((r) => r.trace ?? [])),
     byVersion: [...new Set(stats.map((s) => s.version ?? "unknown"))].map((version) => ({
       version,
@@ -337,9 +343,9 @@ export function aggregate(runs: Run[]) {
       ...metrics(stats.filter((s) => s.mode === mode)),
       usage: usageTotals(done.flatMap((r, i) => (stats[i]!.mode === mode ? (r.trace ?? []) : []))),
     })),
-    recurring: [...recurrences]
-      .filter(([, ids]) => ids.size >= 2)
-      .map(([issue, ids]) => ({ issue, count: ids.size, runs: [...ids] }))
+    recurring: [...recurrences.values()]
+      .filter(({ runs }) => runs.size >= 2)
+      .map(({ issue, target, runs }) => ({ issue, ...(target && { target }), count: runs.size, runs: [...runs] }))
       .sort((a, b) => b.count - a.count),
   }
 }

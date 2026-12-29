@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { getRun, caseInventory, read, runPath } from "./local.ts"
-import type { Collection, Listing, SavedCase } from "./model.ts"
-import { frozen } from "./plan.ts"
+import { getRun, caseInventory, config, read, runPath } from "./local.ts"
+import type { Collection, Config, Listing, Plan, SavedCase } from "./model.ts"
+import { frozen, resolve, revision } from "./plan.ts"
 
 // Keep prepared scripts local. Two tests with identical prose can have different
 // actions, data, scripts or assertions, even at the same target and width.
@@ -18,18 +18,21 @@ function signature({ revision, request, prepared }: Pick<SavedCase, "revision" |
 
 // Finished run plans and their prepared inputs are immutable. Repeated catalog
 // refreshes should not parse entire event histories or keep their contents.
-const cache = new Map<string, string>()
+type Scope = Pick<Plan, "checks" | "account" | "fixture" | "availableData" | "skills">
+const cache = new Map<string, { key: string; scope: Scope }>()
 function recorded(r: Listing) {
   const key = r.id + "/" + r.ended
   if (r.ended && cache.has(key)) return cache.get(key)
   try {
     const { plan } = getRun(r.id)
     const file = join(runPath(r.id), "prepared.json")
-    const value = signature({
+    const identity = signature({
       revision: plan.revision,
       request: frozen(plan),
       prepared: existsSync(file) ? read(file) : undefined,
     })
+    const { checks, account, fixture, availableData, skills } = plan
+    const value = { key: identity, scope: { checks, account, fixture, availableData, skills } }
     if (r.ended) {
       if (cache.size >= 2048) cache.delete(cache.keys().next().value!)
       cache.set(key, value)
@@ -42,7 +45,14 @@ function recorded(r: Listing) {
 }
 
 function result(r?: Listing) {
-  if (r) return { id: r.id, started: r.started, verdict: r.verdict, behavior: r.behavior ?? r.verdict }
+  if (r)
+    return {
+      id: r.id,
+      started: r.started,
+      verdict: r.verdict,
+      behavior: r.behavior ?? r.verdict,
+      ...(r.mark?.correction && { correction: r.mark.correction }),
+    }
 }
 
 export function caseHistory(runs: Listing[], selected?: SavedCase[]) {
@@ -53,7 +63,7 @@ export function caseHistory(runs: Listing[], selected?: SavedCase[]) {
   const matches = new Map<string, Listing[]>()
   for (const r of runs.slice().sort((a, b) => b.started.localeCompare(a.started))) {
     if (!relevant.has(JSON.stringify([r.target, r.goal]))) continue
-    const key = recorded(r)
+    const key = recorded(r)?.key
     if (!key) continue
     if (!matches.has(key)) matches.set(key, [])
     matches.get(key)!.push(r)
@@ -62,6 +72,23 @@ export function caseHistory(runs: Listing[], selected?: SavedCase[]) {
     test,
     results: (matches.get(signature(test)) ?? []).filter((r) => !r.saved || r.saved === test.name),
   }))
+  // Match a result to the saved definition first. A matching definition can
+  // still be out of date if its environment or trusted code changed on disk.
+  // Check only the latest match and never reuse a setup decision across reads.
+  let cfg: Config | undefined
+  const validity = new Map<string, boolean>()
+  function current(run: Listing, test: SavedCase) {
+    if (!validity.has(run.id)) {
+      try {
+        const scope = recorded(run)!.scope
+        const site = resolve(run.target, (cfg ??= config()))
+        validity.set(run.id, revision(site, scope.checks, scope) === test.revision)
+      } catch {
+        validity.set(run.id, false)
+      }
+    }
+    return validity.get(run.id)
+  }
   function status(group: Collection) {
     const members = new Set(group.runs)
     const rows = group.tests.map((name) => {
@@ -69,17 +96,26 @@ export function caseHistory(runs: Listing[], selected?: SavedCase[]) {
       const finished = entry?.results.filter(
         (r) => members.has(r.id) && r.ended && r.verdict !== "cancelled" && r.verdict !== "running",
       )
-      const latest = result(finished?.[0])
+      // Neither an older pass nor a linked correction is evidence for this
+      // saved expectation. Keep the measured outcome reachable for review.
+      const last = finished?.[0]
+      const withdrawn = last?.mark?.correction ? result(last) : undefined
+      const stale = last && entry && !withdrawn && !current(last, entry.test) ? result(last) : undefined
+      const latest = withdrawn || stale ? undefined : result(last)
       return {
         name,
         updated: entry?.test.updated,
         unavailable: !entry || undefined,
+        withdrawn,
+        stale,
         latest,
         previous: result(finished?.[1]),
         needsAttention: !!latest && latest.verdict !== "pass",
       }
     })
     const unreadable = rows.filter((t) => t.unavailable).length
+    const withdrawn = rows.filter((t) => t.withdrawn).length
+    const stale = rows.filter((t) => t.stale).length
     return {
       format: "qa.collection.status/v1" as const,
       collection: group.id,
@@ -87,7 +123,9 @@ export function caseHistory(runs: Listing[], selected?: SavedCase[]) {
       summary: {
         passed: rows.filter((r) => r.latest?.verdict === "pass").length,
         attention: rows.filter((r) => r.needsAttention).length,
-        untested: rows.filter((r) => !r.latest && !r.unavailable).length,
+        untested: rows.filter((r) => !r.latest && !r.unavailable && !r.withdrawn && !r.stale).length,
+        ...(withdrawn ? { withdrawn } : {}),
+        ...(stale ? { stale } : {}),
         ...(unreadable ? { unavailable: unreadable } : {}),
       },
       tests: rows,

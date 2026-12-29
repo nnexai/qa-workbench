@@ -124,8 +124,13 @@ export function cancel(id: string) {
 }
 export function history(): Listing[] {
   active()
+  return recordedHistory(readdirSync(runDir))
+}
+// A readiness preview only reads existing results. It must not claim a
+// stopped worker's lock or write the terminal event for an interrupted run.
+export function recordedHistory(ids: string[]): Listing[] {
   const listings: Listing[] = []
-  for (const id of readdirSync(runDir)) {
+  for (const id of ids) {
     try {
       const file = join(runPath(id), "summary.json")
       if (!existsSync(file)) continue

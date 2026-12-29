@@ -206,7 +206,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         const recent = history()
           .filter((r) => r.ended && ids.has(r.id))
           .slice(0, 30)
-        return json(res, aggregate(recent.map((r) => getRun(r.id))))
+        return json(res, aggregate(recent.map((r) => getRun(r.id)), recent))
       }
       if (path === "/api/catalog") return json(res, catalog(preparations.planning, pi))
       if (path === "/api/state") {

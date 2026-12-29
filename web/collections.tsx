@@ -603,10 +603,12 @@ function RunHistory({ runs, open, id }: { runs: Catalog["runs"]; open: Open; id:
 
 type Group = Catalog["collections"][number]
 function savedSummary(status: Group["status"]) {
-  const { untested, unavailable } = status.summary
+  const { untested, unavailable, withdrawn, stale } = status.summary
   const breakdown = testOutcomes(status.tests.flatMap((t) => (t.latest ? [t.latest] : [])))
   const parts = breakdown ? [breakdown] : []
   if (untested) parts.push(untested + " untested")
+  if (withdrawn) parts.push(withdrawn + " withdrawn")
+  if (stale) parts.push(stale + " outdated")
   if (unavailable) parts.push(unavailable + " unavailable")
   return parts.join(" · ")
 }
@@ -616,9 +618,9 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
   const close = () => edit(undefined)
   const stats = group.status.summary
   const tests = group.status.tests
-    .flatMap(({ name, latest, needsAttention }) => {
+    .flatMap(({ name, latest, needsAttention, withdrawn, stale }) => {
       const item = data.cases.find((c) => c.name === name)
-      return item ? [{ ...item, latest, needsAttention }] : []
+      return item ? [{ ...item, latest, needsAttention, withdrawn, stale }] : []
     })
     .sort((a, b) => Number(b.needsAttention) - Number(a.needsAttention))
   const runs = data.runs.filter((r) => group.runs.includes(r.id))
@@ -682,6 +684,17 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
           )}
         </div>
         <UnavailableTests names={group.status.tests.filter((t) => t.unavailable).map((t) => t.name)} />
+        {stats.withdrawn && (
+          <Notice kind="warn">
+            Withdrawn expectations are excluded from batches. Open the original result to check the correction,
+            then edit a copy or clear the withdrawal if it was a mistake.
+          </Notice>
+        )}
+        {stats.stale && (
+          <Notice kind="warn">
+            The setup changed. Review outdated plans and update them before running them again.
+          </Notice>
+        )}
         <BatchProgress data={data} group={group} refresh={refresh} />
         {tests.map((t) => (
           <article key={t.name} class="group-entry">
@@ -699,11 +712,26 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
                   : "Latest result"}
                 <span class="sr-only"> for {t.name}</span>
               </a>
+            ) : t.withdrawn || t.stale ? (
+              <a href={"#runs/" + (t.withdrawn ?? t.stale)!.id} class="row link">
+                {t.withdrawn ? "Expectation withdrawn" : "Earlier setup"}
+                <span class="sr-only"> for {t.name}</span>
+              </a>
             ) : (
               <span class="muted">No result yet</span>
             )}
-            <button class="btn" onClick={() => open({ saved: t.name, collections: [group.id] })}>
-              <Icon name="play" size={14} /> Preview<span class="sr-only"> {t.name}</span>
+            <button
+              class="btn"
+              onClick={() =>
+                open({
+                  ...(t.withdrawn ? { input: t.request } : { saved: t.name }),
+                  collections: [group.id],
+                })
+              }
+            >
+              <Icon name={t.withdrawn ? "edit" : "play"} size={14} />
+              {t.withdrawn ? "Edit copy" : t.stale ? "Review plan" : "Preview"}
+              <span class="sr-only"> {t.name}</span>
             </button>
           </article>
         ))}
@@ -776,7 +804,9 @@ export function Collections(props: Context & { selected?: string }) {
                   {count(g.tests.length, "saved test")} · {count(g.runs.length, "run")}
                 </div>
                 {g.tests.length ? (
-                  <span class={g.status.summary.attention ? "has-open" : ""}>{savedSummary(g.status)}</span>
+                  <span class={g.status.summary.passed < g.tests.length ? "has-open" : ""}>
+                    {savedSummary(g.status)}
+                  </span>
                 ) : latest ? (
                   <div class="row wrap">
                     <Badge value={latest.verdict} />

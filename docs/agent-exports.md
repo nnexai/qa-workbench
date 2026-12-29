@@ -117,7 +117,19 @@ Run `node src/cli.ts metrics --collection ID --json` or open **Collections → R
 
 The `collection show ID` command includes `results` for the full timeline and `requirements` for the newest completed run per description and destination. Each `latest` entry includes the evidence run ID, recorded method, widths and number of attempts. Cancelled and unfinished runs stay in the timeline. Matching descriptions do not establish identical test setup.
 
-The `signals` array groups repeated titles by target and kind. Blocked requests are grouped by target and method/path. Each source carries a run ID and the observation references for that run, newest first. Each run counts once, even when both widths are affected. Running and cancelled tests are excluded from these groups. Check the linked evidence for a common cause and current status before opening an issue. Use `export RUN_ID --json` for the individual handoff.
+### Checks to follow up
+
+Open **Collections → Run insights → Checks to follow up** to compare the latest attempt with the most recent earlier pass or failure of a required check at that width. The same pairs appear in `followUp` in the metrics JSON. Follow **Latest** and **Earlier** to the individual observations. When a measurement is absent, **Latest** opens the run itself.
+
+| What you see | What the pair establishes |
+| --- | --- |
+| Failed after a pass | A previously passing check failed. Compare the evidence before attributing the change to the product or the test. |
+| Failed again | Both measurements failed. This does not establish a common cause. |
+| Needs verification | An earlier failure lacks a comparable result. The latest link distinguishes absent readings, blocked or inconclusive checks, an interruption, a review request and changed data. |
+
+A comparable pass removes the check from this list. Both attempts must match the target, request, recorded plan, screen widths and setup revision. A named saved test only matches its own history. Temporary inputs, live lookups, cancelled attempts and incidental warnings do not qualify. Withdrawing an expectation stops comparisons across that run. Historical verdicts, coverage and usage remain intact. This is a review of the selected history window. It does not rerun tests or establish the current state of the site.
+
+**Seen more than once** shows broader historical matches in `signals`, including issues that may since have passed. Titles are grouped by target and kind. Blocked requests are grouped by target and method/path. Each source carries a run ID and its observation references, newest first. Each run counts once, even when both widths are affected. The `recurring` check IDs and blocked paths are also scoped to a target. Runner errors such as timeouts can recur across environments. Running, cancelled and withdrawn results do not contribute to repeated check or path counts. Use `export RUN_ID --json` for the individual handoff.
 
 ## Privacy
 

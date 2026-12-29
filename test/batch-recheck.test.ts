@@ -2,13 +2,27 @@ import "./support.ts"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import { existsSync, rmSync } from "node:fs"
 import { join } from "node:path"
-import { beginBatch } from "../src/batch.ts"
+import { beginBatch, previewBatch } from "../src/batch.ts"
 import { launch } from "../src/browser.ts"
 import { caseHistory } from "../src/case-history.ts"
 import { editCollection, getCollection, memberships, storeTest } from "../src/collections.ts"
 import { changeSummary } from "../src/insights.ts"
-import { configDir, getRun, init, loadCase, root, saveConfig, write } from "../src/local.ts"
+import {
+  caseDir,
+  config,
+  configDir,
+  dataDir,
+  getRun,
+  init,
+  loadCase,
+  root,
+  runPath,
+  saveConfig,
+  write,
+} from "../src/local.ts"
+import { editMarker } from "../src/marker.ts"
 import { configSchema, type SavedCase } from "../src/model.ts"
 import { frozen, plan } from "../src/plan.ts"
 import { history, start } from "../src/run.ts"
@@ -149,6 +163,158 @@ test("a stale environment or changed prepared input cannot claim a prior result"
   storeTest([edited.name, edited.request, "changed"], [id])
   assert.deepEqual(caseHistory(history()).status(group).summary, { passed: 1, attention: 0, untested: 1 })
   await assert.rejects(beginBatch({ id, recheck: true }), /No completed tests/)
+})
+
+test("a successful recheck still reports untested and missing cases, just like an empty recheck", async () => {
+  const id = "mixed"
+  const { before, exact, save } = await setup(id)
+  await save("untested", "/count", 7)
+  snapshot(3)
+  const first = cli(2, "collection", "run", id, "--recheck")
+  assert.deepEqual(first.summary, { passed: 2, attention: 0, untested: 1 })
+  assert.equal(first.items[0].before.run, before)
+  assert.equal(first.items[0].verdict, "pass")
+  snapshot(2)
+  const again = (await (await beginBatch({ id, tests: [exact] })).done).items[0]!.run!
+  const missing = await save("missing", "/count", 11)
+  rmSync(join(caseDir, missing.name + ".json"))
+  snapshot(3)
+  const batch = cli(2, "collection", "run", id, "--recheck")
+  assert.deepEqual(batch.items.map((t: { verdict: string }) => t.verdict), ["pass"])
+  assert.equal(batch.items[0].before.run, again)
+  assert.deepEqual(batch.summary, { passed: 2, attention: 0, untested: 1, unavailable: 1 })
+  const empty = cli(2, "collection", "run", id, "--recheck")
+  assert.deepEqual(empty.summary, batch.summary)
+  assert.deepEqual(empty.items, [])
+  assert.equal(getCollection(id).batch?.id, batch.id)
+})
+
+test("reading collection readiness leaves an interrupted worker and its lock untouched", async (t) => {
+  const id = "preview"
+  const { before } = await setup(id)
+  const lock = join(dataDir, "active.json")
+  const path = join(runPath(before), "run.json")
+  const original = getRun(before)
+  t.after(() => {
+    rmSync(lock, { force: true })
+    write(path, original)
+  })
+  write(path, { ...original, ended: undefined, verdict: "running" })
+  write(lock, { id: before, pid: 2147483647 })
+  cli(0, "collection", "preview", id)
+  assert(existsSync(lock))
+  assert.equal(getRun(before).verdict, "running")
+})
+
+test("withdrawing a matching pass or failure keeps its evidence without reviving an earlier result", async () => {
+  const id = "withdrawn"
+  const { exact, ready, before } = await setup(id)
+  snapshot(3)
+  const passed = (await (await beginBatch({ id, recheck: true })).done).items[0]!.run!
+  const outside = await start(await plan(ready.request), { collections: [] }).done
+  const correction = { reason: "wrong-expectation", correctedBy: outside.id }
+  editMarker({ id: passed, correction, note: "PrivateNoteCanary" })
+  const status = () => caseHistory(history()).status(getCollection(id))
+  const expected = { passed: 1, attention: 0, untested: 0, withdrawn: 1 }
+  const state = cli(0, "collection", "status", id)
+  assert.deepEqual(state.summary, expected)
+  assert.equal(state.tests[0].latest, undefined)
+  assert.equal(state.tests[0].previous.id, before)
+  assert.equal(state.tests[0].withdrawn.id, passed)
+  assert.deepEqual(state.tests[0].withdrawn.correction, correction)
+  assert.equal(state.tests[0].withdrawn.verdict, "pass")
+  assert.equal(state.tests[0].needsAttention, false)
+  assert(!JSON.stringify(state).includes("PrivateNoteCanary"))
+  assert(!getCollection(id).runs.includes(outside.id))
+  assert.equal(getRun(passed).verdict, "pass")
+  const preview = cli(0, "collection", "preview", id)
+  assert.equal(preview.tests[0].status, "withdrawn")
+  assert.equal(preview.tests[0].withdrawn, passed)
+  const empty = cli(2, "collection", "run", id, "--recheck")
+  assert.deepEqual(empty.summary, expected)
+  assert.deepEqual(empty.items, [])
+  await assert.rejects(beginBatch({ id, tests: [exact] }), /withdrawn/)
+  const normal = cli(2, "collection", "run", id)
+  assert.deepEqual(normal.items.map((item: { test: string }) => item.test), [ready.name])
+  assert.equal(normal.skipped[0].name, exact.name)
+  assert.match(normal.skipped[0].reason, /withdrawn/)
+  editMarker({ id: passed, correction: null })
+  assert.equal(status().summary.passed, 2)
+
+  snapshot(2)
+  const failed = (await (await beginBatch({ id, tests: [exact] })).done).items[0]!.run!
+  editMarker({ id: failed, correction: { reason: "wrong-expectation" } })
+  assert.deepEqual(status().summary, expected)
+  assert.equal(status().tests[0]?.previous?.id, passed)
+  assert.equal(status().tests[0]?.withdrawn?.verdict, "fail")
+  await assert.rejects(beginBatch({ id, recheck: true, tests: [{ ...exact, previous: failed }] }), /withdrawn/)
+  editMarker({ id: failed, correction: null })
+  assert.equal(status().summary.attention, 1)
+})
+
+test("a withdrawal while an earlier test runs blocks a queued batch or recheck", async () => {
+  for (const recheck of [true, false]) {
+    const id = recheck ? "revoke-recheck" : "revoke-batch"
+    const { exact } = await setup(id)
+    const copy = storeTest([id + "-copy", exact.request, exact.revision], [id])
+    const previous = (await (await beginBatch({ id, tests: [copy] })).done).items[0]!.run!
+    const tests = recheck ? undefined : [exact, copy]
+    const task = await beginBatch({ id, recheck, tests })
+    const revision = getCollection(id).revision
+    editMarker({ id: previous, correction: { reason: "wrong-expectation" } })
+    assert.equal(getCollection(id).revision, revision)
+    const result = await task.done
+    assert.match(result.error ?? "", /withdrawn/)
+    assert.equal(result.items[0]?.verdict, "fail")
+    assert.equal(result.items[1]?.test, copy.name)
+    assert.equal(result.items[1]?.run, undefined)
+    assert.equal(getRun(previous).verdict, "fail")
+  }
+})
+
+test("changed setup and withdrawn evidence stay separate in status, readiness and the phone picker", async (t) => {
+  const id = "old-setup"
+  const { before, other, exact, ready } = await setup(id)
+  const original = config()
+  t.after(() => saveConfig(original))
+  const edited = config()
+  edited.environments.local!.sources!.marks!.title = "Changed source"
+  saveConfig(edited)
+  const status = () => caseHistory(history()).status(getCollection(id))
+  assert.deepEqual(status().summary, { passed: 0, attention: 0, untested: 0, stale: 2 })
+  editMarker({ id: before, correction: { reason: "wrong-expectation" } })
+  assert.equal(status().tests[1]?.stale?.id, other)
+  const empty = cli(2, "collection", "run", id, "--recheck")
+  assert.deepEqual(empty.summary, { passed: 0, attention: 0, untested: 0, withdrawn: 1, stale: 1 })
+  assert.deepEqual((await previewBatch(id)).tests.map((item) => item.status), ["withdrawn", "review"])
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 820 } })
+  page.setDefaultTimeout(7500)
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  await page.goto(ui.url + "/#collections/" + id)
+  await page.locator(".saved-status").getByText("1 withdrawn · 1 outdated").waitFor()
+  assert.equal(await page.getByRole("button", { name: /^Recheck / }).count(), 0)
+  const section = page.locator(".saved-group")
+  const originalLink = section.getByRole("link", { name: "Expectation withdrawn for " + exact.name })
+  assert.equal(await originalLink.getAttribute("href"), "#runs/" + before)
+  const outdated = section.getByRole("link", { name: "Earlier setup for " + ready.name })
+  assert.equal(await outdated.getAttribute("href"), "#runs/" + other)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0)
+  await page.getByRole("button", { name: "Run saved tests" }).click()
+  const modal = page.getByRole("dialog")
+  await modal.getByRole("button", { name: "Review plan for " + ready.name }).waitFor()
+  assert.equal(await modal.getByRole("checkbox").count(), 0)
+  assert(await modal.getByRole("button", { name: "No eligible tests" }).isDisabled())
+  assert.equal(await modal.evaluate((e) => e.scrollWidth - e.clientWidth), 0)
+  await modal.getByRole("link", { name: "View withdrawn result for " + exact.name }).click()
+  await page.getByText("Test expectation withdrawn.", { exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+  saveConfig(original)
+  assert.deepEqual(status().summary, { passed: 1, attention: 0, untested: 0, withdrawn: 1 })
 })
 
 test("phone UI rechecks only the open test, keeps untested work separate and links both results", async (t) => {

@@ -415,7 +415,7 @@ async function cli() {
     const recent = filterHistory()
       .filter((r) => r.ended && (!v.target || v.target === r.target))
       .slice(0, limit(v.last, 30, 500))
-    return print(aggregate(recent.map((r) => getRun(r.id))))
+    return print(aggregate(recent.map((r) => getRun(r.id)), recent))
   }
   if (cmd === "usage") return print(localUsage(Date.now() - limit(v.days, 30, 3650) * 86_400_000))
   if (cmd === "scratch") {

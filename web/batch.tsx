@@ -67,8 +67,15 @@ export function StartBatch({
       })
     return () => controller.abort()
   }, [])
-  const reviewable = choices.filter((t) => checked?.get(t.name)?.status === "review")
+  const reviewable = choices.filter((t) => {
+    const status = checked?.get(t.name)?.status
+    return status === "review" || status === "withdrawn"
+  })
   const selected = choices.filter((t) => ids.includes(t.name))
+  const eligible = choices.some((t) => {
+    const status = checked?.get(t.name)?.status
+    return status === "ready" || status === "agent"
+  })
   const allowModels = selected.some((t) => t.models)
   async function begin() {
     waiting(true)
@@ -129,20 +136,22 @@ export function StartBatch({
         {!!reviewable.length && (
           <div class="needs-review">
             <strong>Review before running</strong>
-            <p>
-              {reviewable.length === choices.length
-                ? "Open a plan to review its setup."
-                : "These tests are excluded from this run."}
-            </p>
+            <p>These tests are excluded from this run.</p>
             {reviewable.map((t) => (
               <div key={t.name}>
                 <b>
                   {t.name} · {targetLabel(t.request.target)}
                 </b>
                 <small>{checked?.get(t.name)?.reason}</small>
-                <button type="button" class="link" disabled={busy} onClick={() => review(t.name)}>
-                  Review plan<span class="sr-only"> for {t.name}</span>
-                </button>
+                {checked?.get(t.name)?.withdrawn ? (
+                  <a class="link" href={"#runs/" + checked.get(t.name)?.withdrawn}>
+                    View withdrawn result<span class="sr-only"> for {t.name}</span>
+                  </a>
+                ) : (
+                  <button type="button" class="link" disabled={busy} onClick={() => review(t.name)}>
+                    Review plan<span class="sr-only"> for {t.name}</span>
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -163,7 +172,13 @@ export function StartBatch({
             onClick={begin}
           >
             <Icon name="play" size={15} />
-            {busy ? "Starting…" : "Start " + count(selected.length, "test")}
+            {busy
+              ? "Starting…"
+              : checked && !eligible
+                ? "No eligible tests"
+                : selected.length
+                  ? "Start " + count(selected.length, "test")
+                  : "Select tests"}
           </button>
         </div>
       </div>
@@ -184,11 +199,19 @@ export function BatchProgress({ group, refresh, data }: Props) {
   }, [live, refresh])
   if (!b) return null
   const done = b.items.filter((t) => t.verdict && t.verdict !== "running").length
-  const passed = b.items.filter((t) => t.verdict === "pass").length
-  const results = b.items.map((t) => ({
-    ...t,
-    behavior: t.behavior ?? data.runs.find((r) => r.id === t.run)?.behavior,
-  }))
+  const results = b.items.map((t) => {
+    const run = data.runs.find((r) => r.id === t.run)
+    const withdrawn = !!run?.mark?.correction
+    const stale = !!t.run && group.status.tests.some((s) => s.name === t.test && s.stale?.id === t.run)
+    return { ...t, behavior: t.behavior ?? run?.behavior, withdrawn, stale }
+  })
+  const eligible = results.filter((t) => !t.withdrawn && !t.stale)
+  const passed = eligible.filter((t) => t.verdict === "pass").length
+  const withdrawn = results.filter((t) => t.withdrawn).length
+  const stale = results.filter((t) => t.stale).length
+  const outcomes = [testOutcomes(eligible), withdrawn && withdrawn + " withdrawn", stale && stale + " outdated"]
+    .filter(Boolean)
+    .join(" · ")
   const summary = live
     ? `${done} of ${b.items.length} complete`
     : b.cancelled
@@ -197,7 +220,7 @@ export function BatchProgress({ group, refresh, data }: Props) {
         ? "Batch interrupted"
         : passed === b.items.length
           ? `${passed} of ${b.items.length} passed`
-          : (testOutcomes(results) ?? `${done} of ${b.items.length} complete`)
+          : (outcomes || `${done} of ${b.items.length} complete`)
   async function stop() {
     try {
       await api("stop-batch", { id: b!.id })
@@ -251,13 +274,15 @@ export function BatchProgress({ group, refresh, data }: Props) {
             const linked = !!t.run && group.runs.includes(t.run)
             const content = (
               <>
-                {t.verdict ? (
+                {t.withdrawn || t.stale ? (
+                  <span>{t.withdrawn ? "Withdrawn" : "Earlier setup"}</span>
+                ) : t.verdict ? (
                   <Badge value={t.verdict} />
                 ) : (
                   <span class="muted">{live ? "Waiting" : "Not run"}</span>
                 )}{" "}
                 {t.test}
-                {t.verdict === "review" && t.behavior === "pass" && " · Quality only"}
+                {!t.withdrawn && !t.stale && t.verdict === "review" && t.behavior === "pass" && " · Quality only"}
               </>
             )
             const now = linked ? (

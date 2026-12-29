@@ -2,6 +2,7 @@ import { useState, useEffect } from "preact/hooks"
 import { ReviewStats } from "./evaluation.tsx"
 import type { Listing, RunMode } from "../src/model.ts"
 import type { aggregate } from "../src/metrics.ts"
+import { widthLabel } from "../src/scopes.ts"
 import { count, usageLabel } from "./agent-work.tsx"
 import { api, displayDate, duration, Icon, message, Notice, targetLabel, findingLink } from "./ui.tsx"
 
@@ -17,6 +18,57 @@ const modes: Record<RunMode, string> = {
   agent: "Agent tests",
   recording: "Recorded tests",
   retest: "Agent rechecks",
+}
+
+const changes = { newFailure: "Failed after a pass", stillFailing: "Failed again", unverified: "Needs verification" }
+const readings = {
+  fail: "Failed",
+  pass: "Passed",
+  review: "Review needed",
+  inconclusive: "Inconclusive",
+  blocked: "Blocked",
+  interrupted: "Interrupted",
+  differentData: "Different data",
+  missing: "No reading",
+}
+
+function FollowUp({ items }: { items: Stats["followUp"] }) {
+  const [all, show] = useState(false)
+  if (!items.length) return null
+  return (
+    <section aria-label="Checks to follow up">
+      <h3>Checks to follow up · {items.length}</h3>
+      <p class="helper">
+        Each pair compares the latest attempt with the previous pass or failure for the same plan,
+        required check and width. Open either result to inspect the evidence.
+      </p>
+      {items.slice(0, all ? undefined : 4).map(({ target, title, width, change, latest, earlier }) => (
+        <div class="trend-mode" key={latest.id + earlier.ref}>
+          <div>
+            <strong>
+              <span class={change === "unverified" ? "delta" : "delta " + change}>{changes[change]}</span> · {title}
+            </strong>
+            <small>{targetLabel(target)} · {widthLabel(width)} · {displayDate(latest.started)}</small>
+          </div>
+          <div class="row wrap" style={{ columnGap: 16 }}>
+            <a class="link" href={latest.ref ? findingLink(latest.id, latest.ref) : "#runs/" + latest.id}>
+              Latest · {readings[latest.status]}
+              <span class="sr-only"> · {title} · {widthLabel(width)} · {displayDate(latest.started)}</span>
+            </a>
+            <a class="link" href={findingLink(earlier.id, earlier.ref)}>
+              Earlier · {readings[earlier.status]}
+              <span class="sr-only"> · {title} · {widthLabel(width)} · {displayDate(earlier.started)}</span>
+            </a>
+          </div>
+        </div>
+      ))}
+      {items.length > 4 && (
+        <button class="link" onClick={() => show(!all)}>
+          {all ? "Show fewer checks" : "Show all " + items.length + " checks"}
+        </button>
+      )}
+    </section>
+  )
 }
 
 function Summary({ data, path }: { data: Stats; path: string }) {
@@ -40,12 +92,13 @@ function Summary({ data, path }: { data: Stats; path: string }) {
           <strong>{usageLabel(data.usage)}</strong>
         </div>
       </div>
+      <FollowUp items={data.followUp} />
       {flags.length > 0 && (
         <section>
           <h3>Seen more than once</h3>
           <p class="helper">
-            Grouped by environment and title or request path. Different widths in one run count once. Open the
-            most recent example to check the evidence.
+            Historical matches by environment and title or request path. Each run counts once.
+            Some may already be resolved.
           </p>
           {flags.slice(0, all ? undefined : 4).map(({ title, target, kind, sources }) => (
             <a
@@ -115,7 +168,7 @@ export function Trends({ id, runs }: { id: string; runs: Listing[] }) {
   const [stats, set] = useState<Stats>()
   const [error, setError] = useState("")
   const recent = runs.filter((r) => r.ended).slice(0, 30)
-  const hash = recent.map((r) => r.id).join(",")
+  const hash = recent.map((r) => r.id + (r.mark?.correction ? "-withdrawn" : "")).join(",")
   const path = "collections/" + id + "/metrics.json"
   useEffect(() => {
     set(undefined)

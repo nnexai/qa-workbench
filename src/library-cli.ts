@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { beginBatch, previewBatch } from "./batch.ts"
-import { caseHistory } from "./case-history.ts"
+import { caseHistory, type CollectionStatus } from "./case-history.ts"
 import { cliArgs, csv, objectInput } from "./cli-input.ts"
 import { collections, editCollection, forgetTest, getCollection, memberships } from "./collections.ts"
 import { connect, live } from "./live.ts"
@@ -60,16 +60,23 @@ export function caseCommand(args: string[]) {
   throw new InputError("Use case list, case show NAME or case remove NAME [--confirm REVISION].")
 }
 
-function batchCode(state: Batch) {
+function incomplete(status: CollectionStatus) {
+  const { untested, unavailable, stale, withdrawn } = status.summary
+  return !status.tests.length || !!(untested || unavailable || stale || withdrawn)
+}
+
+function batchCode(state: Batch, status?: CollectionStatus) {
   if (state.cancelled) return 130
   if (state.items.some((x) => x.verdict === "fail")) return 1
   if (
     state.error ||
     state.skipped.length ||
+    (status && incomplete(status)) ||
     state.items.some((x) => !x.verdict || x.verdict === "inconclusive")
   )
     return 2
-  return state.items.some((x) => x.verdict === "review") ? 3 : 0
+  if (state.items.some((x) => x.verdict === "review")) return 3
+  return status?.summary.attention ? 2 : 0
 }
 
 export async function collectionCommand(args: string[]) {
@@ -179,11 +186,12 @@ export async function collectionCommand(args: string[]) {
       : csv(v.tests).map((name) => {
           const row = status.tests.find((t) => t.name === name)
           if (!row?.updated) throw new InputError("Choose available saved tests in this collection.")
+          if (row.withdrawn) throw new InputError(name + " has a withdrawn expectation. Review the saved test.")
           if (v.recheck && !row.needsAttention) throw new InputError("Choose only tests that need a recheck.")
           return { name, updated: row.updated, previous: v.recheck ? row.latest?.id : undefined }
         })
   if (v.recheck && !status.summary.attention) {
-    if (status.summary.untested || status.summary.unavailable || !status.tests.length) process.exitCode = 2
+    if (incomplete(status)) process.exitCode = 2
     return {
       recheck: true,
       items: [],
@@ -200,8 +208,11 @@ export async function collectionCommand(args: string[]) {
   process.once("SIGTERM", stop)
   try {
     const state = await batch.done
-    process.exitCode = batchCode(state)
-    return state
+    // Rechecks only run open cases. Their successful subset cannot sign off
+    // missing evidence, withdrawn expectations or work added while they ran.
+    const current = v.recheck ? caseHistory(history()).status(getCollection(id)) : undefined
+    process.exitCode = batchCode(state, current)
+    return current ? { ...state, summary: current.summary } : state
   } finally {
     process.off("SIGINT", stop)
     process.off("SIGTERM", stop)

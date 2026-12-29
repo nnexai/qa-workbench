@@ -17,6 +17,8 @@ The reviewer gets the requirement, planned criteria, individual measurements, th
 
 The first review freezes the evidence packet locally. Subsequent opinions use the same packet. The evidence and review instructions have separate fingerprints. Comparisons group the latest completed opinion per model and thinking setting with identical fingerprints on the same run. Failed or cancelled attempts are recorded separately. A new review checks current model permissions, even for an old result.
 
+The review input is bounded. Direct and failing observations take priority over incidental diagnostics. The input reports omitted observations. An incomplete packet cannot support a positive conclusion. Every definite decision needs measured evidence and every concern needs an existing observation reference or a quote from the request. The runner validates references. Use the evidence links to check the model’s judgment yourself.
+
 ## Correct a mistaken expectation
 
 When a test used the wrong premise, open its run details near the title and select **This test used the wrong expectation**. Optionally select a later completed run for the same target. Use this when the test itself needs a correction. For example, two documents may reference a single shared label. Changing that label everywhere only violates a requirement if isolation was expected and the test established that setup.
@@ -29,7 +31,15 @@ qa mark "$original" --wrong-expectation --corrected-by "$corrected"
 qa mark "$original" --clear-correction
 ```
 
-The review input is bounded. Direct and failing observations take priority over incidental diagnostics. The input reports omitted observations. An incomplete packet cannot support a positive conclusion. Every definite decision needs measured evidence and every concern needs an existing observation reference or a quote from the request. The runner validates references. Use the evidence links to check the model’s judgment yourself.
+### How collections handle a correction
+
+`qa collection status ID` uses the latest completed, non-cancelled run matching each saved test in that collection. When its expectation is withdrawn, the test moves from `latest` to `withdrawn`, including the original run ID, measured verdict and any correction link. An older pass or a linked run cannot substitute for the withdrawn result. The original measurements remain available. Clear a mistaken withdrawal on the original run, or correct the test and run the new plan. If you saved a replacement under a new name, remove the old test from the collection once you no longer need it there.
+
+An earlier result for a changed environment or trusted script appears under `stale`. Review the saved plan with the current setup, then update and run it. A new test version without matching evidence is `untested`. An unreadable or missing saved test is `unavailable`. The summary counts each of these states separately.
+
+`qa collection preview ID` identifies withdrawn tests before execution. A full batch skips them and records the reason. Selecting one explicitly stops the batch before it starts. A recheck includes only current failures, inconclusive results and results needing review. If an expectation is withdrawn while its test is waiting in the queue, the batch stops before starting that test.
+
+`qa collection run ID --recheck` returns the current collection summary even when there was nothing to run. Exit code 0 requires a nonempty collection with every saved test passing. A successful subset exits with 2 if other work remains. Measured failures exit with 1 and cancellation exits with 130. Review-only results exit with 3 when coverage is complete. With `--background`, the initial response only confirms that the batch started.
 
 ## CLI and agent use
 
