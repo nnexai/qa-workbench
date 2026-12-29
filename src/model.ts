@@ -684,6 +684,7 @@ export const usageSchema = z.strictObject({
 })
 export const batchSchema = z.strictObject({
   recheck: z.literal(true).optional(),
+  remaining: z.literal(true).optional(),
   usage: usageSchema.optional(),
   usageIncomplete: z.literal(true).optional(),
   id: z.uuidv4(),

@@ -18,7 +18,13 @@ import { aggregate, measures } from "./metrics.ts"
 import { localUsage } from "./meter.ts"
 import { join } from "node:path"
 import { handoff, schemaDocument } from "./handoff.ts"
-import { collectionHandoff, exportMarkdown, saveExport } from "./collection-handoff.ts"
+import {
+  collectionHandoff,
+  exportMarkdown,
+  savedTestsCode,
+  savedTestsHandoff,
+  saveExport,
+} from "./collection-handoff.ts"
 import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
 import { collections, getCollection, memberships, storeTest } from "./collections.ts"
@@ -98,6 +104,7 @@ async function cli() {
       fresh: { type: "boolean" },
       schema: { type: "boolean" },
       out: { type: "string" },
+      saved: { type: "boolean" },
       "include-images": { type: "boolean" },
       file: { type: "string" },
       case: { type: "string" },
@@ -155,7 +162,7 @@ async function cli() {
     demo: [],
     login: ["ready", "replace"],
     draft: ["finding"],
-    collection: ["out", "include-images"],
+    collection: ["out", "include-images", "saved"],
     export: ["out", "include-images"],
     list: ["target", "query", "pinned", "status", "last", "collection", "unassigned", "by-requirement"],
     summarize: [],
@@ -285,24 +292,29 @@ async function cli() {
   if (cmd === "export" || (cmd === "collection" && args[0] === "export")) {
     const grouped = cmd === "collection"
     const chosen = grouped ? args[1] : args[0]
-    if (
-      !chosen ||
-      args.length !== (grouped ? 2 : 1) ||
-      Object.keys(v).some((k) => !["json", "out", "include-images"].includes(k))
-    )
+    if (!chosen || args.length !== (grouped ? 2 : 1) || v.out === "")
       throw new InputError(
         grouped
-          ? "Use collection export ID with --json or --out PATH and optionally --include-images."
+          ? "Use collection export ID [--saved] with --json or --out PATH and optionally --include-images."
           : "Choose a completed run ID or latest.",
       )
     if (v["include-images"] && !v.out)
       throw new InputError("Choose a destination with --out to include screenshots.")
     const id = !grouped && chosen === "latest" ? history().find((r) => r.ended)?.id : chosen
     if (!id) throw new InputError("No completed run is available.")
-    const b = grouped ? collectionHandoff(getCollection(id), history()) : handoff(getRun(id))
+    const b = !grouped
+      ? handoff(getRun(id))
+      : v.saved
+        ? savedTestsHandoff(getCollection(id))
+        : collectionHandoff(getCollection(id), history())
+    const saved = b.format === "qa-workbench/saved-tests-v1" ? b : undefined
+    if (saved) process.exitCode = savedTestsCode(saved)
     if (v.out) {
       const path = saveExport(b, v.out, v["include-images"])
-      return v.json ? print({ path, id }) : console.log(path)
+      if (!v.json) return console.log(path)
+      if (!saved) return print({ path, id })
+      const { ready, summary, missingSummaries } = saved
+      return print({ path, id, ready, summary, missingSummaries })
     }
     if (v.json) return print(b)
     process.stdout.write(exportMarkdown(b))

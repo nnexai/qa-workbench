@@ -39,7 +39,9 @@ An earlier result for a changed environment or trusted script appears under `sta
 
 `qa collection preview ID` identifies withdrawn tests before execution. A full batch skips them and records the reason. Selecting one explicitly stops the batch before it starts. A recheck includes only current failures, inconclusive results and results needing review. If an expectation is withdrawn while its test is waiting in the queue, the batch stops before starting that test.
 
-`qa collection run ID --recheck` returns the current collection summary even when there was nothing to run. Exit code 0 requires a nonempty collection with every saved test passing. A successful subset exits with 2 if other work remains. Measured failures exit with 1 and cancellation exits with 130. Review-only results exit with 3 when coverage is complete. With `--background`, the initial response only confirms that the batch started.
+`qa collection preview ID --remaining` shows the exact rechecks plus untested plans in `items`. Use `qa collection run ID --remaining` to run them. A changed target, request or prepared script needs a fresh result. Only a matching earlier result in this collection gets a `before` link. The preview and run both list blockers in `skipped`, including unreadable files, outdated plans, withdrawn expectations, submissions and agent plans without `--agent`. Other eligible tests can still run. Add `--tests A,B` to choose a subset of the eligible tests. Explicitly selecting a blocked or already passing test stops the request before it starts.
+
+Both `--remaining` and `--recheck` return the current collection summary even when there was nothing to run. Exit code 0 requires a nonempty collection with every saved test passing. A successful subset exits with 2 if other work remains. Measured failures exit with 1 and cancellation exits with 130. Review-only results exit with 3 when coverage is complete. With `--background`, the initial response only confirms that the batch started.
 
 ## CLI and agent use
 

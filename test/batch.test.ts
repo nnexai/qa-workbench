@@ -68,6 +68,17 @@ test("a read-only preview separates model calls and submissions without opening 
       ["paid", "agent"],
     ],
   )
+  const pending = await previewBatch(id, undefined, { remaining: true })
+  assert.deepEqual(pending.items?.map((t) => t.test), ["sample", "control"])
+  assert.deepEqual(pending.skipped?.map((t) => t.name), ["submit", "paid"])
+  const withModels = await previewBatch(id, undefined, { remaining: true, allowModels: true })
+  assert.deepEqual(withModels.items?.map((t) => t.test), ["sample", "control", "paid"])
+  assert.deepEqual(withModels.skipped?.map((t) => t.name), ["submit"])
+  await assert.rejects(beginBatch({ id, remaining: true, tests: [paid] }), /model calls/)
+  await assert.rejects(
+    beginBatch({ id, remaining: true, tests: [submitting], allowModels: true }),
+    /separately/,
+  )
   assert.equal(history().length, before)
   assert.equal(getCollection(id).batch, undefined)
 })

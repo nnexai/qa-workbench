@@ -4,11 +4,13 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { existsSync, rmSync } from "node:fs"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { beginBatch, previewBatch } from "../src/batch.ts"
 import { launch } from "../src/browser.ts"
 import { caseHistory } from "../src/case-history.ts"
 import { editCollection, getCollection, memberships, storeTest } from "../src/collections.ts"
 import { changeSummary } from "../src/insights.ts"
+import { collectionCommand } from "../src/library-cli.ts"
 import {
   caseDir,
   config,
@@ -189,6 +191,147 @@ test("a successful recheck still reports untested and missing cases, just like a
   assert.equal(getCollection(id).batch?.id, batch.id)
 })
 
+test("remaining runs a new check and an exact recheck once, then preserves the completed batch", async () => {
+  const id = "remaining"
+  const { exact, ready, before, other, save } = await setup(id)
+  const fresh = await save("fresh", "/available", true)
+  const count = history().length
+  const next = cli(0, "collection", "preview", id, "--remaining")
+  assert.equal(next.remaining, true)
+  assert.deepEqual(next.summary, { passed: 1, attention: 1, untested: 1 })
+  assert.deepEqual(next.items, [
+    { test: exact.name, before: { run: before, verdict: "fail" } },
+    { test: fresh.name },
+  ])
+  assert.deepEqual(next.skipped, [])
+  assert.equal(history().length, count)
+  const request = { id, remaining: true }
+  await assert.rejects(beginBatch({ ...request, tests: [ready] }), /passed/)
+  await assert.rejects(beginBatch({ ...request, tests: [exact] }), /changed/)
+  await assert.rejects(beginBatch({ ...request, tests: [{ ...fresh, previous: other }] }), /changed/)
+  await assert.rejects(beginBatch({ ...request, recheck: true }), /either/)
+  assert.match(cli(2, "collection", "run", id, "--remaining", "--recheck").error, /either/)
+  snapshot(3)
+  const run = cli(0, "collection", "run", id, "--remaining", "--revision", next.revision)
+  assert.deepEqual(run.summary, { passed: 3, attention: 0, untested: 0 })
+  assert.equal(run.remaining, true)
+  assert.deepEqual(run.items.map((row: { test: string }) => row.test), [exact.name, fresh.name])
+  assert.deepEqual(run.items[0].before, next.items[0].before)
+  assert.equal(getRun(run.items[0].run).previous, before)
+  assert.equal(changeSummary(getRun(run.items[0].run))?.recheck?.items[0]?.change, "nowPassing")
+  assert.equal(getRun(run.items[1].run).baseline, undefined)
+  assert.equal(run.items[1].before, undefined)
+  const again = cli(0, "collection", "run", id, "--remaining")
+  assert.deepEqual(again.items, [])
+  assert.deepEqual(again.summary, run.summary)
+  assert.equal(history().length, count + 2)
+  assert.equal(getCollection(id).batch?.id, run.id)
+  assert.equal(getCollection(id).batch?.remaining, true)
+})
+
+test("remaining never signs off an empty collection or a passing subset with more work", async () => {
+  const id = "part"
+  editCollection({ op: "create", title: id })
+  const empty = cli(2, "collection", "run", id, "--remaining")
+  assert.deepEqual(empty.items, [])
+  assert.equal(getCollection(id).batch, undefined)
+  const { exact, ready } = await setup("other-part")
+  editCollection({ op: "members", id, tests: [ready.name, exact.name], runs: [] })
+  const partial = cli(2, "collection", "run", id, "--remaining", "--tests", ready.name)
+  assert.deepEqual(partial.summary, { passed: 1, attention: 0, untested: 1 })
+  const next = cli(1, "collection", "run", id, "--remaining")
+  assert.equal(next.items.length, 1)
+  assert.equal(next.items[0].test, exact.name)
+  assert.equal(next.items[0].verdict, "fail")
+  assert.deepEqual(next.summary, { passed: 1, attention: 1, untested: 0 })
+})
+
+test("remaining requires the same target, saved plan, name and collection for a pass", async (t) => {
+  const id = "changed-plans"
+  const { exact, ready, save } = await setup(id)
+  const original = config()
+  t.after(() => saveConfig(original))
+  const cfg = config()
+  cfg.environments.other = cfg.environments.local!
+  saveConfig(cfg)
+  const changed = await plan({ ...ready.request, target: "other" })
+  const first = await save("exact", "/count", 2)
+  storeTest([ready.name, frozen(changed), changed.revision], undefined, undefined, ready.updated)
+  const outside = "second-release"
+  editCollection({ op: "create", title: outside, tests: [first.name] })
+  const foreign = await (await beginBatch({ id: outside })).done
+  assert.equal(foreign.items[0]?.verdict, "pass")
+  await assert.rejects(beginBatch({ id, remaining: true, tests: [exact] }), /changed/)
+  const run = cli(0, "collection", "run", id, "--remaining")
+  assert.deepEqual(run.items.map((t: { test: string }) => t.test), [exact.name, ready.name])
+  assert.deepEqual(run.items.map((t: { run: string }) => getRun(t.run).plan.target), ["local", "other"])
+  for (const item of run.items) {
+    assert.equal(item.before, undefined)
+    assert.equal(getRun(item.run).baseline, undefined)
+    assert.deepEqual(memberships({ run: item.run }), [id])
+  }
+  const onlyNew = await save("one-more", "/available", true)
+  assert.match(cli(2, "collection", "run", id, "--remaining", "--tests", ready.name).error, /passed/)
+  const add = cli(0, "collection", "run", id, "--remaining")
+  assert.deepEqual(add.items.map((t: { test: string }) => t.test), [onlyNew.name])
+  assert.deepEqual(add.summary, { passed: 3, attention: 0, untested: 0 })
+  await save("one-more", "/count", 2)
+  const updated = cli(0, "collection", "run", id, "--remaining", "--tests", onlyNew.name)
+  assert.equal(updated.items.length, 1)
+  assert.equal(getRun(updated.items[0].run).baseline, undefined)
+})
+
+test("remaining sends a frozen mixed selection to a background server", async (t) => {
+  const id = "background"
+  const { exact, before, save } = await setup(id)
+  const fresh = await save("new", "/count", 3)
+  snapshot(3)
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const args = ["run", id, "--remaining", "--background", "--port", new URL(ui.url).port]
+  const task = (await collectionCommand(args)) as { id: string }
+  for (let i = 0; i < 100 && !getCollection(id).batch?.ended; i++) await delay(100)
+  const result = getCollection(id).batch!
+  assert.equal(result.id, task.id)
+  assert.ok(result.ended)
+  assert.deepEqual(result.items.map((item) => [item.test, item.before?.run, item.verdict]), [
+    [exact.name, before, "pass"],
+    [fresh.name, undefined, "pass"],
+  ])
+})
+
+test("remaining runs eligible work around withdrawals, changed setup and unreadable tests without going green", async (t) => {
+  const id = "blockers"
+  const { exact, ready, before, save } = await setup(id)
+  const original = config()
+  t.after(() => saveConfig(original))
+  const edited = config()
+  edited.environments.local!.sources!.marks!.title = "New local source"
+  saveConfig(edited)
+  editMarker({ id: before, correction: { reason: "wrong-expectation" } })
+  const missing = await save("missing", "/count", 5)
+  rmSync(join(caseDir, missing.name + ".json"))
+  const fresh = await save("new", "/count", 2)
+  const next = cli(0, "collection", "preview", id, "--remaining")
+  assert.deepEqual(next.items, [{ test: fresh.name }])
+  assert.deepEqual(
+    next.tests.map((r: { status: string }) => r.status),
+    ["withdrawn", "review", "unavailable", "ready"],
+  )
+  assert.deepEqual(next.skipped.map((r: { name: string }) => r.name), [exact.name, ready.name, missing.name])
+  assert.equal(next.tests[0].withdrawn, before)
+  await assert.rejects(beginBatch({ id, remaining: true, tests: [exact] }), /withdrawn/)
+  const run = cli(2, "collection", "run", id, "--remaining")
+  assert.equal(run.items.length, 1)
+  assert.equal(run.items[0].test, fresh.name)
+  assert.deepEqual(run.skipped, next.skipped)
+  assert.deepEqual(run.summary, { passed: 1, attention: 0, untested: 0, withdrawn: 1, stale: 1, unavailable: 1 })
+  const empty = cli(2, "collection", "run", id, "--remaining")
+  assert.deepEqual(empty.items, [])
+  assert.deepEqual(empty.skipped, run.skipped)
+  assert.equal(getCollection(id).batch?.id, run.id)
+})
+
 test("reading collection readiness leaves an interrupted worker and its lock untouched", async (t) => {
   const id = "preview"
   const { before } = await setup(id)
@@ -202,6 +345,7 @@ test("reading collection readiness leaves an interrupted worker and its lock unt
   write(path, { ...original, ended: undefined, verdict: "running" })
   write(lock, { id: before, pid: 2147483647 })
   cli(0, "collection", "preview", id)
+  cli(0, "collection", "preview", id, "--remaining")
   assert(existsSync(lock))
   assert.equal(getRun(before).verdict, "running")
 })
@@ -252,14 +396,14 @@ test("withdrawing a matching pass or failure keeps its evidence without reviving
   assert.equal(status().summary.attention, 1)
 })
 
-test("a withdrawal while an earlier test runs blocks a queued batch or recheck", async () => {
-  for (const recheck of [true, false]) {
-    const id = recheck ? "revoke-recheck" : "revoke-batch"
+test("a withdrawal while an earlier test runs blocks any queued batch", async () => {
+  for (const mode of ["recheck", "batch", "remaining"]) {
+    const id = "revoke-" + mode
     const { exact } = await setup(id)
     const copy = storeTest([id + "-copy", exact.request, exact.revision], [id])
     const previous = (await (await beginBatch({ id, tests: [copy] })).done).items[0]!.run!
-    const tests = recheck ? undefined : [exact, copy]
-    const task = await beginBatch({ id, recheck, tests })
+    const tests = mode === "batch" ? [exact, copy] : undefined
+    const task = await beginBatch({ id, recheck: mode === "recheck", remaining: mode === "remaining", tests })
     const revision = getCollection(id).revision
     editMarker({ id: previous, correction: { reason: "wrong-expectation" } })
     assert.equal(getCollection(id).revision, revision)
@@ -354,6 +498,44 @@ test("phone UI rechecks only the open test, keeps untested work separate and lin
   assert.equal(await panel.locator("a").last().getAttribute("href"), "#runs/" + now)
   await panel.locator("a").last().click()
   await page.locator(".comparison").waitFor()
+  assert.deepEqual(errors, [])
+})
+
+test("the phone runs remaining work with an exact comparison and leaves the current pass untouched", async (t) => {
+  const id = "remaining-phone"
+  const { exact, ready, before, save } = await setup(id)
+  const fresh = await save("fresh", "/count", 3)
+  const missing = await save("unreadable", "/count", 3)
+  rmSync(join(caseDir, missing.name + ".json"))
+  snapshot(3)
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 820 } })
+  page.setDefaultTimeout(9000)
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  await page.goto(ui.url + "/#collections/" + id)
+  const run = page.getByRole("button", { name: "Run remaining", exact: true })
+  await run.click()
+  const picker = page.getByRole("dialog")
+  await picker.getByText(/Unavailable tests are excluded/).waitFor()
+  assert.equal(await picker.getByRole("checkbox").count(), 2)
+  assert(await picker.getByRole("checkbox", { name: new RegExp(exact.name) }).isChecked())
+  assert(await picker.getByRole("checkbox", { name: new RegExp(fresh.name) }).isChecked())
+  assert(!(await picker.innerText()).includes(ready.name))
+  assert.equal(await picker.evaluate((e) => e.scrollWidth - e.clientWidth), 0)
+  await picker.getByRole("button", { name: "Start 2 tests" }).click()
+  await page.getByText("Last run of remaining tests", { exact: true }).waitFor()
+  await page.locator(".saved-status").getByText("3 passed · 1 unavailable").waitFor()
+  assert.equal(await run.count(), 0)
+  const result = getCollection(id).batch!
+  assert.equal(result.remaining, true)
+  assert.deepEqual(result.items.map((row) => row.before?.run), [before, undefined])
+  assert.deepEqual(result.skipped.map((row) => row.name), [missing.name])
+  assert.equal(await page.locator(".batch-pair a").first().getAttribute("href"), "#runs/" + before)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0)
   assert.deepEqual(errors, [])
 })
 

@@ -23,15 +23,17 @@ export function StartBatch({
   group,
   refresh,
   close,
-  recheck,
+  mode,
   review,
-}: Props & { close: () => void; recheck: boolean; review: (name: string) => void }) {
+}: Props & { close: () => void; mode: "batch" | "recheck" | "remaining"; review: (name: string) => void }) {
+  const recheck = mode === "recheck"
+  const remaining = mode === "remaining"
   // Freeze the list shown for approval. The server verifies both membership
   // and saved test revisions again before opening the first page.
   const [revision] = useState(group.revision)
   const [choices] = useState(() =>
     group.status.tests.flatMap(({ name, latest, needsAttention }) => {
-      if (recheck && !needsAttention) return []
+      if ((recheck && !needsAttention) || (remaining && latest?.verdict === "pass")) return []
       const t = data.cases.find((c) => c.name === name)
       if (!t) return []
       const { request: req } = t
@@ -53,12 +55,16 @@ export function StartBatch({
   const [error, setError] = useState("")
   useEffect(() => {
     const controller = new AbortController()
-    void api<{ tests: BatchReadiness[] }>("batch/preview", { id: group.id, revision }, controller.signal)
+    const input = { id: group.id, revision, remaining }
+    void api<{ tests: BatchReadiness[] }>("batch/preview", input, controller.signal)
       .then(({ tests }) => {
         if (controller.signal.aborted) return
         const byName = new Map(tests.map((t) => [t.name, t]))
-        if (choices.some((t) => t.updated !== byName.get(t.name)?.updated))
-          throw new Error("A saved test changed. Reopen this collection to review the latest versions.")
+        const changed = choices.some((t) => {
+          const current = byName.get(t.name)
+          return t.updated !== current?.updated || (remaining && current?.before?.run !== t.latest?.id)
+        })
+        if (changed) throw new Error("A test or prior result changed. Reopen the collection to review it.")
         set(choices.filter((t) => byName.get(t.name)?.status === "ready").map((t) => t.name))
         check(byName)
       })
@@ -71,6 +77,7 @@ export function StartBatch({
     const status = checked?.get(t.name)?.status
     return status === "review" || status === "withdrawn"
   })
+  const unavailable = [...(checked?.values() ?? [])].filter((t) => t.status === "unavailable")
   const selected = choices.filter((t) => ids.includes(t.name))
   const eligible = choices.some((t) => {
     const status = checked?.get(t.name)?.status
@@ -83,9 +90,9 @@ export function StartBatch({
       const tests = selected.map(({ name, updated, latest }) => ({
         name,
         updated,
-        previous: recheck ? latest?.id : undefined,
+        previous: recheck || remaining ? latest?.id : undefined,
       }))
-      await api("batch", { id: group.id, revision, tests, allowModels, recheck })
+      await api("batch", { id: group.id, revision, tests, allowModels, recheck, remaining })
       await refresh()
       close()
     } catch (e) {
@@ -94,13 +101,16 @@ export function StartBatch({
       waiting(false)
     }
   }
+  const title = remaining ? "Run remaining tests" : recheck ? "Recheck saved tests" : "Run saved tests"
   return (
-    <Modal title={recheck ? "Recheck saved tests" : "Run saved tests"} onClose={close}>
+    <Modal title={title} onClose={close}>
       <div class="modal-body">
         <p>
-          {recheck
-            ? "Only tests that failed, need review or were inconclusive appear here. Each new result will link to its previous run in this collection."
-            : "Run the selected tests in order. A failure keeps the remaining tests in the queue. Stopping a run also stops the queue."}
+          {remaining
+            ? "Run untested plans and recheck unresolved results. Current passes in this collection stay untouched."
+            : recheck
+              ? "Only tests that failed, need review or were inconclusive appear here. Each new result will link to its previous run in this collection."
+              : "Run the selected tests in order. A failure keeps the remaining tests in the queue. Stopping a run also stops the queue."}
         </p>
         <div class="pick-list">
           {choices
@@ -119,7 +129,7 @@ export function StartBatch({
                   {t.name} · {targetLabel(t.request.target)}
                   <small>{requirementExcerpt(t.request.goal)}</small>
                   <small>
-                    {t.latest && <>{statuses[t.latest.verdict]} · </>}
+                    {t.latest ? <>{statuses[t.latest.verdict]} · </> : remaining && "Untested · "}
                     {t.separate || checked?.get(t.name)?.status === "separate"
                       ? "Run separately with submission approval"
                       : t.models
@@ -133,6 +143,9 @@ export function StartBatch({
             ))}
         </div>
         {!checked && !error && <p role="status">Checking saved plans…</p>}
+        {unavailable.length > 0 && (
+          <Notice kind="warn">Unavailable tests are excluded. {unavailable.map((t) => t.name).join(", ")}</Notice>
+        )}
         {!!reviewable.length && (
           <div class="needs-review">
             <strong>Review before running</strong>
@@ -229,18 +242,15 @@ export function BatchProgress({ group, refresh, data }: Props) {
       setErr(message(e))
     }
   }
+  const heading = b.remaining
+    ? ["Running remaining tests", "Last run of remaining tests"]
+    : b.recheck
+      ? ["Rechecking tests", "Latest recheck"]
+      : ["Running tests", "Latest batch"]
   return (
     <section class="batch-progress">
       <div class="row wrap spread">
-        <h3>
-          {live
-            ? b.recheck
-              ? "Rechecking tests"
-              : "Running tests"
-            : b.recheck
-              ? "Latest recheck"
-              : "Latest batch"}
-        </h3>
+        <h3>{heading[live ? 0 : 1]}</h3>
         <div class="row wrap">
           <span role="status">{summary}</span>
           {live ? (

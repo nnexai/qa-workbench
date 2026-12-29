@@ -20,11 +20,29 @@ function signature({ revision, request, prepared }: Pick<SavedCase, "revision" |
 // refreshes should not parse entire event histories or keep their contents.
 type Scope = Pick<Plan, "checks" | "account" | "fixture" | "availableData" | "skills">
 const cache = new Map<string, { key: string; scope: Scope }>()
-function recorded(r: Listing) {
+function recorded(r: Listing, unreadable?: (r: Listing) => void) {
   const key = r.id + "/" + r.ended
-  if (r.ended && cache.has(key)) return cache.get(key)
+  // A portable proof must re-read the definition. A missing recent result
+  // must not quietly promote a cached or older match into a current pass.
+  if (!unreadable && r.ended && cache.has(key)) return cache.get(key)
   try {
-    const { plan } = getRun(r.id)
+    const run = getRun(r.id)
+    const { plan } = run
+    if (
+      unreadable &&
+      (run.id !== r.id ||
+        run.started !== r.started ||
+        run.ended !== r.ended ||
+        run.saved !== r.saved ||
+        run.verdict !== r.verdict ||
+        plan.target !== r.target ||
+        plan.goal !== r.goal)
+    ) {
+      unreadable(r)
+      return
+    }
+    // These runs cannot have been saved and are legitimate non-matches.
+    if (plan.pendingSimulation || plan.inputKeys?.length || plan.coverageGaps.length) return
     const file = join(runPath(r.id), "prepared.json")
     const identity = signature({
       revision: plan.revision,
@@ -39,7 +57,7 @@ function recorded(r: Listing) {
     }
     return value
   } catch {
-    // Missing reports, one-run inputs and incomplete plans cannot match.
+    unreadable?.(r)
     return undefined
   }
 }
@@ -55,7 +73,7 @@ function result(r?: Listing) {
     }
 }
 
-export function caseHistory(runs: Listing[], selected?: SavedCase[]) {
+export function caseHistory(runs: Listing[], selected?: SavedCase[], unreadable?: (r: Listing) => void) {
   const { available: tests, unavailable } = selected
     ? { available: selected, unavailable: [] }
     : caseInventory()
@@ -63,7 +81,7 @@ export function caseHistory(runs: Listing[], selected?: SavedCase[]) {
   const matches = new Map<string, Listing[]>()
   for (const r of runs.slice().sort((a, b) => b.started.localeCompare(a.started))) {
     if (!relevant.has(JSON.stringify([r.target, r.goal]))) continue
-    const key = recorded(r)?.key
+    const key = recorded(r, unreadable)?.key
     if (!key) continue
     if (!matches.has(key)) matches.set(key, [])
     matches.get(key)!.push(r)

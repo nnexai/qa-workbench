@@ -126,6 +126,7 @@ Setup values travel through stdin or a local file. A data entry can be a string,
 | Group work | `qa collection create TITLE`, `qa collection add ID --case NAME`, `qa collection assign --run ID --collection A,B` |
 | Manage a collection | `qa collection show ID`, `qa collection edit ID --title TITLE`, `qa collection members ID --file -` |
 | Batch runs | `qa collection preview ID`, `qa collection run ID --tests A,B --background`, `qa collection stop BATCH_ID` |
+| Finish untested and unresolved cases | `qa collection preview ID --remaining`, then `qa collection run ID --remaining`. Current passes stay untouched. Check `skipped` for blockers. |
 | Recheck unresolved cases | `qa collection status ID`, `qa collection run ID --recheck`. Add `--agent` to authorize model calls. |
 | Annotate or correct an expectation | `qa mark ID --pin --note TEXT`, `qa mark ID --wrong-expectation --corrected-by LATER_ID` |
 | Evaluate the tester | `qa lab list`, `qa lab evidence ID`, `qa lab review ID --background`, `qa lab show ID`, `qa lab rate ID useful` |

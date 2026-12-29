@@ -613,8 +613,8 @@ function savedSummary(status: Group["status"]) {
   return parts.join(" · ")
 }
 function Detail({ data, group, open, refresh }: Context & { group: Group }) {
-  const [editing, edit] = useState<"info" | "members" | "batch" | "recheck">()
-  const [exporting, setExporting] = useState(false)
+  const [editing, edit] = useState<"info" | "members" | "batch" | "recheck" | "remaining">()
+  const [exporting, setExporting] = useState<"saved" | "runs">()
   const close = () => edit(undefined)
   const stats = group.status.summary
   const tests = group.status.tests
@@ -641,13 +641,23 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
               Edit
             </button>
             {runs.some((r) => r.ended && r.verdict !== "cancelled") && (
-              <button class="link" onClick={() => setExporting(true)}>
-                <Icon name="export" size={14} /> Export results
+              <button class="link" onClick={() => setExporting("runs")}>
+                <Icon name="export" size={14} /> Export results by requirement
+              </button>
+            )}
+            {group.tests.length > 0 && (
+              <button class="link" onClick={() => setExporting("saved")}>
+                <Icon name="export" size={14} /> Export saved tests
               </button>
             )}
           </div>
           {exporting && (
-            <ExportDialog key={group.id} collection={group.id} close={() => setExporting(false)} />
+            <ExportDialog
+              key={group.id + exporting}
+              collection={group.id}
+              saved={exporting === "saved"}
+              close={() => setExporting(undefined)}
+            />
           )}
         </div>
         <div class="row wrap">
@@ -671,8 +681,17 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
           </div>
           {tests.length > 0 && (
             <div class="row wrap batch-actions">
+              {stats.untested > 0 && (
+                <button class="btn primary" disabled={!!data.active} onClick={() => edit("remaining")}>
+                  <Icon name="play" size={15} /> Run remaining
+                </button>
+              )}
               {stats.attention > 0 && (
-                <button class="btn primary" disabled={!!data.active} onClick={() => edit("recheck")}>
+                <button
+                  class={stats.untested ? "btn" : "btn primary"}
+                  disabled={!!data.active}
+                  onClick={() => edit("recheck")}
+                >
                   <Icon name="refresh" size={15} /> Recheck {count(stats.attention, "test")}
                 </button>
               )}
@@ -746,13 +765,13 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
       </section>
       <Trends key={group.id} id={group.id} runs={runs} />
       <RunHistory runs={runs} open={open} id={group.id} />
-      {(editing === "batch" || editing === "recheck") && (
+      {(editing === "batch" || editing === "recheck" || editing === "remaining") && (
         <StartBatch
           group={group}
           data={data}
           refresh={refresh}
           close={close}
-          recheck={editing === "recheck"}
+          mode={editing}
           review={(saved) => {
             close()
             open({ saved, collections: [group.id] })

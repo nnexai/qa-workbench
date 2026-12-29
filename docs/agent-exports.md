@@ -45,7 +45,36 @@ Completed runs also store `brief.md` and `findings.json` beside `run.json` in th
 
 ## Export a collection
 
-Open a collection and choose **Export results**. Preview or copy the Markdown, download the JSON, or take the portable bundle. The CLI works on the same local results without a browser or model call.
+Open a collection and choose **Export saved tests** for the current suite or **Export results by requirement** for exploratory history. Both let you preview or copy the Markdown, download the JSON, or take the portable bundle. The CLI reads local results without opening the test site or calling a model.
+
+### Hand off every saved test
+
+Use this view for release checks. It is available even before the first run. For example, two checks might ask the same question about a page but measure different things. A passing heading check and a failed total check each keep their own row. A third check waiting for its first run appears as untested.
+
+```sh
+node src/cli.ts collection export COLLECTION_ID --saved
+node src/cli.ts collection export COLLECTION_ID --saved --json
+node src/cli.ts collection export COLLECTION_ID --saved --out "$HOME/saved-tests.zip" --include-images
+```
+
+In `qa-workbench/saved-tests-v1`, read `ready` and `summary` first. The `tests` array lists every saved test name in collection order. A measured row has a status of `pass`, `fail`, `review` or `inconclusive`. Match its `run` to `results[].result.run.id` for the evidence. Two matching definitions can share a single run, so count tests using `tests`. Only completed, non-cancelled runs in this collection matching the saved definition and setup qualify.
+
+An `untested` row needs a run of the current definition. A `stale` row needs a setup review and a new run. A `withdrawn` row needs a corrected expectation. The `priorRun` and optional `correctedBy` IDs are references only. An `unavailable` row identifies an unreadable test or unreliable evidence. Missing run summaries are counted in `missingSummaries` because they can obscure the latest result. These gaps keep `ready` false.
+
+The export checks coverage against the recorded observations. If a run references screenshots, the files must match the hashes in its original `findings.json`, even for a text-only export. Missing files, missing original hashes or changed screenshots make that run's evidence unavailable. Restore the original evidence or run the test again. A test recorded with screenshots disabled needs no images.
+
+The CLI writes the report even when the suite needs work. With `--out --json`, it returns a receipt with the path and counts. Check the exit code in this order.
+
+| Code | Meaning |
+| --- | --- |
+| 1 | At least one current test failed. |
+| 2 | Evidence is missing or inconclusive, or the suite is empty. A command error also exits 2 and reports an error instead of a packet. |
+| 3 | Review is the only remaining issue. |
+| 0 | At least one saved test exists, every test passed and the results could be checked. |
+
+Review **saved test names** before sharing. They appear in this export. The saved requests, prepared files, collection title and description, private notes and ratings stay local. Current results use the same public fields and optional screenshots as single-run exports.
+
+### Explore by requirement
 
 ```sh
 node src/cli.ts collection export COLLECTION_ID

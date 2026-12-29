@@ -44,7 +44,13 @@ import { cancel, changes, history, removeRun, replay, start, promote } from "./r
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
 import { report } from "./report.ts"
 import { handoff, withScreenshots } from "./handoff.ts"
-import { collectionHandoff, exportArchive, exportMarkdown, type ExportReport } from "./collection-handoff.ts"
+import {
+  collectionHandoff,
+  exportArchive,
+  exportMarkdown,
+  savedTestsHandoff,
+  type ExportReport,
+} from "./collection-handoff.ts"
 
 async function body(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = []
@@ -196,12 +202,14 @@ export async function serve(port: number, signIn = new SignIn()) {
       const preparing = path.match(/^\/api\/preparations\/([0-9a-f-]+)$/)
       if (preparing) return json(res, preparations.get(preparing[1]!))
       const download = path.match(
-        /^\/api\/collections\/([a-z0-9-]+)\/(brief\.md|findings\.json|handoff\.zip|evidence\.zip)$/,
+        /^\/api\/collections\/([a-z0-9-]+)\/(saved\/)?(brief\.md|findings\.json|handoff\.zip|evidence\.zip)$/,
       )
       const snapshot = new URL(req.url!, url).searchParams.get("snapshot")
       if (download) {
-        const b = collectionHandoff(getCollection(download[1]!), history())
-        return attachment(res, b, download[2]!, "collection", snapshot)
+        const group = getCollection(download[1]!)
+        const saved = !!download[2]
+        const b = saved ? savedTestsHandoff(group) : collectionHandoff(group, history())
+        return attachment(res, b, download[3]!, saved ? "saved-tests" : "collection", snapshot)
       }
       const stats = path.match(/^\/api\/collections\/([a-z0-9-]+)\/metrics\.json$/)
       if (stats) {
@@ -349,14 +357,17 @@ export async function serve(port: number, signIn = new SignIn()) {
     }
     if (path === "/api/collections") return json(res, editCollection(raw))
     if (path === "/api/batch/preview") {
-      const { id, revision } = z.strictObject({ id: key, revision: z.uuidv4() }).parse(raw)
-      return json(res, await previewBatch(id, revision))
+      const { id, revision, remaining } = z
+        .strictObject({ id: key, revision: z.uuidv4(), remaining: z.boolean().optional() })
+        .parse(raw)
+      return json(res, await previewBatch(id, revision, { remaining }))
     }
     if (path === "/api/batch") {
       const fields = {
         id: key,
         revision: z.uuidv4(),
         recheck: z.boolean().optional(),
+        remaining: z.boolean().optional(),
         allowModels: z.boolean(),
       }
       const input = z

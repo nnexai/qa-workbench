@@ -96,7 +96,7 @@ export async function collectionCommand(args: string[]) {
       "port",
       "id",
     ],
-    ["agent", "recheck", "background", "none"],
+    ["agent", "recheck", "remaining", "background", "none"],
   )
   const [op, id] = p
   init()
@@ -167,8 +167,9 @@ export async function collectionCommand(args: string[]) {
     return editCollection({ op, id, revision: v.confirm })
   }
   if (op === "preview") {
-    only("revision")
-    return previewBatch(id, revision)
+    if (v.remaining) only("revision", "remaining", "agent")
+    else only("revision")
+    return previewBatch(id, revision, { remaining: v.remaining, allowModels: v.agent })
   }
   if (op !== "show" && op !== "status" && op !== "run") throw new InputError("See qa collection --help.")
   const results = history().filter((r) => group.runs.includes(r.id))
@@ -177,10 +178,11 @@ export async function collectionCommand(args: string[]) {
     only()
     return op === "show" ? { ...group, results, requirements: byRequirement(results), status } : status
   }
-  only("agent", "recheck", "tests", "revision", "background", "port")
+  only("agent", "recheck", "remaining", "tests", "revision", "background", "port")
+  if (v.recheck && v.remaining) throw new InputError("Choose either --remaining or --recheck.")
   if (v.port !== undefined && !v.background) throw new InputError("Use --port with --background.")
   if (revision !== group.revision) throw new InputError("The collection changed. Preview it again.")
-  const tests =
+  let tests =
     v.tests === undefined
       ? undefined
       : csv(v.tests).map((name) => {
@@ -188,8 +190,26 @@ export async function collectionCommand(args: string[]) {
           if (!row?.updated) throw new InputError("Choose available saved tests in this collection.")
           if (row.withdrawn) throw new InputError(name + " has a withdrawn expectation. Review the saved test.")
           if (v.recheck && !row.needsAttention) throw new InputError("Choose only tests that need a recheck.")
-          return { name, updated: row.updated, previous: v.recheck ? row.latest?.id : undefined }
+          return { name, updated: row.updated, previous: v.recheck || v.remaining ? row.latest?.id : undefined }
         })
+  if (v.remaining && !tests) {
+    const preview = await previewBatch(id, revision, { remaining: true, allowModels: v.agent })
+    if (!preview.items?.length) {
+      const complete = !!preview.summary?.passed && !preview.tests.length
+      if (!complete) process.exitCode = 2
+      return {
+        remaining: true,
+        items: [],
+        skipped: preview.skipped,
+        summary: preview.summary,
+        message: complete ? "All saved tests passed." : "No eligible tests remain.",
+      }
+    }
+    const selected = new Set(preview.items.map((item) => item.test))
+    tests = preview.tests
+      .filter((t) => selected.has(t.name))
+      .map((t) => ({ name: t.name, updated: t.updated!, previous: t.before?.run }))
+  }
   if (v.recheck && !status.summary.attention) {
     if (incomplete(status)) process.exitCode = 2
     return {
@@ -200,7 +220,7 @@ export async function collectionCommand(args: string[]) {
       message: "No completed tests need rechecking.",
     }
   }
-  const input = { id, revision, tests, allowModels: !!v.agent, recheck: v.recheck }
+  const input = { id, revision, tests, allowModels: !!v.agent, recheck: v.recheck, remaining: v.remaining }
   if (v.background) return (await live(v.port))("batch", tests ? input : { ...input, all: true })
   const batch = await beginBatch(input)
   const stop = () => batch.stop()
@@ -208,9 +228,9 @@ export async function collectionCommand(args: string[]) {
   process.once("SIGTERM", stop)
   try {
     const state = await batch.done
-    // Rechecks only run open cases. Their successful subset cannot sign off
+    // Targeted runs select open cases. Their successful subset cannot sign off
     // missing evidence, withdrawn expectations or work added while they ran.
-    const current = v.recheck ? caseHistory(history()).status(getCollection(id)) : undefined
+    const current = v.recheck || v.remaining ? caseHistory(history()).status(getCollection(id)) : undefined
     process.exitCode = batchCode(state, current)
     return current ? { ...state, summary: current.summary } : state
   } finally {

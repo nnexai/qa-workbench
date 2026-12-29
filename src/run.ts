@@ -267,7 +267,8 @@ export async function promote(
 export type Options = {
   allowCommit?: boolean
   allowSimulation?: boolean
-  previous?: string
+  // An explicit null means no exact prior attempt, even if a similar goal ran.
+  previous?: string | null
   saved?: string
   collections?: string[]
   onChange?: (r: Run) => void
@@ -316,7 +317,7 @@ export function start(plan: Plan, opts: Options = {}) {
     plan: plan.pendingSimulation
       ? { ...plan, pendingSimulation: undefined, request: { ...plan.request, allowSimulation: true } }
       : plan,
-    previous: opts.previous,
+    previous: opts.previous ?? undefined,
     started: new Date().toISOString(),
     verdict: "running",
     events: [],
@@ -355,7 +356,7 @@ export function start(plan: Plan, opts: Options = {}) {
     // A selected release can share a test with other releases. Only an
     // explicit replay should pull comparison evidence from another collection.
     const scope =
-      !opts.previous && opts.collections?.length
+      opts.previous === undefined && opts.collections?.length
         ? new Set(
             collections()
               .filter((group) => opts.collections!.includes(group.id))
@@ -365,15 +366,16 @@ export function start(plan: Plan, opts: Options = {}) {
     const recent = history()
     r.saved =
       opts.saved ?? (opts.previous ? recent.find((item) => item.id === opts.previous)?.saved : undefined)
-    r.baseline = baseline(
-      plan,
-      recent.filter(
-        (item) =>
-          (!scope || scope.has(item.id)) &&
-          (!r.saved || !item.saved || r.saved === item.saved || item.id === opts.previous),
-      ),
-      opts.previous,
-    )
+    if (opts.previous !== null)
+      r.baseline = baseline(
+        plan,
+        recent.filter(
+          (item) =>
+            (!scope || scope.has(item.id)) &&
+            (!r.saved || !item.saved || r.saved === item.saved || item.id === opts.previous),
+        ),
+        opts.previous,
+      )
     const source: CollectionItem | undefined = opts.previous
       ? { run: opts.previous }
       : opts.saved

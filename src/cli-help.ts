@@ -352,18 +352,22 @@ Execute with qa run --case NAME. Removal keeps runs.
   qa collection assign --case NAME | --run ID [--collection ID,...] [--create TITLE] [--none]
   qa collection members ID --file FILE|- [--revision REVISION]
   qa collection status ID
-  qa collection preview ID [--revision REVISION]
-  qa collection run ID [--tests NAME,...] [--recheck] [--agent] [--revision REVISION] [--background [--port N]]
+  qa collection preview ID [--remaining [--agent]] [--revision REVISION]
+  qa collection run ID [--tests NAME,...] [--recheck | --remaining] [--agent] [--revision REVISION] [--background [--port N]]
   qa collection stop BATCH_ID [--port N]
-  qa collection export ID [--json | --out PATH [--include-images]]
+  qa collection export ID [--saved] [--json | --out PATH [--include-images]]
   qa collection delete ID [--confirm REVISION]
 
 Add/remove changes one membership. Assign sets the item's complete membership.
 Members replaces the group's contents using {"tests":["name"],"runs":["id"]}.
-Preview checks readiness without executing. Recheck repeats unresolved results.
-Withdrawn expectations are excluded. Remaining untested, stale, unavailable
-or withdrawn cases prevent a successful recheck from returning exit code 0.
+Preview checks readiness without executing. --recheck repeats unresolved results.
+--remaining also includes untested plans and skips current passes. Preview it
+to see selected items and blockers. Both modes return the collection summary.
+A passing subset still exits 2 for missing, stale or withdrawn evidence.
 --agent authorizes model calls. --background needs qa ui. Submissions run separately.
+Export groups runs by requirement and target. --saved includes every saved test
+name and all gaps. It writes the report and exits 0 for all passed, 1 on failure,
+2 for missing or inconclusive evidence, 3 for review.
 Deleting a collection keeps tests and runs. ` + confirm,
   smoke:
     `  qa smoke ENV|URL [--widths 390,1280] [--no-screenshots] [--read-paths /a,/b] [--save NAME]

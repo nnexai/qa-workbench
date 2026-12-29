@@ -13,13 +13,14 @@ export type BatchSelection = {
   revision?: string
   tests?: { name: string; updated: string; previous?: string }[]
   recheck?: boolean
+  remaining?: boolean
   allowModels?: boolean
 }
 
 type Prior = NonNullable<Batch["items"][number]["before"]>
-function collectionTests(group: ReturnType<typeof getCollection>, tests?: SavedCase[]) {
-  const status = caseHistory(recordedHistory(group.runs), tests).status(group)
-  return new Map(status.tests.map((row) => [row.name, row]))
+type Queue = Map<string, { p: Plan; test: SavedCase }>
+function collectionStatus(group: ReturnType<typeof getCollection>, tests?: SavedCase[]) {
+  return caseHistory(recordedHistory(group.runs), tests).status(group)
 }
 function prior(row?: CollectionStatus["tests"][number]): Prior | undefined {
   const latest = row?.latest
@@ -31,6 +32,12 @@ function prior(row?: CollectionStatus["tests"][number]): Prior | undefined {
 }
 const withdrawnReason =
   "The latest expectation was withdrawn. Check the original run and correct the saved test."
+const staleReason = "The setup has changed since this test was saved."
+
+function blocked(status: BatchReadiness["status"], allowModels?: boolean) {
+  if (status === "separate") return "Submissions must be run separately."
+  if (status === "agent" && !allowModels) return "Enable agent tests to include model calls."
+}
 
 function batchOptions(test: SavedCase, cfg: Config) {
   const req = test.request
@@ -64,8 +71,7 @@ async function batchPlan(test: SavedCase, models: boolean, cfg: Config) {
   if (p.effect === "commit") throw new ReviewNeeded(name, "Submission now requires approval.")
   if (p.coverageGaps.length)
     throw new ReviewNeeded(name, "The current plan cannot cover every required check.")
-  if (p.revision !== test.revision)
-    throw new ReviewNeeded(name, "The setup has changed since this test was saved.")
+  if (p.revision !== test.revision) throw new ReviewNeeded(name, staleReason)
   return p
 }
 
@@ -76,65 +82,126 @@ export type BatchReadiness = {
   withdrawn?: string
   reason?: string
   simulated?: true
+  before?: Prior
 }
 
-export async function previewBatch(id: string, revision?: string) {
-  const group = getCollection(id)
-  if (revision && group.revision !== revision)
-    throw new InputError("The collection changed. Reopen it and choose the tests again.")
+// Keep rebuilt plans private. A remaining run uses this same readiness pass,
+// rebuilt at launch, so its exclusions never depend on a caller's skip list.
+async function readiness(
+  status: CollectionStatus,
+  options: Pick<BatchSelection, "remaining" | "allowModels">,
+) {
   const cfg = config()
-  const rows = collectionTests(group)
   const tests: BatchReadiness[] = []
-  for (const name of group.tests) {
+  const queue: Queue = new Map()
+  for (const row of status.tests) {
+    const { name, withdrawn } = row
+    if (options.remaining && row.latest?.verdict === "pass") continue
+    const before = options.remaining && prior(row)
+    const identity = before ? { name, before } : { name }
     let updated: string | undefined
     try {
       const test = loadCase(name)
       updated = test.updated
-      const withdrawn = rows.get(name)?.withdrawn
+      if (updated !== row.updated) throw new ReviewNeeded(name, "The saved test changed. Preview it again.")
       if (withdrawn) {
         tests.push({ name, updated, status: "withdrawn", withdrawn: withdrawn.id, reason: withdrawnReason })
         continue
       }
-      const options = batchOptions(test, cfg)
-      if (options.status !== "separate") await batchPlan(test, options.status === "agent", cfg)
-      tests.push({ name, updated, ...options })
+      if (row.stale) throw new ReviewNeeded(name, staleReason)
+      const mode = batchOptions(test, cfg)
+      if (mode.status !== "separate") {
+        const p = await batchPlan(test, mode.status === "agent", cfg)
+        if (options.remaining && !blocked(mode.status, options.allowModels)) queue.set(name, { p, test })
+      }
+      tests.push({ ...identity, updated, ...mode })
     } catch (error) {
       tests.push({
-        name,
+        ...identity,
         updated,
         status: updated ? "review" : "unavailable",
         reason: error instanceof ReviewNeeded ? error.reason : explain(error),
       })
     }
   }
-  return { format: "qa.collection.preview/v1", collection: id, revision: group.revision, tests }
+  const skipped: Batch["skipped"] = []
+  if (options.remaining) {
+    for (const t of tests) {
+      const reason = t.reason ?? blocked(t.status, options.allowModels)
+      if (reason) skipped.push({ name: t.name, reason })
+    }
+  }
+  return { tests, skipped, queue }
+}
+
+export async function previewBatch(
+  id: string,
+  revision?: string,
+  options: Pick<BatchSelection, "remaining" | "allowModels"> = {},
+) {
+  const group = getCollection(id)
+  if (revision && group.revision !== revision)
+    throw new InputError("The collection changed. Reopen it and choose the tests again.")
+  const status = collectionStatus(group)
+  const { tests, queue, skipped } = await readiness(status, options)
+  return {
+    format: "qa.collection.preview/v1",
+    collection: id,
+    revision: group.revision,
+    tests,
+    ...(options.remaining && {
+      remaining: true,
+      summary: status.summary,
+      items: tests
+        .filter((t) => queue.has(t.name))
+        .map((t) => ({ test: t.name, ...(t.before && { before: t.before }) })),
+      skipped,
+    }),
+  }
 }
 
 // Build the complete queue before opening a page. Only saved plans can run
 // here. A stale environment, a new agent plan or a submission needs its own preview.
 export async function beginBatch(selection: BatchSelection) {
+  if (selection.remaining && selection.recheck)
+    throw new InputError("Choose either remaining tests or a recheck.")
   const group = getCollection(selection.id)
   if (selection.revision && group.revision !== selection.revision)
     throw new InputError("The collection changed. Reopen it and choose the tests again.")
   if (active()) throw new InputError("A run is already in progress.")
-  const rows = collectionTests(group)
-  const before = (name: string) => (selection.recheck ? prior(rows.get(name)) : undefined)
+  const status = collectionStatus(group)
+  const rows = new Map(status.tests.map((row) => [row.name, row]))
+  const remaining = selection.remaining ? await readiness(status, selection) : undefined
+  const before = (name: string) => (selection.recheck || remaining ? prior(rows.get(name)) : undefined)
   const choices =
     selection.tests ??
     group.tests
-      .filter((name) => !selection.recheck || before(name))
+      .filter((name) => (remaining ? remaining.queue.has(name) : !selection.recheck || before(name)))
       .map((name) => ({ name, updated: rows.get(name)?.updated, previous: before(name)?.run }))
   if (!choices.length)
     throw new InputError(
-      selection.recheck ? "No completed tests need rechecking." : "Choose at least one saved test.",
+      remaining
+        ? "No eligible tests remain."
+        : selection.recheck
+          ? "No completed tests need rechecking."
+          : "Choose at least one saved test.",
     )
   const cfg = config()
-  const queue = new Map<string, { p: Plan; test: SavedCase }>()
-  const skipped: { name: string; reason: string }[] = []
+  const queue: Queue = new Map()
+  const skipped: Batch["skipped"] = remaining?.skipped ?? []
   for (const choice of choices) {
     const { name } = choice
     if (!group.tests.includes(name) || queue.has(name))
       throw new InputError("Choose each test once from this collection.")
+    if (remaining) {
+      const entry = remaining.queue.get(name)
+      if (!entry)
+        throw new InputError(name + " · " + (skipped.find((t) => t.name === name)?.reason ?? "Already passed."))
+      if (choice.updated !== entry.test.updated || choice.previous !== before(name)?.run)
+        throw new InputError("A selected test or previous result changed. Reopen the collection.")
+      queue.set(name, entry)
+      continue
+    }
     if (rows.get(name)?.withdrawn) {
       if (selection.tests) throw new InputError(name + " · " + withdrawnReason)
       skipped.push({ name, reason: withdrawnReason })
@@ -147,12 +214,7 @@ export async function beginBatch(selection: BatchSelection) {
     if (choice.updated !== undefined && test.updated !== choice.updated)
       throw new InputError("A selected test changed. Review the current selection.")
     const { status: mode } = batchOptions(test, cfg)
-    const reason =
-      mode === "separate"
-        ? "Submissions must be run separately."
-        : mode === "agent" && !selection.allowModels
-          ? "Enable agent tests to include model calls."
-          : undefined
+    const reason = blocked(mode, selection.allowModels)
     if (reason) {
       if (selection.tests) throw new InputError(name + " · " + reason)
       skipped.push({ name, reason })
@@ -167,6 +229,7 @@ export async function beginBatch(selection: BatchSelection) {
     id: randomUUID(),
     started: new Date().toISOString(),
     recheck: selection.recheck ? true : undefined,
+    remaining: selection.remaining ? true : undefined,
     items: [...queue.keys()].map((test) => ({ test, before: before(test) })),
     skipped,
   }
@@ -187,12 +250,16 @@ export async function beginBatch(selection: BatchSelection) {
           throw new InputError("A test was changed or removed during this batch.")
         // A correction changes the run's marker, not the collection revision.
         // Re-read it even when the caller selected an ordinary full batch.
-        const row = collectionTests(latest, [test]).get(test.name)
+        const row = collectionStatus(latest, [test]).tests.find((t) => t.name === test.name)
         if (row?.withdrawn) throw new InputError(test.name + " · " + withdrawnReason)
-        if (entry.before && prior(row)?.run !== entry.before.run)
+        if ((entry.before || remaining) && row?.latest?.id !== entry.before?.run)
           throw new InputError("The previous result changed during this batch. Reopen the collection.")
         // A shared test can have separate results for different releases.
-        current = start(p, { previous: entry.before?.run, saved: test.name, collections: [group.id] })
+        current = start(p, {
+          previous: entry.before?.run ?? (remaining ? null : undefined),
+          saved: test.name,
+          collections: [group.id],
+        })
         entry.run = current.id
         entry.verdict = "running"
         try {
