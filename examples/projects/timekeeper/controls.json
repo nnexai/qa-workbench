@@ -16,5 +16,23 @@
     "before": "from: session.start,",
     "after": "from: session.end == null ? session.start : start,",
     "failure": "CSV Export exports overlapping overnight sessions as whole timelines"
+  },
+  {
+    "id": "split-tags",
+    "title": "Leave the second half of a split without its original tags",
+    "check": "editing",
+    "path": "lib/services/database/session_repository.dart",
+    "before": "await _tagRepo.setSessionTags(newSessionId, List.of(entry.tags));",
+    "after": "await _tagRepo.setSessionTags(sessionId, List.of(entry.tags));",
+    "failure": "Split saves the pending break and both tagged halves at midnight"
+  },
+  {
+    "id": "discard-saves",
+    "title": "Write the pending break even after choosing Discard",
+    "check": "editing",
+    "path": "lib/screens/edit_entry_screen.dart",
+    "before": "if (discard == true && mounted) _leave();",
+    "after": "if (discard == true && mounted) { await _persist(); if (mounted) _leave(); }",
+    "failure": "Discard keeps an instant tag and both original overlapping timelines"
   }
 ]

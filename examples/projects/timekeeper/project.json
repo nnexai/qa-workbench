@@ -1,8 +1,8 @@
 {
   "format": "qa.project/v1",
   "name": "Timekeeper",
-  "description": "Check time tracking, reports and CSV boundaries in disposable Flutter test databases. These checks do not certify a physical Android device.",
-  "defaults": ["tracking", "reports", "download", "navigation"],
+  "description": "Check time tracking, session edits, reports and CSV boundaries in disposable Flutter test databases. These checks do not certify a physical Android device.",
+  "defaults": ["tracking", "reports", "editing", "download", "navigation"],
   "checks": [
     {
       "id": "tracking",
@@ -61,6 +61,35 @@
       ],
       "report": "flutter",
       "minimum": 25
+    },
+    {
+      "id": "editing",
+      "title": "Edit one of two overlapping shifts and reopen the saved data",
+      "keywords": ["edit split discard tags overlap unsaved changes", "Bearbeiten Aufteilen Verwerfen Überlappung"],
+      "flutter": true,
+      "setup": [
+        ["/sdk/bin/cache/dart-sdk/bin/dart", "pub", "--suppress-analytics", "--directory", "/sdk/packages/flutter_tools", "get", "--offline", "--enforce-lockfile"],
+        ["flutter", "pub", "get", "--offline", "--enforce-lockfile"],
+        ["sh", "-ec", "test ! -e test/qa_midnight_test.dart && test ! -L test/qa_midnight_test.dart && cp /bench/examples/projects/timekeeper/editing.dart test/qa_midnight_test.dart"]
+      ],
+      "command": ["flutter", "test", "--no-pub", "--machine", "test/qa_midnight_test.dart"],
+      "report": "flutter",
+      "minimum": 2,
+      "artifacts": ["discard.png", "discard-report.png", "discard.json", "split.png", "split-report.png", "split.json"],
+      "cases": [
+        {
+          "id": "discard",
+          "title": "Discard rolls back the timeline but keeps instantly saved tags",
+          "test": "Discard keeps an instant tag and both original overlapping timelines",
+          "artifacts": ["discard.png", "discard-report.png", "discard.json"]
+        },
+        {
+          "id": "split",
+          "title": "Splitting at midnight preserves tasks, breaks and tags on the correct records",
+          "test": "Split saves the pending break and both tagged halves at midnight",
+          "artifacts": ["split.png", "split-report.png", "split.json"]
+        }
+      ]
     },
     {
       "id": "download",
