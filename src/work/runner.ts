@@ -1,7 +1,8 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { explain, InputError, type Verdict } from "../model.ts"
 import { collect } from "./artifacts.ts"
+import { cleanDirectory } from "./cleanup.ts"
 import { materialize } from "./git.ts"
 import { fingerprint, project } from "./projects.ts"
 import { judge } from "./reports.ts"
@@ -66,7 +67,11 @@ async function attempt(
     }
   } finally {
     delete w.current
-    rmSync(proof, { recursive: true, force: true })
+    // Keep the measured attempt even when early cleanup fails. The entire
+    // scratch directory is retried and checked when work ends.
+    try {
+      cleanDirectory(proof)
+    } catch {}
   }
 }
 
@@ -75,6 +80,19 @@ async function attempt(
 function addAttempt(r: CheckResult, a: Attempt) {
   const first = r.attempts[0]!
   r.attempts.push(a)
+  // Keep the measured failure, but never claim reproduction or improvement
+  // from an attempt that did not supply its required proof.
+  if (first.issues?.length || a.issues?.length) {
+    if (a.kind === "confirmation") r.confirmation = "unverified"
+    else {
+      r.comparison = "uncertain"
+      if (r.outcome === "pass") {
+        r.outcome = "inconclusive"
+        r.reason = "Candidate passed, but the reference is missing required evidence."
+      }
+    }
+    return
+  }
   const comparable =
     (!first.tests && !a.tests) || (!!first.tests?.namesHash && first.tests.namesHash === a.tests?.namesHash)
   const sameFailures =
@@ -195,7 +213,7 @@ async function run(w: Work, shutdown: AbortSignal) {
   } finally {
     clearInterval(poll)
     try {
-      rmSync(dir, { force: true, recursive: true })
+      cleanDirectory(dir)
     } catch {
       w.error ??= "Could not remove the temporary project copy."
     }

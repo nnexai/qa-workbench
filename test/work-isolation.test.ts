@@ -2,6 +2,7 @@ import { temp } from "./support.ts"
 import { directory, git, gitOnly, linux } from "./work-fixture.ts"
 import assert from "node:assert/strict"
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -14,6 +15,7 @@ import {
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { attemptFor, auditEvidence, evidence, evidenceDir } from "../src/work/artifacts.ts"
+import { cleanDirectory } from "../src/work/cleanup.ts"
 import { materialize, repository, source } from "../src/work/git.ts"
 import {
   fingerprint,
@@ -50,6 +52,84 @@ const check = (id: string, script = "pass", options: Partial<CheckSpec> = {}): C
   ...options,
 })
 const profile = (...checks: CheckSpec[]) => ({ format: "qa.project/v1", name: "Synthetic project", checks })
+
+test(
+  "read-only proof folders are collected, then removed without changing linked folders",
+  linux,
+  async () => {
+    const { root } = checkout()
+    const spec = check(
+      "build",
+      [
+        "from pathlib import Path",
+        "output=Path('/proofs/files')",
+        "output.mkdir()",
+        "(output / 'result.txt').write_text('recorded')",
+        "output.chmod(0o555)",
+      ].join("\n"),
+      { artifacts: ["files/result.txt"] },
+    )
+    const p = inspectProject(root, { id: "readonly", profile: profile(spec) }).project
+    installProject(p)
+    const { id } = enqueue(planWork({ project: p.id }))
+    await drain(new AbortController().signal)
+    const w = work(id)
+    assert.equal(w.verdict, "pass", w.error)
+    assert.equal(existsSync(scratch(id)), false)
+    assert.ok(w.results[0]?.attempts[0]?.artifacts.some((a) => a.name === "files/result.txt"))
+    const scratchDir = directory()
+    const target = directory()
+    put(join(target, "stay"), "here")
+    symlinkSync(target, join(scratchDir, "external"))
+    chmodSync(target, 0o555)
+    chmodSync(scratchDir, 0o555)
+    try {
+      cleanDirectory(scratchDir)
+      assert.equal(statSync(target).mode & 0o777, 0o555)
+      assert.equal(readFileSync(join(target, "stay"), "utf8"), "here")
+    } finally {
+      chmodSync(target, 0o700)
+    }
+  },
+)
+
+test(
+  "a failing reference or confirmation with missing required proof cannot establish a fix or reproduction",
+  linux,
+  async () => {
+    const { root, commit } = checkout()
+    const spec = check(
+      "write",
+      [
+        "from pathlib import Path",
+        "import unittest",
+        "class Proof(unittest.TestCase):",
+        "  def test_write(self):",
+        "    self.assertEqual(Path('record.txt').read_text(), 'updated')",
+        "    Path('/proofs/ok.txt').write_text('ok')",
+        "unittest.main(verbosity=2)",
+      ].join("\n"),
+      { report: "unittest", artifacts: ["ok.txt"] },
+    )
+    const p = inspectProject(root, { id: "missing", profile: profile(spec) }).project
+    installProject(p)
+    const order = { project: p.id, criteria: [{ text: "The evidence is present", checks: ["write"] }] }
+    const original = enqueue(planWork(order))
+    put(join(root, "record.txt"), "updated")
+    git(root, "commit", "-qam", "Update")
+    const fixed = enqueue(planWork({ ...order, against: commit }))
+    await drain(new AbortController().signal)
+    assert.equal(work(original.id).verdict, "fail")
+    assert.equal(work(original.id).results[0]?.confirmation, "unverified")
+    const result = work(fixed.id)
+    assert.equal(result.verdict, "inconclusive")
+    assert.equal(result.results[0]?.comparison, "uncertain")
+    assert.equal(result.results[0]?.outcome, "inconclusive")
+    assert.equal(result.results[0]?.attempts[0]?.outcome, "pass")
+    assert.equal(result.results[0]?.attempts[1]?.outcome, "fail")
+    assert.match(result.results[0]?.attempts[1]?.issues?.[0] ?? "", /Missing evidence/)
+  },
+)
 
 test(
   "materialization reads the pinned Git objects and leaves dirty and untracked files alone",
