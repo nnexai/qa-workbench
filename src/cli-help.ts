@@ -108,6 +108,8 @@ isolation and selected bindings without running project commands or installing d
   qa work board
   qa work sweep [--project ID,...] [--mode all|missing|attention|requests]
                 [--plan | --background] [--expect HASH]
+  qa work calibrate [PROJECT] [--controls ID,...] [--again]
+                    [--plan | --background] [--expect HASH]
   qa work show ID|latest [--summary]
   qa work wait ID|latest [--summary] [--timeout SECONDS]
   qa work stop ID
@@ -135,6 +137,9 @@ up queued work only. Verify checks stored artifact hashes, independent of verdic
 Board summarizes current defaults per commit. Sweep checks the default scope
 of each project. Missing selects unmeasured checks and attention adds unresolved
 results. The foreground exit code covers all selected projects' default checks.
+Calibrate inserts registered faults in private copies. A control counts as caught
+only when its expected test fails twice and passes unchanged. Use --again to
+repeat verified controls. The modified copy keeps its separate failing verdict.
 
 Use --patch or --tracked to compare a text change against its original commit.
 Tracked includes staged and unstaged edits and excludes untracked files. The

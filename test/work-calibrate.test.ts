@@ -1,0 +1,240 @@
+import "./support.ts"
+import { directory, git, linux } from "./work-fixture.ts"
+import assert from "node:assert/strict"
+import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
+import { test } from "node:test"
+import { unzipSync } from "fflate"
+import { init } from "../src/local.ts"
+import { evidenceDir, workDir } from "../src/work/artifacts.ts"
+import { calibrate } from "../src/work/calibrate.ts"
+import { controlResult } from "../src/work/control-result.ts"
+import { retry, submit } from "../src/work/dispatch.ts"
+import { exportBundle, verifyBundle } from "../src/work/export.ts"
+import { board } from "../src/work/insights.ts"
+import { inspectProject, installProject, planWork } from "../src/work/projects.ts"
+import { receipt } from "../src/work/summary.ts"
+import { deleteWork, enqueue, recent, stopWork, work } from "../src/work/store.ts"
+import type { Control } from "../src/work/types.ts"
+
+const wrong: Control = {
+  id: "amount",
+  check: "balances",
+  title: "Increase the first amount",
+  path: "values.mjs",
+  before: "amount=10",
+  after: "amount=11",
+  failure: "correct amount",
+}
+const controls: Control[] = [
+  wrong,
+  {
+    ...wrong,
+    id: "miss",
+    title: "Ignore stricter formatting",
+    before: "currency='EUR'",
+    after: "currency='€'",
+  },
+  { ...wrong, id: "another", title: "Change the second amount", before: "tax=2", after: "tax=3" },
+  {
+    ...wrong,
+    id: "multiple",
+    title: "Change both amounts",
+    before: "amount=10,tax=2",
+    after: "amount=11,tax=4",
+  },
+  { ...wrong, id: "obsolete", title: "An obsolete change", before: "doesNotExist" },
+  { ...wrong, id: "renamed", title: "An obsolete test", failure: "retired assertion" },
+]
+
+function checkout(id: string, pinned: Control[] = [wrong], initial = 10) {
+  init()
+  const dir = directory()
+  git(dir, "init", "-q")
+  writeFileSync(join(dir, "values.mjs"), "export const amount=" + initial + ",tax=2,currency='EUR'\n")
+  writeFileSync(
+    join(dir, "balances.test.mjs"),
+    [
+      'import {test} from "node:test"',
+      'import assert from "node:assert/strict"',
+      'import {amount,tax} from "./values.mjs"',
+      'test("correct amount",()=>assert.equal(amount,10))',
+      'test("correct tax",()=>assert.equal(tax,2))',
+    ].join("\n"),
+  )
+  git(dir, "add", ".")
+  git(dir, "commit", "-qm", "Pin")
+  const install = (controls: Control[], replace = false) =>
+    installProject(
+      inspectProject(dir, {
+        id,
+        profile: {
+          format: "qa.project/v1",
+          name: "Pricing",
+          checks: [
+            {
+              id: "balances",
+              report: "tap",
+              title: "Correct invoice",
+              command: ["node", "--test", "--test-reporter=tap"],
+            },
+          ],
+          controls,
+        },
+      }).project,
+      replace,
+    )
+  install(pinned)
+  const status = () => board().projects.find((p) => p.id === id)!
+  return { dir, install, status }
+}
+
+test("a known fault needs just the expected regression twice and a passing original", linux, async () => {
+  const project = "measure"
+  const { dir, status } = checkout(project, controls)
+  writeFileSync(join(dir, "values.mjs"), "private draft")
+  const before = await calibrate({ project, plan: true })
+  assert.equal(before.plans.length, 5)
+  assert.equal(before.blocked.length, 1)
+  assert.match(before.blocked[0]!.reason, /missing or ambiguous/)
+  assert.equal(recent(project).length, 0)
+  assert.doesNotMatch(JSON.stringify(before), /amount=11|values\.mjs|private draft/)
+  const report = await calibrate({ project, expect: before.stamp })
+  assert.equal(report.total, 6)
+  assert.equal(report.caught, 1)
+  assert.deepEqual(
+    report.items.map((r) => r.calibration.state),
+    ["caught", "missed", "different", "different", "inconclusive"],
+  )
+  assert.equal(readFileSync(join(dir, "values.mjs"), "utf8"), "private draft")
+  const id = report.items[0]!.id
+  const w = work(id)
+  assert.equal(w.verdict, "fail")
+  assert.equal(receipt(w).calibration?.state, "caught")
+  assert.deepEqual(
+    w.results[0]!.attempts.map((a) => [a.kind, a.tests?.expected]),
+    [
+      ["candidate", "fail"],
+      ["confirmation", "fail"],
+      ["reference", "pass"],
+    ],
+  )
+  assert.equal(w.patchIntact, true)
+  assert.throws(() => retry(id), /calibrate/)
+  assert.equal(status().attempts, 0)
+  assert.equal(status().verdict, "untested")
+  assert.equal(status().controls[0]!.state, "caught")
+  assert.equal(status().controls[4]!.state, "untested")
+  assert.ok(!board().history.some((r) => r.project === project))
+  assert.equal(recent(project).length, 5)
+  assert.ok(recent(project).every((r) => r.control))
+  const bundle = exportBundle(w, "evidence")
+  assert.equal(verifyBundle(bundle).intact, true)
+  const files = unzipSync(bundle)
+  for (const name of ["brief.md", "index.html", "receipt.json"]) {
+    const text = Buffer.from(files[name]!).toString()
+    assert.match(text, /caught/)
+    assert.match(text, /correct amount/)
+    assert.doesNotMatch(text, /private draft|amount=11/)
+  }
+  for (const mutate of ["skipped", "incomplete", "different", "unstable", "unpaired", "missing"]) {
+    const copy = structuredClone(w)
+    const result = copy.results[0]!
+    switch (mutate) {
+      case "skipped":
+        result.attempts[2]!.tests!.skipped = 1
+        break
+      case "incomplete":
+        result.attempts[1]!.artifacts = []
+        break
+      case "different":
+        result.attempts[1]!.tests!.namesHash = "new"
+        break
+      case "unstable":
+        result.confirmation = "changed"
+        break
+      case "unpaired":
+        copy.plan.reference!.commit = "wrong"
+        break
+      case "missing":
+        result.attempts.pop()
+        break
+    }
+    assert.equal(controlResult(copy)?.state, "inconclusive", mutate)
+  }
+  const ordinary = await submit({ project }, undefined, true)
+  assert.equal(ordinary.verdict, "pass")
+  assert.equal(status().verdict, "pass")
+  assert.equal(status().attempts, 1)
+  const rerun = await calibrate({ project, plan: true })
+  assert.equal(rerun.plans.length, 4)
+  assert.equal(rerun.retained[0]!.id, id)
+  const again = await calibrate({ project, plan: true, again: true, controls: ["amount"] })
+  assert.equal(again.plans.length, 1)
+  assert.equal(again.retained.length, 0)
+  assert.equal((await calibrate({ project, controls: ["amount"] })).items.length, 0)
+  rmSync(evidenceDir(id), { recursive: true })
+  assert.equal(status().controls[0]?.state, "inconclusive")
+  assert.equal((await calibrate({ project, plan: true, controls: ["amount"] })).plans.length, 1)
+  assert.equal(status().verdict, "pass")
+})
+
+test("a stale calibration cannot silently change the commit, test, patch, or evidence", linux, async () => {
+  const project = "reliable"
+  const { dir, install, status } = checkout(project)
+  const plan = await calibrate({ project, plan: true })
+  git(dir, "commit", "--allow-empty", "-qm", "Move")
+  await assert.rejects(calibrate({ project, expect: plan.stamp }), /changed/)
+  assert.equal(recent(project).length, 0)
+  const result = await calibrate({ project })
+  const id = result.items[0]!.id
+  assert.equal(result.caught, 1)
+  const replacement = { ...wrong, after: "amount=9" }
+  install([replacement], true)
+  assert.equal(status().controls[0]!.state, "untested")
+  const next = await calibrate({ project, plan: true })
+  assert.equal(next.retained.length, 0)
+  install([wrong], true)
+  await assert.rejects(calibrate({ project, expect: next.stamp }), /changed/)
+  assert.equal(status().controls[0]!.state, "caught")
+  const db = new DatabaseSync(join(workDir, "queue.sqlite"))
+  try {
+    db.prepare("DELETE FROM patches WHERE id=?").run(id)
+  } finally {
+    db.close()
+  }
+  assert.equal(status().controls[0]!.state, "inconclusive")
+  assert.equal((await calibrate({ project, plan: true })).plans.length, 1)
+  deleteWork(id)
+  assert.equal(status().controls[0]!.state, "untested")
+  assert.equal(status().controls[0]!.work, undefined)
+})
+
+test("calibration only uses registered faults and never borrows a broken reference", linux, async () => {
+  const project = "red"
+  checkout(project, [{ ...wrong, before: "amount=8" }], 8)
+  for (const extra of [
+    { controls: [] },
+    { controls: ["amount", "amount"] },
+    { path: "/tmp/other" },
+    { after: "//" },
+    { controls: [wrong] },
+    { patch: "input" },
+    { ref: "test" },
+    { plan: true, expect: "1".repeat(64) },
+  ]) {
+    await assert.rejects(calibrate({ project, ...extra }))
+  }
+  await assert.rejects(calibrate({ controls: ["amount"] }), /Choose a project/)
+  const missing = await calibrate({ project, controls: ["unknown"] })
+  assert.match(missing.blocked[0]!.reason, /registered/)
+  assert.equal(recent(project).length, 0)
+  const other = enqueue(planWork({ project }))
+  assert.match((await calibrate({ project })).blocked[0]!.reason, /pending/)
+  stopWork(other.id)
+  const report = await calibrate({ project })
+  assert.equal(report.items[0]!.calibration.state, "inconclusive")
+  assert.match(report.items[0]!.calibration.reason, /unchanged/)
+  assert.equal(report.caught, 0)
+})

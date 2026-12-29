@@ -145,6 +145,38 @@ The preview shows every selected revision, check list and budget. Supply its `st
 
 The board distinguishes current measurements, failures that reproduced in clean copies, mixed results, coverage changes and failures seen on earlier revisions. A different passing test cannot verify the one that failed. A stopped run never clears a failure. The board and each report recheck stored evidence. A damaged proof invalidates the affected pass while preserving the original measurement and test counts. Use `qa work verify ID` to re-read every recorded artifact.
 
+## Check that the tests can catch faults
+
+Open **Projects → Test reliability** or run the commands below. Each built-in profile supplies small, deliberate faults in project code. A control tests whether the named check can detect one specific regression. For example, the Onlink controls challenge publication consent and billing.
+
+```sh
+qa work calibrate --plan
+qa work calibrate --expect STAMP
+qa work calibrate factory --again
+qa work calibrate timekeeper --controls ignored-pause --plan
+```
+
+The preview shows the local commits, checks, expected failures, patch hashes and any blockers. It executes no project code. Use its `stamp` with `--expect` to reject changed selections. Omit both flags to submit directly. The default runs only controls without a current, intact detection. `--again` repeats the full selection. The notification control requires the optional Android setup and can take several minutes per attempt. `--background` returns the queued IDs immediately.
+
+Each control changes one unique, single-line fragment on a private copy. The worker runs the chosen check twice on independent modified copies and once on the same clean Git commit. All three reports must contain the same tests and the required evidence. The workbench keeps two separate answers.
+
+* `calibration.state` reports what the test detected. `caught` requires the expected test alone to fail twice and pass on the original. `missed` means both modified copies passed. `different` means a different set of tests failed consistently. Missing tests, broken references, inconsistent results, skipped cases and damaged proof are inconclusive. An obsolete or ambiguous source fragment blocks the control before execution.
+* `verdict` reports what happened to the modified program. A detected fault has a failing verdict by design. These runs stay out of project status, requests and ordinary recent work. Follow an ID with `qa work show ID --summary`, `qa work verify ID` or `qa work export ID --out fault.zip`. Use `calibrate --again` to repeat a control.
+
+Foreground calibration exits 0 when all selected controls were caught, 1 for missed or different failures, 2 for gaps or blocked work and 130 for cancellation. A preview or background submission can exit 0 before measurement. Check `items`, `retained`, `blocked` and `skipped`. Profiles without controls are listed separately in a multi-project run.
+
+For a custom profile, add a `controls` array. An entry names an existing check with structured results, a tracked source path and the exact expected test name. Use an array of names for nested TAP or Vitest cases. A request can select installed controls by ID only.
+
+```json
+{
+  "id": "wrong-total", "title": "Overcharge one cent", "check": "invoice",
+  "path": "src/total.js", "before": "return amount + tax", "after": "return amount + tax + 1",
+  "failure": "keeps the invoice total in cents"
+}
+```
+
+Review the change and choose a narrow test. A detection shows sensitivity to this particular change on this commit. It cannot establish complete coverage or rule out an unrelated reason for the same assertion to fail.
+
 ## Compare a change
 
 ```sh

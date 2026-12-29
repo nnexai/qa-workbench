@@ -1,5 +1,6 @@
 import { explain, type Outcome } from "../model.ts"
 import { assessed } from "./artifacts.ts"
+import { sensitivities } from "./calibrate.ts"
 import { source } from "./git.ts"
 import { fingerprint, project, projectList } from "./projects.ts"
 import { openRequests } from "./requests.ts"
@@ -127,13 +128,15 @@ function sample(item: Work, id: string): CheckResult | undefined {
 
 function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work) {
   const history = projectHistory(entry.id, true)
-  const visible = history.filter((w) => !w.removed)
+  const visible = history.filter((w) => !w.removed && !w.plan.control)
+  let controls: ReturnType<typeof sensitivities> = []
   const defaults = entry.defaults ?? entry.checks.map((c) => c.id)
   let current: ReturnType<typeof source> | undefined, profile: string | undefined, problem: string | undefined
   try {
     const p = project(entry.id)
     current = source(p.root, p.ref)
     profile = fingerprint(p)
+    controls = sensitivities(p, current.commit, history)
   } catch (e) {
     problem = explain(e)
   }
@@ -207,6 +210,7 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
     verdict,
     missing,
     active: active.filter((w) => w.project === entry.id).map((w) => w.id),
+    controls,
     attempts: visible.length,
     latest: visible[0]?.id,
   }
@@ -220,7 +224,7 @@ export function board() {
     if (!verified.has(w.id)) verified.set(w.id, assessed(w))
     return verified.get(w.id)!
   }
-  const history = recent(undefined, 60, read)
+  const history = recent(undefined, 60, read, false)
   const projects = found.projects.map((p) => inspect(p, active, read))
   return {
     format: "qa.projects/v1" as const,

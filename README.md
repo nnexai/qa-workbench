@@ -37,6 +37,8 @@ Open **Projects** to see current results, evidence gaps and what to recheck. `qa
 
 After fixes land, `qa work sweep --mode requests` repeats open tickets on newer commits with their original checks. Use `--plan` to preview what's ready.
 
+Open **Test reliability** or use `qa work calibrate` to check whether the tests catch specific faults. The workbench makes deliberate changes on private copies, checks the expected failure twice and verifies the unchanged commit. These measurements stay separate from the project’s results.
+
 Choose **New test → Local project** and paste a request, or use `qa work draft PROJECT --requirement ticket.md`. Assign a whole check or a specific test to each criterion. **Open requests** keeps missing proof visible even when the project’s default checks pass. Use **Update coverage** to recheck the original request with fresh evidence.
 
 ## Check a new page in seconds

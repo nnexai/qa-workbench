@@ -102,6 +102,11 @@ function addAttempt(r: CheckResult, a: Attempt) {
   const sameFailures =
     comparable && !!first.tests?.failuresHash && first.tests.failuresHash === a.tests?.failuresHash
   if (a.kind === "confirmation") {
+    if (first.outcome === "pass") {
+      r.confirmation =
+        a.outcome === "pass" && comparable ? "consistent" : a.outcome === "fail" ? "changed" : "unverified"
+      return
+    }
     r.confirmation =
       a.outcome === "fail" && sameFailures
         ? "reproduced"
@@ -205,7 +210,8 @@ async function run(w: Work, shutdown: AbortSignal) {
     if (order.confirm)
       for (const r of w.results) {
         if (!ready()) break
-        if (r.outcome === "fail") await measure(r.id, "confirmation")
+        if (r.outcome === "fail" || (w.plan.control && r.outcome === "pass"))
+          await measure(r.id, "confirmation")
       }
     if (reference && ready()) {
       materialize(p.root, reference.commit, join(dir, reference.commit), end, ready)

@@ -5,6 +5,7 @@ import type { sweep } from "../src/work/sweep.ts"
 import { api, displayDate, duration, Icon, Mark, message, Notice } from "./ui.tsx"
 import { ProjectForm } from "./work-form.tsx"
 import { State, WorkReport } from "./work-report.tsx"
+import { Reliability, ReliabilityLink } from "./calibration.tsx"
 
 const workLink = (id: string) => "#projects/" + id
 
@@ -289,7 +290,7 @@ function Details({ project: p }: { project: ProjectStatus }) {
   )
 }
 
-function ProjectBoard() {
+function ProjectBoard({ controls = false }: { controls?: boolean }) {
   const [data, setData] = useState<Board>()
   const [choose, setChoose] = useState<ProjectStatus | "new">()
   const [detail, setDetail] = useState("")
@@ -301,7 +302,10 @@ function ProjectBoard() {
     const n = ++request.current
     try {
       const current = await api<Board>("work")
-      if (request.current === n) setData(current)
+      if (request.current === n) {
+        setData(current)
+        setError("")
+      }
     } catch (e) {
       if (request.current === n) setError(message(e))
     }
@@ -350,6 +354,7 @@ function ProjectBoard() {
     }
   }
   const projects = data?.projects ?? []
+  if (controls) return <Reliability data={data} refresh={load} error={error} />
   const missing = projects.filter((p) => p.missing.length && !p.active.length).length
   const issues = projects.some(
     (p) =>
@@ -389,7 +394,7 @@ function ProjectBoard() {
       </div>
       <p class="lede">
         Run each project’s default checks on a private copy of its local Git commit. Failed checks repeat
-        once.
+        once. <ReliabilityLink projects={projects} />
       </p>
       {error && (
         <Notice kind="error">
@@ -431,7 +436,8 @@ function ProjectBoard() {
         <>
           {active.length > 0 && (
             <a class="work-active row wrap" href={workLink(active[0]!.id)}>
-              <Mark value="running" /> {active[0]!.title}
+              <Mark value="running" /> {active[0]!.control && "Test reliability · "}
+              {active[0]!.title}
               <span>{active[0]?.current?.check ?? "Preparing"}</span>
               {active.length > 1 && <span>+ {active.length - 1} queued</span>}
               <span class="grow" />
@@ -523,5 +529,6 @@ function ProjectBoard() {
 }
 
 export function Projects({ id }: { id?: string }) {
+  if (id === "controls") return <ProjectBoard controls key="controls" />
   return id ? <WorkReport id={id} key={id} /> : <ProjectBoard />
 }

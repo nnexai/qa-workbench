@@ -258,7 +258,7 @@ export type CheckResult = {
   reason: string
   attempts: Attempt[]
   recordedOutcome?: Outcome
-  confirmation?: "reproduced" | "changed" | "unverified"
+  confirmation?: "reproduced" | "consistent" | "changed" | "unverified"
   comparison?: "regression" | "improved" | "still-failing" | "unchanged" | "uncertain"
 }
 export type Work = {

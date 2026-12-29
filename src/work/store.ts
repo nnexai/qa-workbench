@@ -309,12 +309,14 @@ function recoverIfNeeded() {
   const running = store().prepare("SELECT owner FROM work WHERE verdict='running'").get()
   if (running && !live(String(running.owner))) edit(recover)
 }
-export function recent(project?: string, limit = 50, read = assessed): Summary[] {
+export function recent(project?: string, limit = 50, read = assessed, includeControls = true): Summary[] {
   if (!existsSync(file)) return []
   recoverIfNeeded()
   return store()
-    .prepare("SELECT detail FROM work WHERE (? IS NULL OR project=?) ORDER BY rowid DESC LIMIT ?")
-    .all(project ?? null, project ?? null, limit)
+    .prepare(
+      "SELECT detail FROM work WHERE (? IS NULL OR project=?) AND (? OR json_type(detail,'$.plan.control') IS NULL) ORDER BY rowid DESC LIMIT ?",
+    )
+    .all(project ?? null, project ?? null, Number(includeControls), limit)
     .map((r) => summary(reviewed(read(get(r)))))
 }
 export function pending(): Summary[] {

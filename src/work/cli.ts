@@ -26,6 +26,7 @@ import { draft } from "./intake.ts"
 import { openRequests, revise } from "./requests.ts"
 import { board } from "./insights.ts"
 import { sweep } from "./sweep.ts"
+import { calibrate } from "./calibrate.ts"
 import { orderSchema, summary, type Work } from "./types.ts"
 
 export function projectCommand(args: string[]) {
@@ -143,8 +144,9 @@ export async function workCommand(args: string[]) {
       "patch",
       "requirement",
       "expect",
+      "controls",
     ],
-    ["no-confirm", "summary", "schema", "background", "tracked", "open", "plan"],
+    ["no-confirm", "summary", "schema", "background", "tracked", "open", "plan", "again"],
   )
   const [op, id] = p
   if (!op && v.schema) {
@@ -155,6 +157,29 @@ export async function workCommand(args: string[]) {
   if (op === "board" && !id) {
     only()
     return board()
+  }
+  if (op === "calibrate") {
+    only("controls", "again", "background", "plan", "expect")
+    if (v.plan && v.background) throw new InputError("A calibration preview does not start work.")
+    const data = await calibrate(
+      {
+        project: id,
+        controls: v.controls === undefined ? undefined : csv(v.controls),
+        again: v.again,
+        plan: v.plan,
+        expect: v.expect,
+      },
+      !!v.background,
+    )
+    const states = data.items.map((w) => w.calibration.state)
+    process.exitCode = states.includes("cancelled")
+      ? 130
+      : states.includes("missed") || states.includes("different")
+        ? 1
+        : !data.total || data.blocked.length || states.includes("inconclusive")
+          ? 2
+          : 0
+    return data
   }
   if (op === "sweep" && !id) {
     only("mode", "project", "background", "plan", "expect")

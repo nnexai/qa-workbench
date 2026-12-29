@@ -1,4 +1,5 @@
 import type { Outcome } from "../model.ts"
+import { controlResult } from "./control-result.ts"
 import type { Attempt, CheckResult, Work } from "./types.ts"
 
 export function selection(item: Work, result: CheckResult) {
@@ -152,6 +153,7 @@ export function receipt(w: Work) {
     request: w.request,
     concerns: w.concerns,
     verdict: w.verdict,
+    calibration: controlResult(w),
     current: w.current,
     error: w.error,
     tests: testCounts(w),

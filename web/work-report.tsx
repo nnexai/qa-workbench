@@ -3,6 +3,8 @@ import type { Artifact, Attempt, CheckResult, Summary, Work } from "../src/work/
 import type { auditEvidence } from "../src/work/artifacts.ts"
 import type { Board } from "../src/work/insights.ts"
 import { ProjectForm } from "./work-form.tsx"
+import { controlResult } from "../src/work/control-result.ts"
+import { FaultState } from "./calibration.tsx"
 import { acceptance, evidenceCount, namedCases, testCounts } from "../src/work/summary.ts"
 import { api, Badge, displayDate, duration, Icon, message, Modal, Notice } from "./ui.tsx"
 
@@ -22,6 +24,7 @@ const describe = {
   reference: "Reference",
   confirmation: "Confirmation",
   reproduced: "Reproduced in a fresh copy",
+  consistent: "Passed again in a fresh copy",
   changed: "Different result on repeat",
   unverified: "Repeat inconclusive",
   regression: "Passed on the reference",
@@ -436,9 +439,9 @@ export function WorkReport({ id }: { id: string }) {
     }
   }, [id])
   const back = (
-    <a class="link" href="#projects">
+    <a class="link" href={w?.plan.control ? "#projects/controls" : "#projects"}>
       <Icon name="back" />
-      Projects
+      {w?.plan.control ? "Test reliability" : "Projects"}
     </a>
   )
   if (!w)
@@ -454,7 +457,7 @@ export function WorkReport({ id }: { id: string }) {
     try {
       const result = await api<Summary>("work/" + op, { id, ...extra })
       if (op === "retry") location.hash = "#projects/" + result.id
-      if (op === "remove") location.hash = "#projects"
+      if (op === "remove") location.hash = w?.plan.control ? "#projects/controls" : "#projects"
       if (op === "stop") setWork((item) => item && { ...item, stopped: true })
       setAction("")
     } catch (e) {
@@ -464,6 +467,7 @@ export function WorkReport({ id }: { id: string }) {
     }
   }
   const { plan, verdict, results } = w
+  const control = controlResult(w)
   const total = testCounts(w)
   const focus = location.hash.split("/")[2]
   const criteria = acceptance(w)
@@ -500,10 +504,12 @@ export function WorkReport({ id }: { id: string }) {
                 <Icon name="export" />
                 Export
               </button>
-              <button class="btn" disabled={!!busy} onClick={() => change("retry")}>
-                <Icon name="refresh" />
-                {plan.source.patch ? "Repeat trial" : "Run again"}
-              </button>
+              {!control && (
+                <button class="btn" disabled={!!busy} onClick={() => change("retry")}>
+                  <Icon name="refresh" />
+                  {plan.source.patch ? "Repeat trial" : "Run again"}
+                </button>
+              )}
               {!plan.source.patch && (
                 <button class="btn primary" disabled={!!busy} onClick={compare}>
                   Check a fix
@@ -516,7 +522,7 @@ export function WorkReport({ id }: { id: string }) {
       {error && !action && <Notice kind="error">{error}</Notice>}
       <section class="work-surface work-overview">
         <div class="row wrap">
-          <State value={verdict} /> <h1>{plan.title}</h1>
+          {control ? <FaultState state={control.state} /> : <State value={verdict} />} <h1>{plan.title}</h1>
         </div>
         <div class="row wrap metadata">
           <span>{plan.project}</span>
@@ -546,6 +552,15 @@ export function WorkReport({ id }: { id: string }) {
             )
           )}
         </div>
+        {control && (
+          <div class="fault-context">
+            <strong>Deliberate fault · {control.reason}</strong>
+            <span>Expected failure · {[control.failure].flat().join(" › ")}</span>
+            <span class="row wrap">
+              Modified copy <State value={verdict} /> Project status stays separate.
+            </span>
+          </div>
+        )}
         <div class="work-facts">
           <span>
             <strong>
@@ -599,7 +614,7 @@ export function WorkReport({ id }: { id: string }) {
             )}
           </Notice>
         ))}
-        {plan.source.patch ? (
+        {control ? null : plan.source.patch ? (
           <Notice>
             <strong>Patch trial</strong> · {plan.source.patch.files}{" "}
             {plan.source.patch.files === 1 ? "file" : "files"} changed

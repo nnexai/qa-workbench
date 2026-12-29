@@ -17,7 +17,7 @@ import { inspectProject, installProject } from "../src/work/projects.ts"
 import { recent, work } from "../src/work/store.ts"
 
 init()
-function register(id: string) {
+function register(id: string, controls = false) {
   const dir = directory()
   git(dir, "init", "-q")
   writeFileSync(join(dir, "shot.png"), PNG.sync.write(new PNG({ width: 10, height: 20 })))
@@ -47,6 +47,19 @@ function register(id: string) {
     name: "Review " + id,
     defaults: ["save"],
     description: "Verify saved items.",
+    controls: controls
+      ? [
+          {
+            id: "draft",
+            title: "Keep the item in drafts",
+            check: "save",
+            path: "value",
+            before: "saved",
+            after: "draft",
+            failure: "Save <item>",
+          },
+        ]
+      : undefined,
     checks: [
       {
         id: "save",
@@ -84,6 +97,8 @@ test("project API enforces the local boundary from review to file retrieval and 
   assert.equal((await post("submit", order, "http://localhost:5000")).status, 403)
   assert.equal((await post("submit", { ...order, command: ["ls"] })).status, 400)
   assert.equal((await post("submit", { ...order, ref: "-a" })).status, 400)
+  assert.equal((await post("calibrate", { project: "api", path: "value", after: "draft" })).status, 400)
+  assert.equal((await post("calibrate", { project: "api" }, "https://outside.invalid")).status, 403)
   assert.equal((await post("add", { id: "api" })).status, 400)
   assert.equal((await post("draft", { project: "api", brief: "A request", ref: "HEAD" })).status, 400)
   assert.equal((await post("queue", { order })).status, 400)
@@ -378,3 +393,68 @@ test("recheck a ticket from a newer commit without rebuilding its request in Chr
     .waitFor()
   assert.equal(await area.getByText("Recheck drafts", { exact: true }).count(), 0)
 })
+
+test(
+  "test reliability in Chrome previews one private fault and keeps it out of project results",
+  { ...linux, timeout: 50000 },
+  async (t) => {
+    const id = "calibration"
+    const { commit } = register(id, true)
+    commit("saved")
+    const ui = await serve(0)
+    t.after(() => ui.close())
+    const browser = await launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    const errors: string[] = []
+    page.on("pageerror", (e) => errors.push(e.message))
+    page.setDefaultTimeout(9500)
+    const button = (name: string) => page.getByRole("button", { name, exact: true })
+    const modal = page.getByRole("dialog")
+    await page.goto(ui.url + "/#projects")
+    await page.getByRole("link", { name: /Test reliability · 0 of 1/ }).click()
+    await page.getByRole("heading", { name: "Test reliability" }).waitFor()
+    await page.evaluate(axe.source)
+    await fits(page)
+    await accessible(page)
+    await page.getByLabel("Filter faults by project").selectOption(id)
+    await button("Preview open faults").click()
+    await modal.getByText("Expected failure · Save <item>", { exact: true }).waitFor()
+    await fits(page)
+    await accessible(page)
+    assert.equal(recent(id).length, 0)
+    commit("saved again")
+    await button("Run 1 fault").click()
+    await modal.getByText(/calibration changed/).waitFor()
+    assert.equal(recent(id).length, 0)
+    await page.keyboard.press("Escape")
+    commit("saved")
+    await button("Preview open faults").click()
+    await button("Run 1 fault").click()
+    await page.getByText("1 of 1 faults caught", { exact: true }).waitFor({ timeout: 17000 })
+    await page.getByRole("link", { name: "Evidence", exact: true }).click()
+    await page.getByText("Caught", { exact: true }).waitFor()
+    await page.getByText(/Only the expected test failed/).waitFor()
+    await page
+      .getByText(/Modified copy/)
+      .first()
+      .waitFor()
+    assert.equal(await button("Repeat trial").count(), 0)
+    await fits(page)
+    await accessible(page)
+    await page.getByRole("link", { name: "Test reliability", exact: true }).click()
+    await button("Preview repeat").waitFor()
+    await page.locator(".fault-board").getByRole("link", { name: "Projects", exact: true }).click()
+    await button("Choose checks for Review calibration").waitFor()
+    assert.equal(
+      await page
+        .locator(".project-item")
+        .filter({ hasText: "Review calibration" })
+        .getByText("Untested", { exact: true })
+        .count(),
+      1,
+    )
+    assert.equal(await page.locator(".work-entry").filter({ hasText: "Keep the item in drafts" }).count(), 0)
+    assert.deepEqual(errors, [])
+  },
+)

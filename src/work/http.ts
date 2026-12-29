@@ -10,6 +10,7 @@ import { planWork, prepareWork } from "./projects.ts"
 import { revise } from "./requests.ts"
 import { deleteWork, stopWork, work } from "./store.ts"
 import { sweep } from "./sweep.ts"
+import { calibrate } from "./calibrate.ts"
 import { orderSchema, refName, summary } from "./types.ts"
 
 // Called only after the Workbench's origin, method and API key checks.
@@ -81,6 +82,7 @@ export async function workPost(path: string, raw: unknown) {
   if (path === "/api/work/submit") return summary(await submit(raw))
   if (path === "/api/work/tracked") return summary(await submit(raw, undefined, false, "tracked"))
   if (path === "/api/work/sweep") return sweep(raw, true)
+  if (path === "/api/work/calibrate") return calibrate(raw, true)
   if (path === "/api/work/retry") {
     const { id, ref, against } = z
       .strictObject({

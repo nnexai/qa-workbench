@@ -114,6 +114,13 @@ function scope(r: Packet) {
     r.unfinished.length && "Unfinished checks · " + r.unfinished.join(", "),
     r.omitted.length && "Outside this run · " + r.omitted.join(", "),
     ...(r.concerns ?? []).map((c) => c.check + " · " + c.reason + " Earlier work · " + c.id),
+    ...(r.calibration
+      ? [
+          "Test calibration · " + r.calibration.state + " · " + r.calibration.reason,
+          "Deliberate change · " + r.calibration.title,
+          "Expected failure · " + [r.calibration.failure].flat().join(" > "),
+        ]
+      : []),
     r.error,
   ].filter((line): line is string => !!line)
 }
@@ -129,7 +136,8 @@ function brief(r: Packet) {
   const lines = [
     "# " + md(r.title),
     "",
-    `**${md(r.verdict)}** · ${md(r.project)} · ${md(count(r))}`,
+    ...(r.calibration ? ["**Test reliability · " + md(r.calibration.state) + "**", ""] : []),
+    (r.calibration ? "Modified copy · " : "") + `**${md(r.verdict)}** · ${md(r.project)} · ${md(count(r))}`,
     "",
     "Work · " + md(r.id) + " · " + md(r.ended!),
     "",
@@ -195,7 +203,7 @@ a{color:#095e75;text-underline-offset:3px}a:hover{color:#003345}h1{font-size:cla
 h2{font-size:21px;margin:30px 0 10px}h3{margin:0;font-size:18px}p,ul{margin:8px 0}li+li{margin-top:5px}
 code,.muted,footer,nav{color:#455e65;font-size:14px}code{font:13px ui-monospace,monospace}
 .status{background:#ffefd2;color:#764600;padding:2px 9px;border-radius:4px;text-transform:uppercase;letter-spacing:.04em;font-size:13px}
-.pass{background:#d9f3e8;color:#08543e}.fail{background:#fce0dd;color:#9e271e}
+.pass,.caught{background:#d9f3e8;color:#08543e}.fail,.missed{background:#fce0dd;color:#9e271e}
 article{background:white;border:1px solid #cddad8;border-radius:9px;padding:18px;margin:12px 0;break-inside:avoid}
 section>.line,.attempt,footer{border-top:1px solid #d5dfdd;margin-top:12px;padding-top:12px}
 .files{display:flex;gap:10px 20px;align-items:start;flex-wrap:wrap}.files a{max-width:min(100%,245px);font-size:14px}
@@ -203,7 +211,9 @@ img{display:block;width:100%;max-height:200px;object-fit:contain;object-position
 @media print{body{padding:0}nav{display:none}a{color:inherit}}
 </style></head><body>
 <header><strong>QA Workbench &nbsp; / &nbsp; ${e(r.project)}</strong><nav><a href="brief.md">Markdown</a><a href="receipt.json">Receipt</a><a href="manifest.json">File hashes</a></nav></header>
-<main><h1>${e(r.title)}</h1><div class="line">${badge(r.verdict)}<b>${e(count(r))}</b></div>
+<main><h1>${e(r.title)}</h1>
+${r.calibration ? `<div class="line">Test reliability ${badge(r.calibration.state)}</div><p>${e(r.calibration.reason)}</p>` : ""}
+<div class="line">${r.calibration ? "Modified copy " : ""}${badge(r.verdict)}<b>${e(count(r))}</b></div>
 <p class="muted">Candidate test counts · Completed ${e(r.ended!.replace("T", " ").replace(/\.\d{3}Z$/, " UTC"))}</p>
 <h2>Scope</h2><p>Revision · ${e(r.source.ref)} <code>${e(r.source.commit)}</code></p>
 ${r.reference ? `<p>Reference · ${e(r.reference.ref)} <code>${e(r.reference.commit)}</code></p>` : ""}

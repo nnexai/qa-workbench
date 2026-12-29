@@ -106,6 +106,14 @@ export function retry(id: string, ref?: string, against?: string, foreground = f
   const prior = work(id)
   if (!prior.ended) throw new InputError("The original work is still in progress.")
   const { plan } = prior
+  if (plan.control)
+    throw new InputError(
+      "Repeat a known fault with qa work calibrate " +
+        plan.order.project +
+        " --controls " +
+        plan.control.id +
+        " --again.",
+    )
   const change = plan.source.patch ? patchFor(prior) : undefined
   return submit(
     {
