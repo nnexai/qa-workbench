@@ -6,7 +6,7 @@ import { z } from "zod"
 import { InputError } from "../model.ts"
 import { assessed, evidenceDir, workDir } from "./artifacts.ts"
 import { cleanDirectory } from "./cleanup.ts"
-import { selection } from "./summary.ts"
+import { selection, unresolved } from "./summary.ts"
 import { advances } from "./git.ts"
 import { hash, project as registration } from "./projects.ts"
 import { summary, type Order, type Patch, type Summary, type Work, type WorkPlan } from "./types.ts"
@@ -14,6 +14,9 @@ import { summary, type Order, type Patch, type Summary, type Work, type WorkPlan
 const file = join(workDir, "queue.sqlite")
 export const scratch = (id: string) => join(workDir, "scratch", z.uuidv4().parse(id))
 let connection: DatabaseSync | undefined
+const chronology =
+  "(SELECT rowid AS pos,id,project,verdict,detail FROM work UNION ALL " +
+  "SELECT pos,id,project,'removed',detail FROM withdrawn)"
 function store() {
   if (connection) return connection
   mkdirSync(workDir, { recursive: true, mode: 0o700 })
@@ -33,6 +36,28 @@ function store() {
   db.exec(
     "CREATE TABLE IF NOT EXISTS patches (id TEXT PRIMARY KEY REFERENCES work(id) ON DELETE CASCADE, bytes BLOB NOT NULL)",
   )
+  db.exec("CREATE TABLE IF NOT EXISTS withdrawn (pos INTEGER PRIMARY KEY,id TEXT,project TEXT,detail TEXT)")
+  // Old receipts linked a retry to its predecessor without a stable root.
+  // Preserve the chain when opening an existing workspace. The condition
+  // also prevents a concurrent worker's completed result being overwritten.
+  const legacy = db
+    .prepare(
+      "SELECT detail FROM work WHERE json_type(detail,'$.request') IS NULL " +
+        "AND json_type(detail,'$.plan.order.criteria')='array' AND json_type(detail,'$.plan.source.patch') IS NULL ORDER BY rowid",
+    )
+    .all()
+  for (const row of legacy) {
+    const w = get(row)
+    const prior =
+      w.previous &&
+      db
+        .prepare("SELECT json_extract(detail,'$.request') AS root FROM work WHERE id=? AND project=?")
+        .get(w.previous, w.plan.order.project)
+    const root = prior && typeof prior.root === "string" ? prior.root : w.id
+    db.prepare(
+      "UPDATE work SET detail=json_set(detail,'$.request',?),summary=json_set(summary,'$.request',?) WHERE id=? AND json_type(detail,'$.request') IS NULL",
+    ).run(root, root, w.id)
+  }
   connection = db
   return db
 }
@@ -236,55 +261,24 @@ export function claim() {
   })
 }
 
-function unresolvedFailures(latest: Work, previous: Work[]) {
-  const concerns: NonNullable<Work["concerns"]> = []
-  // An intact corrective run can settle an old failure even if today's
-  // suite has since grown. A replacement test alone never can.
-  const passed = new Set<string>()
-  for (const item of [latest, ...previous]) {
-    const prior = item === latest ? latest : assessed(item)
-    for (const check of prior.results) {
-      const signature = selection(prior, check)
-      if (check.outcome === "pass" && signature && !prior.concerns?.some((c) => c.check === check.id))
-        passed.add(signature)
-      if (check.outcome !== "fail") continue
-      if (concerns.some((c) => c.check === check.id)) continue
-      if (!signature || !passed.has(signature))
-        concerns.push({
-          kind: "changed" as const,
-          id: prior.id,
-          check: check.id,
-          reason: "An earlier failure used different tests or setup.",
-        })
-      else if (
-        latest.plan.source.commit === prior.plan.source.commit &&
-        latest.results.some((r) => selection(latest, r) === signature)
-      )
-        concerns.push({
-          kind: "mixed" as const,
-          id: prior.id,
-          check: check.id,
-          reason: "This commit both passed and failed the same check.",
-        })
-    }
-  }
-  return concerns
-}
-
 // Only earlier rows can support a request at the time it was measured.
 // Reassess the supporting files on read along with the latest evidence.
 export function reviewed(w: Work, previous?: Work[]): Work {
-  if (!w.previous || !w.request || w.verdict !== "pass") return w
+  if (!w.previous) return w
+  if (!store().prepare("SELECT 1 FROM work WHERE id=?").get(w.previous)) w = { ...w, previousRemoved: true }
+  if (!w.request || w.verdict !== "pass") return w
   const older =
     previous ??
     store()
       .prepare(
-        "SELECT detail FROM work WHERE project=? AND rowid < (SELECT rowid FROM work WHERE id=?) " +
-          "AND (id=? OR json_extract(detail,'$.request')=?) AND verdict!='cancelled' ORDER BY rowid DESC",
+        "SELECT detail FROM " +
+          chronology +
+          " WHERE project=? AND pos < (SELECT rowid FROM work WHERE id=?) " +
+          "AND (id=? OR json_extract(detail,'$.request')=?) AND verdict!='cancelled' ORDER BY pos DESC",
       )
       .all(w.plan.order.project, w.id, w.request, w.request)
       .map(get)
-  const concerns = unresolvedFailures(w, older)
+  const concerns = unresolved([w, ...older.map(assessed)])
   return concerns.length ? { ...w, concerns, verdict: "review" } : w
 }
 
@@ -322,7 +316,12 @@ export function pending(): Summary[] {
     .all()
     .map((r) => JSON.parse(String(r.summary)))
 }
-export function projectHistory(id: string): Work[] {
+export function projectHistory(id: string, failures = false): Work[] {
+  if (failures && existsSync(file))
+    return store()
+      .prepare("SELECT detail FROM " + chronology + " WHERE project=? ORDER BY pos DESC")
+      .all(id)
+      .map(get)
   if (!existsSync(file)) return []
   return store().prepare("SELECT detail FROM work WHERE project=? ORDER BY rowid DESC").all(id).map(get)
 }
@@ -331,8 +330,10 @@ export function requests(project?: string) {
   recoverIfNeeded()
   return store()
     .prepare(
-      "SELECT detail FROM work WHERE (? IS NULL OR project=?) AND verdict!='cancelled' " +
-        "AND json_type(detail,'$.plan.order.criteria')='array' AND json_type(detail,'$.plan.source.patch') IS NULL ORDER BY rowid DESC",
+      "SELECT detail FROM " +
+        chronology +
+        " WHERE (? IS NULL OR project=?) AND verdict!='cancelled' " +
+        "AND json_type(detail,'$.plan.order.criteria')='array' AND json_type(detail,'$.plan.source.patch') IS NULL ORDER BY pos DESC",
     )
     .all(project ?? null, project ?? null)
     .map(get)
@@ -384,6 +385,43 @@ export function deleteWork(id: string) {
   } catch {
     throw new InputError("Could not remove all work files. Check file permissions and retry removal.")
   }
-  edit((db) => db.prepare("DELETE FROM work WHERE id=?").run(id))
+  edit((db) => {
+    // Deleting another receipt cannot turn a changed suite into a fix.
+    // Keep only identifiers for failed checks while later measurements
+    // still depend on them, never the order, text, ref, logs or patch.
+    const project = w.plan.order.project
+    const failed = w.results.filter((r) => r.outcome === "fail")
+    if (failed.length && !w.plan.source.patch && w.verdict !== "cancelled") {
+      const marker: Work = {
+        format: w.format,
+        id,
+        removed: true,
+        submitted: "",
+        verdict: "fail",
+        request: w.request,
+        plan: {
+          project: "",
+          title: "",
+          profile: w.plan.profile,
+          source: { ref: "", commit: w.plan.source.commit, checkout: "", trackedChanges: false },
+          order: { project, budget: 1, confirm: false, criteria: w.request ? [] : undefined },
+          checks: failed.map((c) => ({ id: c.id, title: "", report: "exit", timeout: 1 })),
+          gaps: [],
+          omitted: [],
+        },
+        results: failed.map((r) => ({ id: r.id, title: "", outcome: "fail", reason: "", attempts: [] })),
+        withdrawn: failed.map((r) => ({ check: r.id, signature: selection(w, r) })),
+      }
+      db.prepare("INSERT INTO withdrawn SELECT rowid,id,project,? FROM work WHERE id=?").run(
+        JSON.stringify(marker),
+        id,
+      )
+    }
+    db.prepare("DELETE FROM work WHERE id=?").run(id)
+    db.prepare(
+      "DELETE FROM withdrawn WHERE project=? AND pos >= COALESCE((" +
+        "SELECT MAX(rowid) FROM work WHERE project=? AND verdict!='cancelled' AND json_type(detail,'$.plan.source.patch') IS NULL),0)",
+    ).run(project, project)
+  })
   return { id, removed: true }
 }

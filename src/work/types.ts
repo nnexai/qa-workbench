@@ -234,7 +234,11 @@ export type Work = {
   stopped?: boolean
   previous?: string
   request?: string
-  concerns?: { kind: "changed" | "mixed"; id: string; check: string; reason: string }[]
+  concerns?: { kind: "changed" | "mixed"; id: string; check: string; reason: string; removed?: boolean }[]
+  /** A stripped failure marker, only available to comparison history. */
+  removed?: true
+  withdrawn?: { check: string; signature?: string }[]
+  previousRemoved?: true
   verdict: Verdict | "queued"
   current?: Pick<Attempt, "check" | "kind" | "started">
   results: CheckResult[]

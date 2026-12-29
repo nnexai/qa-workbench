@@ -101,6 +101,7 @@ export function openRequests(project?: string, read = assessed) {
   for (const item of items) {
     const id = roots.get(item.id)!
     const group = groups.get(id)
+    if (!group && item.removed) continue
     if (group) group.push(item)
     else groups.set(id, [item])
   }

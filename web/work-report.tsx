@@ -536,10 +536,14 @@ export function WorkReport({ id }: { id: string }) {
           )}
           <span>{displayDate(w.submitted)}</span>
           {w.started && w.ended && <span>{duration(Date.parse(w.ended) - Date.parse(w.started))}</span>}
-          {w.previous && (
-            <a class="link" href={"#projects/" + w.previous}>
-              Earlier work
-            </a>
+          {w.previousRemoved ? (
+            <span>Earlier receipt removed</span>
+          ) : (
+            w.previous && (
+              <a class="link" href={"#projects/" + w.previous}>
+                Earlier work
+              </a>
+            )
           )}
         </div>
         <div class="work-facts">
@@ -580,9 +584,13 @@ export function WorkReport({ id }: { id: string }) {
         {w.concerns?.map((c) => (
           <Notice kind="warn" key={c.check}>
             <strong>{c.check}</strong> · {c.reason}{" "}
-            <a class="link" href={"#projects/" + c.id + "/" + c.check}>
-              Earlier evidence
-            </a>
+            {c.removed ? (
+              <span>Earlier receipt removed.</span>
+            ) : (
+              <a class="link" href={"#projects/" + c.id + "/" + c.check}>
+                Earlier evidence
+              </a>
+            )}
           </Notice>
         ))}
         {plan.source.patch ? (

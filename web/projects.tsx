@@ -190,7 +190,7 @@ function Requests({ data, refresh }: { data: Board; refresh?: (message: string) 
               <Icon name="right" size={14} />
             </span>
           </a>
-          {r.conflict && (
+          {r.conflict && !r.conflict.removed && (
             <a class="link project-earlier" href={workLink(r.conflict.id)}>
               Earlier evidence <Icon name="right" size={14} />
             </a>

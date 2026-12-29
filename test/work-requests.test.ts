@@ -4,9 +4,10 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { test } from "node:test"
 import { init, root } from "../src/local.ts"
-import { evidenceDir } from "../src/work/artifacts.ts"
+import { evidenceDir, workDir } from "../src/work/artifacts.ts"
 import { retry, submit } from "../src/work/dispatch.ts"
 import { board } from "../src/work/insights.ts"
 import { draft } from "../src/work/intake.ts"
@@ -14,7 +15,7 @@ import { inspectProject, installProject, forgetProject, planWork, project } from
 import { sweep } from "../src/work/sweep.ts"
 import { openRequests, revise } from "../src/work/requests.ts"
 import { receipt } from "../src/work/summary.ts"
-import { enqueue, recent, stopWork, work } from "../src/work/store.ts"
+import { deleteWork, enqueue, recent, stopWork, work } from "../src/work/store.ts"
 
 function checkout(project: string, good = true) {
   init()
@@ -323,5 +324,112 @@ test(
     assert.equal(historic.verdict, "pass")
     assert.equal(openRequests(id)[0]!.id, failed.id)
     assert.equal(recent(id).length, 2)
+  },
+)
+
+test(
+  "withdrawing failed evidence or upgrading a linked ticket cannot certify a replacement",
+  linux,
+  async () => {
+    const id = "withdrawn"
+    const { order, resolved, commit } = checkout(id, false)
+    const failed = await submit({ ...order, ...resolved }, undefined, true)
+    commit("visible", "Replacement")
+    const replacement = await retry(failed.id, "HEAD", undefined, true)
+    assert.equal(replacement.verdict, "review")
+    // The earlier format stored only predecessor IDs. Open that history in a
+    // separate CLI connection as an upgrade would.
+    const db = new DatabaseSync(join(workDir, "queue.sqlite"))
+    try {
+      db.prepare(
+        "UPDATE work SET detail=json_remove(detail,'$.request'), summary=json_remove(summary,'$.request') WHERE project=?",
+      ).run(id)
+      assert.equal(cli(["show", replacement.id, "--summary"]).verdict, "review")
+      assert.equal(cli(["list", "--open", "--project", id])[0]?.request, failed.id)
+      deleteWork(failed.id)
+      assert.throws(() => work(failed.id), /not found/)
+      const kept = work(replacement.id)
+      assert.equal(kept.previousRemoved, true)
+      assert.equal(kept.verdict, "review")
+      assert.equal(kept.concerns?.[0]?.removed, true)
+      assert.equal(receipt(kept).criteria![0]!.outcome, "review")
+      assert.equal(openRequests(id)[0]?.conflict?.removed, true)
+      const p = board().projects.find((p) => p.id === id)!
+      assert.equal(p.verdict, "review")
+      assert.equal(p.attempts, 1)
+      assert.deepEqual(p.checks[0]?.lesson?.references, [replacement.id])
+      const marker = () => db.prepare("SELECT detail FROM withdrawn WHERE id=?").get(failed.id)
+      assert.doesNotMatch(
+        String(marker()!.detail),
+        /Edit on two screens|Refresh after saving|An update is visible|vis.test|git|verify.log/,
+      )
+      commit("visible")
+      const correct = await retry(replacement.id, "HEAD", undefined, true)
+      assert.equal(correct.verdict, "pass")
+      assert.deepEqual(openRequests(id), [])
+      deleteWork(replacement.id)
+      deleteWork(correct.id)
+      assert.equal(marker(), undefined)
+      assert.deepEqual(recent(id), [])
+    } finally {
+      db.close()
+    }
+  },
+)
+
+test("contradictory or interrupted earlier passes do not settle an absent test", linux, async () => {
+  for (const id of ["mixed-check", "interrupted-check"]) {
+    const { order, resolved, commit, base } = checkout(id, false)
+    const failed = await submit({ ...order, ...resolved }, undefined, true)
+    commit("visible")
+    const passed = await retry(failed.id, "HEAD", undefined, true)
+    const db = new DatabaseSync(join(workDir, "queue.sqlite"))
+    try {
+      if (id === "mixed-check") {
+        db.prepare("UPDATE work SET detail=json_set(detail,'$.plan.source.commit',?) WHERE id=?").run(
+          base,
+          passed.id,
+        )
+        assert.equal(work(passed.id).verdict, "review")
+      } else {
+        db.prepare(
+          "UPDATE work SET verdict='inconclusive', detail=json_set(detail,'$.error','Worker interrupted.','$.verdict','inconclusive') WHERE id=?",
+        ).run(passed.id)
+      }
+    } finally {
+      db.close()
+    }
+    commit("visible", "Replacement")
+    const latest = await retry(passed.id, "HEAD", undefined, true)
+    assert.equal(latest.verdict, "review")
+    assert.equal(latest.concerns?.[0]?.id, failed.id)
+    assert.equal(receipt(latest).criteria?.[0]?.outcome, "review")
+    assert.equal(openRequests(id)[0]?.id, latest.id)
+    assert.equal(board().projects.find((p) => p.id === id)!.verdict, "review")
+  }
+})
+
+test(
+  "a failing reference that also skipped a test cannot certify a whole-check improvement",
+  linux,
+  async () => {
+    const id = "incomplete"
+    const { order, resolved, dir } = checkout(id, false)
+    const source = (failed: boolean) =>
+      [
+        'import {test} from "node:test"',
+        'test("first",()=>{' + (failed ? 'throw Error("broken")' : "") + "})",
+        "test" + (failed ? ".skip" : "") + '("second",()=>{})',
+      ].join("\n")
+    writeFileSync(join(dir, "vis.test.mjs"), source(true))
+    git(dir, "commit", "-am", "One of each")
+    const against = git(dir, "rev-parse", "HEAD")
+    writeFileSync(join(dir, "vis.test.mjs"), source(false))
+    git(dir, "commit", "-am", "Both run")
+    const w = await submit({ ...order, ...resolved, against }, undefined, true)
+    assert.equal(w.verdict, "review")
+    assert.equal(w.results[0]?.comparison, "uncertain")
+    assert.equal(w.results[0]?.attempts[1]?.tests?.skipped, 1)
+    assert.equal(receipt(w).criteria?.[0]?.outcome, "review")
   },
 )

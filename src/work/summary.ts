@@ -2,9 +2,61 @@ import type { Outcome } from "../model.ts"
 import type { Attempt, CheckResult, Work } from "./types.ts"
 
 export function selection(item: Work, result: CheckResult) {
+  if (item.removed) return item.withdrawn?.find((w) => w.check === result.id)?.signature
   const check = item.plan.checks.find((c) => c.id === result.id)
   const name = check?.report === "exit" ? "command" : result.attempts[0]?.tests?.namesHash
   if (name) return [item.plan.profile, result.id, name].join("/")
+}
+
+// Work is ordered newest first. An interrupted or contradictory pass cannot
+// settle a failure when a later suite has dropped the failing test.
+export function unresolved(items: Work[], checkId?: string) {
+  const concerns: NonNullable<Work["concerns"]> = []
+  const samples = items.flatMap((item) =>
+    item.results
+      .filter((r) => !checkId || r.id === checkId)
+      .map((result) => ({
+        item,
+        result,
+        signature: selection(item, result),
+        commit: item.plan.source.commit,
+      })),
+  )
+  const failed = new Set(
+    samples.filter((s) => s.result.outcome === "fail").map((s) => s.signature + "@" + s.commit),
+  )
+  const passed = new Set<string>()
+  const latest = items[0]!
+  for (const { item, result, signature, commit } of samples) {
+    if (
+      result.outcome === "pass" &&
+      signature &&
+      item.ended &&
+      !item.error &&
+      !item.stopped &&
+      !item.integrity &&
+      item.results.length === item.plan.checks.length &&
+      (!item.plan.reference || result.comparison === "improved" || result.comparison === "unchanged") &&
+      !failed.has(signature + "@" + commit)
+    )
+      passed.add(signature)
+    if (result.outcome !== "fail" || concerns.some((c) => c.check === result.id)) continue
+    const mixed =
+      signature &&
+      latest.plan.source.commit === commit &&
+      latest.results.some((r) => selection(latest, r) === signature)
+    if (!mixed && signature && passed.has(signature)) continue
+    concerns.push({
+      id: item.id,
+      check: result.id,
+      kind: mixed ? "mixed" : "changed",
+      removed: item.removed,
+      reason: mixed
+        ? "This commit both passed and failed the same check."
+        : "An earlier failure still needs a clean pass with the same tests and setup.",
+    })
+  }
+  return concerns
 }
 
 export function testCounts(w: Work) {

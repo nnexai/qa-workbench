@@ -83,13 +83,16 @@ function addAttempt(r: CheckResult, a: Attempt) {
   r.attempts.push(a)
   // Keep the measured failure, but never claim reproduction or improvement
   // from an attempt that did not supply its required proof.
-  if (first.issues?.length || a.issues?.length) {
+  if (first.issues?.length || a.issues?.length || first.tests?.skipped || a.tests?.skipped) {
     if (a.kind === "confirmation") r.confirmation = "unverified"
     else {
       r.comparison = "uncertain"
       if (r.outcome === "pass") {
-        r.outcome = "inconclusive"
-        r.reason = "Candidate passed, but the reference is missing required evidence."
+        const partial = !!a.tests?.skipped && !a.issues?.length
+        r.outcome = partial ? "review" : "inconclusive"
+        r.reason = partial
+          ? "Candidate passed, but the reference skipped tests."
+          : "Candidate passed, but the reference is missing required evidence."
       }
     }
     return

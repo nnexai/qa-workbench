@@ -3,7 +3,7 @@ import { assessed } from "./artifacts.ts"
 import { source } from "./git.ts"
 import { fingerprint, project, projectList } from "./projects.ts"
 import { openRequests } from "./requests.ts"
-import { selection as suite } from "./summary.ts"
+import { selection as suite, unresolved } from "./summary.ts"
 import { pending, projectHistory, recent } from "./store.ts"
 import type { CheckResult, Summary, Work } from "./types.ts"
 
@@ -18,18 +18,6 @@ type Sample = { item: Work; result: CheckResult }
 
 function selection({ item, result }: Sample) {
   return suite(item, result)
-}
-
-// Walk backwards until each failure has a newer passing measurement of its
-// own test selection. Ten passes with a replacement suite are still not a
-// measurement of a removed example.
-function unresolved(latest: Sample, prior: Sample[]) {
-  const passed = new Set<string>()
-  for (const sample of [latest, ...prior]) {
-    const name = selection(sample)
-    if (sample.result.outcome === "pass" && name) passed.add(name)
-    if (sample.result.outcome === "fail" && (!name || !passed.has(name))) return sample
-  }
 }
 
 function insight(latest: Sample, prior: Sample[]): Lesson | undefined {
@@ -77,7 +65,7 @@ function insight(latest: Sample, prior: Sample[]): Lesson | undefined {
       kind: "inconsistent",
       title: "The same tests passed and failed on this commit.",
       action: "Compare the runs before relying on the latest result.",
-      references: refs.concat(conflict.item.id),
+      references: conflict.item.removed ? refs : refs.concat(conflict.item.id),
     }
   }
   if (result.outcome === "fail") {
@@ -96,13 +84,13 @@ function insight(latest: Sample, prior: Sample[]): Lesson | undefined {
       references: refs.concat(repeats.slice(0, 9).map((p) => p.item.id)),
     }
   }
-  const previous = unresolved(latest, prior)
+  const previous = unresolved([item, ...prior.map((p) => p.item)], result.id)[0]
   if (previous) {
     return {
       kind: "changed",
-      title: "An earlier failure used different or unnamed tests.",
+      title: previous.reason,
       action: "Compare the test selection with the earlier failure before treating it as resolved.",
-      references: refs.concat(previous.item.id),
+      references: previous.removed ? refs : refs.concat(previous.id),
     }
   }
   if (result.comparison === "improved" || comparable[0]?.result.outcome === "fail") {
@@ -110,7 +98,10 @@ function insight(latest: Sample, prior: Sample[]): Lesson | undefined {
       kind: "recovered",
       title: "The matching tests now pass on a different commit.",
       action: "Keep these checks in the regression suite.",
-      references: comparable[0]?.result.outcome === "fail" ? refs.concat(comparable[0].item.id) : refs,
+      references:
+        comparable[0]?.result.outcome === "fail" && !comparable[0].item.removed
+          ? refs.concat(comparable[0].item.id)
+          : refs,
     }
   }
 }
@@ -135,7 +126,8 @@ function sample(item: Work, id: string): CheckResult | undefined {
 }
 
 function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work) {
-  const history = projectHistory(entry.id)
+  const history = projectHistory(entry.id, true)
+  const visible = history.filter((w) => !w.removed)
   const defaults = entry.defaults ?? entry.checks.map((c) => c.id)
   let current: ReturnType<typeof source> | undefined, profile: string | undefined, problem: string | undefined
   try {
@@ -146,18 +138,23 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
     problem = explain(e)
   }
   const eligible = history.filter(
-    (w) => w.ended && !w.plan.source.patch && w.verdict !== "cancelled" && w.plan.profile === profile,
+    (w) =>
+      (w.ended || w.removed) &&
+      !w.plan.source.patch &&
+      w.verdict !== "cancelled" &&
+      w.plan.profile === profile,
   )
   const commit = current?.commit
   const checks = entry.checks.map((check) => {
     const matches = eligible.filter((item) => item.plan.checks.some((c) => c.id === check.id))
-    const currentIndex = matches.findIndex((w) => w.plan.source.commit === commit)
+    const currentIndex = matches.findIndex((w) => !w.removed && w.plan.source.commit === commit)
     const observe = (w: Work) => {
       const item = read(w)
       return { item, result: sample(item, check.id)! }
     }
     const last = currentIndex >= 0 ? observe(matches[currentIndex]!) : undefined
-    const earlier = !last && matches[0] ? observe(matches[0]) : undefined
+    const prior = matches.find((w) => !w.removed)
+    const earlier = !last && prior ? observe(prior) : undefined
     const previous = last ? matches.slice(currentIndex + 1).map(observe) : []
     const lesson: Lesson | undefined = last
       ? insight(last, previous)
@@ -210,8 +207,8 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
     verdict,
     missing,
     active: active.filter((w) => w.project === entry.id).map((w) => w.id),
-    attempts: history.length,
-    latest: history[0]?.id,
+    attempts: visible.length,
+    latest: visible[0]?.id,
   }
 }
 
