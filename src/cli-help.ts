@@ -84,6 +84,7 @@ and keeps links to earlier results. --last limits the number of groups.`
 const manual: Record<string, string> = {
   project: `  qa project inspect PATH [--file PROFILE.json] [--ref REF] [--id ID]
   qa project add PATH [--file PROFILE.json] [--fixtures DIR] [--ref REF] [--id ID] [--replace]
+  qa project add PATH --android                 Enable the isolated Timekeeper virtual phone
   qa project list
   qa project doctor [ID]
   qa project show ID

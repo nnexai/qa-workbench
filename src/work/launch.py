@@ -8,7 +8,9 @@ import sys
 spec = json.loads(sys.argv[1])
 os.umask(0o077)
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-resource.setrlimit(resource.RLIMIT_FSIZE, (256 << 20, 256 << 20))
+# Gradle unpacks a 390 MB debug Flutter library before producing the APK.
+limit = (512 if spec.get("androidBuild") else 256) << 20
+resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 print("Python", sys.version.split()[0], file=sys.stderr)
 if spec.get("node") or os.path.isfile("/tools/node") or os.path.isfile("/usr/bin/node"):
     node = "/tools/node" if os.path.isfile("/tools/node") else "node"

@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { key } from "../keys.ts"
+import { androidToolsSchema } from "./android-tools.ts"
 import type { Outcome, Verdict } from "../model.ts"
 
 const text = z
@@ -150,6 +151,9 @@ export const projectSchema = z.strictObject({
   flutter: arg.optional(),
   pub: arg.optional(),
   recipe: key.optional(),
+  android: z
+    .strictObject({ tools: androidToolsSchema, driver: z.string().regex(/^[0-9a-f]{64}$/) })
+    .optional(),
   fixtures: z
     .record(
       z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}\.(mjs|py|dart|sh)$/),

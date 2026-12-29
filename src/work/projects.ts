@@ -5,6 +5,7 @@ import { basename, join, resolve } from "node:path"
 import { z } from "zod"
 import { configDir, read, root, withLocalEdit, write } from "../local.ts"
 import { InputError, key } from "../model.ts"
+import { androidRegistration, notificationCheck, ignoredPause } from "./android-device.ts"
 import { repository, source, trackedFile, trackedPatch, withPatch, type PatchInput } from "./git.ts"
 import {
   orderSchema,
@@ -176,6 +177,7 @@ export function inspectProject(
     flutter?: string
     pub?: string
     fixtures?: string
+    android?: boolean
   } = {},
 ) {
   const root = repository(resolve(path))
@@ -185,6 +187,12 @@ export function inspectProject(
     options.profile === undefined
       ? detect(root, snapshot.commit)
       : { profile: profileSchema.parse(options.profile), recipe: undefined }
+  if (options.android) {
+    if (recipe !== "timekeeper")
+      throw new InputError("The Android phone is available only for the built-in Timekeeper recipe.")
+    profile.checks.push(notificationCheck)
+    profile.controls = [...(profile.controls ?? []), ignoredPause]
+  }
   const usesFlutter = profile.checks.some((c) => c.flutter)
   const tool = usesFlutter && executableOnPath("flutter")
   const sdk = usesFlutter
@@ -199,6 +207,8 @@ export function inspectProject(
       .replace(/[^a-z0-9-]+/g, "-")
   if (recipe && options.fixtures) throw new InputError("Use --fixtures with a custom --file profile.")
   const folder = recipe ? join(recipes, recipe) : options.fixtures
+  const fixtures = folder ? frozenFixtures(folder) : undefined
+  if (fixtures && recipe === "timekeeper" && !options.android) delete fixtures["android-build.sh"]
   return {
     project: projectSchema.parse({
       root,
@@ -206,7 +216,8 @@ export function inspectProject(
       ref,
       profile,
       recipe,
-      fixtures: folder ? frozenFixtures(folder) : undefined,
+      fixtures,
+      android: options.android ? androidRegistration(root, snapshot.commit) : undefined,
       node: node && resolve(node),
       bun: bun && resolve(bun),
       flutter: sdk && resolve(sdk),

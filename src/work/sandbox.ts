@@ -13,6 +13,7 @@ import {
   rmSync,
   statSync,
   statfsSync,
+  writeFileSync,
 } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
@@ -21,6 +22,9 @@ import { chrome } from "../browser.ts"
 import { root } from "../local.ts"
 import { InputError } from "../model.ts"
 import { checkBunInstall } from "./bun.ts"
+import { androidBuildBindings } from "./android-tools.ts"
+import { needsPhone, phoneBindings, requirePhone } from "./android-device.ts"
+import { cleanDirectory } from "./cleanup.ts"
 import type { CheckSpec, Project } from "./types.ts"
 
 const bwrap = "/usr/bin/bwrap"
@@ -143,7 +147,7 @@ function executable(path: string | undefined, name: string) {
   throw new InputError("The configured " + name + " executable is unavailable.")
 }
 
-function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string) {
+function namespace(artifacts: string, temporaryGiB = 2) {
   if (!isolated())
     throw new InputError(
       "Project checks require Linux, bubblewrap, Git and Python 3. No host command was run.",
@@ -163,7 +167,7 @@ function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string) 
     "--dev",
     "/dev",
     "--size",
-    String(2 * 1024 ** 3),
+    String(temporaryGiB * 1024 ** 3),
     "--tmpfs",
     "/tmp",
     "--dir",
@@ -172,16 +176,9 @@ function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string) 
     "/run",
     "--dir",
     "/tools",
-    "--overlay-src",
-    tree,
-    "--tmp-overlay",
-    "/work",
     "--bind",
     artifacts,
     "/proofs",
-    "--ro-bind",
-    join(root, "src/work/launch.py"),
-    "/bench/launch.py",
   ]
   for (const dir of [
     "/bin",
@@ -196,6 +193,20 @@ function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string) 
     "/etc/alternatives",
   ])
     if (existsSync(dir)) args.push("--ro-bind", dir, dir)
+  return args
+}
+
+function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string, output?: string) {
+  const args = namespace(artifacts)
+  args.push(
+    "--overlay-src",
+    tree,
+    "--tmp-overlay",
+    "/work",
+    "--ro-bind",
+    join(root, "src/work/launch.py"),
+    "/bench/launch.py",
+  )
   const env: Record<string, string> = {
     PATH: "/tools:/usr/bin:/bin",
     HOME: "/tmp/home",
@@ -277,6 +288,11 @@ function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string) 
       DART_SUPPRESS_ANALYTICS: "true",
     })
   }
+  const androidBuild = needsPhone(p, check)
+  if (androidBuild) {
+    androidBuildBindings(requirePhone(p), tree, args, env)
+    if (output) args.push("--bind", output, "/out")
+  }
   for (const [k, v] of Object.entries({ ...check.env, ...env })) args.push("--setenv", k, v)
   args.push(
     "--chdir",
@@ -285,7 +301,12 @@ function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string) 
     "/usr/bin/python3",
     "-ISB",
     "/bench/launch.py",
-    JSON.stringify({ setup: check.setup ?? [], command: check.command, node: p.profile.nodeMajor }),
+    JSON.stringify({
+      setup: check.setup ?? [],
+      command: check.command,
+      node: p.profile.nodeMajor,
+      androidBuild,
+    }),
   )
   return args
 }
@@ -312,7 +333,7 @@ const maxBytes = 8 * 1024 * 1024
 // Bound an accidental stream of test artifacts before import. This samples
 // the private output tree, so keep the scan itself small and never follow
 // links. The independent, stricter import limits still apply at completion.
-function outputLimit(dir: string) {
+function outputLimit(dir: string, maxMiB = 64) {
   const disk = statfsSync(dir)
   if (disk.bavail * disk.bsize < 256 * 1024 ** 2)
     return "Less than 256 MiB of space is available for project evidence."
@@ -329,7 +350,7 @@ function outputLimit(dir: string) {
         const stat = lstatSync(name, { throwIfNoEntry: false })
         if (stat?.isDirectory()) folders.push(name)
         else if (stat?.isFile()) size += stat.size
-        if (size > 64 * 1024 ** 2) return "Temporary project evidence exceeded 64 MiB."
+        if (size > maxMiB * 1024 ** 2) return "Temporary project output exceeded " + maxMiB + " MiB."
       }
     } finally {
       folder.closeSync()
@@ -345,7 +366,53 @@ export async function execute(
   signal: AbortSignal,
   budget: number,
 ): Promise<Execution> {
-  const args = sandbox(p, check, tree, artifacts)
+  const duration = Math.min(budget, check.timeout * 1000)
+  if (!needsPhone(p, check))
+    return isolatedCommand(sandbox(p, check, tree, artifacts), artifacts, signal, duration)
+
+  const end = Date.now() + duration
+  const temp = mkdtempSync(join(dirname(artifacts), "mobile-"))
+  try {
+    const assembly = mkdtempSync(join(temp, "output-"))
+    const details = mkdtempSync(join(temp, "build-"))
+    const build = await isolatedCommand(
+      sandbox(p, check, tree, details, assembly),
+      details,
+      signal,
+      end - Date.now(),
+      assembly,
+    )
+    if (build.blocked || build.exit !== 0)
+      return {
+        ...build,
+        blocked: build.blocked ?? "The offline debug build did not complete. Inspect its log.",
+      }
+    const report = join(details, "build.txt")
+    const stat = lstatSync(report, { throwIfNoEntry: false })
+    if (!stat?.isFile() || stat.nlink !== 1 || !stat.size || stat.size > 65536)
+      return { ...build, blocked: "The build did not produce its signing and version report." }
+    writeFileSync(join(artifacts, "build.txt"), readFileSync(report), { flag: "wx", mode: 0o600 })
+    const passwd = join(temp, "passwd")
+    writeFileSync(passwd, `qa:x:${process.getuid!()}:${process.getgid!()}:Workbench:/tmp/home:/bin/bash\n`, {
+      flag: "wx",
+      mode: 0o600,
+    })
+    const phone = namespace(artifacts, 12)
+    phone.push(...phoneBindings(p, join(assembly, "app.apk"), passwd))
+    const result = await isolatedCommand(phone, artifacts, signal, end - Date.now())
+    return { ...result, setup: [build.setup, build.stdout, build.stderr, result.setup].join("\n") }
+  } finally {
+    cleanDirectory(temp)
+  }
+}
+
+async function isolatedCommand(
+  args: string[],
+  artifacts: string,
+  signal: AbortSignal,
+  budget: number,
+  assembly?: string,
+): Promise<Execution> {
   const issue = outputLimit(artifacts)
   if (issue) throw new InputError(issue)
   if (signal.aborted || budget <= 0) throw new InputError("Execution stopped before this check started.")
@@ -364,13 +431,10 @@ export async function execute(
   }
   const abort = () => stop("Check cancelled.")
   signal.addEventListener("abort", abort, { once: true })
-  const timer = setTimeout(
-    () => stop("Check exceeded its time budget."),
-    Math.min(budget, check.timeout * 1000),
-  )
+  const timer = setTimeout(() => stop("Check exceeded its time budget."), budget)
   const watch = setInterval(() => {
     try {
-      const issue = outputLimit(artifacts)
+      const issue = outputLimit(artifacts) ?? (assembly && outputLimit(assembly, 160))
       if (issue) stop(issue)
     } catch {
       /* A temporary output path may have just been renamed. */

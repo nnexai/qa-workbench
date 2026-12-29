@@ -32,7 +32,7 @@ export function projectCommand(args: string[]) {
   const { p, v, only } = cliArgs(
     args,
     ["id", "file", "ref", "node", "bun", "flutter", "pub", "fixtures"],
-    ["replace", "schema"],
+    ["replace", "schema", "android"],
   )
   if (!p.length && v.schema) {
     only("schema")
@@ -68,6 +68,7 @@ export function projectCommand(args: string[]) {
         "flutter",
         "pub",
         "fixtures",
+        "android",
         ...(op === "add" ? ["replace" as const] : []),
       )
       const inspected = inspectProject(dir, {
@@ -78,6 +79,7 @@ export function projectCommand(args: string[]) {
         flutter: v.flutter,
         pub: v.pub,
         fixtures: v.fixtures,
+        android: v.android,
         profile: v.file === undefined ? undefined : objectInput(v.file),
       })
       if (op === "add") {
