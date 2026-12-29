@@ -306,3 +306,22 @@ test(
     assert.equal(recent(id).length, 3)
   },
 )
+
+test(
+  "a passing ancestor cannot close a failed ticket through a manual retry or revised assignment",
+  linux,
+  async () => {
+    const id = "older-pass"
+    const { order, resolved, base, commit } = checkout(id)
+    commit("stale")
+    const failed = await submit({ ...order, ...resolved }, undefined, true)
+    assert.equal(failed.verdict, "fail")
+    await assert.rejects(retry(failed.id, base, undefined, true), /descendant/)
+    const next = revise(failed.id, { ...resolved, ref: base })
+    await assert.rejects(submit(next.order, next.previous, true), /descendant/)
+    const historic = await submit({ ...order, ...resolved, ref: base }, undefined, true)
+    assert.equal(historic.verdict, "pass")
+    assert.equal(openRequests(id)[0]!.id, failed.id)
+    assert.equal(recent(id).length, 2)
+  },
+)

@@ -7,7 +7,8 @@ import { InputError } from "../model.ts"
 import { assessed, evidenceDir, workDir } from "./artifacts.ts"
 import { cleanDirectory } from "./cleanup.ts"
 import { selection } from "./summary.ts"
-import { hash } from "./projects.ts"
+import { advances } from "./git.ts"
+import { hash, project as registration } from "./projects.ts"
 import { summary, type Order, type Patch, type Summary, type Work, type WorkPlan } from "./types.ts"
 
 const file = join(workDir, "queue.sqlite")
@@ -196,6 +197,13 @@ export function enqueue(
           .get(project, w.request, w.request)
         if (latest && latest.id !== (prior.verdict === "cancelled" ? prior.previous : prior.id))
           throw new InputError("A newer follow-up exists. Open the latest request before revising it.")
+        if (
+          prior.plan.source.commit !== plan.source.commit &&
+          !advances(registration(project).root, prior.plan.source.commit, plan.source.commit)
+        )
+          throw new InputError(
+            "A request can only advance to a descendant of its tested commit. Use qa work run for an independent measurement.",
+          )
       }
     }
     db.prepare("INSERT INTO work(id,project,delivery,verdict,detail,summary) VALUES (?,?,?,?,?,?)").run(
