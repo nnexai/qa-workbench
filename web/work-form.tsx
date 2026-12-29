@@ -108,6 +108,7 @@ function Mapping({
   index,
   choices,
   hint,
+  originalLinks,
   change,
   remove,
 }: {
@@ -115,10 +116,14 @@ function Mapping({
   index: number
   choices: Evidence[]
   hint?: Match
+  originalLinks?: string[]
   change: (item: Criterion) => void
   remove?: () => void
 }) {
   const links = item.checks ?? []
+  // During a revision the previous links are visible before the draft
+  // arrives. Keep them intact if a changed profile can no longer read it.
+  const pinned = hint ? hint.explicit : originalLinks
   const attach = (link: string) => {
     if (link && !links.includes(link)) change({ ...item, checks: [...links, link] })
   }
@@ -149,20 +154,33 @@ function Mapping({
       </div>
       {!!links.length && (
         <div class="intake-evidence">
-          {links.map((link) => (
-            <div class="intake-choice" key={link}>
-              <button
-                type="button"
-                class="tiny selected"
-                aria-label={"Remove " + link + " from criterion " + (index + 1)}
-                onClick={() => change({ ...item, checks: links.filter((l) => l !== link) })}
-              >
-                {link}
-                <Icon name="cross" size={14} />
-              </button>
-              <span>{choices.find((c) => c.link === link)?.title}</span>
-            </div>
-          ))}
+          {links.map((link) => {
+            const locked = pinned?.includes(link)
+            return (
+              <div class="intake-choice" key={link}>
+                {locked ? (
+                  <span class="tiny selected">
+                    <Icon name="lock" size={14} />
+                    {link}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    class="tiny selected"
+                    aria-label={"Remove " + link + " from criterion " + (index + 1)}
+                    onClick={() => change({ ...item, checks: links.filter((l) => l !== link) })}
+                  >
+                    {link}
+                    <Icon name="cross" size={14} />
+                  </button>
+                )}
+                <span>
+                  {locked && <b>{hint ? "Required by ticket" : "Original link"} · </b>}
+                  {choices.find((c) => c.link === link)?.title ?? "Unavailable in this profile"}
+                </span>
+              </div>
+            )
+          })}
           {hint?.basis === "previous" && hint.previous && links.join() === hint.checks?.join() && (
             <span class="minor">Reused from a verified request</span>
           )}
@@ -462,6 +480,7 @@ function Editor({
                       index={i}
                       choices={evidence}
                       hint={draft?.mappings[i]?.text === c.text ? draft.mappings[i] : undefined}
+                      originalLinks={original?.order.brief ? original.order.criteria?.[i]?.checks : undefined}
                       change={(item) => setCriteria((current) => current.map((v, n) => (n === i ? item : v)))}
                       remove={fixed ? undefined : () => setCriteria(criteria.filter((_, n) => n !== i))}
                     />

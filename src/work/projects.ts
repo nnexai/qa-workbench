@@ -6,6 +6,7 @@ import { z } from "zod"
 import { configDir, read, root, withLocalEdit, write } from "../local.ts"
 import { InputError, key } from "../model.ts"
 import { androidRegistration, notificationCheck, ignoredPause } from "./android-device.ts"
+import { checkAssignments } from "./clauses.ts"
 import { repository, source, trackedFile, trackedPatch, withPatch, type PatchInput } from "./git.ts"
 import {
   orderSchema,
@@ -290,6 +291,7 @@ export function prepareWork(
 ): { plan: WorkPlan; input?: PatchInput } {
   const order = orderSchema.parse(raw)
   const p = project(order.project)
+  checkAssignments(order, p.profile)
   const selected = order.checks ?? p.profile.defaults ?? p.profile.checks.map((c) => c.id)
   const ids = new Set(selected)
   for (const link of order.criteria?.flatMap((a) => a.checks ?? []) ?? []) {

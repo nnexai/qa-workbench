@@ -19,6 +19,7 @@ function checkout(id: string, profile: unknown) {
   git(dir, "add", ".")
   git(dir, "commit", "-qm", "Write release notes")
   installProject(inspectProject(dir, { profile, id }).project)
+  return dir
 }
 
 async function layout(page: Page) {
@@ -132,4 +133,70 @@ test("on a phone a reviewer can see competing outcomes, assign shared evidence a
   assert.deepEqual(item.plan.checks.map((c) => c.id), ["author", "notes"])
   assert.deepEqual(item.plan.order.criteria?.map((c) => c.checks), [["notes"], ["notes"]])
   assert.deepEqual(errors, [])
+})
+
+test("explicit links stay fixed on assignment, reuse and revision after a profile change", linux, async (t) => {
+  init()
+  const editor = {
+    id: "editor",
+    title: "An editor is credited",
+    command: ["grep", "-q", "^Editor:", "README.md"],
+    report: "exit",
+  }
+  const profile = {
+    format: "qa.project/v1",
+    name: "Release checklist",
+    checks: [
+      { id: "file", title: "The file exists", command: ["test", "-s", "README.md"], report: "exit" },
+      editor,
+    ],
+  }
+  const dir = checkout("release", profile)
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 785 } })
+  page.setDefaultTimeout(7500)
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  const dialog = page.getByRole("dialog")
+  const first = dialog.locator(".project-clause").first()
+  const fixed = async () => {
+    await first.getByText(/Required by ticket/).waitFor()
+    assert.equal(await button("Remove file from criterion 1").count(), 0)
+    assert(await button("Remove editor from criterion 2").isEnabled())
+  }
+  await page.goto(ui.url + "/#projects")
+  await button("Choose checks for Release checklist").click()
+  await dialog
+    .getByLabel("What should we verify?")
+    .fill("- [qa:file] Include the release file\n- An editor is credited.")
+  await fixed()
+  await page.evaluate(axe.source)
+  await layout(page)
+  await first.getByLabel("Evidence").selectOption("editor")
+  await dialog.getByText("Planned revision").waitFor()
+  await button("Queue 2 checks").click()
+  await page.locator(".work-report").getByText(/files verified/).waitFor()
+  assert.equal(work(recent("release")[0]!.id).verdict, "pass")
+  await button("Update coverage").click()
+  await fixed()
+  await first.getByText("Reused from a verified request").waitFor()
+  await button("Remove editor from criterion 1").click()
+  await fixed()
+  await button("Cancel").click()
+
+  // The missing check prevents the draft from resolving. Preserve its
+  // original ID and make the unavailable evidence explicit in the editor.
+  const replacement = inspectProject(dir, { id: "release", profile: { ...profile, checks: [editor] } })
+  installProject(replacement.project, true)
+  await page.reload()
+  const missing = page.waitForResponse((response) => response.url().endsWith("/api/work/draft"))
+  await button("Update coverage").click()
+  assert.equal((await missing).ok(), false)
+  await dialog.getByText(/Unknown link/).waitFor()
+  await first.getByText(/Unavailable in this profile/).waitFor()
+  assert.equal(await button("Remove file from criterion 1").count(), 0)
+  assert(await button("Verify assignments").isDisabled())
+  assert.equal(recent("release").length, 1)
 })

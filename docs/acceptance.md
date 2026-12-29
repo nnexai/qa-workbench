@@ -49,4 +49,6 @@ The plan should have one check and no gaps. To run it, use the same reviewed inp
 
 Use `[check/case]` for a named test or `[check/case,other]` when both must pass. An exact, unique check or case title also assigns evidence. One final period after a letter or digit is optional. Case, numbers, qualifiers and question marks still matter. Colliding titles need an explicit assignment.
 
+Links written into the ticket carry a lock in the editor. You can add evidence to those criteria. To change a bracketed link, edit the original text in a new request. If a replacement profile lacks a required check, the revision stays blocked.
+
 Workbench can reuse reviewed links for the identical brief and ordered criteria under the same installed profile. It checks the prior evidence and verdict again. A new measurement still has to pass.

@@ -557,3 +557,30 @@ test(
     }
   },
 )
+
+test("an edited draft preserves every obligation and every explicit assignment", linux, async () => {
+  const id = "exact-order"
+  const { order } = checkout(id, false)
+  const brief =
+    "# Release\n- [qa:content] Must show the new value\n- [file] Check the source file\n- Additional proof"
+  const { order: current } = draft({ project: id, brief })
+  const [first, second, third] = current.criteria!
+  for (const criteria of [
+    [second, third],
+    [second, first, third],
+    [{ ...first, checks: ["file"] }, second, third],
+    [first, { ...second, checks: undefined }, third],
+    [first, second, { ...third, text: "Different" }],
+  ]) {
+    assert.throws(() => planWork({ ...order, brief, checks: ["file"], criteria }), /every criterion/)
+    await assert.rejects(submit({ ...order, brief, checks: ["file"], criteria }), /every criterion/)
+  }
+  assert.equal(recent(id).length, 0)
+  const valid = await submit(
+    { ...current, criteria: [first, second, { ...third, checks: ["file"] }] },
+    undefined,
+    true,
+  )
+  assert.equal(valid.verdict, "fail")
+  assert.equal(valid.results[0]?.confirmation, "reproduced")
+})
