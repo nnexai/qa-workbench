@@ -42,6 +42,8 @@ Use `qa work compare ID` to locate files that changed across references or confi
 
 After project revisions advance, use `qa work sweep --mode updates --plan` to preview intervening changes, open tickets and retained repairs. Check the baseline and selected tests. Use `--expect HASH` to run the reviewed selection. A recurring failure reopens its original ticket. Inspect `blocked`, `held`, project `status` and `remaining` before reporting completion. Use `--mode requests` for open requests alone.
 
+For a concise handoff use `qa work sweep --mode updates --brief`. It reports existing holds even when there is no new work and gives retrieval commands for verified private patches. Add `--plan` for a read-only preview. Background output acknowledges submission only. Keep the JSON form for programmatic decisions.
+
 Use `qa work calibrate PROJECT --plan` to see registered faults and `qa work calibrate PROJECT` to check whether the tests catch them. Report `calibration.state` separately. A failure on a deliberately modified copy is expected. Review missed or inconclusive controls before relying on the affected tests.
 
 ## Submit a requirement

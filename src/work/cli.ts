@@ -26,6 +26,7 @@ import { draft } from "./intake.ts"
 import { openRequests, revise } from "./requests.ts"
 import { board } from "./insights.ts"
 import { sweep } from "./sweep.ts"
+import { sweepBrief } from "./sweep-brief.ts"
 import { calibrate } from "./calibrate.ts"
 import { isolate } from "./isolate.ts"
 import { prepareTrial } from "./trial.ts"
@@ -137,7 +138,7 @@ export async function workCommand(args: string[]) {
       "controls",
       "limit",
     ],
-    ["no-confirm", "summary", "schema", "background", "tracked", "open", "plan", "again", "affected"],
+    ["no-confirm", "summary", "schema", "background", "tracked", "open", "plan", "again", "affected", "brief"],
   )
   const [op, id] = p
   if (!op && v.schema) {
@@ -173,14 +174,16 @@ export async function workCommand(args: string[]) {
     return data
   }
   if (op === "sweep" && !id) {
-    only("mode", "project", "background", "plan", "expect")
+    only("mode", "project", "background", "plan", "expect", "brief")
+    if (v.brief && v.json) throw new InputError("Choose either --brief or --json.")
     if (v.plan && v.background) throw new InputError("A sweep preview does not start work.")
+    const projects = v.project !== undefined ? csv(v.project) : undefined
     const data = await sweep(
       {
         mode: v.mode,
         plan: v.plan,
         expect: v.expect,
-        projects: v.project !== undefined ? csv(v.project) : undefined,
+        projects,
       },
       !!v.background,
     )
@@ -203,7 +206,7 @@ export async function workCommand(args: string[]) {
           : statuses.includes("review")
             ? 3
             : 0
-    return data
+    return v.brief ? sweepBrief(data, projects, process.exitCode) : data
   }
   if (op === "list" && !id) {
     only("project", "last", "open")

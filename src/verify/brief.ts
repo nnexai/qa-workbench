@@ -1,5 +1,4 @@
-import { md } from "../handoff.ts"
-import { portableText } from "../work/export.ts"
+import { code, count, parts, sample, short, show } from "../brief-text.ts"
 import { changeGroups } from "../work/movement.ts"
 import type { Target, Verification } from "./result.ts"
 import { investigationLabel } from "./investigation-notes.ts"
@@ -9,23 +8,6 @@ type VerificationResult = Verification & {
   bundle?: { intact: boolean; sha256?: string; include?: string }
   followups?: Followup[]
 }
-
-const parts = (...values: (string | false | undefined)[]) => values.filter(Boolean).join(" · ")
-const count = (n: number, unit: string) => n + " " + unit + (n === 1 ? "" : "s")
-const code = (s: string) => "`" + s + "`"
-const show = (id: string) => code("qa work show " + id + " --summary")
-const short = (s: string, limit = 120) => {
-  const first = portableText(s)
-    .split(/[\r\n\u2028\u2029]/, 1)[0]!
-    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
-    .trim()
-  return md(first.length > limit ? first.slice(0, limit) + "…" : first)
-}
-const sample = (names: string[], total = names.length) =>
-  names
-    .slice(0, 3)
-    .map((name) => short(name, 80))
-    .join(", ") + (total > 3 ? " +" + (total - 3) + " more" : "")
 
 function measure(s: Target) {
   if (!s.rows.length) return s.kind === "collection" ? "no saved tests recorded" : "no checks recorded"

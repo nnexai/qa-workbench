@@ -11,6 +11,19 @@ Replace `STAMP` with the preview's `stamp`. If a revision, selected scope or out
 
 The sweep uses registered local Git refs and installed profiles. It never fetches commits or includes working-tree edits. No scheduled job is installed.
 
+## Get a short handoff
+
+```sh
+qa work sweep --mode updates --plan --brief
+qa work sweep --mode updates --brief
+```
+
+The first command previews the changes and prints a command with the reviewed selection and project filter. The second runs the current selection directly. Both keep the usual exit codes. A nonzero preview can identify a failure already on file. Fresh work for other projects can still proceed.
+
+`--brief` returns Markdown. It puts holds and blockers first, lists reproduced examples and links to the receipts. A verified private trial includes the command to retrieve its exact patch. The request stays open until a committed fix is tested. For `--background` the handoff lists wait commands, with no claim about the eventual results.
+
+The digest limits each section to eight entries and samples long lists. Omit `--brief` for full JSON. For automation, store that JSON and use the exit code. A second foreground sweep can start new work if the revision changed.
+
 ## What will run
 
 Say the last verified revision was A. Commit B changes a multiplayer route. Commit C edits only the README. A first-parent check at C sees just the README. The updates sweep compares A with C, runs the defaults and adds checks selected by the installed route rules. A passing default run at B alone cannot shorten this range.

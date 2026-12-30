@@ -151,7 +151,7 @@ isolation and selected bindings without running project commands or installing d
   qa work revise ID --file FILE|- [--plan | --background | --summary]
   qa work board
   qa work sweep [--project ID,...] [--mode all|missing|attention|requests|updates]
-                [--plan | --background] [--expect HASH]
+                [--plan | --background] [--expect HASH] [--brief]
   qa work calibrate [PROJECT] [--controls ID,...] [--again]
                     [--plan | --background] [--expect HASH]
   qa work isolate ID [--check ID] [--limit N] [--plan | --expect HASH]
@@ -189,6 +189,7 @@ of each project. Missing selects unmeasured checks and attention adds unresolved
 results. Requests follows open tickets. Updates also checks changed files since
 the last covered revision and keeps unresolved optional checks in scope.
 The foreground exit code covers the requested work and outstanding holds.
+Use sweep --brief for a Markdown digest with held evidence and private fixes.
 Calibrate inserts registered faults in private copies. A control counts as caught
 only when its expected test fails twice and passes unchanged. Use --again to
 repeat verified controls. The modified copy keeps its separate failing verdict.

@@ -67,7 +67,9 @@ async function cli() {
   }
   if (name === "project" || name === "work") {
     const { projectCommand, workCommand } = await import("./work/cli.ts")
-    return print(name === "project" ? projectCommand(tail) : await workCommand(tail))
+    const result = name === "project" ? projectCommand(tail) : await workCommand(tail)
+    if (typeof result === "string") return process.stdout.write(result)
+    return print(result)
   }
   if (name === "lab") return labCommand(tail)
   if (name === "source") return sourceCommand(tail)
