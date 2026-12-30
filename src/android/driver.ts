@@ -262,11 +262,11 @@ async function metadata(apk: string, sdk: string, signal?: AbortSignal, java = j
   return { package: name.data, version, activity }
 }
 
-export async function inspectApk(apk: string): Promise<ApkInfo> {
+export async function inspectApk(apk: string, signal?: AbortSignal): Promise<ApkInfo> {
   const temp = mkdtempSync(join(tmpdir(), "qa-apk-"))
   try {
     const file = join(temp, "app.apk")
-    return { ...(await snapshotApk(apk, file)), ...(await metadata(file, sdkHome())) }
+    return { ...(await snapshotApk(apk, file, signal)), ...(await metadata(file, sdkHome(), signal)) }
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }

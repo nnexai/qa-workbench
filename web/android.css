@@ -48,3 +48,24 @@
   .phone-apps a { padding: 14px 16px; }
   .phone-run .btn { flex: 1 1 100%; }
 }
+
+/* Add an app from an APK, when this server allows it. */
+.apk-import { max-width: 620px; margin-top: 12px; font-size: 14px; }
+.apk-import fieldset { margin: 0; min-width: 0; }
+.apk-import input[type="file"] { width: 100%; min-width: 0; min-height: 41px; font-size: 14px; }
+.apk-import .phone-fields .phone-field { margin-top: 14px; }
+.phone-choices .apk-import .btn { margin-top: 16px; }
+.apk-import .link { min-height: 30px; margin-top: 16px; }
+.apk-status:not(:empty) { margin-top: 14px; }
+.apk-review h3:focus { outline: none; }
+.apk-review dl { margin: 12px 0; border-block: 1px solid var(--line); }
+.apk-review dl > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 2px 14px; padding: 8px 0; }
+.apk-review dl > div + div { border-top: 1px solid var(--line); }
+.apk-review dt { color: var(--muted); }
+.apk-review dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .apk-review dl > div { grid-template-columns: minmax(0, 1fr); }
+  .apk-import :is(input:not([type="checkbox"]), select, .btn) { min-height: 44px; }
+  .apk-import :is(input:not([type="checkbox"]), select) { font-size: 16px; }
+  .apk-import .btn { width: 100%; justify-content: center; }
+}

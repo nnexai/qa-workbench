@@ -19,6 +19,28 @@ Replace `STAMP` with the `stamp` from the preview. `add` reads the package from 
 
 If the text was wrong, repeat the command with `--replace` and the correct text. This replaces a one-step check only. A longer journey is never discarded this way.
 
+## Add an app in the web app
+
+The owner of a Workbench installation can allow APK files to be added in the web app. This is off by default. Set `QA_WORKBENCH_APK_IMPORT=1` when starting the server and restart it to change the setting. No other value turns it on.
+
+```sh
+QA_WORKBENCH_APK_IMPORT=1 qa ui
+```
+
+Turn it on only where everyone who can open the web app is trusted to add builds to the host. Workbench has no separate role for this. The same host requirements apply.
+
+1. Open **Apps → Add an Android app**. For a first app, open **Choose an APK**.
+2. Choose the APK and enter one full line or one resource ID that its opening screen should show.
+3. Check the short name. Confirm that you trust the build, then choose **Review app**.
+4. Compare the package, version, size, SHA-256 and opening check with what you expect. Choose **Save app**.
+5. Preview and run the check on the page that opens, or choose **New journey for this app** to cover more.
+
+- The APK goes to the computer running Workbench. Reviewing and saving start no phone and run no app code. Screenshots from later runs stay with the reports.
+- The SDK reads the manifest and verifies the signature in a private sandbox without network access. An intact signature does not prove who made the app.
+- The review keeps no file. Saving sends the APK again and inspects it again. If the bytes, name or check differ from the review, nothing is saved.
+- One APK of at most 160 MiB is accepted at a time. The file must arrive within five minutes. Cancelled and refused files are removed. If the server is killed during an upload, the next start with this setting on removes the partial file.
+- The web app cannot replace, update or remove a registration, connect a JSON endpoint, or read a path or address on the host. Use the CLI for those.
+
 ## Cover more of the app
 
 The first check covers the opening screen only. To add taps, input and further checks without JSON, open the app in the web app and choose **New journey for this app**. The [journey editor](android-journey-editor.md) can copy the first check into a new journey and leaves the original unchanged. It supports offline apps.

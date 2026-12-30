@@ -6,6 +6,7 @@ import { hasProjects } from "./work/projects.ts"
 import { verificationGet, verificationPost } from "./verify/http.ts"
 import { stabilityApi } from "./stability/http.ts"
 import { editorGet, editorPost } from "./android/editor.ts"
+import { apkImporter } from "./android/apk-import.ts"
 import { firstCheckPost } from "./first-check.ts"
 import { reusePost } from "./reuse.ts"
 import { openapiBody, openapiPost } from "./openapi-http.ts"
@@ -150,6 +151,8 @@ export async function serve(port: number, signIn = new SignIn()) {
   }
   const previews = new Map<string, Pending>()
   const stability = stabilityApi()
+  // Off unless the owner of this installation opts in when starting it.
+  const importer = process.env.QA_WORKBENCH_APK_IMPORT === "1" ? apkImporter() : undefined
   let url = ""
   let current: ReturnType<typeof start> | undefined
   let batch: Awaited<ReturnType<typeof beginBatch>> | undefined
@@ -220,7 +223,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       }
       if (path === "/api/android/apps") {
         const { androidApps } = await import("./android/apps.ts")
-        return json(res, androidApps())
+        return json(res, { ...androidApps(), ...(importer && { apkImport: true }) })
       }
       if (path === "/api/android/editor" || path.startsWith("/api/android/editor/"))
         return json(res, editorGet(path))
@@ -360,13 +363,21 @@ export async function serve(port: number, signIn = new SignIn()) {
       }
       return json(res, { error: "Unknown file." }, 404)
     }
+    const upload = importer && path.startsWith("/api/android/import/")
     if (
       req.method !== "POST" ||
       req.headers.origin !== url ||
       !header ||
-      !req.headers["content-type"]?.startsWith("application/json")
+      !req.headers["content-type"]?.startsWith(upload ? "application/octet-stream" : "application/json")
     )
       return json(res, { error: "Invalid local request." }, 403)
+    if (upload) {
+      const request = new AbortController()
+      res.once("close", () => {
+        if (!res.writableEnded) request.abort()
+      })
+      return json(res, await importer.post(path, req, request.signal))
+    }
     // A verification file can hold several briefs. Allow its 256 KiB and
     // the small envelope that pins the reviewed selection.
     const verificationInput = path === "/api/verify/plan" || path === "/api/verify/start"
@@ -718,6 +729,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       await signIn.close()
       await preparations.close()
       await stability.close()
+      await importer?.close()
       if (group) {
         group.stop()
         await group.done.catch(() => {})

@@ -8,6 +8,7 @@ import { api, Badge, displayDate, Icon, Mark, message, Notice, statuses } from "
 import { historyLink } from "./deployment-history.tsx"
 import { count, Inspect, runReport } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
+import { ApkImport } from "./apk-import.tsx"
 import { maxPhones, phoneSuiteLink } from "./suite.tsx"
 
 const home = "#runs/android"
@@ -26,7 +27,7 @@ const running = (j: JourneyStatus) => j.attempt?.state === "running"
 // Recorded results are cheap to read, so a returning tester sees new ones
 // without asking. Polling lasts only while a check is running.
 function useApps() {
-  const [data, setData] = useState<Apps>()
+  const [data, setData] = useState<Apps & { apkImport?: boolean }>()
   const [error, setError] = useState("")
   const request = useRef<AbortController>()
   const refresh = useCallback(async () => {
@@ -137,6 +138,17 @@ function RegisterSteps() {
   )
 }
 
+// The commands stay available when this server also accepts an APK here.
+const AddApp = ({ upload, refresh }: { upload?: boolean; refresh: () => void }) => upload ? (
+  <>
+    <ApkImport refresh={refresh} />
+    <details>
+      <summary>Use the command line instead</summary>
+      <RegisterSteps />
+    </details>
+  </>
+) : <RegisterSteps />
+
 const Unreadable = ({ names }: { names: string[] }) => names.length ? (
   <Notice kind="warn">
     {names.join(", ")} cannot be read, so {names.length > 1 ? "their apps and builds are" : "its app and build are"} unknown.
@@ -165,7 +177,7 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
           {apps.length || data.unavailable.length ? (
             <details>
               <summary>Add an Android app</summary>
-              <RegisterSteps />
+              <AddApp upload={data.apkImport} refresh={refresh} />
             </details>
           ) : (
             <div class="work-surface verify-pad">
@@ -175,10 +187,10 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
                 You only need the built app and a check to run.
               </p>
               <details open={standalone}>
-                <summary>How to add an app</summary>
-                <RegisterSteps />
+                <summary>{data.apkImport ? "Choose an APK" : "How to add an app"}</summary>
+                <AddApp upload={data.apkImport} refresh={refresh} />
               </details>
-              <button class="btn" onClick={refresh}><Icon name="refresh" size={15} /> Look for the app</button>
+              {!data.apkImport && <button class="btn" onClick={refresh}><Icon name="refresh" size={15} /> Look for the app</button>}
             </div>
           )}
         </>

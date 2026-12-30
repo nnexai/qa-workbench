@@ -84,7 +84,7 @@ function instruction(r: Row): unknown {
   }
 }
 
-function Field({ label, value, change, error, help, optional, disabled, inputMode }: {
+export function Field({ label, value, change, error, help, optional, disabled, inputMode }: {
   label: string
   value: string
   change: (value: string) => void

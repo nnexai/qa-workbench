@@ -1,6 +1,6 @@
 # Create an Android journey in the web app
 
-Use the editor to cover a new path in an app that is already registered. You need no JSON, code or Android SDK. [Import or replace an APK](android-driver.md) with the CLI.
+Use the editor to cover a new path in an app that is already registered. You need no JSON, code or Android SDK. [Import or replace an APK](android-driver.md) with the CLI. If the owner allows it, you can also [add an app in the web app](android-driver.md#add-an-app-in-the-web-app).
 
 1. Open **Apps → New Android journey** and choose an app build. You can also choose **New journey for this app** on an existing journey.
 2. Enter the outcome as the title. Check the short name used by links and the CLI.
