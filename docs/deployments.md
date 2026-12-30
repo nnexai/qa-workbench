@@ -2,7 +2,7 @@
 
 Starting with a new address? Use [Test a URL](test-a-url.md).
 
-Select **Runs → Test a deployment**. Choose a registered website. The list includes every saved test bound to that environment, even if it belongs to several collections or none. Review the host, account, screen widths and any [independent API checks](independent-checks.md). Save a test with **New web test** or [**Build a journey**](journeys.md) if the list is empty.
+Select **Runs → Test a deployment**. Choose a registered website. The list includes every saved test bound to that environment, even if it belongs to several collections or none. Review the host, account, screen widths and any [independent API checks](independent-checks.md). Save a test with **New web test** or [**Build a journey**](journeys.md) if the list is empty. For APIs, you can also [import tests from an OpenAPI document](openapi.md).
 
 All tests are selected initially. **Ready only** excludes tests that need attention. Individual selections are useful for a smoke test. The report shows the selected scope. A pass for a subset covers that subset only. A test needing a model, a submission, a simulated setup, a withdrawn expectation or a stale plan cannot count as a deployment pass. Open **Review test** to check an individual plan.
 

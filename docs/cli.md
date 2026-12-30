@@ -115,6 +115,7 @@ Confirm any submission with the user first. To inspect an authorized sandbox sub
 | Environment skills | `qa skill list ENV`, `qa skill show ENV NAME`, `qa skill add ENV NAME --file -`, `qa skill update ENV NAME --file - --revision VERSION`, `qa skill remove ENV NAME` |
 | Installed skill packages | `qa skill enable ENV NAME`, `qa skill note ENV NAME --file -`, `qa skill disable ENV NAME` |
 | Independent evidence | `qa source list ENV`, `qa source add ENV NAME --path /status`, `qa source remove ENV NAME` |
+| API tests from OpenAPI | `qa openapi ENV --file API.json`, then `--paths /a,/b` and `--expect STAMP`. See [the guide](openapi.md) |
 | Reusable workflows | `qa journey list ENV`, `qa journey show ENV NAME`, `qa journey add ENV NAME --file -`, `qa journey --schema` |
 | Models | `qa models show`, `qa models set --default PROVIDER/MODEL`, `qa models set ROLE PROVIDER/MODEL --thinking medium`, `qa models clear ROLE` |
 

@@ -2,13 +2,14 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { root } from "./local.ts"
 import { InputError } from "./model.ts"
+import { openapiUsage } from "./openapi-cli.ts"
 import { sourceUsage } from "./source-cli.ts"
 import { usage as labUsage } from "./lab-cli.ts"
 
 const topics = {
   Projects: ["verify", "stability", "project", "work"],
   Inspect: ["state", "status", "history", "list", "show", "events", "wait", "doctor"],
-  "Set up": ["env", "android", "account", "data", "skill", "source", "journey", "models", "login"],
+  "Set up": ["env", "android", "account", "data", "skill", "source", "openapi", "journey", "models", "login"],
   Test: ["run", "plan", "smoke", "replay", "test", "demo"],
   "Live work": ["ui", "launch", "planning", "preview", "save", "start", "allow-origin", "cancel"],
   Organize: ["case", "collection", "promote", "draft", "mark", "remove"],
@@ -21,6 +22,7 @@ const intro = `QA Workbench
   qa verify                                     Verify the registered project here
   qa verify --environment ENV                   Run saved browser journeys and API checks
   qa stability --environment ENV --plan         Measure an unstable deployed test several times
+  qa openapi ENV --file API.json                Create API tests from an OpenAPI document
   qa verify --android NAME                      Test an installed build on a fresh emulator
   qa verify --file SELECTION.json --out QA.zip  Verify projects and saved tests together
   qa work run PROJECT --summary                  Verify a commit in a disposable copy
@@ -458,6 +460,7 @@ low, medium, high or xhigh. A file replaces all role settings and runnerModel.
 Use null for runnerModel to inherit Pi's default. Role choices take precedence
 over the runner default. Model access is per environment.`,
   source: sourceUsage,
+  openapi: openapiUsage,
   lab: labUsage,
   case:
     `  qa case list [--target ENV] [--collection ID | --unassigned] [--query TEXT]

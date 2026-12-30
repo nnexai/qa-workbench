@@ -28,6 +28,7 @@ import {
 import { login } from "./accounts.ts"
 import { chrome } from "./browser.ts"
 import { collections, getCollection, memberships, storeTest } from "./collections.ts"
+import { openapiCommand } from "./openapi-cli.ts"
 import { sourceCommand } from "./source-cli.ts"
 import { labCommand } from "./lab-cli.ts"
 import { selection } from "./data-selection.ts"
@@ -83,6 +84,11 @@ async function cli() {
   }
   if (name === "lab") return labCommand(tail)
   if (name === "source") return sourceCommand(tail)
+  if (name === "openapi") {
+    const result = await openapiCommand(tail)
+    if (typeof result === "string") return process.stdout.write(result)
+    return print(result)
+  }
   if (name === "env" || name === "journey") return print(environmentCommand(name, tail))
   if (name === "models") return print(modelsCommand(tail))
   if (name === "skill") return print(skillCommand(tail))

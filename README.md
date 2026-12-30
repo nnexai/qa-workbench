@@ -1,18 +1,20 @@
 # QA Workbench
 
-**Testing an Android app?** Register a trusted APK and [describe the journey](docs/android-driver.md). In **Runs → Test a deployment → Android apps**, review the build, run it on a fresh emulator and inspect each step’s screenshot. The app runs offline by default. A debug build can [read a deployed guest JSON endpoint](docs/android-driver.md#read-a-deployed-json-endpoint).
+Give Workbench a URL, a release selection, an Android APK or a Git project. It runs the checks, keeps the evidence and flags anything it could not verify. Start in **Runs → Test a deployment** or use the same runner from the terminal.
 
-**Testing a deployed site?** For a new address, [Test a URL](docs/test-a-url.md) goes from a link to a report and a reusable test. In **Runs → Test a deployment**, pick a website to see which saved browser and API checks can run unattended. Choose a subset or check the entire environment. Use [`qa verify --environment staging --background`](docs/deployments.md) from a release job. The result links to each fresh attempt and flags anything it could not verify. **Deployment history** shows [what changed between releases](docs/release-history.md). Combine several sites and an Android app in a [release suite](docs/release-suites.md). No tests yet? [Build a journey](docs/journeys.md) from the words on the page, without code or a model.
+| I want to… | Start here |
+| --- | --- |
+| Test a new web page or JSON endpoint | [Paste a URL](docs/test-a-url.md) to review a guest check, save it and get a report. |
+| Exercise a user flow on a deployed site | [Build a journey](docs/journeys.md) from visible controls. Check the outcome at phone and desktop sizes. |
+| Verify an API | [Build an API test](docs/independent-checks.md), [suggest checks from a response](docs/suggested-checks.md) or [import public GETs from OpenAPI](docs/openapi.md). |
+| Test an Android app | [Register a trusted APK](docs/android-driver.md) and [edit a journey](docs/android-journey-editor.md). A fresh emulator records each step. A debug build can [read a guest JSON endpoint](docs/android-driver.md#read-a-deployed-json-endpoint). |
+| Check a release unattended | Run [one environment](docs/deployments.md) or [a release suite](docs/release-suites.md). Check deployed build IDs, export [JUnit XML](docs/ci.md) and [audit the evidence](docs/verification.md). |
+| Investigate a change | Open [deployment history](docs/release-history.md), [compare phone screens](docs/android-comparison.md) or [measure stability](docs/stability.md) across a fixed number of runs. |
+| Check a Git revision or patch | Run `qa verify` inside a [registered checkout](docs/projects.md). Workbench uses private copies, repeats failures and can [combine projects and browser tests](docs/verification.md). |
 
-If a result is unstable, [`qa stability`](docs/stability.md) measures the same tests a fixed number of times and shows where they disagree.
+Run `qa verify --environment staging --background` for a registered site. Keep the ID and collect the checked result with `qa verify --result ID --wait --out review.zip`. **Runs** links back to each attempt and its original evidence. The report stays local.
 
-**Testing a Git project?** Run `qa verify` inside a registered checkout. Give it a revision, acceptance criteria or a proposed patch. It prepares isolated copies, runs the checks, repeats failures and keeps the evidence. [Combine several projects and saved browser tests](docs/verification.md) in one request, or see the [project guide](docs/projects.md) for the queue and built-in profiles.
-
-Use **Projects → Combined reports** in `qa ui` or run `qa verify --all --background`. Keep the ID and collect the checked result with `qa verify --result ID --wait --out review.zip`. The report stays local and links back to the original evidence.
-
-Give the workbench a requirement and a URL or test environment. It can inspect the starting page, plan acceptance checks, drive a real browser, write small scripts, check independent records, review its evidence and return to the page for a follow-up. Every result includes what was expected, what happened and which parts of the request remain unverified.
-
-The headless TypeScript runner powers both the local web app and the CLI. Use the app to create tests, inspect failures and compare runs. Use the CLI to run unattended tests, read live events or give structured results to another agent.
+The browser and API builders work without a model. From a free-form requirement Workbench can also inspect the starting page, plan acceptance checks, drive a real browser, check independent records, review its evidence and return for a follow-up.
 
 **Working from a ticket?** Give your agent the [CLI guide](docs/cli.md) or have it read `qa --skill`. The [portable skill](skills/qa-workbench/SKILL.md) covers setup, evidence and retests. The caller only needs access to the requirement and the authorized environment.
 
