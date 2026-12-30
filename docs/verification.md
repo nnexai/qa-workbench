@@ -140,7 +140,7 @@ Stopping requests cancellation of the current attempt and skips later targets. I
 
 ## Check a fix
 
-Open the earlier report and choose **Repeat verification**. Review the resolved commits and checks and use **Run again**. From the terminal the same flow is available with the verification ID.
+Open the earlier report and choose **Run again**. Check the selection, including any resolved commits, then choose **Start run**. From the terminal the same flow is available with the verification ID.
 
 ```sh
 qa verify --repeat ID --plan

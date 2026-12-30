@@ -2,25 +2,53 @@
 
 Use this to check a page or JSON endpoint that is not in Workbench yet. You get a permanent report and a saved test for later releases. No account, model or project setup is needed.
 
-1. Open **Apps → Test a URL**. An empty library links there too.
-2. Enter an address you are allowed to test. Choose **Web page** or **JSON endpoint**.
-3. Choose **Review test**. Check the exact address, screen sizes, conditions and names. This step reads local settings only and does not contact the site.
-4. Choose **Save and run**. The report opens while the check runs in the background. **Save only** keeps the test for later.
+1. Open **Apps** and paste an address you are allowed to test.
+2. Choose **Web page** or **JSON API**, then **Review test**. This reads local settings only and does not contact the site.
+3. Check the exact address, conditions and names. Choose **Edit** to change the screen sizes, asset hosts, expected status or a required field.
+4. If other apps share the same scheme, host and port, choose **Add to** for the right app or **New app** for a separate one. Check the start path and the number of saved tests to tell them apart.
+5. Choose **Save and run**. The report opens while the check runs in the background. **Save only** keeps the test for later.
 
 To check the next release, open the site under **Apps** and choose **Run checks**, or use `qa verify --environment SITE --tests TEST`. See [deployments](deployments.md) for release jobs and [verification](verification.md) for exports.
+
+## Another path on a saved site
+
+For a site that starts at `/`, you can add `/delivery` as a web page and `/api/status` as a JSON API. They appear together on the site and can run in one report. Each test keeps its own address. A redirect to a different page cannot prove that the original page works.
+
+A guest check on another path uses the site's language, time zone, allowed asset hosts and masking rules. It skips any readiness marker for the starting page. Accounts, models, scripts and approved POST paths stay out of these checks. Review the screen sizes and whether screenshots will be kept before saving.
 
 ## What runs
 
 | Choice | Requests | Checks |
 | --- | --- | --- |
 | Web page | One fresh guest browser visit at each selected size, 390 px and 1280 px by default | Readiness, layout, pointer targets, accessibility, a keyboard sample, browser errors and loading |
-| JSON endpoint | One guest GET without a browser, cookies or redirects | HTTP status, `application/json`, valid JSON or its type, and one optional field |
+| JSON API, called **JSON endpoint** in the form | One guest GET without a browser, cookies or redirects | HTTP status, `application/json`, valid JSON or its type, and one optional field |
 
 While a page is open, its own scripts can read from the same site. Submissions and other write requests are blocked, and so are pages on other hosts. A page with these checks passing can still have a broken sign-in, checkout or other journey. Use **Add test → New web test** on the site for those.
 
 Files from other hosts, such as fonts or scripts on a CDN, are blocked unless you list them under **Screenshots and asset hosts**. A page that requests a blocked file gets an inconclusive result, never a pass. Asset hosts allow GET and HEAD only.
 
 For a JSON endpoint with another media type, or for more conditions, open the saved site and choose [New API test](independent-checks.md).
+
+## Check once from a terminal
+
+These commands create a [single run](results.md) and no deployment report. Set `TARGET_URL` to an address you are authorized to test.
+
+```sh
+qa smoke "$TARGET_URL" --widths 390,1280 --no-screenshots
+qa run "$TARGET_URL" --response --json
+```
+
+`smoke` runs the page checks above without a model and never activates a control. It saves screenshots locally unless you pass `--no-screenshots`. `run --response` sends one guest GET and expects HTTP 200.
+
+Adding `--save NAME` to `smoke` keeps the test for that bare address. `qa verify --environment SITE` does not include it, even if the site has the same address. Register the site first and save the test for its name.
+
+```sh
+qa env add staging "$TARGET_URL"
+qa smoke staging --save home-page
+qa verify --environment staging --plan
+```
+
+In the app, a run of a pasted address offers **Save as environment** in its options menu. This keeps the address, widths and locale under a short name. Review blocked requests there before choosing which permissions to keep.
 
 ## Addresses
 

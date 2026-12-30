@@ -1,310 +1,200 @@
 # QA Workbench
 
-Give Workbench a URL, a release selection, an Android APK or a Git project. It runs the checks, keeps the evidence and flags anything it could not verify. Start in **Apps** or use the same runner from the terminal.
+Test deployed websites, JSON APIs and built Android APKs, and keep the evidence on your own computer. Checks you save can run again for every release, from the browser or a terminal. Workbench can also verify local Git projects.
 
-| I want to… | Start here |
-| --- | --- |
-| Test a new web page or JSON endpoint | [Paste a URL](docs/test-a-url.md) to review a guest check, save it and get a report. |
-| Exercise a user flow on a deployed site | [Build a journey](docs/journeys.md) from visible controls. Check the outcome at phone and desktop sizes. |
-| Cover staging and production with the same checks | [Reuse saved tests on another site](docs/reuse.md) after reviewing each one, then run both in one suite. |
-| Verify an API | [Build an API test](docs/independent-checks.md), [suggest checks from a response](docs/suggested-checks.md), [import public GETs from OpenAPI](docs/openapi.md) or [check test reliability](docs/api-strength.md). |
-| Test an Android app | [Register a trusted APK](docs/android-driver.md) and [edit a journey](docs/android-journey-editor.md). A fresh emulator records each step. A debug build can [read a guest JSON endpoint](docs/android-driver.md#read-a-deployed-json-endpoint). |
-| Check a release unattended | Run [one environment](docs/deployments.md) or [a release suite](docs/release-suites.md). Check deployed build IDs, export [JUnit XML](docs/ci.md) and [audit the evidence](docs/verification.md). |
-| Investigate a change | Open [deployment history](docs/release-history.md), [compare phone screens](docs/android-comparison.md) or [measure stability](docs/stability.md) across a fixed number of runs. |
-| Check a Git revision or patch | Run `qa verify` inside a [registered checkout](docs/projects.md). Workbench uses private copies, repeats failures and can [combine projects and browser tests](docs/verification.md). |
+## Install and open
 
-Run `qa verify --environment staging --background` for a registered site. Keep the ID and collect the checked result with `qa verify --result ID --wait --out review.zip`. **Results** links back to each attempt and its original evidence. The report stays local.
-
-The browser and API builders work without a model. From a free-form requirement Workbench can also inspect the starting page, plan acceptance checks, drive a real browser, check independent records, review its evidence and return for a follow-up.
-
-**Working from a ticket?** Give your agent the [CLI guide](docs/cli.md) or have it read `qa --skill`. The [portable skill](skills/qa-workbench/SKILL.md) covers setup, evidence and retests. The caller only needs access to the requirement and the authorized environment.
-
-## Try it locally
-
-Install Node 24 or 26 on Linux or macOS. Browser tests and the demo also need Chrome or Chromium. Run these commands from the checkout.
+You need Linux or macOS, Chrome or Chromium, and Node 24 or 26. The minimum is Node 22.18. Run these commands from the checkout.
 
 ```sh
 npm ci
-npm run demo
 npm start
 ```
 
-Open the loopback address that the server prints. The demo tests a bundled editor with deliberate defects and a corrected control. Expect a failed run and a passing run. It needs no model, account or external application.
+Open the loopback address that the server prints. Use `npm start -- --port 0` if the default port is taken.
 
-If browser discovery fails, set `CHROME` to the executable path. Run `npm run qa -- doctor` to check local paths, the browser, the optional agent runner and isolated script support. Use `npm start -- --port 0` for a free port.
+Run `node src/cli.ts doctor` to check the local setup. If it finds no browser, set `CHROME` to the executable path. To see a failing and a passing run without testing a real site, run `npm run demo`. It uses a bundled editor and needs no model or account.
 
-## Verify a project
+## Test a deployed app
 
-Follow [a request through eight reproduced failures and three tested repairs](docs/field-study.md), or load [the 15 acceptance criteria](examples/regressions.json) in **Local projects → Combined reports** after registering the projects.
+### A website or API
 
-Run `qa verify --affected` to [select extra checks from changed files](docs/changes.md). Use `--since HEAD~5` for a wider range. Workbench keeps the defaults and flags changed tests outside the selected commands.
+1. In **Apps**, paste the address, choose **Web page** or **JSON API** and select **Review test**.
+2. Check the expected result and the name. If the address belongs to a site you already use, choose which app should own this test. Nothing has been sent to the site yet.
+3. Choose **Save and run**. The report opens and shows the progress.
 
-Add [`--challenge`](docs/verification.md#check-that-the-tests-can-fail) to test whether those checks catch known faults in two disposable copies. The report shows any missed faults alongside the product results.
+Only test addresses you are authorized to use. This first check visits as a guest. For a page it covers loading, layout, accessibility and browser errors at phone and desktop size. It does not try your sign-in, search or checkout. Add those next.
 
-Use [`qa verify --investigate --brief`](docs/verification.md#find-a-regression-in-the-same-run) to compare with an earlier revision. If a named regression reproduces, Workbench narrows the change to a smaller range and links the intermediate checks.
+Open the site under **Apps** and choose **Add test**.
 
-On Linux with bubblewrap, try the current Workbench commit after installing its dependencies.
+| Choice | Use it to |
+| --- | --- |
+| **Build a journey** | [Click, type and check](docs/journeys.md) step by step, using the words on the page |
+| **New API test** | [Check the status, fields and speed](docs/independent-checks.md#build-an-api-test-without-a-model) of an endpoint |
+| **Compare page with API** | [Confirm that a list on the page](docs/independent-checks.md#compare-a-page-with-its-api) matches its data |
+| **New web test** | Describe the expected behavior in your own words. Multi-step requirements need [a configured model](docs/agent-runs.md) |
+
+The first three need no model. Journeys can use a [saved sign-in](docs/configuration.md#sign-in-with-an-isolated-account). More detail is in [Test a URL](docs/test-a-url.md).
+
+### An Android app
+
+On a private host with [APK imports enabled](docs/android-driver.md), open **Apps → Android apps**. Choose an APK, enter a label you expect on the opening screen and confirm that you trust the build. Choose **Review app**, check its package and SHA-256, then **Save app**. Choose **Run journey** when you are ready to start the emulator.
+
+Android checks need Linux x86_64 with KVM, JDK 21 and a local Android SDK. `android doctor` lists what is missing. To register the same opening test from the terminal, run the following commands.
+
+```sh
+node src/cli.ts android doctor
+node src/cli.ts android add my-app --apk /path/to/app.apk --visible "Welcome"
+node src/cli.ts verify --android my-app --plan
+node src/cli.ts verify --android my-app --expect STAMP
+```
+
+Replace `STAMP` with the `stamp` printed by the preview. Each run installs the APK on a fresh emulator. To add taps and input, open the app under **Apps** and choose **New journey for this app**.
+
+The emulator has no internet access. An app that needs its backend cannot be tested end to end this way. A debug build can [read one approved public JSON endpoint](docs/android-driver.md#read-a-deployed-json-endpoint). See [Android checks](docs/android-driver.md) for supported APKs and limits.
+
+## Check a release
+
+### In the app
+
+1. Open the site under **Apps**. All its saved tests are selected.
+2. If the site publishes a build ID, select **Check the release ID** so the report confirms which build was tested.
+3. Choose **Run checks**. You can leave the page while it runs.
+4. Open the report. It starts with what did not pass and links each test to its screenshots and measurements.
+5. After a fix, choose **Run again**, review the same selection and choose **Start run**.
+
+To cover several sites and Android journeys in one report, choose **Build a release suite** in **Apps**.
+
+### From a terminal
+
+This example registers a site, saves a page check and runs everything saved for that site. Replace the address with your own.
+
+```sh
+node src/cli.ts env add staging https://staging.example.com
+node src/cli.ts smoke staging --save home-page
+node src/cli.ts verify --environment staging --plan
+node src/cli.ts verify --environment staging --expect STAMP --background
+node src/cli.ts verify --result ID --wait --brief --junit junit.xml --out report.zip
+node src/cli.ts verify --audit report.zip
+```
+
+The preview lists the tests and anything that would block them, without contacting the site. Pass its `stamp` on, and the run is refused if the selection has changed. Use the returned `id` to collect the result. `--junit` and `--out` never overwrite a file.
+
+Saved tests belong to the target they were saved for. `smoke staging --save` adds a test to `staging`. `smoke https://… --save` saves it for that bare address, so `verify --environment staging` does not include it.
+
+### A report or a single run
+
+| | Report | Single run |
+| --- | --- | --- |
+| Covers | Every test you selected | One check |
+| Starts from | **Run checks**, **Save and run** in Test a URL, a release suite, `verify` | A journey's **Save and run**, **Run once**, **Preview** on a saved test, `smoke`, `run`, `replay` |
+| In **Results** | **Report** or **Suite report**, with its runs inside | **Single run** |
+| Use it to | Decide on a release | Try a test or investigate a failure |
+
+A passing single run says nothing about the other saved tests. A report for a subset covers that subset only.
+
+### Exit codes
+
+Use the exit code of the command that collects the result to decide a CI job.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Everything selected passed |
+| 1 | A check measured a failure |
+| 2 | Incomplete, blocked or invalid, including a failed export |
+| 3 | Someone needs to review the evidence |
+| 130 | Cancelled |
+
+Code 0 from `--background` only means that the job was accepted. Code 0 from `--audit` means that the ZIP is intact, even if it describes a failed release. [Release checks in CI](docs/ci.md) provides a [tested script](examples/release-check.ts) and examples for GitLab, GitHub Actions and Jenkins.
+
+## Read a result
+
+| Result | Meaning |
+| --- | --- |
+| Passed | All required observations were reached and every measured check passed |
+| Failed | A measured expectation failed. Any remaining gaps are still listed |
+| Review | The evidence needs human judgment |
+| Inconclusive | Evidence is missing, something was blocked or the run could not finish |
+| Cancelled | The run was stopped. Earlier observations remain available |
+
+Do not count an inconclusive result as a pass. A common cause is a page that loads fonts or scripts from another host. You can [allow that host](docs/test-a-url.md#what-runs) after checking that you trust it. An automated accessibility scan can find problems but cannot establish conformance.
+
+If a check passes and fails on the same build, [measure its stability](docs/stability.md) with a fixed number of runs. Repeating it until it passes hides the problem.
+
+## Find your way around
+
+| Place | What you do there |
+| --- | --- |
+| **Apps** | Choose a site or Android app, add tests and start checks |
+| **Results** | Follow running checks and read every report and single run. **Needs attention** lists open problems |
+| **Tests** | Find saved tests across sites and group them in collections |
+| **Workspace** | Open **Local projects** for Git, **Environment setup** for sites, sign-ins and permissions, and **Model settings** |
+
+[Navigation](docs/navigation.md) covers keyboard use and where older pages moved.
+
+## Reference
+
+**Websites and APIs**
+
+- [Test a URL](docs/test-a-url.md) and [verify a deployment](docs/deployments.md), including release IDs and page readiness
+- [Build a web journey](docs/journeys.md)
+- [API tests, page comparisons, files and downloads](docs/independent-checks.md)
+- [Suggest checks from a response](docs/suggested-checks.md), [import public GETs from OpenAPI](docs/openapi.md) and [check that an API test can fail](docs/api-strength.md)
+- [Reuse tests on another site](docs/reuse.md)
+
+**Android**
+
+- [Register an APK and write journeys](docs/android-driver.md) or use the [journey editor](docs/android-journey-editor.md)
+- [Move journeys to a new APK](docs/android-updates.md) and [compare repeated runs](docs/android-comparison.md)
+
+**Releases and results**
+
+- [Release suites](docs/release-suites.md), [CI](docs/ci.md) and [deployment history](docs/release-history.md)
+- [Read, repeat and compare results](docs/results.md)
+- [Collections](docs/collections.md)
+- [Reports, audits and exit codes in detail](docs/verification.md)
+- [Stability of a deployed check](docs/stability.md)
+
+**Requirements and agents**
+
+- [Test a requirement with agents](docs/agent-runs.md), [environment skills](docs/skills.md) and [evaluating a test](docs/evaluating-tests.md)
+- [CLI guide for people and agents](docs/cli.md), the [portable agent skill](skills/qa-workbench/SKILL.md) and [exports for other tools](docs/agent-exports.md)
+
+**Setup and internals**
+
+- [Environments, test data, accounts and permissions](docs/configuration.md)
+- [Architecture](docs/architecture.md) and [what the browser measures and why](docs/tool-evaluation.md)
+
+## Test a requirement
+
+Choose **Tests → Test a requirement**, enter an address or a saved site and paste the ticket or user story. With a model configured, **Plan and run** plans the checks, uses a real browser and reports on each criterion. Model providers can charge for this. They may receive the requirement, visible page text, tool output and measured evidence. Without a model you can [check quoted labels](docs/cli.md#check-visible-labels-without-a-model) or run the page smoke test.
+
+If a coding agent does the testing, have it read `node src/cli.ts --skill`. It covers setup, evidence and retests.
+
+## Verify a Git project
+
+Open **Workspace → Local projects**, or register a trusted checkout from a terminal. Project checks need Linux with bubblewrap. On such a machine you can try them on Workbench itself.
 
 ```sh
 node src/cli.ts project inspect .
 node src/cli.ts project add .
 node src/cli.ts project doctor qa-workbench
 node src/cli.ts verify --out review.zip
-node src/cli.ts verify --audit review.zip
 ```
 
-**Results** lists every report and every single run in one place. Active work comes first, then the latest results. A report covers everything you selected and holds its own runs. Expand it to open them. A single run covers only its own check and never stands in for a report. Search everything by name, address, note or ID. Filter by **Needs attention**, **Pinned**, type or collection. A result that did not pass leaves **Needs attention** once a newer one repeats the checks that did not pass. The list shows recorded results. Open a report to check its evidence again. **Run again** previews the same selection before anything starts. Git projects live under **Workspace → Local projects**. Use **New request** to paste a ticket. Open requests, recent work and the latest report are at the top. `qa work sweep --mode attention` covers missing defaults and unresolved checks, including known issues in optional suites. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.
-
-Open **Review updates** or run [`qa work sweep --mode updates`](docs/updates.md) after commits land. It follows changes since the last verified revision, checks open tickets and rechecks confirmed repairs. Recurring problems reopen the original request. Use `--plan` to preview the work.
-
-Open **Test reliability** or use `qa work calibrate` to check whether the tests catch specific faults. The workbench makes deliberate changes on private copies, checks the expected failure twice and verifies the unchanged commit. These measurements stay separate from the project’s results.
-
-Choose **Tests → Test a requirement → Local project** and paste a request, or use `qa work draft PROJECT --requirement ticket.md`. Assign a whole check or a specific test to each criterion. **Open requests** keeps missing proof visible even when the project’s default checks pass. Use **Update coverage** to recheck the original request with fresh evidence.
-
-## Check a new page in seconds
-
-In **Tests → Test a requirement**, paste the page address or choose an environment. Leave the description empty and select **Run smoke test**. For a terminal, try a bundled page or set `TARGET_URL` to an address you’re authorized to test.
-
-```sh
-node src/cli.ts smoke control --json
-node src/cli.ts smoke "$TARGET_URL" --widths 390,1280 --no-screenshots
-```
-
-A fresh guest browser opens the page once per width. The test samples rendering, scrolling, pointer targets, accessibility, keyboard focus, browser errors and loading performance. It never calls a model or activates a control. The web app and `smoke` command save screenshots locally for a new URL unless you turn them off. An environment can restrict screenshots. Use **Test a requirement here** in the result menu to go deeper. **Save as environment** keeps the address, widths and locale under a short name. You can review blocked requests there before choosing which permissions to keep.
-
-## Check a response without a browser
-
-Paste a URL or choose a saved website and select **Check the URL response only**. A blank description checks for HTTP 200 without a model. Describe the data you expect to let Pi plan comparisons across JSON, CSV or text. All checks see the same response from one guest GET. The runner does not follow redirects.
-
-```sh
-node src/cli.ts run "$TARGET_URL" --response --json
-node src/cli.ts run "$TARGET_URL" "Expect HTTP 200 and five entries in items." --response --agent
-```
-
-You can also provide [explicit comparisons or local sources](docs/independent-checks.md). Save a completed agent test as a regression to repeat the comparisons with fresh data and no model calls.
-
-## Test a requirement
-
-Install the Pi CLI separately and configure a provider in Pi. In **Model settings**, choose the runner default for all roles or set a model and thinking level for each one. The workbench uses the existing local sign-in.
-
-Choose **Tests → Test a requirement → Try a requirement → Plan and run**. Or run the same offline workshop in a terminal.
-
-```sh
-node src/cli.ts run "test workshop for a booking for two people. The summary must show Fabric, 11:00 and €24 total. Check that leaving the second name blank blocks review. Use the time picker and stop before payment." --agent
-```
-
-During planning you can leave the page, refresh or stop the test. Use **Planning** in the header to return. If the plan leaves part of the requirement open, **Review plan** lets you inspect the gap and edit or discard the request before execution.
-
-The bundled workshop has a deliberate pricing defect. At 390 px the summary shows €12 for two people. At 1024 px it shows €24. The browser runs locally. Using a model can contact a remote provider and incur charges.
-
-### Use your own app
-
-- **Paste a URL** into **Tests → Test a requirement** and describe the requirement. With Pi configured, adding a requirement selects **Run autonomously with AI**. Turn it off to preview local checks only.
-- **Name a target** in **Environment setup** and enable agent tests under **Permissions**. Then enter a request such as `test staging for keyboard dismissal of the settings dialog`. Choose **Test setup** to use a saved account or fill in test details.
-- **Explain a workflow once** under **Test setup → Add skill**. [Environment skills](docs/skills.md) can provide plain-language guidance, fetch a fresh item for a request or simulate the part of a host application a web view depends on. A single environment supports different starting points.
-- **Load a requirement** from text or Markdown or submit a [formal JSON request](examples/test.json). Quoted labels such as `test sample for heading "New entry" and button "Save"` also work as local visibility checks.
-
-Describe the outcome in your own words. You can also paste a user story with a list of acceptance criteria. For example, on a configured test site that has a draft editor you could ask for this check.
-
-```text
-test staging for
-As an editor, I want my draft to survive a reload.
-
-Acceptance criteria
-- After saving a title, reopening the draft shows the saved title.
-- Leaving the title blank shows an error.
-- Cancelling an edit leaves the last saved title unchanged.
-
-Use a sample draft. Stop before publishing.
-```
-
-**Preview plan** lets you inspect the proposed scope before visiting the site. **Plan and run** opens the entry page for planning and proceeds automatically when the plan has no declared gaps. A submitting journey always needs fresh approval. For an authorized test checkout, see [Sandbox submissions](docs/agent-runs.md#sandbox-submissions).
-
-[Agent runs](docs/agent-runs.md) covers planning, tools, scripts, models, the review loop and costs. [Configuration](docs/configuration.md) explains data, permissions, accounts and local journeys.
-
-### Make a discovery a required check
-
-An exploratory review can miss an issue on the next run. Open a quality finding or a failed smoke check and choose **Add to requirement**. Edit the highlighted expectation to name the control and the precise outcome. The workbench starts a new plan at that width when you run it. The original result and saved tests stay unchanged. Choose any account and test data again.
-
-For automation, pick an observation `ref` from `export ID --json`. The draft command only writes a JSON request to standard output. Review it before planning. It contains the earlier goal and the expected outcome, with no observation text, scripts, account or one-run permissions.
-
-```sh
-node src/cli.ts draft RUN_ID --finding 'quality/overlap@390' > "$HOME/requirement.json"
-node src/cli.ts plan --file "$HOME/requirement.json" --agent
-```
-
-### Use the same requirement elsewhere
-
-Choose **Reuse requirement** from a result menu, or open a saved test by its name to find it there. The editable description opens with a blank destination. Choose another environment or paste a URL. The new target supplies its own defaults. The old plan, actions, scripts, accounts, test data and submission permissions stay behind. Review the description itself for any site-specific instructions.
-
-```sh
-node src/cli.ts plan control --from-run latest --no-agent
-node src/cli.ts run staging --from-test draft-validation --agent
-```
-
-Both paths retain the source collections. In the app, change the selection before starting. On the command line, specify `--collection ID` to file it elsewhere. Use **Run again** to keep an existing plan on its original target.
-
-## Verify the result outside the page
-
-When the page says a choice was saved, you can check what an independent record actually contains. Add a read-only endpoint in **Test setup → Evidence sources** or register a local file or trusted adapter with the CLI. Tell the planner what you want to confirm. A single run can check both the page and the stored result.
-
-To catch a wrong, missing or stale entry without a model, open **Apps** and choose **Compare page with API**. Workbench can [find the matching list](docs/independent-checks.md#compare-a-page-with-its-api) for you.
-
-You can also [check an export without launching Chrome](docs/independent-checks.md). The same coverage, verdict, recheck, reporting and export features apply.
-
-For a guest page, try asking “Click Export to download the CSV. It should have three data rows, each with a Status of Ready.” Workbench can [check the actual file](docs/independent-checks.md#download-a-file-from-the-page) on that click. Multiple comparisons share the same download. No file setup is needed.
-
-You can also compare a changing list with the export from that visit. For instance, “The Label column should contain exactly the visible names, including repeats. Order can differ.” A file with the right number of rows can still have the wrong contents.
-
-For an interactive test, ask what should happen when [an earlier reply arrives late](docs/agent-runs.md#out-of-order-responses). The runner can hold back a real search or filter response and confirm the delivery order before judging the result.
-
-## Evaluate a test
-
-Use **Evaluate** on a completed run to rate the test or ask for an independent second opinion. Compare models on the same recorded evidence, follow each reference back to an observation and rate the reviews separately. No action on the original site is repeated. Read [evaluating tests](docs/evaluating-tests.md) for the CLI, privacy boundaries and feedback summaries.
-
-## Group a feature across runs
-
-Open **Collections** to group related work by requirement, feature or release. A collection can span environments. An environment holds the address, access permissions and test data for one target.
-
-- Choose **Name, note & pin** on a result for a short display name or a follow-up note. Pin useful examples to the top of the history. The first two pins stay visible and the rest open on request. Search includes names and notes. These stay in the local library and are excluded from model prompts, replay plans and exported reports.
-- Use **Add to collection** on a result or saved test. You can group past runs in bulk with **Manage collection**.
-- Choose **Export results** in a collection for the latest evidence per requirement and target. The [external agent guide](docs/agent-exports.md#export-a-collection) covers Markdown, JSON and bundles with optional screenshots.
-- If an assumption was wrong, [flag the expectation and link a corrected run](docs/evaluating-tests.md#correct-a-mistaken-expectation) in the original run details. Fresh exports carry the warning. The original measurements remain available.
-- Start a test from the collection to file its result there. Use **Save as test** to make its plan reusable.
-- A batch files its results only in the collection where you started it. Selecting **Preview** there also preselects that collection. Starting from the saved test library or repeating a run inherits its collections by default. You can change the selection before starting. Adding a saved test leaves its earlier runs where they were.
-- Filter **Results** or **Saved tests** by a collection or by **Unassigned**. Saved tests can also be filtered by environment, last result or kind. **Run together** opens the app with the tests on screen selected. Removing a collection keeps the tests and evidence.
-- Switch between **By requirement** for the latest completed result per site and **All runs** for the timeline. Expand earlier runs at a site to see how its result changed. Matching uses the full description. When versions start with the same sentence, a distinguishing criterion appears below the heading if available. Widths, data and methods can vary. Check the linked run before using a result as sign-off.
-- Expand **Run insights** to find recurring failures, regressions after a pass and checks that still lack a comparable result. Open the two observations behind a suggestion or compare time and model usage across execution modes.
-- **By requirement** links to the most recent earlier result for each different outcome. It also links to the nearest earlier run that planned screen sizes missing from the latest run. A passing phone replay leaves earlier desktop evidence separate. Agents get the same links in `collection show` under `requirements[].latest[].otherResults` and `earlierWidths`.
-- Choose **Run saved tests** to review and start a batch. Select agent tests explicitly. The queue checks all selected plans before starting, then runs one at a time. A failed test leaves the remaining tests in the queue. Stopping a test stops the batch. Submissions always need an individual preview and approval.
-- Choose **Run remaining** to include new or updated tests alongside unresolved results and leave current passes alone. The picker shows which plans need attention before they can run.
-- If setup changed, choose **Review plan** on the affected test. Check its target, permissions, data and skills. **Update saved test** keeps the original name and collection memberships. Earlier runs remain available. The new version needs its own result. Other eligible tests can still run while you review it.
-- After a fix, choose **Recheck** to repeat just the failed, inconclusive or review results. Each new result links to the earlier evidence. The summary uses the latest completed run of each saved test in this collection. The full request, environment revision and prepared files must match. Running a saved test by name counts only for that test, even when another saved test has the same instructions. Cancelled or running attempts leave the prior result in place. A test with no matching result is untested.
-
-```sh
-node src/cli.ts collection create "Search and filters"
-node src/cli.ts smoke control --save opening --collection search-and-filters
-node src/cli.ts collection add search-and-filters --run latest
-node src/cli.ts collection preview search-and-filters --json
-node src/cli.ts collection run search-and-filters --json
-node src/cli.ts collection status search-and-filters --json
-node src/cli.ts collection preview search-and-filters --remaining --json
-node src/cli.ts collection run search-and-filters --remaining --json
-node src/cli.ts collection run search-and-filters --recheck --json
-node src/cli.ts collection show search-and-filters --json
-node src/cli.ts list cases --collection search-and-filters --json
-node src/cli.ts metrics --collection search-and-filters
-```
-
-`collection status` returns a `qa.collection.status/v1` summary with recent results per saved test. A changed environment or recipe makes a result `stale`. A correction on the latest expectation marks it `withdrawn`. Review the setup or update the saved test before using that evidence again.
-
-`--recheck` selects current failures, inconclusive results and reviews. `--remaining` also selects eligible tests without a matching result. Its preview lists the queue in `items` and blockers in `skipped`. Add `--agent` to both commands to include saved agent plans. Preview makes no model calls. Only the run authorizes them.
-
-With nothing to run, either mode preserves the last batch and returns empty `items`. A passing subset still exits with code 2 when untested, stale, withdrawn or unavailable cases remain. The `before` field links a recheck to the earlier run and verdict. Completed batches report model calls, tokens and available costs in `usage`.
-
-If a saved file is damaged or needs a newer runner, **Saved tests** shows its name. Other results stay available. You can run the readable tests from a collection or use **Manage collection** to remove a reference without deleting the file. The CLI reports names in `doctor --json` under `unavailableCases`. `list cases --json` prints the readable tests and exits with code 2 if the selection is incomplete. `collection status` counts `unavailable` separately from `untested`. A full batch that encounters an unreadable test stops before starting. Use `--remaining` to skip that test and run eligible work.
-
-Use the ID returned by `collection create`. The CLI runs local tests by default. Add `--agent` to include tests with saved agent plans. The batch result lists each run ID, its verdict and any excluded tests. When some tests are skipped, a batch with no failures exits with code 2. Renaming a collection preserves this ID. `collection remove ID --run RUN_ID` and `collection remove ID --case NAME` remove a single membership. The local index contains names, notes and references to results. It stays outside exported evidence.
-
-Use `qa mark RUN_ID --title "Mobile walkthrough" --note "Check focus on the next build" --pin` from the CLI. Use `--unpin` or pass an empty title or note to clear a field. `qa mark RUN_ID` reads the local details. The CLI history stays chronological so `latest` always selects the newest run.
-
-## Compare screenshots
-
-Open **Run options → Compare screenshots** on a completed result with images. Choose a reference run or use **Previous run** on a repeat test. Switch between the two screenshots, a side-by-side view and an overlay of changed pixels. The comparison uses original screenshots, so the boxes drawn by the viewer never count as changes.
-
-```sh
-node src/cli.ts compare "$BEFORE" "$AFTER" --visual --json
-```
-
-`visual.pairs` groups matching checks with identical screenshot pairs and reports pixel counts, percentages, filenames and hashes. The unit of comparison is a checkpoint at the same width. Inspect `visual.skipped` for missing, ambiguous or differently sized captures. Time, dynamic content and font rendering can all change pixels. These observations leave the functional verdict alone.
-
-See [Tool evaluation](docs/tool-evaluation.md) for what the browser measures and why.
-
-## Command line
-
-These examples use `node src/cli.ts` directly. Use `npm run --silent qa --` followed by the same arguments if you prefer. See the [CLI reference](docs/cli.md) for the UI-to-command map, live state, approved previews, background work and private setup.
-
-```sh
-node src/cli.ts --skill
-node src/cli.ts state
-node src/cli.ts env add --help
-node src/cli.ts run staging --requirement - --agent --summary < ticket.md
-node src/cli.ts export RUN_ID --json
-node src/cli.ts plan "test sample for mobile layout"
-node src/cli.ts test control for validation
-node src/cli.ts plan --schema
-node src/cli.ts run --file examples/test.json
-node src/cli.ts run staging --requirement "$HOME/requirement.md" --agent --jsonl
-node src/cli.ts list --json
-node src/cli.ts show RUN_ID
-node src/cli.ts cancel RUN_ID
-node src/cli.ts diagnose RUN_ID
-node src/cli.ts metrics RUN_ID
-node src/cli.ts usage --days 30
-```
-
-`--summary` gives a compact run receipt. `--json` writes one result to stdout. `--jsonl` streams events and a terminal record for a running test. Exit codes distinguish pass (0), failure (1), invalid or incomplete (2), review (3) and cancellation (130). Use `node src/cli.ts --help --json` to discover commands and `node src/cli.ts help run` for request options.
-
-## Set up a test
-
-Paste a URL or choose an environment, describe the behavior and run the test. A requirement, user story or a few sentences are enough. Review the checks and any additional quality findings in the result. Follow a finding to its evidence.
-
-**Test setup → Add data** saves a named value, a note for agents or both. The agent can use relevant information on that site without adding checks to the request. Choose **Only for tests I choose** for entries that need explicit selection. **Test data for this run** works without a saved environment.
-
-**Add account** can save a browser session after you sign in on the test site. For short-lived sessions, install a [local sign-in helper](docs/configuration.md#use-a-short-lived-sign-in) once and choose **Sign in before each test**. Workbench verifies the login and uses the runner’s credential store. Use test accounts and keep secrets out of test data.
-
-## Repeat a useful test
-
-After a fix, open the earlier result and choose **Run again**. Expand **Recheck** to see which failures now pass, which persist and what started failing. **Before** and **Now** link to the original observations. A missing measurement or a different expectation leaves the old failure unverified.
-
-The comparison also follows automatic layout, focus, overlap and naming warnings. **Warning not seen again** means the same steps were sampled at that width without the earlier signal. A changed path, changed data or missed sample leaves the warning unverified. Use **Add to requirement** to make the desired outcome a required measurement.
-
-| Action | What runs again |
-| --- | --- |
-| **Run again** or `replay RUN_ID` | The original plan and model settings. Eligible guest tests try recorded steps first, measure the page again and send the new evidence for review. Use `--fresh` to start with the executor. |
-| **Save as test** or `run … --save NAME` | A named plan with checks, fixture aliases and viewport widths. An agent plan uses the configured models for execution. |
-| **Save as regression** or `promote RUN_ID NAME` | Repeat the measured checks without a model. For a browser run, pick a recorded width with `--widths 390`. Independent checks carry over, including on runs without a browser. |
-| **Save as regression → Agent plan** or `promote RUN_ID NAME --agent` | Save the plan for all original widths with its prepared files. The executor chooses fresh steps on each run. Useful when the first run could only measure an error. |
-
-Run a saved test with `node src/cli.ts run --case NAME --json`. Review a new plan if its environment or recipe has changed. Replaying a browser action can affect the application again.
-
-Recordings favor a unique named control for state checks and a heading within its dialog or page region for text checks. If the replay stops because a required control is missing or ambiguous, the report identifies the step. Check that screen before recording a new path.
-
-When checking a translation, the report quotes the public wording the browser found. A request for an accessible name such as “Save” allows other wording. A different name goes to **Review**. In an agent run, the reviewer can explain which words support or conflict with the request beside the quoted evidence. A missing name fails. Ask for the exact label “Save” when the spelling itself is required. Private labels stay masked.
-
-For a public phrase marked **Review**, open **Save as regression** and choose the wording you accept at that width. Every option starts unchecked. The recording can pass on an exact match, ask for review when the wording changes and fail on missing text. This keeps the original evidence intact. See [recorded wording](docs/agent-runs.md#accept-wording-for-one-regression) for CLI use.
-
-## Read the evidence
-
-In **Results → Checks**, the reporter answers the requirement first. Expand unverified observations to see individual checks grouped by screen width. The original measurements, reproduction steps and agent notes stay available. Follow the screenshots from left to right at the selected width. A count groups consecutive identical captures. Open a screen, use the left and right arrow keys to step through the journey, and choose a checkpoint to jump to its finding. Selecting a screenshot zooms to original size. When the browser identified a visible element, a colored outline marks its position. Toggle **Highlight element** to see the original, or use the target buttons to switch between checks on the same screen. The standalone HTML report also lets you hide the outlines.
-
-For agent runs and browser recordings, read the requested behavior and additional quality findings separately. An editor can save a draft correctly while a control in the same flow has no accessible name. The behavior then passes and the overall run calls for review. Expand **What was checked?** for the scope of the automatic checks.
-
-| Result | Meaning |
-| --- | --- |
-| Passed | All required observations were reached and every measured check passed. |
-| Failed | A measured expectation failed. Any remaining coverage gaps are still reported. |
-| Review | The evidence needs human interpretation. |
-| Inconclusive | Evidence is missing, a required resource was blocked or execution could not finish. |
-| Cancelled | The run was stopped. Prior observations remain available. |
-
-A failed entry response such as HTTP 404 fails the page readiness check. A journey blocked at that entry stays inconclusive. A check that reveals a defect still counts as reached. The local browser makes the comparisons. The reviewer can ask for more evidence, and the reporter can summarize it. Neither can change a recorded outcome. Check the planned criteria before relying on a result. An automated accessibility scan alone cannot establish conformance.
-
-Open **Export** on a completed run to preview a Markdown brief or download grouped findings and their schema. Screenshots are optional. These commands work with the web server stopped.
-
-```sh
-node src/cli.ts export latest
-node src/cli.ts export RUN_ID --json
-node src/cli.ts export RUN_ID --out "$HOME/qa-review.zip"
-```
-
-The [external agent guide](docs/agent-exports.md) covers citations, ticket drafts and review presentations.
+Workbench tests a committed revision in private copies and repeats failures. Reports appear in **Results** next to your app reports.
+
+- [Register projects, map tickets to checks and try patches](docs/projects.md)
+- [Select checks from changed files](docs/changes.md) and [follow updates after commits land](docs/updates.md)
+- [Check that the tests can fail](docs/verification.md#check-that-the-tests-can-fail) and [find where a regression started](docs/verification.md#find-a-regression-in-the-same-run), with more on [isolating it](docs/regression-isolation.md)
+- [Work through acceptance criteria](docs/acceptance.md), [replay fixed inputs](docs/replay.md) and [notice changed test scripts](docs/recipe-drift.md)
+- [A worked example with eight failures and three repairs](docs/field-study.md) and [Timekeeper coverage](docs/timekeeper-coverage.md)
 
 ## Local data
 
 The server listens on IPv4 loopback. Configuration, saved tests and browser state default to `~/.config/qa-workbench/`. Evidence and usage receipts default to `~/.local/share/qa-workbench/`. XDG overrides and `QA_WORKBENCH_HOME` are supported. Keep these directories outside source control.
 
-Use disposable data and authorized environments. A remote test contacts its target. Model providers may receive the requirement, visible page text, tool outputs and measured evidence. Review test data, screenshots, scratch files and reports before sharing. Delete a run from its options menu to remove its evidence. Minimal usage receipts are stored separately and include discarded previews.
+Use disposable data and authorized environments. A remote test contacts its target. Review test data, screenshots, scratch files and reports before sharing them. Delete a run from its options menu to remove its evidence. Minimal usage receipts are stored separately and include discarded previews.
 
 ## Development
 
@@ -313,4 +203,4 @@ npm run check
 npm test
 ```
 
-Tests use temporary workspaces, synthetic pages and local HTTP servers. When Pi is installed, an integration test exercises its actual tool interface with a loopback provider. Isolated script tests run where the required sandbox is available. See [architecture](docs/architecture.md) for the execution and evidence contracts.
+Tests use temporary workspaces, synthetic pages and local HTTP servers. When Pi is installed, an integration test exercises its tool interface with a loopback provider. Isolated script tests run where the required sandbox is available.

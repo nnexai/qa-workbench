@@ -10,6 +10,8 @@ Open **Apps**, choose the site and tests, then select **Measure stability**. A d
 2. Follow the current run. Finished results appear as they arrive, and unfinished ones stay marked as waiting. **Stop series** keeps what it has.
 3. Read the finding. Each result opens its original run, each check opens the matching observation, and every run is also an ordinary report under **Results**.
 
+In **Results**, choose the **Stability** link under any report in the series. Its position and the number of planned attempts stay with the report. If an attempt was removed, damaged or never started, the comparison keeps the gap. Reports made before Workbench stored series membership can still be compared by hand.
+
 You can leave the page. The series runs inside the open app, one at a time, and quitting Workbench stops it. The address of the results page lists its reports and the planned number of runs. Open it again after a restart to see the finished results and the gaps.
 
 Another test that is already running blocks the start. If you start one during a series, a run that cannot get the browser is reported without a result.

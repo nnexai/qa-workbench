@@ -1,12 +1,12 @@
 # Reuse tests on another site
 
-Use the guest checks you saved for one website on a second one, such as staging and production. Workbench saves separate tests for the second website after you review them. Both websites must already be registered under **Environments**.
+Use the guest checks you saved for one website on a second one, such as staging and production. Workbench saves separate tests for the second website after you review them. Both websites must already be registered under **Workspace → Environment setup**.
 
-1. Open **Runs → Test a deployment**, choose the first website and select **Reuse on another site**.
+1. Open **Apps**, choose the first website and select **Reuse on another site**.
 2. Choose the destination. The list shows which saved tests fit it and why the others do not.
 3. Select the tests and choose **Review selection**. The review shows both addresses, the name of each new test, its endpoints and every step it will take on the destination.
 4. If a selected test does not fit, nothing can be saved. Leave it out explicitly or resolve the reason and review again.
-5. Choose **Save tests**, then **Preview both sites in one suite**. This opens a [release suite](release-suites.md) with exactly these tests for both websites. Nothing runs until you start it.
+5. Save the tests with the button that names their number and the destination. Then choose **Preview both sites in one suite**. This opens a [release suite](release-suites.md) with exactly these tests for both websites. Nothing runs until you start it.
 
 Reviewing and saving read local files only. Neither website is contacted.
 

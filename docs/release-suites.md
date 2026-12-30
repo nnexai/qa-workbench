@@ -5,13 +5,15 @@ A release suite checks several deployed sites and up to four Android journeys in
 ## Build a suite in the app
 
 1. Open **Apps** and choose **Build a release suite**.
-2. Select up to 10 websites or APIs. Nothing is selected for you. Sites run in the order you select them.
-3. Open the test list on a site to narrow it. The report covers only the tests you keep.
-4. Select **Check the release ID** on each site that publishes one. **Use ID for every release check** copies one value to the others.
+2. Select up to 10 websites or APIs. The first selection is empty. Sites run in the order you select them.
+3. Open the test list on a site to narrow it. **Every saved test, including later ones** includes tests saved after the selection. Turn it off to keep an exact list, even when you select every current test.
+4. Select **Check the release ID** on each site that publishes one. If the IDs differ, a link below the field copies one value to every release check.
 5. Select up to four Android journeys if the release includes an app. [Register them](android-driver.md) first. They run in the order you select them.
 6. Choose **Review suite**. This does not contact a site or start the emulator.
 
-The review lists every target in order with its host, tests, accounts and gaps. It also points out two environments that share a host. **Use only the ready tests** narrows a site and shows the new scope. If a saved test or a host changes after the review, the run is refused until you refresh the preview.
+Workbench remembers the selection in this tab when you open a site, a report or refresh the page. Use **Clear all** for a fresh selection or **Restore it** to go back. A link to a specific selection opens its own review first.
+
+The review lists every target in order with its host, tests, accounts and gaps. It also points out two environments that share a host. If some tests on a site are blocked, a link narrows that site to the ready ones and shows the new scope. If a saved test or a host changes after the review, the run is refused until you refresh the preview.
 
 **Run in background** starts the reviewed scope. **Download selection** saves it as `qa-suite.json`. **Load selection** opens such a file again, for example to enter the next release ID. Targets that are missing on this machine stay in the selection and are marked.
 
@@ -124,7 +126,7 @@ Each target links to its own [deployment history](release-history.md), which inc
 
 ## Repeat after a fix
 
-Use **Repeat verification** on the report or `qa verify --repeat ID --plan`. A repeat measures every original target again, including the ones that were blocked. A site whose host or saved tests changed is blocked until you review a new suite. A new build of the same Android app can be repeated if its journey is unchanged. Move every journey for that app to the new build first.
+Use **Run again** on the report or `qa verify --repeat ID --plan`. A repeat measures every original target again, including the ones that were blocked. A site whose host or saved tests changed is blocked until you review a new suite. A new build of the same Android app can be repeated if its journey is unchanged. Move every journey for that app to the new build first.
 
 A suite repeat keeps every expected release ID. `--release` works only when repeating a report for one environment. To test the next release, load the selection file, change the IDs and review it.
 

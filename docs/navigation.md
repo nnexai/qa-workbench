@@ -11,6 +11,10 @@ The header follows the order of the work. Choose what to check in **Apps**, read
 
 **Apps** is always the home page. With Git projects and no website, it links to **Local projects**.
 
+## Start from an address
+
+Paste a page or API address at the top of **Apps** and choose **Review test**. This opens [Test a URL](test-a-url.md) with the review ready. Nothing is sent to the site until you choose **Save and run**.
+
 ## Start from words
 
 To check a requirement for a known site, open it in **Apps** and choose **Add test → New web test**. For a first check, **New web test** is already visible. To start from a blank form, open **Tests → Test a requirement**. Preview the plan and use **Save as test** to keep it. In a collection, **Test a requirement here** adds the run to that collection.
@@ -25,10 +29,14 @@ Choose **Preview** to run one test again. Choose its name to read the whole requ
 
 1. Open Workbench, pick the app and run its checks.
 2. Open the result and follow a failure to its evidence.
-3. Find a useful check under **Tests** and copy it for another app.
+3. Find a useful check under **Tests**. To use guest tests on a second website, open the first one in **Apps** and choose [**Reuse on another site**](reuse.md).
 4. Open **Workspace** when a sign-in, permission or model needs a change.
 
 Setup sits behind one menu because it is rare. The three tabs stay visible at every screen width, so a phone needs no hidden navigation.
+
+## Reports and single runs
+
+**Results** lists both. A **report** comes from **Run checks**, a release suite or `qa verify` and covers everything you selected. A **single run** covers one check, for example after **Run once** or `qa smoke`. Read a report before you decide on a release. [Read, repeat and compare results](results.md) explains the list.
 
 ## Keyboard
 

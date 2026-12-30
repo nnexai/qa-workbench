@@ -5,11 +5,11 @@
 1. Install the Pi CLI, sign in with a provider and verify that `pi --version` works from the shell that starts QA Workbench. The tool integration has been exercised with `@earendil-works/pi-coding-agent` 1.10.0.
 2. Run `node src/cli.ts doctor`. Look for a browser and an available runner. Python and JavaScript are optional. Browser tools and batches work without either script runtime.
 3. In **Model settings**, choose **Use for all roles** and **Save models**, or fill in individual `provider/model` identifiers. A faster model often works well for execution and reporting. Use a stronger model for planning and review when the requirements are ambiguous.
-4. Choose **Test a requirement → Try a requirement** to test the bundled workshop. **Plan and run** inspects the initial page and starts the test. **Preview plan** lets you review the strategy and planned checkpoints first. A model preview can cost tokens even when discarded.
+4. Choose **Tests → Test a requirement → Try a requirement** to test the bundled workshop. It has a deliberate pricing defect. For two people the summary shows €12 at 390 px and €24 at 1024 px. **Plan and run** inspects the initial page and starts the test. **Preview plan** lets you review the strategy and planned checkpoints first. A model preview can cost tokens even when discarded.
 
 For a new requirement, **Plan and run** opens a live progress page. The local server owns the initial inspection and planning call. You can refresh or navigate away, then use the status link in the header to return. **Stop planning** cancels the outstanding work. When coverage needs review or a different test started in the meantime, the plan waits for you to start, edit or discard it. Review links expire after 15 minutes. Keep the local server running. A restart loses unfinished plans. Explicit submission and preview flows still require a human decision before execution.
 
-The planner and executor can share one configured model. If you set only one of them, it also handles the other role. Leave review or reporting blank to skip it. With all roles blank, explicitly requesting `--agent` uses the local runner default, when available, at medium thinking for all four roles. Set **Models → Runner default** to choose a default for this workspace. Clear it to inherit the Pi model. Saving the default preserves individual role choices and leaves Pi settings for other tools alone.
+The planner and executor can share one configured model. If you set only one of them, it also handles the other role. Leave review or reporting blank to skip it. With all roles blank, explicitly requesting `--agent` uses the local runner default, when available, at medium thinking for all four roles. Set **Model settings → Runner default** to choose a default for this workspace. Clear it to inherit the Pi model. Saving the default preserves individual role choices and leaves Pi settings for other tools alone.
 
 A model-enabled named environment with configured roles uses agent planning by default for a free-form goal. Use `--no-agent` for local matching. Explicit check IDs and structured assertions keep their own scope. The built-in `sample` and `control` editors default to deterministic checks.
 
@@ -50,6 +50,44 @@ A sentence is enough. For a longer requirement, describe the starting state, the
 
 The planner reads the entire story, including Given, When and Then. The runner also recognizes numbered lists, bullets and Markdown task lists under an **Acceptance criteria** heading, plus labelled lines such as `AC-1: Keep the title`. The planner must link each recognized outcome to a measurement with a distinct quotation or report a gap. Optional prompts and setup remain context for the model. The mapping checks which text was covered. The reviewer checks whether the measurements are meaningful. A long criterion can require several measurements.
 
+For example, on a configured test site that has a draft editor you could ask for this check.
+
+```text
+test staging for
+As an editor, I want my draft to survive a reload.
+
+Acceptance criteria
+- After saving a title, reopening the draft shows the saved title.
+- Leaving the title blank shows an error.
+- Cancelling an edit leaves the last saved title unchanged.
+
+Use a sample draft. Stop before publishing.
+```
+
+**Preview plan** shows the proposed scope before anything visits the site. If the plan leaves part of the requirement open, **Review plan** lets you inspect the gap and edit or discard the request.
+
+## Turn a discovery into a required check
+
+An exploratory review can miss an issue on the next run. Open a quality finding or a failed smoke check and choose **Add to requirement**. Edit the highlighted expectation to name the control and the precise outcome. Workbench starts a new plan at that width when you run it. The original result and saved tests stay unchanged. Choose any account and test data again.
+
+For automation, pick an observation `ref` from `export ID --json`. The draft command only writes a JSON request to standard output. It contains the earlier goal and the expected outcome, with no observation text, scripts, account or one-run permissions. Review it before planning.
+
+```sh
+node src/cli.ts draft RUN_ID --finding 'quality/overlap@390' > "$HOME/requirement.json"
+node src/cli.ts plan --file "$HOME/requirement.json" --agent
+```
+
+## Use the same requirement elsewhere
+
+Choose **Reuse requirement** from a run's options menu or open a saved test by name and choose it there. The editable description opens with a blank destination. Choose another environment or paste a URL. The new target supplies its own defaults. The old plan, actions, scripts, accounts, test data and submission permissions stay behind. Review the description itself for any site-specific instructions. To copy guest tests without a model, [reuse them on another site](reuse.md).
+
+```sh
+node src/cli.ts plan control --from-run latest --no-agent
+node src/cli.ts run staging --from-test draft-validation --agent
+```
+
+Both paths retain the source collections. In the app, change the selection before starting. On the command line, use `--collection ID` to file it elsewhere. Use **Run again** to keep an existing plan on its original target.
+
 ## What the roles do
 
 An environment can offer [skills](skills.md). The planner reads instructions with `qa_skill` and chooses the ones a request needs. The worker prepares their inputs before execution. The executor receives the selected guidance, summaries and field names, then measures the feature. Set `environmentData` to `false` to exclude both optional data and skills. Simulating a host also requires `allowSimulation`.
@@ -61,11 +99,11 @@ An environment can offer [skills](skills.md). The planner reads instructions wit
 | Review | Check expectations, measurements, scripts and steps for the current width. Request up to five specific follow-up checks while the page is still open. Each new follow-up needs a quote from the request. The executor can challenge a duplicate or an out-of-scope addition by citing a specific browser measurement. The reviewer must agree to withdraw it. The original checks and measured outcomes stay in the record. |
 | Reporting | Answer the requirement in a short paragraph. Explain the observed difference or blocker and what remains unknown. The host computes the verdict independently. |
 
-**Results → Checks** and the downloadable HTML report show the summary first. Expand missing observations by width or open a finding to inspect its evidence. For an older run, `node src/cli.ts summarize RUN_ID --json` asks only the currently configured reporter to summarize the recorded checks. This sends the requirement, recorded results and review text to the provider and can incur a charge. It opens no browser, runs no scripts and reads no account sessions or scratch files. The usage ledger includes the call. A separate local `reporter.json` updates the displayed summary on refresh. The verdict, original run, stored report, evidence, trace and agent exports remain unchanged.
+The **Checks** tab of a run and the downloadable HTML report show the summary first. Expand missing observations by width or open a finding to inspect its evidence. For an older run, `node src/cli.ts summarize RUN_ID --json` asks only the currently configured reporter to summarize the recorded checks. This sends the requirement, recorded results and review text to the provider and can incur a charge. It opens no browser, runs no scripts and reads no account sessions or scratch files. The usage ledger includes the call. A separate local `reporter.json` updates the displayed summary on refresh. The verdict, original run, stored report, evidence, trace and agent exports remain unchanged.
 
 Pass `--no-survey` to skip the first page inspection. Previewing a plan always skips this visit. A transient failure or invalid reply normally gets one fresh attempt after a short delay. A submitting executor gets one attempt in total. Execution resumes from the live browser state and existing evidence. The runner retains earlier observations. A failed assertion is recorded as a finding and testing can continue.
 
-Use **Results → Agent work** to inspect activity by role, open scripts and read the private scratch files. The timeline shows browser lifecycle, warnings and measured work. Use **Plan** to compare the original requirement with the intended checks.
+Open **Agent work** on a run to inspect activity by role, open scripts and read the private scratch files. The timeline shows browser lifecycle, warnings and measured work. Use **Plan** to compare the original requirement with the intended checks.
 
 Record each checkpoint while its state is visible, including inside a batch or script. Conditional instructions such as “if prompted” belong in the plan as steps. An optional prompt can be absent when the requested outcome is verified. For a required challenge test, explicitly request the challenge itself and specify its expected behavior.
 

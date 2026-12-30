@@ -2,7 +2,7 @@
 
 Open **Results → Deployment history** to see whether the latest deployment regressed. The page starts with the environment or Android app checked most recently. Use **Deployment** to choose another. Deployment pages and reports link to the same view. If the newest report is a [release suite](release-suites.md), the page starts with a target that did not pass.
 
-The page reads existing reports. It never contacts the site, starts an emulator, calls a model or runs a check. **Preview all checks** and **Preview affected tests** open the usual preview. Nothing runs until you start it there.
+The page reads existing reports. It never contacts the site, starts an emulator, calls a model or runs a check. **Preview all checks** and the button for the affected tests open the usual preview. For Android the button is **Preview journey**. Nothing runs until you start it there.
 
 ## Read the answer
 
@@ -30,7 +30,7 @@ A check of one site alone and a suite that includes the site share one history, 
 
 A running suite has progress but no results. They appear when the suite ends. If a suite is stopped, the targets that finished keep their results. Lost evidence for one target affects that target only. If the saved report itself changed, it supplies no verdict for any target and is marked **Unreadable**.
 
-**Preview all checks** covers the chosen site alone. Use **Repeat verification** on the report to check the whole suite again.
+**Preview all checks** covers the chosen site alone. Use **Run again** on the report to check the whole suite again.
 
 ## What is comparable
 

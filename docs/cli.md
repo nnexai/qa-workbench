@@ -14,6 +14,20 @@ qa --skill
 
 `qa --skill` prints the [agent guide](../skills/qa-workbench/SKILL.md) with its skill metadata. A caller can read it on demand. `qa --help --json` lists commands. `qa help env --json` and `qa env add --help` give focused syntax. Input and output schemas are available without creating a workspace.
 
+## Choose between a report and a single run
+
+`qa verify` returns one report for everything selected. Use it to decide on a deployed site, an Android build, a release suite or a Git project. `qa run`, `qa smoke` and `qa replay` each return a single run for one check. A passing single run does not cover the other saved tests for that site.
+
+```sh
+qa verify --environment staging --plan
+qa verify --environment staging --expect STAMP --background
+qa verify --result ID --wait --brief
+qa android add timer --apk timer.apk --visible "Start timer"
+qa verify --android timer --plan
+```
+
+An ID from `qa verify` works with `qa verify --result` and `--repeat`. An ID from `qa run` works with `qa status`, `qa export` and `qa replay`. See [deployments](deployments.md), [Android](android-driver.md) and [CI](ci.md).
+
 ## Test a Git project
 
 Use `qa verify --affected` to [include checks for changed files](changes.md). Pass `--since BASE` for a wider range. The same selection works in `qa work plan`, `run` and `submit`.
@@ -107,7 +121,7 @@ Confirm any submission with the user first. To inspect an authorized sandbox sub
 
 | In the browser | From the CLI |
 | --- | --- |
-| Environments | `qa env list`, `qa env show NAME`, `qa env add NAME URL`, `qa env add NAME --from-run ID` |
+| Environment setup | `qa env list`, `qa env show NAME`, `qa env add NAME URL`, `qa env add NAME --from-run ID` |
 | Permissions | `qa env update NAME --enable-models`, `qa env update NAME --file -`, `qa env update --schema` |
 | Test data | `qa data list ENV`, `qa data add ENV NAME --file -`, `qa data update ENV NAME --file -`, `qa data remove ENV NAME` |
 | Test accounts | `qa account list ENV`, `qa account open ENV --label TITLE`, `qa account save ID`, `qa account cancel ID`, `qa account forget ENV NAME` |
@@ -118,7 +132,7 @@ Confirm any submission with the user first. To inspect an authorized sandbox sub
 | API tests from OpenAPI | `qa openapi ENV --file API.json`, then `--paths /a,/b` and `--expect STAMP`. See [the guide](openapi.md) |
 | The same tests on a second website | `qa reuse ENV --to OTHER`, then `--tests a,b` and `--expect STAMP`. See [the guide](reuse.md) |
 | Reusable workflows | `qa journey list ENV`, `qa journey show ENV NAME`, `qa journey add ENV NAME --file -`, `qa journey --schema` |
-| Models | `qa models show`, `qa models set --default PROVIDER/MODEL`, `qa models set ROLE PROVIDER/MODEL --thinking medium`, `qa models clear ROLE` |
+| Model settings | `qa models show`, `qa models set --default PROVIDER/MODEL`, `qa models set ROLE PROVIDER/MODEL --thinking medium`, `qa models clear ROLE` |
 
 Setup values travel through stdin or a local file. A data entry can be a string, a JSON object of string fields or a note. `data update` preserves fields you omit. Use `--restricted` to require explicit selection through `--fixture NAME`. Use `--data FILE` for one-run input. A single command can use stdin for one input. An interactive account window still requires the person to complete the site's sign-in. Credentials belong in the machine's keyring.
 
@@ -126,7 +140,7 @@ Setup values travel through stdin or a local file. A data entry can be a string,
 
 | Goal | Command |
 | --- | --- |
-| Read Run history with pins first | `qa history --query TEXT --target ENV`, `qa history --unassigned`, `qa history --status attention` |
+| Read single runs with pins first | `qa history --query TEXT --target ENV`, `qa history --unassigned`, `qa history --status attention` |
 | Find requirements that still need attention | `qa history --by-requirement --status attention --collection ID` |
 | Find individual failing attempts, newest first | `qa list --query TEXT --target ENV --status fail --json` |
 | Inspect evidence | `qa show ID --section checks`, `qa show ID --finding REF`, `qa show ID --section quality`, `qa scratch ID` |

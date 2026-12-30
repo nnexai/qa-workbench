@@ -22,13 +22,13 @@ To cover a second website with the same guest checks, choose [Reuse on another s
 
 ## What needs attention
 
-**Results → Needs attention** lists recent reports that failed, need review, were interrupted or have no conclusive result. A report leaves the list once one newer report repeats every check that did not pass, whether the new result is a pass, a failure or a review. If it did not pass, the newer report is on the list instead.
+**Results → Needs attention** lists recent reports that failed, need review, were interrupted or have no conclusive result. Once newer reports answer every outstanding check, the old report leaves the list. Separate reruns can answer different checks. The latest qualifying result for each check counts. A newer failure or review stays on the list with its own evidence.
 
 A newer result counts only if it answers the same question.
 
-- **Same target and definition.** An edited test or Android journey does not settle a failure of the earlier version, even under the same name. Saving a test again without a change is fine for a deployment check. In a collection, any new save starts over. A new APK or release is the change being tested, so it can settle a failure.
+- **Same target and definition.** An edited test or Android journey does not settle a failure of the earlier version, even under the same name. Saving a test again without a change is fine for a deployment check. In a collection, any new save starts over. When a report identifies a release or APK, only that build or a more recently seen build can settle the failure. Workbench uses the first time it saw each build in report history. Version strings and digests have no implied order.
 - **Confirmed release.** If a release check has no matching reading after the tests or at the end of the suite, its passes and reviews do not count. The checks in that report stay open too. A measured failure still counts.
-- **Later measurement.** The newer report must start after the older one ended. A stopped report settles nothing. An interrupted report can be settled by any report that started after it.
+- **Later measurement.** The newer report must start after the older one ended. A stopped report settles nothing. Its measured failures still need an answer. An interrupted report can be settled by any report that started after it.
 - **Unchanged record.** A saved report that no longer matches its digest or its request settles nothing. It is listed itself, even if it was recorded as a pass, until you remove it with `qa verify --remove ID`.
 
 An interrupted report waits for every test it was going to run. If a target was blocked before its tests could be listed, any later result for that target settles it, unless you had named the tests. Reports saved by earlier versions do not include test definitions, so their website and collection tests are matched by name. Android reports always include the journey.
