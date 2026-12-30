@@ -7,7 +7,7 @@ Use a signed APK with the same **Apps → Android apps** screen, `qa android` co
 | Linux x86_64 | `x86_64` | KVM | Inside bubblewrap, in private user, PID and network namespaces |
 | macOS on Apple Silicon | `arm64-v8a` | Hypervisor.framework | Directly under the Mac account running Workbench, with a temporary home and a dedicated ADB server |
 
-**Use trusted test builds.** On macOS, the SDK tools that read the manifest, check the signature and run the emulator have your account's permissions. A temporary home and a fresh virtual phone do not sandbox those tools. Keep Workbench private. The Mac operator must explicitly enable native execution. A browser, APK or journey cannot enable it.
+**Use trusted test builds on a private host.** On macOS, the SDK tools that read the manifest, check the signature and run the emulator have your account's permissions. A temporary home and a fresh virtual phone do not sandbox those tools. The emulator and its ADB server open local ports that other processes on the Mac can reach. Use a single-user Mac with trusted local software. The Mac operator must explicitly enable native execution. A browser, APK or journey cannot enable it.
 
 ## Set up the host once
 
@@ -72,7 +72,7 @@ For several steps, replace `--visible "New note"` with `--journey journey.json`.
 ## What the app can reach
 
 - **Offline** is the default. The emulator has no route to a deployment.
-- **Guest JSON** uses `http://127.0.0.1:18765/qa-data` inside the phone. [Bind one approved source](android-driver.md#read-a-deployed-json-endpoint). Older APKs using `10.0.2.2:18765` keep working inside the Linux network namespace. Use the loopback address for a portable build.
+- **Guest JSON** uses `http://127.0.0.1:18765/qa-data` inside the phone. [Bind one approved source](android-driver.md#read-a-deployed-json-endpoint). Make the loopback request even when Android reports it is offline, as it does on the Mac. Linux keeps virtual Wi-Fi on inside its private network namespace for older APKs using `10.0.2.2:18765`.
 - **Staging** uses the [same policy and device ports](android-staging.md) on either platform. The first origin is `http://127.0.0.1:18766`. ADB reverse connections carry app requests to private Unix sockets. Workbench checks each request before contacting the deployment. Use a test build that can talk to these loopback URLs while Android reports it is offline. External redirects or hardcoded production URLs do not become allowed.
 
 Each run creates a fresh AVD, a new inspector key, a dedicated ADB server on loopback and an [even emulator console port](https://developer.android.com/studio/run/emulator-commandline) outside ADB's default scan range. It checks the AVD name, Android guest properties and ABI before installation. It never uses the developer's ADB server to install or uninstall anything.

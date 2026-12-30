@@ -62,7 +62,8 @@ export function guestPipe(read: GuestReader, write: (line: string) => void, fail
   function finish() {
     close()
     if (pending) return "The private Android JSON response was not delivered."
-    if (!proof.delivered) return "The app did not read the private Android JSON endpoint."
+    if (!proof.delivered) return "The app did not read the private Android JSON endpoint. " +
+      "Use http://127.0.0.1:18765/qa-data even when Android reports it is offline."
   }
 
   return { proof, event, close, finish }

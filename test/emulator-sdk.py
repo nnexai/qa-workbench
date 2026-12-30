@@ -88,6 +88,9 @@ elif action == "install":
 elif action == "reverse":
     assert values[0] == "--no-rebind"
     note("reverse " + " ".join(values[1:]))
+    if scenario == "guest":
+        assert values[1] == "tcp:18765" and values[2].startswith("localfilesystem:")
+        (root / "socket").write_text(values[2].split(":", 1)[1])
 elif action == "emu" and values[:2] == ["screenrecord", "screenshot"]:
     shutil.copyfile(root / "frame.png", Path(values[2]) / "shot.png")
 elif action == "shell":
@@ -110,6 +113,13 @@ elif action == "shell":
     elif cmd.startswith("pidof "):
         print("101 102")
     elif cmd.startswith("am start "):
+        if scenario == "guest":
+            with socket.socket(socket.AF_UNIX) as link:
+                link.settimeout(4)
+                link.connect((root / "socket").read_text())
+                link.sendall(b"GET /qa-data HTTP/1.1\r\nHost: 127.0.0.1:18765\r\n\r\n")
+                data = link.makefile("rb").read()
+                assert data.endswith(b'\r\n\r\n{"message":"synthetic"}')
         print("Status: ok")
     elif cmd.startswith("am instrument "):
         owner = "example.app"

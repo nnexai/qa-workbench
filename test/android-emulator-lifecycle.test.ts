@@ -37,14 +37,16 @@ function fixture(scenario: string, directory = mkdtempSync(join(temp, "phone-"))
   for (const name of ["aapt2", "d8", "apksigner"]) tool(join(sdk, "build-tools/35.0.0", name), "#!/bin/sh\nexit 0\n")
   for (const name of ["cmdline-tools/latest/bin/avdmanager", "platform-tools/adb", "emulator/emulator"])
     tool(join(sdk, name), standIn)
-  const gateway = { directory: join(directory, "staging"), ports: 2, screenshots: true }
+  const guest = scenario === "guest"
+  const gateway = guest ? undefined : { directory: join(directory, "staging"), ports: 2, screenshots: true }
   writeFileSync(join(directory, "case"), scenario)
   writeFileSync(apk, "synthetic input")
   writeFileSync(join(directory, "plan.json"), JSON.stringify({
-    ...journey, guest: false, activity: "example.app.Main", staging: { first: 18766, count: 2, screenshots: true },
+    ...journey, guest, activity: "example.app.Main",
+    ...(gateway && { staging: { first: 18766, count: 2, screenshots: true } }),
   }))
   writeFileSync(join(directory, "frame.png"), PNG.sync.write(new PNG({ width: 540, height: 1140 })))
-  const command = macos.launch({ sdk, java, python }, { directory, stage: gateway.directory })
+  const command = macos.launch({ sdk, java, python }, { directory, stage: gateway?.directory })
   const events = () => readFileSync(join(directory, "events"), "utf8").trim().split("\n")
   return { command, events, options: { apk, output, journey, gateway } }
 }
@@ -74,9 +76,28 @@ test("native Android checks the AVD and network before install and routes stagin
     const log = events()
     assert.deepEqual(log.filter((e) => /^(network|install|barrier|reverse)\b/.test(e)), [
       "network", "install signed.apk", "install app.apk", "barrier",
-      ...[0, 1].map((i) => "reverse tcp:" + (18766 + i) + " localfilesystem:" + join(options.gateway.directory, String(i))),
+      ...[0, 1].map((i) => "reverse tcp:" + (18766 + i) + " localfilesystem:" + join(options.gateway!.directory, String(i))),
     ])
     await drained(log)
+  })
+
+test("native guest JSON reaches only the approved source through a private socket while offline",
+  { skip: !unix, timeout: 20_000 }, async (t) => {
+    const directory = mkdtempSync(join(realpathSync("/tmp"), "qa-phone-"))
+    t.after(() => rmSync(directory, { recursive: true, force: true }))
+    const { command, events, options } = fixture("guest", directory)
+    const payload = Buffer.from('{"message":"synthetic"}')
+    let reads = 0
+    const result = await executePhone(command, macos.profile, {
+      ...options, signal: t.signal, readGuestJson: async () => { reads++; return payload },
+    })
+    assert.equal(result.error, undefined)
+    assert.equal(reads, 1)
+    assert.deepEqual(result.guest, { requests: 1, delivered: 1, bytes: payload.length })
+    assert.equal(result.observations[0]?.status, "pass")
+    assert.deepEqual(events().filter((e) => /^(network|reverse)/.test(e)),
+      ["network", "reverse tcp:18765 localfilesystem:" + join(directory, "tmp/guest.sock")])
+    await drained(events())
   })
 
 for (const [scenario, reason] of [
@@ -108,6 +129,20 @@ test("a stuck emulator shutdown cannot hold a completed measurement", { skip: !u
   assert(events().includes("ignored TERM"))
   await drained(events())
 })
+
+test("a native supervisor starting after its owner died removes only a recognized private directory",
+  { skip: !unix, timeout: 10_000 }, async (t) => {
+    for (const prefix of ["qa-phone-", "keep-"]) {
+      const directory = mkdtempSync(join(realpathSync("/tmp"), prefix))
+      t.after(() => rmSync(directory, { recursive: true, force: true }))
+      const { command: { file, args, env } } = fixture("orphan", directory)
+      const child = spawn(file, args, {
+        cwd: directory, env: { ...env, QA_PHONE_OWNER: "9999999" }, detached: true, stdio: "ignore",
+      })
+      assert.deepEqual(await once(child, "close"), [null, "SIGKILL"])
+      assert.equal(existsSync(directory), prefix === "keep-")
+    }
+  })
 
 test("the native supervisor shuts down and discards its phone if Workbench dies", { skip: !unix, timeout: 15_000 }, async (t) => {
   const directory = mkdtempSync(join(realpathSync("/tmp"), "qa-phone-"))

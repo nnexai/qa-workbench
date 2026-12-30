@@ -194,9 +194,11 @@ test("a failing build exits 2 without its tool output", options, async () => {
   assert.equal(value.smoke.steps, undefined)
 })
 
-// Wait for the work folder of the build or the plan of the phone itself.
+// Wait for the fake signer to start inside the build, or the plan of the
+// phone itself. The build's private temporary folder can have any name.
+const waitCommand = "sleep 47." + process.pid
 for (const [stage, file, ...sdk] of [
-  ["build", /qa-smoke-\w+\/tmp\/tmp\./, "sleep 47.25"],
+  ["build", /\/signer-ready$/, ": > /out/signer-ready\n" + waitCommand],
   ["phone", /qa-phone-\w+\/passwd$/, "", "HOLD"],
 ] as const)
   test("Ctrl+C during the " + stage + " stops it, cleans up and exits 130", options, async () => {
@@ -211,7 +213,7 @@ for (const [stage, file, ...sdk] of [
     assert.equal(value.ok, false)
     assert.equal(value.smoke.status, "cancelled")
     assert.equal(Boolean(value.smoke.steps), stage === "phone")
-    assert.notEqual(spawnSync("pgrep", ["-f", "^sleep 47.25$|" + scratch]).status, 0, "no process survives")
+    assert.notEqual(spawnSync("pgrep", ["-f", "^" + waitCommand + "$|" + scratch]).status, 0, "no process survives")
   })
 
 test("a host that is not enabled exits 2 before any build, and plain doctor has no smoke result", () => {
