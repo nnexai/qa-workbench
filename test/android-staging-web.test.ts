@@ -157,6 +157,36 @@ test("a staging journey shows its exact access and needs a new approval for each
   assert.deepEqual(errors, [])
 })
 
+test("a long policy folds its route details while changes and exact WebView targets stay visible", { timeout: 60000 }, async (t) => {
+  staged("desk", { ...changes, routes: [
+    ...changes.routes, { method: "GET", path: "/terms" }, { method: "GET", path: "/availability" },
+  ] })
+  const app = configured("desk")
+  app.journey.steps[0] = { action: "webTap", title: "Choose a desk", id: "reserve", path: "/catalog" }
+  write(configFile("desk"), app)
+  const { page, open, look, allow, button } = await start(t)
+  await open("#runs/android/desk")
+  const review = page.getByRole("group", { name: "Staging access on demo" })
+  const summary = review.getByText("Review 4 routes · 1 POST · 1 with Bearer credentials")
+  await summary.waitFor()
+  await page.getByText(/WebView https:\/\/demo\.example\/catalog#reserve/).waitFor()
+  const terms = review.getByText("/terms", { exact: true })
+  assert.equal(await terms.count(), 1)
+  assert.ok(await terms.isHidden())
+  const approval = page.getByRole("region", { name: "Staging approval" })
+  assert.match(await approval.innerText(), /POST demo\.example\/orders\s+POST auth\.example\/token · up to 2\s+POST demo\.example\/release · cleanup/)
+  const run = button("Run journey")
+  assert.ok(await run.isDisabled())
+  await look("staging-compact")
+  await summary.press("Enter")
+  await terms.waitFor()
+  await summary.press("Enter")
+  assert.ok(await terms.isHidden())
+  assert.ok(await run.isDisabled())
+  await allow.check()
+  assert.ok(await run.isEnabled())
+})
+
 test("reads need no approval, and Apps tells offline, guest and staging journeys apart", { timeout: 60000 }, async (t) => {
   staged("browse", { ...reads, screenshots: true })
   register("inbox", { guest: { environment: "demo", source: "message", host: "demo.example", binding: hash("guest") } })

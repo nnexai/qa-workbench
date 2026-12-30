@@ -89,6 +89,8 @@
 .stage small { color: var(--muted); font-size: 13px; }
 .stage code { padding: 0; background: none; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
 .stage-site { margin-top: 12px; }
+.stage .stage-site details { margin-top: 4px; }
+.stage-site summary { padding-block: 6px; color: var(--purple); font-size: 13px; font-weight: 600; cursor: pointer; }
 .stage-origin { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; }
 .stage ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .stage li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }

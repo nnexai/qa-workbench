@@ -66,6 +66,22 @@ function Rule({ rule: r }: { rule: StageRule }) {
   )
 }
 
+function AllowedRoutes({ routes }: { routes: StageRule[] }) {
+  const list = <ul>{routes.map((r) => <Rule key={r.method + r.path} rule={r} />)}</ul>
+  if (routes.length <= 3) return list
+  const posts = routes.filter((r) => r.method === "POST").length
+  const credentials = routes.filter((r) => r.bearer).length
+  return (
+    <details>
+      <summary>
+        Review {routes.length} routes · {posts ? posts + " POST" : "GET only"}
+        {credentials > 0 && " · " + credentials + " with Bearer credentials"}
+      </summary>
+      {list}
+    </details>
+  )
+}
+
 /** Everything the phone may reach and what Workbench itself calls. */
 export function StagingReview({ staging }: { staging: StagingBinding }) {
   const { environment, origins, policy, requiresCommit } = staging
@@ -80,9 +96,7 @@ export function StagingReview({ staging }: { staging: StagingBinding }) {
       {origins.map((origin, i) => (
         <div class="stage-site" key={origin}>
           <div class="stage-origin"><b>{origin}</b> <small>Port {firstDevicePort + i} on the phone</small></div>
-          <ul>
-            {policy.routes.filter((r) => (r.origin ?? origins[0]) === origin).map((r) => <Rule key={r.method + r.path} rule={r} />)}
-          </ul>
+          <AllowedRoutes routes={policy.routes.filter((r) => (r.origin ?? origins[0]) === origin)} />
         </div>
       ))}
       <dl>

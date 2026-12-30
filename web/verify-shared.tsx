@@ -90,7 +90,15 @@ export function Inspect({ s, window = false }: { s: Subject; window?: boolean })
           )}
           {phone.staging && <StagingReview staging={phone.staging} />}
           <p class="small muted">APK SHA-256 · {phone.sha256}</p>
-          <ol class="phone-steps">{phone.steps.map((step) => <li>{step.title}</li>)}</ol>
+          <ol class="phone-steps">{phone.steps.map((step) => (
+            <li>
+              {step.title}
+              {step.path && phone.staging && (
+                <small class="muted"> · WebView {phone.staging.origins.length > 1 && phone.staging.origins[step.origin ?? 0]}
+                  {step.title.endsWith(" on " + step.path) && phone.staging.origins.length === 1 ? "" : step.path}#{step.id}</small>
+              )}
+            </li>
+          ))}</ol>
         </>
       )}
       {p && (
