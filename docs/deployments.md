@@ -12,6 +12,8 @@ Choose **Run checks** and leave the page if needed. The local worker runs fresh 
 
 To check several sites and an Android app in one report, build a [release suite](release-suites.md). A suite can also [confirm every release ID](release-suites.md#confirm-every-release-around-the-whole-suite) before its first test and after its last.
 
+To cover a second website with the same guest checks, choose [Reuse on another site](reuse.md).
+
 ## Repair a stale ready selector
 
 An environment can name a [ready selector](configuration.md). Browser tests start only after its first match is visible. If a redesign removes that element, every browser test is held even though the site works.

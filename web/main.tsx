@@ -11,7 +11,8 @@ import { Collections, Organize, CollectionFilter, applies, UnavailableTests } fr
 import { Projects } from "./projects.tsx"
 import { Deployment } from "./deployment.tsx"
 import { DeploymentHistory } from "./deployment-history.tsx"
-import { Suite } from "./suite.tsx"
+import { Reuse } from "./reuse.tsx"
+import { Suite, suitePreset } from "./suite.tsx"
 import { Stability } from "./stability.tsx"
 import { ApiTest } from "./api-test.tsx"
 import { Readiness } from "./readiness.tsx"
@@ -476,7 +477,9 @@ function App() {
               }}
             />
           ) : section === "runs" && selected === "suite" ? (
-            <Suite data={catalog} />
+            <Suite key={report + "/" + detail} data={catalog} preset={suitePreset(report, detail)} />
+          ) : section === "runs" && selected === "reuse" && report ? (
+            <Reuse key={report + "/" + detail} data={catalog} name={report} tests={detail} refresh={refresh} />
           ) : section === "runs" && selected === "stability" ? (
             <Stability
               hash={hash}

@@ -6,7 +6,8 @@ Give Workbench a URL, a release selection, an Android APK or a Git project. It r
 | --- | --- |
 | Test a new web page or JSON endpoint | [Paste a URL](docs/test-a-url.md) to review a guest check, save it and get a report. |
 | Exercise a user flow on a deployed site | [Build a journey](docs/journeys.md) from visible controls. Check the outcome at phone and desktop sizes. |
-| Verify an API | [Build an API test](docs/independent-checks.md), [suggest checks from a response](docs/suggested-checks.md) [import public GETs from OpenAPI](docs/openapi.md) or [check test reliability](docs/api-strength.md). |
+| Cover staging and production with the same checks | [Reuse saved tests on another site](docs/reuse.md) after reviewing each one, then run both in one suite. |
+| Verify an API | [Build an API test](docs/independent-checks.md), [suggest checks from a response](docs/suggested-checks.md), [import public GETs from OpenAPI](docs/openapi.md) or [check test reliability](docs/api-strength.md). |
 | Test an Android app | [Register a trusted APK](docs/android-driver.md) and [edit a journey](docs/android-journey-editor.md). A fresh emulator records each step. A debug build can [read a guest JSON endpoint](docs/android-driver.md#read-a-deployed-json-endpoint). |
 | Check a release unattended | Run [one environment](docs/deployments.md) or [a release suite](docs/release-suites.md). Check deployed build IDs, export [JUnit XML](docs/ci.md) and [audit the evidence](docs/verification.md). |
 | Investigate a change | Open [deployment history](docs/release-history.md), [compare phone screens](docs/android-comparison.md) or [measure stability](docs/stability.md) across a fixed number of runs. |

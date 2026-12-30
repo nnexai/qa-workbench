@@ -12,6 +12,7 @@ import { EditJourney } from "./journey.tsx"
 import { FirstCheckEntry } from "./first-check.tsx"
 import { planLink } from "./stability-links.ts"
 import { StrengthLink } from "./api-strength.tsx"
+import { reuseLink } from "./reuse.tsx"
 
 type Props = { data: Catalog; name?: string; tests?: string; open: Open }
 const route = (id: string) => "#runs/deployment/" + id
@@ -197,6 +198,11 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
               <a class="link small" href={"#runs/page-api/" + site.name}>
                 <Icon name="plus" size={14} /> Compare page with API
               </a>
+              {!!items.length && (
+                <a class="link small" href={reuseLink(site.name, selected)}>
+                  <Icon name="copy" size={14} /> Reuse on another site
+                </a>
+              )}
             </div>
           </div>
           {!all && !error && <p class="verify-pad" role="status">Checking saved plans…</p>}

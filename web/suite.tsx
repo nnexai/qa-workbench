@@ -50,6 +50,16 @@ function draftFrom({ title = "", deployments, releaseWindow }: Input): Draft {
   }
   return draft
 }
+// A link can open one exact selection at its review. Nothing runs from a link.
+export const suiteLink = (sites: { environment: string; tests: string[] }[]) =>
+  "#runs/suite/" + sites.map((s) => s.environment + ":" + s.tests.join(",")).join("/")
+export function suitePreset(...parts: (string | undefined)[]): DeploymentEntry[] | undefined {
+  const sites = parts.flatMap((part) => {
+    const [environment, tests] = part?.split(":") ?? []
+    return environment ? [{ environment, tests: tests?.split(",") ?? [] }] : []
+  })
+  return sites.length ? sites : undefined
+}
 const guardedSites = ({ sites, settings }: Draft) => sites.filter((s) => settings[s]!.pin)
 function missing(draft: Draft) {
   const { phone, sites, settings, window } = draft
@@ -151,13 +161,14 @@ function sharedHosts(subjects: Subject[]) {
   return [...hosts].filter(([, names]) => names.length > 1)
 }
 
-export function Suite({ data }: { data: Catalog }) {
+export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntry[] }) {
   const [draft, setDraft] = useState<Draft>(empty)
   const [review, setReview] = useState<{ input: Input; plan: Preview; file?: string }>()
   const [apps, setApps] = useState<ReturnType<typeof androidList>>()
   const [appError, setAppError] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [opening, setOpening] = useState(!!preset)
   const heading = useRef<HTMLHeadingElement>(null)
   const file = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -166,6 +177,9 @@ export function Suite({ data }: { data: Catalog }) {
       .then(setApps)
       .catch((e) => { if (!ctrl.signal.aborted) setAppError(message(e)) })
     return () => ctrl.abort()
+  }, [])
+  useEffect(() => {
+    if (preset) void preview({ format: "qa.verify/v1", deployments: preset }).finally(() => setOpening(false))
   }, [])
   // Move to the review when it opens or changes, and back to the page title
   // when it closes. Skip the first render.
@@ -307,6 +321,7 @@ export function Suite({ data }: { data: Catalog }) {
       </Layout>
     )
   }
+  if (opening) return <Layout><p role="status">Preparing the selection…</p></Layout>
   return (
     <Layout>
       <div class="row wrap spread">

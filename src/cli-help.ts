@@ -3,13 +3,14 @@ import { join } from "node:path"
 import { root } from "./local.ts"
 import { InputError } from "./model.ts"
 import { openapiUsage } from "./openapi-cli.ts"
+import { reuseUsage } from "./reuse-cli.ts"
 import { sourceUsage } from "./source-cli.ts"
 import { usage as labUsage } from "./lab-cli.ts"
 
 const topics = {
   Projects: ["verify", "stability", "api-strength", "project", "work"],
   Inspect: ["state", "status", "history", "list", "show", "events", "wait", "doctor"],
-  "Set up": ["env", "android", "account", "data", "skill", "source", "openapi", "journey", "models", "login"],
+  "Set up": ["env", "android", "account", "data", "skill", "source", "openapi", "reuse", "journey", "models", "login"],
   Test: ["run", "plan", "smoke", "replay", "test", "demo"],
   "Live work": ["ui", "launch", "planning", "preview", "save", "start", "allow-origin", "cancel"],
   Organize: ["case", "collection", "promote", "draft", "mark", "remove"],
@@ -24,6 +25,7 @@ const intro = `QA Workbench
   qa stability --environment ENV --plan         Measure an unstable deployed test several times
   qa openapi ENV --file API.json                Create API tests from an OpenAPI document
   qa api-strength NAME --plan                   Would a passing API test notice a changed response?
+  qa reuse ENV --to OTHER                       Save guest tests for a second website
   qa verify --android NAME                      Test an installed build on a fresh emulator
   qa verify --file SELECTION.json --out QA.zip  Verify projects and saved tests together
   qa work run PROJECT --summary                  Verify a commit in a disposable copy
@@ -484,6 +486,7 @@ Use null for runnerModel to inherit Pi's default. Role choices take precedence
 over the runner default. Model access is per environment.`,
   source: sourceUsage,
   openapi: openapiUsage,
+  reuse: reuseUsage,
   lab: labUsage,
   case:
     `  qa case list [--target ENV] [--collection ID | --unassigned] [--query TEXT]

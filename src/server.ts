@@ -6,6 +6,7 @@ import { verificationGet, verificationPost } from "./verify/http.ts"
 import { stabilityApi } from "./stability/http.ts"
 import { editorGet, editorPost } from "./android/editor.ts"
 import { firstCheckPost } from "./first-check.ts"
+import { reusePost } from "./reuse.ts"
 import { readinessGet, readinessPost } from "./readiness.ts"
 import { supervise } from "./work/dispatch.ts"
 import { SkillSetupRequest } from "./skills.ts"
@@ -141,7 +142,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
     ],
     "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
-    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey", "first-check", "readiness", "page-api", "stability", "api-strength", "runs"]
+    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey", "first-check", "readiness", "page-api", "stability", "api-strength", "runs", "reuse"]
       .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }
@@ -362,6 +363,7 @@ export async function serve(port: number, signIn = new SignIn()) {
     if (path.startsWith("/api/verify/")) return json(res, await verificationPost(path, raw))
     if (path.startsWith("/api/stability/")) return json(res, await stability.post(path, raw))
     if (path.startsWith("/api/first-check/")) return json(res, await firstCheckPost(path, raw))
+    if (path.startsWith("/api/reuse/")) return json(res, await reusePost(path, raw))
     if (path.startsWith("/api/android/editor/")) {
       const request = new AbortController()
       res.once("close", () => {

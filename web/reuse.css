@@ -1,0 +1,30 @@
+/* Copies of saved tests for a second website. */
+.reuse-sites { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:10px; margin:0; }
+.reuse-sites > div { min-width:0; padding:12px 14px; border-radius:8px; background:var(--paper); }
+.reuse-sites dt { color:var(--muted); font-size:13px; }
+.reuse-sites dd { margin:2px 0 0; overflow-wrap:anywhere; }
+.reuse-sites dd span { display:block; color:var(--muted); font-size:13px; }
+.reuse-choice { display:grid; gap:14px; }
+.reuse-choice label { font-size:14px; font-weight:600; }
+.reuse-choice select { display:block; width:100%; min-width:0; margin-top:6px; padding:10px 12px; border:1px solid #bec5d4; border-radius:8px; background:white; font-weight:400; }
+.reuse-list { border:0; margin:0; padding:0; min-width:0; }
+.reuse-review > * + * { border-top:1px solid var(--line); }
+.reuse-tests, .reuse-saved { list-style:none; margin:0; padding:0; }
+.reuse-tests > li { padding:16px 0; min-width:0; }
+.reuse-tests > li:last-child { padding-bottom:0; }
+.reuse-tests > li + li { border-top:1px solid var(--line); }
+.reuse-tests h3 { margin:0; font-size:15px; }
+.reuse-tests p { margin-top:4px; }
+.reuse-tests details { margin-top:8px; }
+.reuse-tests ol { margin:6px 0 0; padding-left:22px; font-size:14px; }
+.reuse-tests ol li { padding:3px 2px; }
+.reuse-reasons, .reuse-effect { margin:6px 0 0; padding-left:18px; font-size:14px; }
+.reuse-reasons li, .reuse-effect li { padding:3px 0; }
+.reuse-reasons .link { display:inline; white-space:normal; }
+.verify-issue .reuse-reasons { margin-top:2px; font-size:13px; }
+.reuse-saved li { padding:7px 0; }
+.reuse-next { gap:12px 18px; margin-bottom:20px; }
+.reuse-problem:empty { display:none; }
+.reuse-problem:focus { outline:none; }
+.verification .reuse-problem .notice { margin:0; }
+.deploy-summary .btn { white-space:normal; }

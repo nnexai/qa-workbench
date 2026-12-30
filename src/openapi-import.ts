@@ -229,7 +229,14 @@ export async function saveImport(options: ImportOptions, expect: string) {
   return preview
 }
 
-function commit(target: string, reviewed: string, sources: Draft["sources"], tests: Draft["tests"]) {
+/** Save new tests, and any new sources, together or not at all. Shared with reuse.ts. */
+export function commit(
+  target: string,
+  reviewed: string,
+  sources: Draft["sources"],
+  tests: Draft["tests"],
+  recheck?: () => void,
+) {
   // The section below is synchronous. Hold an interrupt until it has finished
   // so that Ctrl+C cannot leave some of the tests behind.
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const
@@ -237,6 +244,7 @@ function commit(target: string, reviewed: string, sources: Draft["sources"], tes
   for (const s of signals) process.on(s, hold)
   try {
     withLocalEdit(configPath, "environments", () => {
+      recheck?.()
       const before = config()
       const next = config()
       const profile = next.environments[target]
