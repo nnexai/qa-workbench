@@ -8,7 +8,7 @@ A small app that crosses between native screens and a web view. It shows network
 4. The page asks for the access token, reserves the desk and reports the reservation to the app.
 5. The app reads the reservation from the server itself. Only then does it show **Reservation confirmed**.
 
-The sign-in follows the authorization code flow for one invented person. It is not a certified OpenID provider and has no password. A production app should sign in through the system browser, not a web view.
+The sign-in follows the authorization code flow for one invented person. The fixture has no password and provides only the endpoints the sample needs. Production apps should use an external browser for sign-in as described in [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html). See the [staging guide](../../../docs/android-staging.md) to adapt your own test build.
 
 ## Run it
 
@@ -50,3 +50,13 @@ node --test test/android-hybrid-example.test.ts
 ```
 
 This runs the server through the real staging gateway and the pages in a local Chromium. It does not run the Java code.
+
+## Run the regression tests on KVM
+
+After building the sample, run the following command. It starts its own temporary server and isolated workspace. No saved environment or running service is needed.
+
+```sh
+QA_TEST_HYBRID_APK="$sample/hybrid.apk" node --test test/android-hybrid-kvm.test.ts
+```
+
+The first journey signs in, reserves the desk and confirms the result on the backend. The second deliberately expects the wrong confirmation after reserving the desk. Both tests inspect the evidence ZIP and check independently that the desk was released.
