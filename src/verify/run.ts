@@ -31,8 +31,8 @@ import { overall, proofFolder, totals, type Target, type Verification } from "./
 import { summarizeSite } from "./site-summary.ts"
 import { awaitRelease, linkRelease } from "./release-check.ts"
 import { sampleRelease } from "./release-guard.ts"
-import { closeWindow, heldReason, linkWindow, openWindow } from "./release-window.ts"
-import { opened, type ReleaseWindow } from "./release-window-types.ts"
+import { closeWindow, heldReason, linkPhone, linkWindow, openWindow } from "./release-window.ts"
+import { opened, phoneCheck, type ReleaseWindow } from "./release-window-types.ts"
 export type { Target, Verification } from "./result.ts"
 
 type Verdict = Verification["verdict"]
@@ -601,7 +601,11 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
     const folder = proofFolder(i)
     try {
       if (subject.kind === "android") {
-        const { target, proof } = phoneResult(id, subject.plan, phone!, folder, cancelled)
+        const { target, proof } = phoneResult(id, subject.plan, phone!, folder, cancelled, (item) => {
+          if (!window) return
+          const site = phoneCheck(window, item.android!)?.environment
+          linkPhone(item, window, results.find((r) => r.subject.kind === "environment" && r.subject.id === site)?.release, stopped)
+        })
         proofs.push(proof)
         items.push(target)
         continue

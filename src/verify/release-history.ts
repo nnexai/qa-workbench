@@ -136,7 +136,7 @@ function webResult(listing: Listing, item: Target, row: Row, result: Verificatio
   return { ...base, outcome: row.status, identity, listing: run }
 }
 
-function phoneRow(listing: Listing, item: Target, row: Row): Observed {
+function phoneRow(listing: Listing, item: Target, row: Row, result: Verification): Observed {
   const base = {
     report: listing.id,
     started: listing.started,
@@ -148,6 +148,8 @@ function phoneRow(listing: Listing, item: Target, row: Row): Observed {
     return { ...base, outcome: "gap", reason: "The original screenshots or receipt are missing or changed." }
   if (row.status !== "pass" && row.status !== "fail")
     return { ...base, outcome: "gap", reason: row.reason ?? "The phone returned no observation." }
+  if (row.status === "pass" && !releaseConfirmed(result, item))
+    return { ...base, outcome: "gap", reason: "The release of the site that the app read was not confirmed after testing." }
   return { ...base, outcome: row.status, reason: row.status === "fail" ? row.reason : undefined }
 }
 
@@ -162,7 +164,7 @@ function readReport(listing: Listing, subject: HistorySubject): Entry {
     const item = phone ? reopenPhone(result, subject.id).item : original
     for (const row of item.rows) {
       entry.titles.set(row.id, portableText(row.title))
-      const value = phone ? phoneRow(listing, item, row) : webResult(listing, item, row, result)
+      const value = phone ? phoneRow(listing, item, row, result) : webResult(listing, item, row, result)
       entry.rows.set(row.id, { ...value, reason: value.reason && portableText(value.reason) })
     }
     const issue = original.issues[0] ?? (item.rows.length ? undefined : "No tests were recorded.")

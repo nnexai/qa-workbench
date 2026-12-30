@@ -83,6 +83,8 @@ export function phoneScreens(id: string, item: Target) {
 
 export function phoneResult(
   id: string, plan: AndroidPlan, result: JourneyResult, folder: string, cancelled = false,
+  // Last change to the verdict before the receipt is written.
+  link?: (target: Target) => void,
 ) {
   const { observations, error } = result
   const issues: string[] = []
@@ -158,6 +160,7 @@ export function phoneResult(
       ? "Compare the first failing step with its screen, then repeat against the next APK."
       : "Check the emulator setup and repeat the unfinished journey.",
   }
+  link?.(target)
   write(join(phoneDir(id, folder), "receipt.json"), phoneReceipt(id, target))
   return { target, proof: { folder, android: phoneScreens(id, target) } }
 }

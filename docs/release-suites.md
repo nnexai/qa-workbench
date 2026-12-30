@@ -111,7 +111,7 @@ Targets run one at a time. A failure, a wrong release or a missing app does not 
 | Different release before testing | Inconclusive. Its tests are listed as not run | Run |
 | Different release after testing | Measurements kept, no pass | Run |
 | Suite-wide check not confirmed before the suite | Inconclusive for every target. Nothing is tested | Not run |
-| Suite-wide check not confirmed after the suite | Measurements kept, no pass. A failure stays a failure | Keep their own result. The suite does not pass |
+| Suite-wide check not confirmed after the suite | Measurements kept, no pass. A failure stays a failure | An Android journey that read this site also loses its pass. All other targets keep their results. The suite does not pass |
 | Saved tests changed before the target started | Inconclusive. Its tests are listed as not run | Run |
 | A check fails | Fail | Run |
 | You stop the suite | The active target is cancelled | Finished results stay. Later targets are cancelled without any request |
@@ -135,5 +135,5 @@ A suite repeat keeps every expected release ID. `--release` works only when repe
 - Without the suite-wide option, each release check covers its own site, just before and just after that site's tests. A deployment that changes later in the suite is not detected.
 - With it, the release IDs are still readings at single moments. A change that is reverted between them, or different builds behind one address, can go unnoticed. Phone steps have no recorded times, so the ZIP audit cannot place them between the readings.
 - A site without a release check can run any build at any time.
-- The phone is offline unless a journey has an approved guest endpoint, so an offline journey cannot confirm that the app works with the sites in the suite.
+- An Android journey reaches the backend only through its registered guest endpoint or [staging policy](android-staging.md). Including a site in the suite grants no extra access. Review the suite, then use `--expect STAMP --allow-commit` if its staging journeys need approval. The choice applies to this start only. A repeat needs fresh approval.
 - Only one browser run can be active in a workspace. A run started elsewhere while a suite is between targets can leave a site incomplete.

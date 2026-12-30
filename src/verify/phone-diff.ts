@@ -2,6 +2,7 @@ import { InputError } from "../model.ts"
 import type { Files } from "../proof-zip.ts"
 import { movement, outcomeChanged, suiteNote, type Movement } from "./phone-diff-notes.ts"
 import { record, repeatsOf, reportAvailable } from "./records.ts"
+import { releaseConfirmed } from "./release-window-types.ts"
 import { reopen } from "./reopen.ts"
 import type { Target, Verification } from "./result.ts"
 
@@ -199,6 +200,8 @@ export function comparePhones(id: string, name?: string, whole = true): { diff: 
   })
   const first = steps.find(outcomeChanged)?.id
   const prior = before.result.previous
+  const moved = [!releaseConfirmed(before.result, before.item) && "previous", !releaseConfirmed(after.result, after.item) && "later"]
+    .filter(Boolean).join(" and ")
   const lost = [!before.run.verified && "previous", !after.run.verified && "later"].filter(Boolean).join(" and ")
   return {
     images: { before: before.images, after: after.images },
@@ -211,6 +214,7 @@ export function comparePhones(id: string, name?: string, whole = true): { diff: 
       first, steps,
       notes: [
         ...(verified ? [] : ["The evidence for the " + lost + " run is missing or changed. Restore it or repeat the journey."]),
+        ...(moved ? ["The release of the site that the app read was not confirmed for the " + moved + " run. A step that passed there does not verify the intended release."] : []),
         ...buildNotes(before.run, after.run, !!first),
       ],
     },

@@ -3,7 +3,7 @@ import { apk, simulatedPhone } from "./phone-suite-fixture.ts"
 import assert from "node:assert/strict"
 import { once } from "node:events"
 import { createServer } from "node:http"
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { rmSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { phoneDir } from "../src/android/evidence.ts"
@@ -16,16 +16,7 @@ import { execute, open, prepareJob } from "../src/verify/jobs.ts"
 import { verify } from "../src/verify/run.ts"
 
 test("the reviewed APK still owes cleanup after evidence loss, and a repeat needs a new grant", { timeout: 60000 }, async (t) => {
-  simulatedPhone()
-  const file = join(temp, "sdk/emulator/phone.py")
-  const script = readFileSync(file, "utf8")
-  writeFileSync(file, script.replace("for index, step in enumerate", String.raw`
-import socket
-with socket.socket(socket.AF_UNIX) as gateway:
-    gateway.connect("/bench/stage/0")
-    gateway.sendall(b"POST /reserve HTTP/1.1\r\nHost: 127.0.0.1:18766\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-    assert b"200 OK" in gateway.recv(1024)
-for index, step in enumerate`))
+  simulatedPhone("POST /reserve")
   let release = false, reserved = false
   const calls: string[] = []
   const backend = createServer((req, res) => {

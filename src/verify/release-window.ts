@@ -3,7 +3,7 @@ import { selections } from "./deployments.ts"
 import type { Input, Subject } from "./plan.ts"
 import { backoff, maxAttempts, retryable } from "./release-check.ts"
 import { sampleRelease, type Release, type ReleasePlan, type ReleaseSample } from "./release-guard.ts"
-import { matched, opened, type ReleaseWindow } from "./release-window-types.ts"
+import { matched, opened, phoneCheck, phoneGap, type ReleaseWindow } from "./release-window-types.ts"
 import type { Target } from "./result.ts"
 
 export type ReleaseWindowPlan = {
@@ -90,6 +90,27 @@ export function heldReason(w: ReleaseWindow, s: Pick<Subject, "kind" | "id">) {
     : "Nothing ran because these release checks were not confirmed · " + missed(w).map((c) => c.environment).join(", ")
 }
 
+const again = (stopped: boolean) => stopped
+  ? "Repeat the suite to confirm the release after testing."
+  : "Repeat the suite on a stable deployment to verify the intended build."
+
+/**
+ * Withdraw the pass of a phone whose site was not confirmed. This runs before
+ * its receipt is written, so the receipt and the report hold the same verdict.
+ */
+export function linkPhone(item: Target, w: ReleaseWindow, own: Target["release"], stopped: boolean) {
+  const check = item.android && phoneCheck(w, item.android)
+  if (!check) return
+  w.phones = true
+  const gap = phoneGap(check, own)
+  if (!gap || item.verdict === "cancelled") return
+  item.issues.push(gap)
+  // Another verdict has its own cause and next step, such as a pending cleanup.
+  if (item.verdict !== "pass") return
+  item.verdict = stopped ? "cancelled" : "inconclusive"
+  item.next = again(stopped)
+}
+
 /** Withdraw a pass without a matching final reading. Measurements stay as they are. */
 export function linkWindow(items: Target[], w: ReleaseWindow, stopped: boolean) {
   if (!opened(w)) return
@@ -99,8 +120,6 @@ export function linkWindow(items: Target[], w: ReleaseWindow, stopped: boolean) 
     item.issues.push("After the suite · " + (c.after?.reason ?? "The final release check did not run."))
     if (item.verdict === "fail") continue
     item.verdict = stopped ? "cancelled" : "inconclusive"
-    item.next = stopped
-      ? "Repeat the suite to confirm the release after testing."
-      : "Repeat the suite on a stable deployment to verify the intended build."
+    item.next = again(stopped)
   }
 }

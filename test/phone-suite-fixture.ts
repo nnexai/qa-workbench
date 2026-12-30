@@ -46,8 +46,8 @@ export function phonesRun(journeys: Journey[], previous?: Verification, others: 
 
 // Small scripts in the places of the SDK, the JDK and the emulator. The real
 // namespace, startup script, event protocol and evidence checks still run.
-const phoneScript = String.raw`
-import base64, hashlib, json, os, struct, time, zlib
+const phoneScript = (request: "GET /build" | "POST /reserve") => String.raw`
+import base64, hashlib, json, os, socket, struct, sys, time, zlib
 assert open(os.environ["ANDROID_AVD_HOME"] + "/bench.ini").read().strip() == "target=android-36.1"
 plan = json.load(open("/bench/plan.json"))
 apk = open("/bench/app.apk").read()
@@ -60,15 +60,28 @@ def png(name):
     rows = (b"\0" + color * 540) * 1140
     return base64.b64encode(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 540, 1140, 8, 2, 0, 0, 0))
         + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")).decode()
+# The app reads its site once, in its first step.
+def read():
+    if plan.get("guest"):
+        out(guest="get")
+        json.loads(base64.b64decode(sys.stdin.readline()))
+        out(guest="sent")
+    elif plan.get("staging"):
+        s = socket.socket(socket.AF_UNIX)
+        s.connect("/bench/stage/0")
+        s.sendall(b"${request} HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" % plan["staging"]["first"])
+        while s.recv(65536): pass
+shown = not plan.get("staging") or plan["staging"]["screenshots"]
 for index, step in enumerate(plan["steps"]):
     out(index=index, started=True)
+    if not index: read()
     if step["label"] == "Hold": time.sleep(90)
     status = "fail" if "breaks " + step["label"] in apk else "pass"
-    out(index=index, status=status, reason=("Fresh" if fresh else "Reused") + " phone.", png=png(plan["title"] + str(index)))
+    out(index=index, status=status, reason=("Fresh" if fresh else "Reused") + " phone.", **({"png": png(plan["title"] + str(index))} if shown else {}))
     if status != "pass": break
 out(done=True)
 `
-export function simulatedPhone() {
+export function simulatedPhone(request: "GET /build" | "POST /reserve" = "GET /build") {
   const sdk = join(temp, "sdk")
   const java = join(temp, "jdk")
   const tool = (path: string, body: string) => {
@@ -78,7 +91,7 @@ export function simulatedPhone() {
   const sh = (path: string, body: string) => tool(path, "#!/bin/sh\n" + body + "\n")
   sh(join(sdk, "emulator/emulator"), 'test "$1" = -accel-check || exec sleep 300')
   sh(join(sdk, "emulator/python3"), "exec /usr/bin/python3 -IS /android/emulator/phone.py")
-  tool(join(sdk, "emulator/phone.py"), phoneScript)
+  tool(join(sdk, "emulator/phone.py"), phoneScript(request))
   sh(join(sdk, "cmdline-tools/latest/bin/avdmanager"), 'cat >/dev/null; mkdir -p "$ANDROID_AVD_HOME/bench.avd"; echo target=android-0 > "$ANDROID_AVD_HOME/bench.ini"; : > "$ANDROID_AVD_HOME/bench.avd/config.ini"')
   sh(join(sdk, "platform-tools/adb"), "printf '1\\n101 102\\n[x] com.android.internal.systemui.navbar.threebutton\\nSuccess\\n'")
   sh(join(sdk, "build-tools/35.0.0/aapt2"), 'if test "$1" = dump; then cat /app.apk; else : > base.apk; fi')
@@ -98,8 +111,8 @@ export function apk(version: string, breaks = "", name = "org.qa.notes") {
   writeFileSync(file, `package: name='${name}' versionCode='1' versionName='${version}'\nlaunchable-activity: name='${name}.Main'\nbreaks ${breaks}\n`)
   return file
 }
-export const addJourney = (name: string, file: string, labels = ["Open", "Saved"]) =>
+export const addJourney = (name: string, file: string, labels = ["Open", "Saved"], connect?: Parameters<typeof registerAndroid>[4]) =>
   registerAndroid(name, file, {
     title: "Check " + name, package: file.split("/").at(-1)!.replace(/-[^-]+\.apk$/, ""),
     steps: labels.map((label) => ({ action: "visible", label })),
-  }, androidList().journeys.some((j) => j.name === name))
+  }, androidList().journeys.some((j) => j.name === name), connect)

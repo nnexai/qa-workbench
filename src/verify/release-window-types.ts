@@ -14,13 +14,35 @@ export const releaseWindowSchema = z.strictObject({
     before: releaseSampleSchema.optional(),
     after: releaseSampleSchema.optional(),
   })).min(1).max(maxSites),
+  // An Android pass in this report needs its site confirmed. Reports from
+  // before this rule have no mark and keep the verdict they recorded.
+  phones: z.literal(true).optional(),
 })
 export type ReleaseWindow = z.infer<typeof releaseWindowSchema>
 
 export const matched = (sample?: ReleaseSample) => sample?.status === "match"
-/** False if a release check for this site has no matching reading after its tests or after the suite. */
-export function releaseConfirmed(v: Verification, item: Verification["items"][number]) {
-  const check = item.kind === "environment" && v.releaseWindow?.checks.find((c) => c.environment === item.id)
+type Item = Verification["items"][number]
+const checkFor = (w: ReleaseWindow | undefined, environment?: string) => w?.checks.find((c) => c.environment === environment)
+/** The release check of the site that this phone read, if the suite has one. */
+export const phoneCheck = (w: ReleaseWindow | undefined, { guest, staging }: Pick<NonNullable<Item["android"]>, "guest" | "staging">) =>
+  checkFor(w, guest?.environment ?? staging?.environment)
+/**
+ * Why a phone cannot vouch for the release it read. The site is read again
+ * around its own tests, so a change that was reverted before the end counts.
+ */
+export function phoneGap(check: ReleaseWindow["checks"][number], own: Item["release"]) {
+  const gap = (when: string, reason: string) => when + " the suite · " + check.environment + " · " + reason
+  if (!matched(check.after)) return gap("After", check.after?.reason ?? "The final release check did not run.")
+  const moved = [own?.before, own?.after].find((s) => s && !matched(s))
+  return moved && gap("During", moved.reason)
+}
+/** False if a release check for this site, or the site this phone read, was not confirmed after testing. */
+export function releaseConfirmed(v: Verification, item: Item) {
+  if (item.android) {
+    const check = phoneCheck(v.releaseWindow, item.android)
+    return !check || !phoneGap(check, v.items.find((s) => s.kind === "environment" && s.id === check.environment)?.release)
+  }
+  const check = item.kind === "environment" && checkFor(v.releaseWindow, item.id)
   return (!item.release || matched(item.release.after)) && (!check || matched(check.after))
 }
 /** Targets may start only if this is true. */
@@ -50,6 +72,8 @@ export function validWindow(v: Verification) {
   if (!open)
     return v.items.every((s) => (s.verdict === "inconclusive" || s.verdict === "cancelled") &&
       !s.android && !s.proof && !s.release && s.rows.every((r) => !r.run && r.status !== "pass" && r.status !== "fail"))
+
+  if (w.phones && v.items.some((s) => s.android && s.verdict === "pass" && !releaseConfirmed(v, s))) return false
 
   const first = Math.max(...readings.map((s) => time(s.at)))
   const last = Math.min(...final.map((s) => time(s.at)))
