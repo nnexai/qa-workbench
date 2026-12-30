@@ -1,4 +1,5 @@
 import { ChangedFiles } from "./changes.tsx"
+import { FaultPreview } from "./verify-challenge.tsx"
 import type { ComponentChildren } from "preact"
 import type { Preview, Subject } from "../src/verify/plan.ts"
 import { Badge, Icon, Notice } from "./ui.tsx"
@@ -63,6 +64,7 @@ export function Inspect({ s }: { s: Subject }) {
           </p>
           <p>{p.checks.map((c) => c.id).join(" · ")}</p>
           <ChangedFiles changes={p.changes} />
+          {"challenge" in s && s.challenge && <FaultPreview plan={s.challenge} />}
           {s.kind === "project" && "previous" in s && s.previous && (
             <p class="muted small">
               Follows{" "}

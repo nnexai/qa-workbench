@@ -51,7 +51,7 @@ export async function verifyCommand(args: string[]) {
       "stop",
       "last",
     ],
-    ["all", "schema", "tracked", "plan", "list", "wait", "background", "affected"],
+    ["all", "schema", "tracked", "plan", "list", "wait", "background", "affected", "challenge"],
   )
   if (v.schema && !p.length) {
     only("schema")
@@ -103,7 +103,7 @@ export async function verifyCommand(args: string[]) {
     if (p.length) throw new InputError("Specify targets in the file or on the command line.")
     input = objectInput(v.file)
   } else {
-    const common = ["collection", "title", "affected", "since", ...reporting] as const
+    const common = ["collection", "title", "affected", "since", "challenge", ...reporting] as const
     if (v.all) {
       only("all", ...common)
       if (p.length) throw new InputError("Choose explicit project IDs or --all.")
@@ -127,7 +127,10 @@ export async function verifyCommand(args: string[]) {
     if (v.tracked && v.patch !== undefined) throw new InputError("Choose either --tracked or --patch FILE.")
     if (v.tracked) change = "tracked"
     if (v.patch !== undefined) change = { origin: "file", bytes: localFile(v.patch, patchLimit) }
+    if (v.challenge && !projects.length) throw new InputError("Choose a project to test deliberate faults.")
+    if (v.challenge && change) throw new InputError("Use a committed revision to test deliberate faults.")
     const selection = {
+      challenge: v.challenge,
       ref: v.ref,
       against: v.against,
       affected: v.affected,
@@ -148,7 +151,12 @@ export async function verifyCommand(args: string[]) {
   if (v.plan) {
     const preview = await prepareJob(job)
     if (previewGaps(preview)) process.exitCode = 2
-    else if (preview.subjects.some((s) => "plan" in s && s.kind === "project" && s.plan.changes?.review))
+    else if (
+      preview.subjects.some(
+        (s) =>
+          "plan" in s && s.kind === "project" && (s.plan.changes?.review || s.challenge?.faults.length === 0),
+      )
+    )
       process.exitCode = 3
     return preview
   }

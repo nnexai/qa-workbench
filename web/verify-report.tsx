@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { ChangedFiles } from "./changes.tsx"
+import { FaultResults } from "./verify-challenge.tsx"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
@@ -51,6 +52,16 @@ function Live({ progress: p }: { progress: Listing }) {
             )}
           </div>
           {t.issue && <p class="verify-issue">{t.issue}</p>}
+          {t.challenging && (
+            <p>
+              Deliberate fault {t.challenging.trial} of {t.challenging.total} · {t.challenging.id}{" "}
+              {t.challenging.work && (
+                <a class="link small" href={projectLink(t.challenging.work)}>
+                  Open trial
+                </a>
+              )}
+            </p>
+          )}
           {t.work && (
             <a class="link small" href={projectLink(t.work)}>
               Open project work <Icon name="right" size={14} />
@@ -110,6 +121,7 @@ function TargetCard({ item: s, previous }: { item: Target; previous?: Verificati
       )}
       {s.reference && !s.patch && <p class="muted small">Compared with {s.reference.slice(0, 10)}</p>}
       <ChangedFiles changes={s.changes} />
+      {s.challenge && <FaultResults result={s.challenge} />}
       {s.issues.map((issue) => (
         <p class="verify-issue">{issue}</p>
       ))}

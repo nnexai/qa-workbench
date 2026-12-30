@@ -18,10 +18,21 @@ import { recent, work } from "../src/work/store.ts"
 
 test(
   "combined reports in Chrome run only after review, survive reload and recheck evidence for every export",
-  { ...linux, timeout: 60000 },
+  { ...linux, timeout: 90000 },
   async (t) => {
     const { commit } = register("ui", "yes", 900)
     const config = project("ui")
+    config.profile.controls = [
+      {
+        id: "deny",
+        check: "persist",
+        title: "Deny the save",
+        path: "input",
+        before: "yes",
+        after: "no",
+        failure: "The reviewer <can> save",
+      },
+    ]
     config.profile.changes = {
       tests: ["probe.mjs"],
       suites: [
@@ -76,12 +87,15 @@ test(
     await page.getByRole("checkbox", { name: /Review ui/ }).check()
     await page.getByRole("checkbox", { name: /Add checks for changed files/ }).check()
     await page.getByLabel(/Git base/).fill(":empty")
+    await page.getByRole("checkbox", { name: /Challenge the tests/ }).check()
     await checkLayout()
     await page.getByRole("checkbox", { name: /Release browser/ }).check()
     await button("Review selection").click()
     await button("Run verification").waitFor()
     await page.getByText("Added file for input.").waitFor()
     await page.getByText("Selected test files").click()
+    await page.getByText(/1 deliberate fault · up to/).click()
+    await page.getByText(/Deny the save/).waitFor()
     await page.getByText("probe.mjs", { exact: true }).waitFor()
     assert.equal(recent("ui").length, 0)
     assert.equal(latestRecords().length, 0)
@@ -98,11 +112,15 @@ test(
     const id = latestRecords()[0]!.id
     assert.ok(page.url().endsWith("#projects/verify/" + id))
     await page.reload()
-    await button("Download summary").waitFor({ timeout: 22000 })
+    await button("Download summary").waitFor({ timeout: 32000 })
     await page.getByText("2 of 2 targets passed").waitFor()
     await page.getByText("Added file for input.").waitFor()
     await checkLayout()
-    const w = recent("ui")[0]!.id
+    await page.getByText("1 of 1 deliberate fault caught twice").click()
+    const w = recent("ui").find((r) => !r.control)!.id
+    const controlled = recent("ui").find((r) => r.control)!.id
+    assert.equal(await link("Inspect fault evidence").getAttribute("href"), "#projects/" + controlled)
+    await checkLayout()
     assert.equal(await link("Inspect project work").getAttribute("href"), "#projects/" + w)
     assert.equal(await link("Inspect collection").getAttribute("href"), "#collections/browser")
     async function download(name: string) {
@@ -132,16 +150,16 @@ test(
     assert.equal(latestRecords().length, 1)
     assert.equal(latestRecords()[0]!.targets.length, 1)
     assert.equal(latestRecords()[0]!.targets[0]!.id, "ui")
-    assert.equal(recent("ui").length, 2)
+    assert.equal(recent("ui").length, 3)
     const earlier = latestRecords()[0]!.id
     await button("Repeat verification").click()
     await modal.getByText("Run again").waitFor()
-    assert.equal(recent("ui").length, 2)
+    assert.equal(recent("ui").length, 3)
     await checkLayout()
     commit("no")
     await button("Run again").click()
     await modal.getByText(/reviewed verification changed/).waitFor()
-    assert.equal(recent("ui").length, 2)
+    assert.equal(recent("ui").length, 3)
     await button("Refresh preview").click()
     await button("Refresh preview").waitFor({ state: "detached" })
     await button("Run again").click()

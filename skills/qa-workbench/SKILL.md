@@ -23,6 +23,8 @@ When checking a fix for a completed selection, prefer `qa verify --repeat ID --p
 
 For a change, prefer `qa verify --affected` or `--since BASE`. Inspect `changes.review` and any changed tests marked partial, outside or removed. Keep these gaps visible even if every selected command passed. The file selection does not prove a requirement. Plain patch trials include it automatically on supported profiles.
 
+Use `qa verify --challenge --plan` when test sensitivity matters. Review the installed controls and extra limits. A caught fault is an expected failure on two deliberately changed copies, with a matching clean pass. Report checks without controls and any missed or blocked trials separately from application failures.
+
 1. Use `qa project list` and `qa work board`. Inspect new trusted checkouts with `qa project inspect PATH`. Register with `qa project add PATH` and check setup using `qa project doctor ID`. Installation freezes local fixture scripts. It does not install dependencies.
 2. Read `qa work --schema`. Map each requirement to specific checks or leave it explicitly uncovered. A title alone never defines coverage. Use `qa work plan --file -` before submitting. Pin a commit when a ref might move. Untracked files are excluded. `--patch FILE` and `--tracked` store a private copy of the proposed change and compare it with its base.
 3. Use `qa work run --file - --summary` or `qa work submit --file -` with an idempotency key and `qa work wait ID --summary`. Keep the work ID. Inspect incomplete criteria and any failure, confirmation, comparison or changed evidence before making a claim.

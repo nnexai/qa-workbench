@@ -4,6 +4,8 @@ import { InputError } from "../model.ts"
 import { auditEvidence } from "../work/artifacts.ts"
 import { forSignoff, work } from "../work/store.ts"
 import { receipt } from "../work/summary.ts"
+import { checkChallenge } from "./challenge.ts"
+import { challengeVerdict } from "./challenge-types.ts"
 import { overall, totals, type Target, type Verification } from "./result.ts"
 import type { Verified } from "./run.ts"
 
@@ -55,6 +57,18 @@ export function reopen(original: Verification): Verified {
         }
         if (item.verdict === "pass" && w.verdict !== "pass")
           throw new InputError("The work is no longer an intact pass.")
+        if (item.challenge) {
+          const count = item.challenge.faults.filter((f) => f.proof).length
+          const audits = checkChallenge(item.challenge, w, i, true)
+          if (audits.length !== count)
+            weaken(
+              item,
+              "inconclusive",
+              "A deliberate fault or its original test evidence could not be verified.",
+            )
+          item.verdict = overall([item.verdict, challengeVerdict(item.challenge)])
+          proofs.push(...audits)
+        }
         proofs.push({ folder, work: w })
       } else {
         const group = getCollection(item.id)
@@ -90,6 +104,12 @@ export function reopen(original: Verification): Verified {
       }
     } catch {
       delete item.proof
+      for (const f of item.challenge?.faults ?? [])
+        if (f.proof) {
+          delete f.proof
+          if (f.state !== "cancelled") f.state = "inconclusive"
+          f.reason = "The original project proof could not be verified."
+        }
       const reason =
         item.kind === "project"
           ? "The original project proof is missing or changed. The recorded result is retained."

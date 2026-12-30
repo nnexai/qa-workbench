@@ -34,6 +34,9 @@
 .changed-files p,.changed-files details { margin:6px 0 0; }
 .changed-files details summary { color:var(--purple); font-weight:600; cursor:pointer; }
 .changed-files code { white-space:normal; }
+.verification .fault-review { border-block:1px solid var(--line); padding-block:12px; }
+.verification .fault-review.review summary { color:#785218; }
+.verification .fault-review .verify-row { margin-top:10px; }
 .verify-option input[type="checkbox"] { flex:none; margin:2px 0 0; width:17px; height:17px; accent-color:var(--purple); }
 .verify-option span,.verify-row>div,.verify-results { min-width:0; }
 .verify-option small,.verify-row small { display:block; color:var(--muted); font-weight:400; font-size:13px; line-height:1.45; margin-top:3px; }

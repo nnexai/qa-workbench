@@ -6,6 +6,7 @@ import { auditEvidence, evidence } from "./artifacts.ts"
 import { supportsPass } from "./consistency.ts"
 import { changeNotes, changeLabel } from "./change-notes.ts"
 import { changeSummary } from "./change-types.ts"
+import { demonstratedFault } from "./control-result.ts"
 import { hash } from "./projects.ts"
 import { receipt } from "./summary.ts"
 import type { Attempt, Work } from "./types.ts"
@@ -64,6 +65,10 @@ const observation = attempt.extend({
         .regex(/^[a-f0-9]{64}$/)
         .optional(),
       expected: outcome.optional(),
+      failuresHash: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
       cases,
     })
     .optional(),
@@ -76,6 +81,15 @@ const summary = z.object({
   evidence: z.int().positive(),
   tests: z.object(countFields),
   reference: z.object({ commit: z.string() }).optional(),
+  source: z
+    .object({
+      commit: z.string(),
+      patch: z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),
+    })
+    .optional(),
+  calibration: z
+    .object({ state: z.enum(["caught", "missed", "different", "inconclusive", "cancelled"]), check: key })
+    .optional(),
   changes: changeSummary.optional(),
   criteria: z.array(z.object({ outcome, checks: z.array(z.string()) })).optional(),
   unfinished: z.array(key),
@@ -104,6 +118,20 @@ const summary = z.object({
 })
 
 function consistent(result: z.infer<typeof summary>) {
+  if (result.calibration?.state === "caught") {
+    const first = result.checks[0]
+    if (
+      result.verdict !== "fail" ||
+      result.error ||
+      result.checks.length !== 1 ||
+      !first ||
+      first.id !== result.calibration.check ||
+      !result.source?.patch ||
+      result.source.commit !== result.reference?.commit ||
+      !demonstratedFault(first, result.bundle.attempts)
+    )
+      return false
+  }
   const seen = new Set<string>()
   const totals = { passed: 0, failed: 0, skipped: 0 }
   const links = new Set<string>()

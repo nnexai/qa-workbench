@@ -18,6 +18,28 @@ export function describeControl(c: Control): ControlPlan {
   }
 }
 
+// Use the very same one-file experiment for an independent calibration and
+// for a challenge inside a combined verification. Only the installed
+// substitution can supply patch bytes.
+export function prepareControl(p: Project, commit: string, c: Control) {
+  const check = p.profile.checks.find((t) => t.id === c.check)!
+  const patch = controlPatch(p.root, commit, c)
+  const { plan } = prepareWork(
+    { project: p.id, ref: commit, checks: [c.check], title: c.title, budget: check.timeout * 3 + 30 },
+    patch,
+  )
+  if (
+    plan.source.commit !== commit ||
+    plan.profile !== fingerprint(p) ||
+    !plan.source.patch ||
+    plan.source.patch.files !== 1
+  )
+    throw new InputError("Project changed. Inspect it again.")
+  plan.control = describeControl(c)
+  plan.stamp = hash(JSON.stringify([plan.stamp, plan.control]))
+  return { plan, bytes: patch.bytes }
+}
+
 export function sensitivities(p: Project, commit: string, history: Work[]) {
   const profile = fingerprint(p)
   return (p.profile.controls ?? []).map((c) => {
@@ -123,22 +145,7 @@ export async function calibrate(raw: unknown, background = false) {
             }
           }
           if (selected.length >= 100) throw new InputError("Choose up to 100 controls at once.")
-          const check = p.profile.checks.find((t) => t.id === c.check)!
-          const patch = controlPatch(p.root, base.commit, c)
-          const { plan } = prepareWork(
-            { project: id, checks: [c.check], title: c.title, budget: check.timeout * 3 + 30 },
-            patch,
-          )
-          if (
-            plan.source.commit !== base.commit ||
-            plan.profile !== fingerprint(p) ||
-            !plan.source.patch ||
-            plan.source.patch.files !== 1
-          )
-            throw new InputError("Project changed. Inspect it again.")
-          plan.control = describeControl(c)
-          plan.stamp = hash(JSON.stringify([plan.stamp, plan.control]))
-          selected.push({ plan, bytes: patch.bytes })
+          selected.push(prepareControl(p, base.commit, c))
         } catch (e) {
           blocked.push({ project: id, control: c.id, reason: explain(e) })
         }
@@ -188,7 +195,9 @@ export async function calibrate(raw: unknown, background = false) {
             target.profile !== w.plan.profile ||
             target.controls.get(calibration.id) !== calibration.fingerprint
           )
-            throw new InputError("The project or control changed during calibration. Review the current target.")
+            throw new InputError(
+              "The project or control changed during calibration. Review the current target.",
+            )
           return result
         },
         (w, reason) => blocked.push({ project: w.project, control: w.calibration.id, work: w.id, reason }),

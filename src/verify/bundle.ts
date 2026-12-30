@@ -26,10 +26,12 @@ const listing = z.strictObject({
     .min(3)
     .max(maxFiles - 1),
 })
+const proofRoot = /^(?:proof\/[0-9]{2}\/|controls\/[0-9]{2}\/[0-9]{2}\/)/
 function safe(name: string) {
   if (names.includes(name) || name === manifest) return true
-  if (!/^proof\/[0-9]{2}\//.test(name)) return false
-  const path = name.slice("proof/00/".length)
+  const root = proofRoot.exec(name)?.[0]
+  if (!root) return false
+  const path = name.slice(root.length)
   return (
     [
       "index.html",
@@ -151,6 +153,44 @@ function checkProject(s: Subject, nested: Files, mode: Inclusion) {
   if (r.verdict === "fail" || r.verdict === "cancelled") check(s.verdict === r.verdict)
 }
 
+function checkChallenge(s: Subject, main: Files, subset: (folder: string) => Files, mode: Inclusion) {
+  if (!s.challenge) return
+  const baseline = parse(main["receipt.json"])
+  check(baseline.profile === s.challenge.profile)
+  for (const f of s.challenge.faults) {
+    if (!f.proof) continue
+    const trial = subset(f.proof.folder)
+    const audit = verifyBundle(pack(trial))
+    check(audit.intact && audit.id === f.work && audit.include === mode)
+    const r = parse(trial["receipt.json"])
+    const c = r.calibration
+    check(
+      r.project === s.id &&
+        r.profile === s.challenge.profile &&
+        r.source?.commit === s.commit &&
+        r.reference?.commit === s.commit &&
+        r.source?.patch?.sha256 === f.patch &&
+        r.patchIntact === true &&
+        r.evidence === f.proof.verified &&
+        c?.id === f.id &&
+        c.check === f.check &&
+        c.state === f.state &&
+        c.reason === f.reason &&
+        c.title === f.title &&
+        c.fingerprint === f.fingerprint,
+    )
+    if (["caught", "missed", "different"].includes(f.state)) {
+      const clean = baseline.bundle.attempts.find(
+        (a: { check: string; kind: string }) => a.check === f.check && a.kind === "candidate",
+      )
+      check(
+        clean?.outcome === "pass" &&
+          !!clean?.tests?.namesHash &&
+          clean.tests.namesHash === r.bundle.attempts[0]?.tests?.namesHash,
+      )
+    }
+  }
+}
 function checkCollection(s: Subject, nested: Files, mode: Inclusion) {
   const body = parse(nested["findings.json"])
   check(body?.tests?.length <= 10000 && body?.results?.length <= 10000)
@@ -251,19 +291,32 @@ export function verifyPackage(buffer: Buffer, expected?: string): Audit {
     const v = checkedResult(result)
     check(entry.id === v.id)
     const folders = new Set<string>()
-    for (const s of v.items) {
-      if (!s.proof) continue
-      const { folder } = s.proof
+    const subset = (folder: string) => {
+      check(!folders.has(folder))
       folders.add(folder)
-      const nested = Object.fromEntries(
+      return Object.fromEntries(
         Object.entries(files)
           .filter(([name]) => name.startsWith(folder))
           .map(([name, value]) => [name.slice(folder.length), value]),
       )
-      if (s.kind === "project") checkProject(s, nested, entry.include)
-      else checkCollection(s, nested, entry.include)
     }
-    check(Object.keys(files).every((name) => !name.startsWith("proof/") || folders.has(name.slice(0, 9))))
+    for (const s of v.items) {
+      if (!s.proof) {
+        check(!s.challenge?.faults.some((f) => f.proof))
+        continue
+      }
+      const nested = subset(s.proof.folder)
+      if (s.kind === "project") {
+        checkProject(s, nested, entry.include)
+        checkChallenge(s, nested, subset, entry.include)
+      } else checkCollection(s, nested, entry.include)
+    }
+    check(
+      Object.keys(files).every((name) => {
+        const root = proofRoot.exec(name)?.[0]
+        return !root || folders.has(root)
+      }),
+    )
     checkHeaders()
     Object.assign(audit, {
       intact: true,

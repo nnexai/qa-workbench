@@ -9,6 +9,8 @@ import { submit, wait } from "../work/dispatch.ts"
 import { prepareWork } from "../work/projects.ts"
 import { forSignoff, work } from "../work/store.ts"
 import { receipt } from "../work/summary.ts"
+import { challenge, checkChallenge, unchangedControls, type Challenging } from "./challenge.ts"
+import { challengeVerdict, type Challenge } from "./challenge-types.ts"
 import type { Work, WorkPlan } from "../work/types.ts"
 import {
   previewVerification,
@@ -40,6 +42,7 @@ export type Progress = {
     title: string
     phase: "pending" | "running" | "measured" | "blocked" | "cancelled"
     work?: string
+    challenging?: Challenging
     runs?: string[]
     issue?: string
   }[]
@@ -53,6 +56,7 @@ export type Options = {
 }
 type Measured = {
   subject: Subject
+  challenge?: Challenge
   id?: string
   observation?: Work["verdict"]
   batch?: Batch
@@ -88,6 +92,8 @@ function projectResult(
   change: Change | undefined,
   proofs: Proof[],
   folder: string,
+  index: number,
+  trials?: Challenge,
 ): Target {
   const observed = work(id)
   const w = observed.request ? observed : forSignoff(observed)
@@ -130,6 +136,16 @@ function projectResult(
     issues.push("The original selection could not be verified again after execution.")
   }
   const other: Verdict[] = []
+  if (s.challenge) {
+    if (!trials) throw new InputError("The requested deliberate faults were not measured.")
+    try {
+      unchangedControls(s.plan, s.challenge)
+    } catch (e) {
+      issues.push(explain(e))
+    }
+    proofs.push(...checkChallenge(trials, w, index))
+    other.push(challengeVerdict(trials))
+  }
   if (issues.length || rows.some((r) => r.status === "inconclusive")) other.push("inconclusive")
   for (const concern of w.concerns ?? []) issues.push(concern.check + " · " + concern.reason)
   const verdict = overall([w.verdict, ...other])
@@ -146,11 +162,13 @@ function projectResult(
             ? "Inspect the failing examples and compare the fix against this revision."
             : data.gaps.length
               ? "Assign checks to the uncovered criteria and verify the request again."
-              : data.changes?.review
-                ? "Review the changed tests and areas outside this selection before accepting the result."
-                : verdict === "review"
-                  ? "Compare test coverage and any contradictory results before accepting this work."
-                  : "Resolve the setup or evidence gap and run the unfinished checks again."
+              : trials && challengeVerdict(trials) !== "pass"
+                ? "Inspect the deliberate faults. Strengthen the check or correct the fault and verify again."
+                : data.changes?.review
+                  ? "Review the changed tests and areas outside this selection before accepting the result."
+                  : verdict === "review"
+                    ? "Compare test coverage and any contradictory results before accepting this work."
+                    : "Resolve the setup or evidence gap and run the unfinished checks again."
   return {
     kind: s.kind,
     id: s.id,
@@ -163,6 +181,7 @@ function projectResult(
     patchOrigin: data.source.patch?.origin,
     reference: data.reference?.commit,
     changes: data.changes,
+    challenge: trials,
     patch: data.source.patch?.sha256,
     verdict,
     rows,
@@ -358,6 +377,19 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
           const w = item.ended ? item : await wait(item.id, { signal: options.signal })
           measured.observation = w.verdict
           if (w.verdict === "cancelled") stopped = true
+          if (subject.challenge) {
+            measured.challenge = await challenge(
+              w,
+              subject.challenge,
+              (detail) => {
+                state.challenging = detail
+                options.progress?.(progress)
+              },
+              options.signal,
+            )
+            delete state.challenging
+            if (challengeVerdict(measured.challenge) === "cancelled") stopped = true
+          }
         } else {
           measured.batch = await measureSuite(subject, onStop)
           state.runs = measured.batch?.items.flatMap((r) => (r.run ? [r.run] : []))
@@ -378,7 +410,10 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
   }
   const items: Target[] = []
   const proofs: Proof[] = []
-  for (const [i, { subject, id: workId, observation, batch, error, cancelled }] of results.entries()) {
+  for (const [
+    i,
+    { subject, id: workId, observation, batch, error, cancelled, challenge: trials },
+  ] of results.entries()) {
     if (error || "blocked" in subject) {
       items.push(rest(subject, error ?? "Blocked.", cancelled))
       continue
@@ -387,7 +422,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
     try {
       items.push(
         subject.kind === "project"
-          ? projectResult(subject, workId!, options.change, proofs, folder)
+          ? projectResult(subject, workId!, options.change, proofs, folder, i, trials)
           : await collectionResult(subject, batch, proofs, folder),
       )
     } catch (e) {

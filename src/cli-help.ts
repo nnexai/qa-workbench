@@ -88,6 +88,7 @@ const manual: Record<string, string> = {
   qa verify [PROJECT] [--checks ID,...] [--ref REF] [--against REF] [--budget SECONDS]
   qa verify [PROJECT] [--requirement FILE|-] [--tracked | --patch FILE]
   qa verify [PROJECT ... | --all] [--affected | --since REF]
+  qa verify [PROJECT ... | --all] --challenge
   qa verify --file SELECTION.json|-
   qa verify [PROJECT ...] --background
   qa verify --list [--last N]
@@ -107,6 +108,8 @@ Use --repeat ID to rerun the original checks at their current refs.
 Use --affected to add checks for changed files. --since REF looks across
 several commits. --since :empty inspects the whole tree. Uncovered test
 changes require review. Plain patch trials include change selection when available.
+Use --challenge to verify that passing tests catch installed faults twice on
+private copies of the commit. The report names any checks without a control.
 Removing a report keeps its separate project work and browser runs.
 Saved browser tests run only if ready without a model or a submission.
 

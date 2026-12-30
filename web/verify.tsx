@@ -61,6 +61,7 @@ function Select() {
   const [projects, setProjects] = useState<string[]>([])
   const [groups, setGroups] = useState<string[]>([])
   const [affected, setAffected] = useState(false)
+  const [challenge, setChallenge] = useState(false)
   const [since, setSince] = useState("")
   const [title, setTitle] = useState("")
   const [selection, setSelection] = useState<{ input: unknown; plan: Preview }>()
@@ -99,6 +100,7 @@ function Select() {
     projects: projects.map((project) => ({
       project,
       affected: affected || undefined,
+      challenge: challenge || undefined,
       since: affected ? since.trim() || undefined : undefined,
     })),
     collections: groups,
@@ -299,6 +301,20 @@ function Select() {
                           />
                         </label>
                       )}
+                      <label class="verify-option">
+                        <input
+                          type="checkbox"
+                          checked={challenge}
+                          onChange={(e) => setChallenge(e.currentTarget.checked)}
+                        />
+                        <span>
+                          <b>Challenge the tests</b>
+                          <small>
+                            Check that passing tests catch known faults. Each fault adds two modified runs and
+                            one clean run in private copies.
+                          </small>
+                        </span>
+                      </label>
                     </div>
                   )}
                 </div>

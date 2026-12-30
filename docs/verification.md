@@ -9,6 +9,7 @@ In the local app open **Projects → Combined reports**. Select projects and sav
 ```sh
 qa verify
 qa verify --affected
+qa verify factory --challenge
 qa verify --tracked
 qa verify --patch fix.patch --out trial.zip
 qa verify factory onlink-v5 --out results.zip
@@ -32,6 +33,23 @@ EOF
 ```
 
 An unassigned requirement stays open even when all selected tests pass. Use `qa work show ID --summary` to inspect the project receipt and `qa work revise ID --file assignments.json` to verify updated coverage. Reuse an assignment only when the check proves that specific requirement.
+
+## Check that the tests can fail
+
+Select **Challenge the tests** when building a combined report or pass `--challenge`. In a JSON request set `"challenge": true` on each project where you need it.
+
+```sh
+qa verify factory --affected --challenge --plan
+qa verify factory --affected --challenge --background
+qa verify --result ID --wait --out reviewed.zip --include evidence
+qa verify --audit reviewed.zip
+```
+
+Workbench runs the product checks first. For each passing check with a [registered control](projects.md#check-that-the-tests-can-catch-faults), it makes the prescribed one-file change in two fresh copies and runs a third clean reference. The clean test must agree with the original check. Only the expected failure may occur in both modified copies. The modified copy's own result remains failed when the control is caught. Fault attempts are separate from product test totals.
+
+Each project lists the checks without controls. At least one control must apply, and every applicable fault must be caught, to pass the requested challenge. A missed fault or a different failure requires review. A broken substitution or missing evidence makes the challenge inconclusive. A product failure remains visible. Report and work IDs open the original observations, and each measured trial has its own supporting report in the ZIP.
+
+This option works on committed snapshots. You can combine it with change selection or a comparison. Private patches need their own verification. Preview the extra time limits before running a large group. A request can cover up to 40 faults. A repeat makes fresh measurements and will stop for review if the registered fault definitions change. To reuse earlier measurements of the same controls on an unchanged commit, use `qa work calibrate` separately.
 
 ## Save a repeatable selection
 

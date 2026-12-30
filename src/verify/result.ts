@@ -2,6 +2,7 @@ import { isDeepStrictEqual as equal } from "node:util"
 import { z } from "zod"
 import { InputError, key } from "../model.ts"
 import { changeSummary } from "../work/change-types.ts"
+import { challengeSchema, challengeVerdict, validChallenge } from "./challenge-types.ts"
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const commit = z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/)
@@ -26,6 +27,7 @@ const subject = z.strictObject({
   patchOrigin: z.enum(["tracked", "file"]).optional(),
   reference: commit.optional(),
   changes: changeSummary.optional(),
+  challenge: challengeSchema.optional(),
   patch: digest.optional(),
   issues: z.array(z.string()),
   next: label.optional(),
@@ -130,6 +132,19 @@ export function checkedResult(input: unknown) {
     subjects.add(id)
     if (s.proof && s.proof.folder !== "proof/" + String(i + 1).padStart(2, "0") + "/") mismatch()
     if (s.kind === "project") {
+      if (
+        s.challenge &&
+        (s.patch ||
+          !s.commit ||
+          !s.work ||
+          !validChallenge(
+            s.challenge,
+            s.rows.map((r) => r.id),
+            i,
+          ) ||
+          overall([s.verdict, challengeVerdict(s.challenge)]) !== s.verdict)
+      )
+        mismatch()
       if (s.changes?.added.some((g) => !s.rows.some((r) => r.id === g.check))) mismatch()
       if ((s.proof && (!s.work || !s.commit)) || s.rows.some((r) => !!r.run)) mismatch()
     } else {
@@ -142,6 +157,7 @@ export function checkedResult(input: unknown) {
         s.tests ||
         s.reference ||
         s.changes ||
+        s.challenge ||
         new Set(runs).size !== runs.length
       )
         mismatch()

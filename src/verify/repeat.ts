@@ -8,6 +8,10 @@ import { savedIdentity, verificationSchema, type History, type Preview } from ".
 import { record } from "./records.ts"
 
 const binding = z.strictObject({
+  controls: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   identity: z
     .string()
     .regex(/^[0-9a-f]{64}$/)
@@ -26,7 +30,8 @@ export function capture(id: string, raw: unknown, p: Preview, history?: History)
   const input = verificationSchema.parse(raw)
   const bindings = p.subjects.map((s, i) => {
     const earlier = history?.links[i]
-    if ("blocked" in s) return { identity: earlier?.identity, work: earlier?.work }
+    if ("blocked" in s)
+      return { identity: earlier?.identity, controls: earlier?.controls, work: earlier?.work }
     if (s.kind === "collection") return { identity: savedIdentity(s.plan) }
     const { plan } = s
     input.projects[i] = {
@@ -38,7 +43,7 @@ export function capture(id: string, raw: unknown, p: Preview, history?: History)
       title: plan.order.title,
       criteria: plan.order.criteria,
     }
-    return { identity: plan.profile, work: s.previous }
+    return { identity: plan.profile, controls: s.challenge?.identity, work: s.previous }
   })
   const json = JSON.stringify(stored.parse({ input, bindings }))
   return hash(id + "/" + p.stamp + "/" + json) + ":" + json

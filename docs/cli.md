@@ -18,6 +18,8 @@ qa --skill
 
 Use `qa verify --affected` to [include checks for changed files](changes.md). Pass `--since BASE` for a wider range. The same selection works in `qa work plan`, `run` and `submit`.
 
+For registered controls, `qa verify --challenge` checks that the passing tests detect [deliberate faults](verification.md#check-that-the-tests-can-fail). Each trial has a separate receipt. The combined verdict covers both the product and the requested challenge.
+
 For one verification across installed projects and saved tests, use [`qa verify`](verification.md). From a registered checkout, run `qa verify --out review.zip`. Pass a selection as JSON with `qa verify --file -`. Check `ready`, then report each failure, review or gap and keep the work and browser run IDs. `qa verify --audit review.zip` checks package integrity independently of the measured verdict.
 
 Add `--background` to leave the request running. `qa verify --list` shows recorded outcomes. Use `qa verify --result ID --wait` to collect the current result with a fresh evidence check. `qa verify --stop ID` requests cancellation. `qa verify --remove ID` removes only a finished combined report.

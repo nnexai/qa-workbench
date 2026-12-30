@@ -8,6 +8,7 @@ import { draft } from "../work/intake.ts"
 import { fingerprint, hash, prepareWork, project, projectList } from "../work/projects.ts"
 import { advances, type PatchInput } from "../work/git.ts"
 import { orderSchema, type WorkPlan } from "../work/types.ts"
+import { previewChallenge, type ChallengePlan } from "./challenge.ts"
 import type { Previous } from "./result.ts"
 
 const title = z
@@ -21,6 +22,7 @@ const title = z
 const { key: _key, ...fields } = orderSchema.shape
 const entry = z.strictObject({
   ...fields,
+  challenge: z.literal(true).optional(),
   // A verification always confirms failures. The project runner is available
   // separately for cheaper, unconfirmed observations.
   confirm: z.literal(true).optional(),
@@ -62,10 +64,17 @@ export function currentProject(cwd = process.cwd()) {
 
 export type History = {
   previous: Previous
-  links: { identity?: string; work?: string; commit?: string; blocked?: string }[]
+  links: { identity?: string; controls?: string; work?: string; commit?: string; blocked?: string }[]
 }
 export type Subject =
-  | { kind: "project"; id: string; title: string; plan: WorkPlan; previous?: string }
+  | {
+      kind: "project"
+      id: string
+      title: string
+      plan: WorkPlan
+      previous?: string
+      challenge?: ChallengePlan
+    }
   | { kind: "collection"; id: string; title: string; plan: Awaited<ReturnType<typeof previewBatch>> }
   | { kind: "project" | "collection"; id: string; title: string; blocked: string }
 export type Preview = {
@@ -86,12 +95,13 @@ export function readyTests(plan: Awaited<ReturnType<typeof previewBatch>>) {
 
 function projectPlan(request: Input["projects"][number], change?: Change) {
   const p = project(request.project)
+  const { challenge: _, ...order } = request
   const inferred =
     request.brief && !request.criteria ? draft({ project: p.id, brief: request.brief }).order : undefined
   const { plan } = prepareWork(
     {
       ...inferred,
-      ...request,
+      ...order,
       title: request.title ?? inferred?.title,
       checks: request.checks ?? inferred?.checks,
       criteria: request.criteria ?? inferred?.criteria,
@@ -129,7 +139,8 @@ export async function previewVerification(
         throw new InputError(
           "The ref no longer follows the tested commit. Use a new selection for a different branch.",
         )
-      subjects.push({ kind: "project", id, title: plan.title, plan, previous: link?.work })
+      const challenge = request.challenge ? previewChallenge(plan, link?.controls) : undefined
+      subjects.push({ kind: "project", id, title: plan.title, plan, previous: link?.work, challenge })
     } catch (e) {
       subjects.push({ kind: "project", id, title: request.title ?? id, blocked: explain(e) })
     }
@@ -148,11 +159,17 @@ export async function previewVerification(
       subjects.push({ kind: "collection", id, title: id, blocked: explain(e) })
     }
   }
+  if (subjects.reduce((n, s) => n + ("challenge" in s ? (s.challenge?.faults.length ?? 0) : 0), 0) > 40)
+    throw new InputError(
+      "Choose up to 40 deliberate faults per verification. Split the selection into smaller groups.",
+    )
   const title =
     input.title ??
     (subjects.length === 1 ? subjects[0]!.title : "Verification across " + subjects.length + " targets")
   const binding = subjects.map((s) =>
-    "blocked" in s || s.kind === "collection" ? s : { kind: s.kind, id: s.id, stamp: s.plan.stamp },
+    "blocked" in s || s.kind === "collection"
+      ? s
+      : { kind: s.kind, id: s.id, stamp: s.plan.stamp, challenge: s.challenge },
   )
   const stamp = hash(JSON.stringify([input, title, binding, ...(history ? [history] : [])]))
   return { format: "qa.verify.plan/v1", title, stamp, subjects, previous: history?.previous }
@@ -162,7 +179,7 @@ export function previewGaps(preview: Preview) {
     (s) =>
       "blocked" in s ||
       (s.kind === "project"
-        ? s.plan.gaps.length > 0
+        ? s.plan.gaps.length > 0 || !!s.challenge?.faults.some((c) => c.blocked)
         : !s.plan.tests.length || s.plan.tests.some((t) => t.status !== "ready")),
   )
 }

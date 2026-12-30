@@ -1,5 +1,6 @@
 import { md } from "../handoff.ts"
 import { changeLabel, changeNotes } from "../work/change-notes.ts"
+import { challengeLabel, uncovered } from "./challenge-notes.ts"
 import type { Target, Verification } from "./run.ts"
 
 const when = (iso: string) => iso.replace("T", " ").replace(/\.\d{3}Z$/, " UTC")
@@ -83,6 +84,21 @@ export function brief(v: Verification) {
       lines.push(md(changeLabel(s.changes)), ...changeNotes(s.changes).map((n) => "- " + md(n)), "")
     for (const text of s.issues) lines.push("- " + md(text))
     if (s.next) lines.push("", md(s.next), "")
+    if (s.challenge) {
+      lines.push("### Test reliability", "", challengeLabel(s.challenge), "")
+      for (const f of s.challenge.faults)
+        lines.push(
+          "- **" +
+            md(f.state) +
+            "** · " +
+            md(f.title) +
+            " · " +
+            md(f.reason) +
+            (f.proof ? " [Fault trial](" + f.proof.folder + "index.html)" : ""),
+        )
+      if (s.challenge.uncovered.length) lines.push("", md(uncovered(s.challenge.uncovered)))
+      lines.push("")
+    }
     if (s.criteria?.length) {
       lines.push("### Acceptance criteria", "")
       for (const c of s.criteria)
@@ -116,6 +132,10 @@ const e = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 const badge = (status: string) => `<span class="badge ${e(status)}">${e(label(status))}</span>`
 function card(s: Target, i: number, v: Verification) {
+  const c = s.challenge
+  const faults = c
+    ? `<h3>Test reliability</h3><p>${e(challengeLabel(c))}</p><ul>${c.faults.map((f) => `<li><b>${e(f.state)}</b><div>${e(f.title)}<small>${e(f.check + " · " + f.reason)}</small>${f.proof ? `<a href="${f.proof.folder}index.html">Fault trial</a>` : ""}</div></li>`).join("")}</ul>${c.uncovered.length ? `<p class="meta">${e(uncovered(c.uncovered))}</p>` : ""}`
+    : ""
   const facts = (s.criteria ?? [])
     .map(
       (c) =>
@@ -147,6 +167,7 @@ function card(s: Target, i: number, v: Verification) {
     ${s.changes ? [changeLabel(s.changes), ...changeNotes(s.changes)].map((t) => `<p class="${s.changes?.review ? "issue" : "meta"}">${e(t)}</p>`).join("") : ""}
     ${s.issues.map((n) => `<p class="issue">${e(n)}</p>`).join("")}
     ${s.next ? `<p class="next">${e(s.next)}</p>` : ""}
+    ${faults}
     ${facts ? `<h3>Acceptance criteria</h3><ul>${facts}</ul>` : ""}
     ${rows ? `<details${s.verdict === "pass" ? "" : " open"}><summary>${s.rows.length === 1 ? "One check" : s.rows.length + " checks"}</summary><ul>${rows}</ul></details>` : ""}
     ${s.omitted?.length ? `<p class="meta">Outside this scope · ${e(s.omitted.join(", "))}</p>` : ""}
