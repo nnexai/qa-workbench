@@ -29,7 +29,7 @@ const plan: AndroidPlan = {
 
 // The separate driver tests cover the emulator. These use known, distinct
 // images to exercise all result paths even on machines without a phone SDK.
-function fixture(status: "pass" | "cancelled" | "fail" | "incomplete" = "pass") {
+function fixture(status: "pass" | "cancelled" | "fail" | "incomplete" = "pass", reads?: number) {
   const id = randomUUID()
   const started = new Date().toISOString()
   const folder = phoneDir(id)
@@ -46,7 +46,12 @@ function fixture(status: "pass" | "cancelled" | "fail" | "incomplete" = "pass") 
       reason: status === "fail" ? "Save did not appear." : "Observed control.",
     })
   }
-  const { target, proof } = phoneResult(id, plan, data, "proof/01/", status === "cancelled")
+  const expected = { ...plan }
+  if (reads !== undefined) {
+    expected.guest = { environment: "team", source: "news", host: "staging.example.org", binding: hash("source") }
+    data.guest = { requests: reads, delivered: reads, bytes: 42 * reads }
+  }
+  const { target, proof } = phoneResult(id, expected, data, "proof/01/", status === "cancelled")
   const result: Verification = {
     format: "qa.verification/v1", id, started, title: plan.title, stamp: hash(id),
     ended: new Date().toISOString(), ...totals([target]), items: [target],
@@ -58,6 +63,24 @@ function fixture(status: "pass" | "cancelled" | "fail" | "incomplete" = "pass") 
   finishRecord(id, result)
   return { result, proofs: [proof] }
 }
+
+test("A guest Android success needs complete deliveries and a matching source receipt", async () => {
+  const noRead = fixture("pass", 0)
+  assert.equal(noRead.result.verdict, "inconclusive")
+  assert.equal(noRead.result.items[0]?.rows[1]?.status, "pass")
+  assert.equal(verifyPackage(makeBundle(noRead, "evidence")).intact, true)
+  const fresh = fixture("pass", 2)
+  assert.equal(fresh.result.verdict, "pass")
+  assert.equal(verifyPackage(makeBundle(fresh, "evidence")).intact, true)
+  for (const patch of [{ delivered: 1 }, { delivered: 3 }, { bytes: 0 }, { requests: 9 }, { bytes: 524289 }]) {
+    const changed = structuredClone(fresh.result)
+    Object.assign(changed.items[0]!.android!.guest!, patch)
+    assert.throws(() => checkedResult(changed))
+  }
+  const receipt = join(phoneDir(fresh.result.id), "receipt.json")
+  writeFileSync(receipt, readFileSync(receipt, "utf8").replace("staging.example.org", "other.example.org"))
+  assert.equal((await open(fresh.result.id)).verified!.result.verdict, "inconclusive")
+})
 
 test("Android selection is explicit and a missing app cannot initiate an emulator or pass", async () => {
   const input = { format: "qa.verify/v1", android: "unknown-app" }

@@ -238,6 +238,20 @@ export function decode({ bytes, format }: Payload): unknown {
   }
 }
 
+// A registered Android debug build may consume the exact JSON octets. Do
+// not round-trip numbers through JS or pass any response headers or cookies.
+export async function readGuestJson(profile: Profile, source: Extract<Source, { kind: "http" }>, signal: AbortSignal) {
+  const scope = AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+  scope.throwIfAborted()
+  const data = await http(source, profile, scope)
+  scope.throwIfAborted()
+  if (data.status !== 200 || data.format !== "json" || !/[+/]json$/.test(data.mediaType ?? "") ||
+      data.bytes.length > 256 * 1024)
+    throw new InputError("The Android endpoint must return HTTP 200 and at most 256 KiB of JSON.")
+  decode(data)
+  return data.bytes
+}
+
 export async function readSource(
   profile: Profile,
   source: Source,

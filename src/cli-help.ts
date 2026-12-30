@@ -88,14 +88,16 @@ and keeps links to earlier results. --last limits the number of groups.`
 const manual: Record<string, string> = {
   android: `  qa android doctor | list | show NAME
   qa android --schema
-  qa android add NAME --apk FILE.apk --journey FILE.json|-
-  qa android add NAME --apk FILE.apk --replace [--journey FILE.json|-]
+  qa android add NAME --apk FILE.apk --journey FILE.json|- [--environment ENV --source NAME]
+  qa android add NAME --apk FILE.apk --replace [--journey FILE.json|-] [--environment ENV --source NAME | --offline]
   qa android remove NAME [--confirm REVISION]
   qa verify --android NAME [--plan | --expect STAMP] [--background]
 
 Import a private copy of a standalone APK and a journey. Use synthetic data.
 The package must match the application ID. Finish with a visible check.
-Test on a fresh, offline Android emulator. A host phone is never connected.
+Test on a fresh Android emulator, offline by default. To let a debug app
+read one approved JSON endpoint via http://10.0.2.2:18765/qa-data, specify
+--environment and --source together. Use --offline to remove this binding.
 Use --replace to test the same application at another build. Leave out
 --journey to keep its steps. Removing a journey retains earlier reports.
 ${confirm}`,

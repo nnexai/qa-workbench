@@ -133,6 +133,10 @@ function TargetCard({
         <div class="phone-build">
           <b>{s.android.package} · {s.android.version}</b>
           <small>{s.android.device}</small>
+          {s.android.guest && (
+            <small>Guest GET · {s.android.guest.environment} / {s.android.guest.source} · {s.android.guest.host}
+              {" · "}{s.android.guest.delivered}/{s.android.guest.requests} delivered · {s.android.guest.bytes} bytes</small>
+          )}
           <small>APK SHA-256 · {s.android.sha256}</small>
           {prior?.apk && <small>{prior.apk === s.android.sha256 ? "Same APK as before" : "Previous APK · " + prior.apk}</small>}
         </div>

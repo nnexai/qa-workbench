@@ -6,6 +6,7 @@ import resource
 import shlex
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -26,7 +27,7 @@ def adb(*args, timeout=16):
     # All device output is private. Never send raw errors or window contents
     # to the parent process, even if an app supplied them.
     with tempfile.TemporaryFile() as output:
-        subprocess.run(["adb", "-s", SERIAL, *args], stdout=output,
+        subprocess.run(["adb", "-s", SERIAL, *args], stdin=subprocess.DEVNULL, stdout=output,
                        stderr=subprocess.DEVNULL, check=True, timeout=timeout)
         output.seek(0)
         data = output.read((1 << 20) + 1)
@@ -85,6 +86,19 @@ def tap(node):
         raise Unavailable("The control is outside the virtual display. No tap was sent.")
     shell("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
     time.sleep(0.35)
+
+
+def wait_for_wifi():
+    # The isolated emulator cannot validate internet access. Check Android's
+    # local transport state without sending a probe to any network service.
+    shell("settings", "put", "global", "captive_portal_mode", "0")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        status = shell("dumpsys", "connectivity", timeout=5)
+        if re.search(r"(?m)^\s*Active default network: [0-9]+\s*$", status):
+            return
+        time.sleep(0.5)
+    raise Unavailable("The private Android Wi-Fi connection did not become ready.")
 
 
 def launch(package, activity):
@@ -242,11 +256,16 @@ def perform(package, step):
     raise Unavailable("Unsupported Android action.")
 
 
+output_lock = threading.Lock()
+
+
 def report(**record):
-    print(json.dumps(record, separators=(",", ":")), flush=True)
+    # Keep a bridge event from splitting a large screenshot frame.
+    with output_lock:
+        print(json.dumps(record, separators=(",", ":")), flush=True)
 
 
-def run(plan):
+def steps(plan):
     package, activity = plan["package"], plan["activity"]
     if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", package)
             or not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+", activity)):
@@ -257,12 +276,16 @@ def run(plan):
         status, png = "pass", None
         try:
             if not index:
+                if plan.get("guest"):
+                    wait_for_wifi()
                 launch(package, activity)
             if services() != initial:
                 raise Unavailable("Android system services restarted during the journey.")
             if step["action"] == "relaunch":
                 target(package, step)
                 initial = restart()
+                if plan.get("guest"):
+                    wait_for_wifi()
                 launch(package, activity)
                 reason = "Confirmed a new phone boot and reopened the app without clearing data."
             else:
@@ -283,6 +306,17 @@ def run(plan):
         report(index=index, status=status, reason=reason, png=png)
         if status != "pass":
             break
+
+
+def run(plan):
+    if plan.get("guest"):
+        # Python runs with -I. Load only the read-only, workbench-owned file.
+        import runpy
+        serve = runpy.run_path(str(Path(__file__).with_name("guest.py")))["serve"]
+        with serve(report):
+            steps(plan)
+    else:
+        steps(plan)
     report(done=True)
 
 

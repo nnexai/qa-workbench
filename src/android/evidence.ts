@@ -11,6 +11,7 @@ import { hash } from "../work/projects.ts"
 import { overall, type Target } from "../verify/result.ts"
 import { runJourney, type JourneyResult } from "./driver.ts"
 import { preparedPhone, type AndroidPlan } from "./registry.ts"
+import { guestReader } from "./backend.ts"
 
 export const phoneDir = (id: string) => join(workDir, "android", z.uuidv4().parse(id))
 type Row = Target["rows"][number]
@@ -23,7 +24,7 @@ export async function measurePhone(
   const app = preparedPhone(plan)
   const output = phoneDir(id)
   mkdirSync(output, { recursive: true, mode: 0o700 })
-  return runJourney({ ...app, output, progress, signal })
+  return runJourney({ ...app, output, progress, signal, readGuestJson: plan.guest && guestReader(plan.guest) })
 }
 
 // The result in the verification ledger binds the build, the ordered steps,
@@ -75,6 +76,10 @@ export function phoneResult(
   const { observations, error } = result
   const issues: string[] = []
   if (error) issues.push(error)
+  const guest = plan.guest && { ...plan.guest, ...(result.guest ?? { requests: 0, delivered: 0, bytes: 0 }) }
+  if (guest && (!guest.delivered || guest.requests !== guest.delivered || !guest.bytes) && !error)
+    issues.push("The app did not complete its approved JSON reads.")
+  if (!guest && result.guest) throw invalid()
   if (observations.length > plan.steps.length) throw invalid()
   let finished = false
   const rows = plan.steps.map((step, index): Row => {
@@ -107,7 +112,8 @@ export function phoneResult(
     view: "#runs/android/" + plan.name,
     android: {
       package: plan.package, version: plan.version, sha256: plan.sha256, identity: plan.identity,
-      size: plan.size, device: "Android 36.1 · x86_64 · offline", steps: plan.steps.length,
+      size: plan.size, device: guest ? "Android 36.1 · x86_64 · guest JSON" : "Android 36.1 · x86_64 · offline",
+      steps: plan.steps.length, ...(guest && { guest }),
     },
     proof: { folder, verified: rows.filter((r) => r.screen).length },
     next: verdict === "pass" ? undefined : verdict === "fail"

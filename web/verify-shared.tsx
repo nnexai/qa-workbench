@@ -63,7 +63,11 @@ export function Inspect({ s }: { s: Subject }) {
       {failed && <p class="verify-issue">{s.blocked}</p>}
       {phone && (
         <>
-          <p>{phone.package} · {phone.version} · Offline emulator</p>
+          <p>{phone.package} · {phone.version} · {phone.guest ? "Private emulator" : "Offline emulator"}</p>
+          {phone.guest && (
+            <p class="verify-next">Guest GET · {phone.guest.environment} / {phone.guest.source} · {phone.guest.host}.
+              {" "}The app must read this endpoint. Up to eight requests are allowed.</p>
+          )}
           <p class="small muted">APK SHA-256 · {phone.sha256}</p>
           <ol class="phone-steps">{phone.steps.map((step) => <li>{step.title}</li>)}</ol>
         </>

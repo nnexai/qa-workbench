@@ -51,6 +51,8 @@ const detail = (s: Target) =>
     s.id,
     s.android && s.android.package + " " + s.android.version,
     s.android?.device,
+    s.android?.guest && "GET " + s.android.guest.environment + "/" + s.android.guest.source +
+      " · " + s.android.guest.delivered + "/" + s.android.guest.requests + " delivered · " + s.android.guest.bytes + " bytes",
     s.android && "APK " + s.android.sha256,
     s.commit?.slice(0, 10),
     s.patch && "patch " + s.patch.slice(0, 10),

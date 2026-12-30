@@ -6,6 +6,7 @@ import { configDir, dataDir, read, withLocalEdit, write } from "../local.ts"
 import { InputError, key } from "../model.ts"
 import { hash } from "../work/projects.ts"
 import { doctor, inspectApk, snapshotApk } from "./driver.ts"
+import { bindGuest, endpoint, guestBinding, type GuestSelection, type GuestBinding } from "./backend.ts"
 import { journeySchema, packageSchema, stepTitle } from "./spec.ts"
 
 const registry = join(configDir, "android")
@@ -21,6 +22,7 @@ export const definition = z.strictObject({
     size: z.int().positive().max(160 * 1024 * 1024),
   }),
   journey: journeySchema,
+  guest: guestBinding.optional(),
 })
 export type Definition = z.infer<typeof definition>
 export const configFile = (name: string) => join(registry, key.parse(name) + ".json")
@@ -40,7 +42,7 @@ export function configured(name: string) {
 
 // Keep typed values and host paths private. The identity still covers every
 // instruction, including the input omitted from this public description.
-export function describe({ name, info, journey }: Definition) {
+export function describe({ name, info, journey, guest }: Definition) {
   return {
     name,
     title: journey.title,
@@ -48,7 +50,8 @@ export function describe({ name, info, journey }: Definition) {
     version: info.version,
     sha256: info.sha256,
     size: info.size,
-    identity: hash(JSON.stringify(journey)),
+    identity: hash(JSON.stringify(guest ? [journey, guest] : journey)),
+    ...(guest && { guest }),
     steps: journey.steps.map((step) => ({ action: step.action, title: stepTitle(step) })),
   }
 }
@@ -81,6 +84,7 @@ export function checkBuild(app: Definition) {
 export function previewAndroid(name: string) {
   const app = configured(name)
   checkBuild(app)
+  if (app.guest) endpoint(app.guest)
   const { issues } = doctor()
   if (issues.length) throw new InputError(issues.join(" "))
   return describe(app)
@@ -94,13 +98,20 @@ export function preparedPhone(expected: AndroidPlan) {
   return { apk: build(app), journey: app.journey, sha256: expected.sha256 }
 }
 
-export async function registerAndroid(name: string, apk: string, raw?: unknown, replace = false) {
+export async function registerAndroid(
+  name: string, apk: string, raw?: unknown, replace = false, connect?: GuestSelection | null,
+) {
   const file = configFile(name)
   const prior = existsSync(file) ? configured(name) : undefined
   if (prior && !replace) throw new InputError("That Android journey exists. Use --replace for a new build.")
   if (!prior && replace) throw new InputError("Choose an existing Android journey to replace.")
   if (!prior && !raw) throw new InputError("Specify a journey JSON file with --journey.")
   const journey = journeySchema.parse(raw ?? prior?.journey)
+  // Replacement retains the exact approved endpoint. A setup change needs
+  // an explicit new binding, or --offline to remove the previous one.
+  const guest: GuestBinding | undefined =
+    connect === undefined ? prior?.guest : connect === null ? undefined : bindGuest(connect)
+  if (guest) endpoint(guest)
   mkdirSync(registry, { recursive: true, mode: 0o700 })
   mkdirSync(apps, { recursive: true, mode: 0o700 })
   const temp = join(apps, randomUUID() + ".apk")
@@ -109,8 +120,9 @@ export async function registerAndroid(name: string, apk: string, raw?: unknown, 
     const info = await inspectApk(temp)
     if (info.package !== journey.package || (prior && prior.info.package !== info.package))
       throw new InputError("The APK application ID must match the journey and the registered package.")
-    const next = definition.parse({ name, info, journey })
+    const next = definition.parse({ name, info, journey, ...(guest && { guest }) })
     return withLocalEdit(file, "the Android journey", () => {
+      if (guest) endpoint(guest)
       const current = existsSync(file) ? configured(name) : undefined
       if (JSON.stringify(current) !== JSON.stringify(prior))
         throw new InputError("The Android journey changed while importing the APK. Review it and try again.")

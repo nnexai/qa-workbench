@@ -46,13 +46,39 @@ The example above needs an app with the corresponding package and controls. Use 
 
 Both `visible` and `tap` poll for up to 12 seconds by default. Override with `timeoutMs` from 500 to 30000. An in-progress accessibility read can take longer. The first failed or inconclusive step stops the journey. A missing expectation on a readable app screen fails. Ambiguous controls, service restarts and incomplete inspections can leave a step inconclusive. Completed steps retain their PNG evidence if the run is cancelled.
 
-To cover another path without writing JSON, use the [journey editor](android-journey-editor.md) in the web app. It creates a new journey from a registered build.
+To cover another path without writing JSON, use the [journey editor](android-journey-editor.md) in the web app. It creates a new journey from a registered offline build.
+
+## Read a deployed JSON endpoint
+
+The emulator has no general internet access. A trusted **debug build** can request a public JSON document from a registered site through a private bridge. Use a test endpoint with synthetic data. Everyone who can review this app’s screenshots may see the returned content.
+
+1. Configure the debug client to GET `http://10.0.2.2:18765/qa-data` over HTTP/1.1 with the exact path and host. Allow cleartext for the test client only. Keep the production build separate.
+2. Register the source and bind the app to it on the Workbench host. Use a journey that checks a fresh expected value on screen, then checks again after a refresh when relevant.
+
+```sh
+qa source add staging message --path /message.json --format json
+qa android add inbox --apk debug.apk --journey inbox.json --environment staging --source message
+qa verify --android inbox --plan
+qa verify --android inbox --expect STAMP --background
+```
+
+Each read makes one guest GET from Workbench to the pinned site and path. The app cannot choose the destination or supply query parameters, headers or a body to the site. No redirects, sign-in or cookies are used. The response must have HTTP 200, a JSON media type and at most 256 KiB of valid UTF-8 JSON. Up to eight sequential reads are allowed. A lost connection, failed read or zero deliveries prevents a pass.
+
+The report includes the approved source, host, delivery counts and total bytes. The bridge keeps no response body. Successful delivery proves the transfer only. Use visible assertions to check how the app handled the data. A replacement APK keeps its approved endpoint unless you specify a new one or use `--replace --offline`. If the source changes, review and re-register it explicitly.
+
+The [sample client](../examples/android/guest/MainActivity.java) displays a `message` property at startup and when you tap **Read again**. With the host prerequisites and `JAVA_HOME` pointing to JDK 21, run this round trip using a temporary local server. It checks two unpredictable messages and verifies the exported screenshots. The script generates a disposable signing key inside a private namespace.
+
+```sh
+sample=$(mktemp -d)
+bash examples/android/guest/build.sh "$sample/bridge.apk"
+QA_TEST_ANDROID_BRIDGE_APK="$sample/bridge.apk" node --test test/android-backend.test.ts
+```
 
 ## Host requirements and limits
 
 - Linux x86_64, KVM, bubblewrap with private namespaces, Python 3 and JDK 21. Set `JAVA_HOME` if needed.
 - The local Android SDK needs the emulator, platform tools, command line tools under `latest`, platform 36, build-tools 35.0.0 and the `system-images;android-36.1;google_apis_playstore;x86_64` image. Set `ANDROID_HOME` if the SDK is outside `~/Android/Sdk`. The doctor checks local prerequisites without starting a phone or downloading components.
-- Use one regular, unlinked APK of at most 160 MiB with a launcher activity. The app must work on this image without a network connection. Split APK sets, app bundles, device selection and arbitrary commands are unsupported.
+- Use one regular, unlinked APK of at most 160 MiB with a launcher activity. The app must work offline or use the guest bridge above. Split APK sets, app bundles, device selection and arbitrary commands are unsupported.
 - Each run creates a 540 × 1140 virtual phone with three-button navigation, 3 GiB of RAM and a 12 GiB temporary filesystem limit. A private ADB server connects only to this phone. Host ADB, USB, existing AVDs, user credentials and external networking are outside the device namespace. The inspector is built and signed there with a temporary identity. The phone and identity are discarded afterward.
 - The ten-minute run limit includes boot and installation. The Android 36.1 image can restart a system service while saving a foreground task thumbnail on force-stop. A deliberate reboot avoids this failure mode and tests app data across a full device restart. Unexpected system service restarts invalidate the current measurement.
 - Native controls and Flutter semantics can expose labels. Custom drawings without accessibility data cannot be identified from screenshots by this driver. This check covers the virtual phone only. The [Timekeeper notification check](../examples/projects/timekeeper/README.md#android-notification-actions) remains a separate source-based profile.

@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto"
 import { z } from "zod"
-import { config } from "../local.ts"
+import { guestJsonSource } from "../guest-json.ts"
 import { key } from "../keys.ts"
-import { httpUrl, InputError, type Profile } from "../model.ts"
+import type { Profile } from "../model.ts"
 import type { Source } from "../evidence-spec.ts"
-import { isSample } from "../plan.ts"
-import { readSource, sources, type Snapshot } from "../source-registry.ts"
+import { readSource, type Snapshot } from "../source-registry.ts"
 
 // The expected release is displayed and exported, so it must be a public label.
 // The prefix check catches an accidental paste of a common access token. It
@@ -75,45 +74,9 @@ type Prepared = { plan: ReleasePlan; profile: Profile; source: HttpSource }
 
 function prepare(environment: string, input: Release): Prepared {
   const request = releaseSchema.parse(input)
-  const id = key.safeParse(environment)
-  if (!id.success || isSample(id.data))
-    throw new InputError("Choose a configured website environment for the release check.")
-  const environments = config().environments
-  const profile = Object.hasOwn(environments, id.data) ? environments[id.data] : undefined
-  if (!profile?.url) throw new InputError("Choose a configured website environment for the release check.")
-  if (!httpUrl.safeParse(profile.url).success)
-    throw new InputError("The site address must not contain credentials or access tokens.")
-
-  const available = sources(profile)
-  const source = Object.hasOwn(available, request.source) ? available[request.source] : undefined
-  if (!source) throw new InputError("The release source is not configured for this environment.")
-  if (source.kind !== "http") throw new InputError("A release check needs an HTTP source on this site.")
-  if (source.format && source.format !== "json")
-    throw new InputError("A release check needs a source that returns JSON.")
-
-  const base = new URL(profile.url)
-  const url = source.path ? new URL(source.path, base.origin) : new URL(base)
-  if (url.origin !== base.origin)
-    throw new InputError("The release source is outside the configured site.")
-  // Even a harmless-looking query can carry a private value. Named sources
-  // already forbid one, so apply the same rule to the target URL.
-  if (url.username || url.password || url.search)
-    throw new InputError("The release source address must not contain credentials or a query string.")
-  // The fragment never leaves the client and does not identify the resource.
-  url.hash = ""
-
+  const { profile, source, url } = guestJsonSource(environment, request.source)
   const binding = createHash("sha256")
-    .update(
-      JSON.stringify([
-        "qa.release/v1",
-        id.data,
-        url.origin,
-        url.href,
-        request.source,
-        request.path,
-        source,
-      ]),
-    )
+    .update(JSON.stringify(["qa.release/v1", environment, url.origin, url.href, request.source, request.path, source]))
     .digest("hex")
   return { plan: { ...request, binding }, profile, source }
 }

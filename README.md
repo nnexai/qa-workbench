@@ -1,6 +1,6 @@
 # QA Workbench
 
-**Testing an Android app?** Register a trusted APK and [describe the journey](docs/android-driver.md). In **Runs → Test a deployment → Android apps**, review the build, run it on a fresh offline emulator, and inspect each step’s screenshot. No app repository, phone or signing key is needed.
+**Testing an Android app?** Register a trusted APK and [describe the journey](docs/android-driver.md). In **Runs → Test a deployment → Android apps**, review the build, run it on a fresh emulator and inspect each step’s screenshot. The app runs offline by default. A debug build can [read a deployed guest JSON endpoint](docs/android-driver.md#read-a-deployed-json-endpoint).
 
 **Testing a deployed site?** In **Runs → Test a deployment**, pick a website to see which saved browser and API checks can run unattended. Choose a subset or check the entire environment. Use [`qa verify --environment staging --background`](docs/deployments.md) from a release job. The result links to each fresh attempt and flags anything it could not verify.
 

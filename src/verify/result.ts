@@ -2,6 +2,7 @@ import { isDeepStrictEqual as equal } from "node:util"
 import { z } from "zod"
 import { InputError, key } from "../model.ts"
 import { packageSchema } from "../android/spec.ts"
+import { guestBinding } from "../android/backend.ts"
 import { siteSummary } from "./site-summary.ts"
 import { releasePlanSchema, releaseSampleSchema, releaseSchema } from "./release-guard.ts"
 import { changeSummary, testChangesSchema } from "../work/change-types.ts"
@@ -37,7 +38,10 @@ const subject = z.strictObject({
     sha256: digest,
     identity: digest,
     size: z.int().positive().max(160 * 1024 * 1024),
-    device: z.literal("Android 36.1 · x86_64 · offline"),
+    device: z.enum(["Android 36.1 · x86_64 · offline", "Android 36.1 · x86_64 · guest JSON"]),
+    guest: guestBinding.extend({
+      requests: z.int().min(0).max(8), delivered: z.int().min(0).max(8), bytes: z.int().min(0).max(8 * 256 * 1024),
+    }).optional(),
     steps: z.int().min(1).max(24),
   }).optional(),
   commit: commit.optional(),
@@ -223,6 +227,11 @@ export function checkedResult(input: unknown) {
       )
         mismatch()
       if (s.kind === "android") {
+        const guest = s.android?.guest
+        if (!!guest !== (s.android?.device === "Android 36.1 · x86_64 · guest JSON") ||
+            (guest && (guest.delivered > guest.requests || guest.bytes > guest.delivered * 256 * 1024 ||
+             guest.bytes < guest.delivered || (s.verdict === "pass" &&
+               (!guest.delivered || guest.requests !== guest.delivered))))) mismatch()
         const screens = s.rows.filter((r) => r.screen)
         if (runs.length || (s.proof && (!s.android || s.proof.verified !== screens.length)) ||
             (s.android ? s.rows.length !== s.android.steps : s.rows.length) ||

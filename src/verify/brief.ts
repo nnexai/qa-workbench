@@ -201,6 +201,10 @@ export function brief(v: VerificationResult) {
     lines.push("- " + parts(title, source, history, measure(s), proof))
     if (s.release) for (const note of releaseNotes(s.release)) lines.push("  - " + short(note, 256))
     if (s.android) lines.push("  - " + parts(code(s.android.package), short(s.android.version), s.android.device, "APK " + code(s.android.sha256)))
+    if (s.android?.guest) {
+      const g = s.android.guest
+      lines.push("  - " + parts("Guest GET", code(g.environment + "/" + g.source), g.delivered + "/" + g.requests + " delivered", g.bytes + " bytes"))
+    }
     const later = v.followups?.find((f) => f.original === s.work)
     for (const item of details(s, later)) lines.push("  - " + item)
     if (

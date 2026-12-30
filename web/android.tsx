@@ -19,11 +19,11 @@ export function AndroidChoices() {
     <section class="phone-choices">
       <div class="row wrap spread">
         <h2>Android apps</h2>
-        {!!data?.journeys.length && (
+        {data?.journeys.some((journey) => !journey.guest) && (
           <a class="link small" href="#runs/android-journey"><Icon name="plus" size={14} /> New Android journey</a>
         )}
       </div>
-      <p class="lede">Install a registered APK on a fresh offline emulator and check the app one step at a time.</p>
+      <p class="lede">Test a registered APK on a fresh emulator. Apps stay offline unless you register a guest endpoint.</p>
       {error && <Notice kind="error">{error}</Notice>}
       {data && (
         <>
@@ -32,7 +32,7 @@ export function AndroidChoices() {
               {data.journeys.map((app) => (
                 <a class="work-surface" key={app.name} href={"#runs/android/" + app.name}>
                   <span class="row spread"><strong>{app.title}</strong><Icon name="right" /></span>
-                  <span class="muted">{app.package} · {app.version}</span>
+                  <span class="muted">{app.package} · {app.version} · {app.guest ? "Guest API" : "Offline"}</span>
                   <span class="small">{app.name} · {count(app.steps.length, "step")} · {app.sha256.slice(0, 10)}</span>
                 </a>
               ))}
@@ -44,6 +44,7 @@ export function AndroidChoices() {
             <p>Run these commands on the Workbench host. Use a standalone APK, synthetic input and the application's exact package name.</p>
             <code>qa android doctor</code>
             <code>qa android add my-app --apk app.apk --journey journey.json</code>
+            <p>For a debug app that reads the Workbench JSON address, add <code>--environment staging --source message</code> to use a registered guest endpoint.</p>
             <p>Example journey.json</p>
             <pre>{JSON.stringify({
               title: "Check the welcome screen", package: "com.example.app",
@@ -103,12 +104,12 @@ export function Android({ name }: { name: string }) {
         <h1>Test an Android app</h1>
         <a class="link" href="#runs/deployment">Change deployment</a>
       </div>
-      <p class="lede">A fresh phone with no internet access. Workbench keeps an image for each measured step.</p>
+      <p class="lede">A fresh private phone. Workbench keeps an image for each measured step.</p>
       <div class="verify-columns">
         <div class="work-surface verify-main">
           <div class="row wrap spread verify-pad">
             <h2>Journey · {name}</h2>
-            {scope && (
+            {scope?.kind === "android" && "plan" in scope && !scope.plan.guest && (
               <a class="link small" href={"#runs/android-journey/" + name}><Icon name="plus" size={14} /> New journey for this app</a>
             )}
           </div>

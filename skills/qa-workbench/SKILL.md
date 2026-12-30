@@ -18,6 +18,7 @@ Use `qa` from PATH, or `node /path/to/qa-workbench/src/cli.ts`. Work from the us
 - For a registered website or API preview `qa verify --environment ENV --plan`. Use `--tests NAME,...` only for an intentional subset. A full environment includes unassigned tests. The preview explains blocked, stale and simulated checks.
 - When a public build endpoint exists, add `--release BUILD --release-source NAME --release-path /version`. Optionally wait for rollout with `--wait-seconds 120`. This checks the build before and after the suite. Never put credentials in the expected ID.
 - For an Android build run `qa android doctor` and `qa android list`. Register a trusted APK with `qa android add NAME --apk APP.apk --journey STEPS.json` or preview an existing journey with `qa verify --android NAME --plan`. Compare the SHA-256 with the intended APK. Use synthetic input on the disposable phone.
+- Android is offline by default. Only for a trusted debug client configured for `http://10.0.2.2:18765/qa-data`, use `--environment ENV --source NAME` on registration to approve one public JSON endpoint. Check a fresh expected value on screen. Delivery alone cannot prove the app used the response.
 - Keep the same selection and replace `--plan` with `--expect STAMP --background` to run it. Collect `qa verify --result ID --wait --brief` and inspect the evidence. Report the exact scope, any incomplete checks, and the link under Runs. Use `qa verify --repeat ID --plan` after a fix. An intact ZIP can describe a failed test.
 
 ## Verify local project work

@@ -6,7 +6,7 @@ import { androidList, previewAndroid, registerAndroid, removeAndroid } from "./r
 import { journeySchema } from "./spec.ts"
 
 export async function androidCommand(args: string[]) {
-  const { p, v, only } = cliArgs(args, ["apk", "journey", "confirm"], ["replace", "schema"])
+  const { p, v, only } = cliArgs(args, ["apk", "journey", "confirm", "environment", "source"], ["replace", "schema", "offline"])
   const [op, name] = p
   if (v.schema && !p.length) {
     only("schema")
@@ -24,8 +24,12 @@ export async function androidCommand(args: string[]) {
   }
   if (name && p.length === 2) {
     if (op === "add" && v.apk) {
-      only("apk", "journey", "replace")
-      return registerAndroid(name, v.apk, v.journey === undefined ? undefined : objectInput(v.journey), v.replace)
+      only("apk", "journey", "replace", "environment", "source", "offline")
+      const live = v.environment !== undefined || v.source !== undefined
+      if (live && (!v.environment || !v.source || v.offline))
+        throw new InputError("Specify --environment and --source together, or use --offline.")
+      return registerAndroid(name, v.apk, v.journey === undefined ? undefined : objectInput(v.journey), v.replace,
+        live ? { environment: v.environment!, source: v.source! } : v.offline ? null : undefined)
     }
     if (op === "show") {
       only()

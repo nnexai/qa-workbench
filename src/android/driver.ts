@@ -20,6 +20,7 @@ import { pipeline } from "node:stream/promises"
 import { promisify } from "node:util"
 import { PNG } from "pngjs"
 import { InputError } from "../model.ts"
+import { guestPipe, type GuestDelivery, type GuestReader } from "./device/guest.ts"
 import { journeySchema, packageSchema, stepTitle, type Journey, type Observation } from "./spec.ts"
 
 const bwrap = "/usr/bin/bwrap"
@@ -30,9 +31,10 @@ const sharedRig = resolve(import.meta.dirname, "../work/android")
 const rig = join(import.meta.dirname, "device")
 const scripts = ["boot.sh", "compile.sh", "AndroidManifest.xml"]
   .map((file) => join(sharedRig, file))
-  .concat(["Inspect.java", "check.py"].map((file) => join(rig, file)))
+  .concat(["Inspect.java", "check.py", "guest.py", "guest-boot.sh"].map((file) => join(rig, file)))
 const MiB = 1024 ** 2
 
+export type { GuestDelivery, GuestReader } from "./device/guest.ts"
 export type ApkInfo = { package: string; version: string; activity: string; sha256: string; size: number }
 export type JourneyOptions = {
   apk: string
@@ -41,8 +43,9 @@ export type JourneyOptions = {
   output: string
   signal?: AbortSignal
   progress?: (message: string) => void
+  readGuestJson?: GuestReader
 }
-export type JourneyResult = { observations: Observation[]; error?: string }
+export type JourneyResult = { observations: Observation[]; error?: string; guest?: GuestDelivery }
 
 function regular(path: string, executable = false) {
   try {
@@ -271,7 +274,7 @@ export async function inspectApk(apk: string): Promise<ApkInfo> {
 
 // Reuse the pinned phone's startup and inspector compilation scripts without
 // touching its fingerprint. Only this journey gets the generic inspector.
-function phone(sdk: string, java: string, temp: string) {
+function phone(sdk: string, java: string, temp: string, guest: boolean) {
   const args = [
     ...namespace(12 * 1024),
     "--dev-bind",
@@ -320,7 +323,14 @@ function phone(sdk: string, java: string, temp: string) {
     QT_LOGGING_RULES: "qt.*=false",
   }
   for (const [k, v] of Object.entries(vars)) args.push("--setenv", k, v)
-  return [...args, "--chdir", "/tmp/home", "--", "/usr/bin/bash", "/bench/inspect/boot.sh"]
+  return [
+    ...args,
+    "--chdir",
+    "/tmp/home",
+    "--",
+    "/usr/bin/bash",
+    guest ? "/bench/inspect/guest-boot.sh" : "/bench/inspect/boot.sh",
+  ]
 }
 
 function writeScreen(output: string, index: number, encoded: string) {
@@ -337,10 +347,14 @@ function writeScreen(output: string, index: number, encoded: string) {
 // result at a time, so cancellation can still retain completed observations.
 async function execute(
   args: string[],
-  { journey, output, signal, progress }: JourneyOptions,
+  { journey, output, signal, progress, readGuestJson }: JourneyOptions,
 ): Promise<JourneyResult> {
   const observations: Observation[] = []
-  const child = spawn(bwrap, args, { cwd: "/", env, stdio: ["ignore", "pipe", "pipe"] })
+  const child = readGuestJson
+    ? spawn(bwrap, args, { cwd: "/", env })
+    : spawn(bwrap, args, { cwd: "/", env, stdio: ["ignore", "pipe", "pipe"] })
+  const guest = readGuestJson && guestPipe(readGuestJson, (line) => child.stdin!.write(line), stop)
+  child.stdin?.on("error", () => stop("Could not send the Android JSON response."))
   let error: string | undefined
   let pending = false,
     done = false
@@ -350,6 +364,7 @@ async function execute(
   function stop(reason: string) {
     if (error) return
     error = reason
+    guest?.close()
     child.kill("SIGKILL")
   }
   const abort = () => stop("Android journey cancelled.")
@@ -363,6 +378,11 @@ async function execute(
     const step = journey.steps[index]
     const finished = !step || (index > 0 && observations.at(-1)?.status !== "pass")
     if (done || raw.length > 4 * MiB) throw new Error()
+    if ("guest" in record) {
+      if (!guest || Object.keys(record).length !== 1 || (!pending && !index)) throw new Error()
+      guest.event(record.guest)
+      return
+    }
     if (record.done === true && !pending && finished) {
       done = true
       return
@@ -423,9 +443,11 @@ async function execute(
         ? "The virtual phone stopped before reporting a complete result."
         : "Private phone setup did not finish. Check KVM, the Android SDK and the signed APK."
   }
+  const incomplete = guest?.finish()
   const last = observations.at(-1)
   if (last?.status === "inconclusive") error ??= last.reason
-  return error ? { observations, error } : { observations }
+  error ??= incomplete
+  return { observations, ...(error ? { error } : {}), ...(guest ? { guest: guest.proof } : {}) }
 }
 
 export async function runJourney(options: JourneyOptions): Promise<JourneyResult> {
@@ -457,17 +479,25 @@ export async function runJourney(options: JourneyOptions): Promise<JourneyResult
     const info = await metadata(file, sdk, signal, java)
     if (info.package !== journey.package)
       throw new InputError("The APK application ID does not match this journey.")
-    writeFileSync(join(temp, "plan.json"), JSON.stringify({ ...journey, activity: info.activity }), {
-      mode: 0o600,
-    })
+    writeFileSync(
+      join(temp, "plan.json"),
+      JSON.stringify({ ...journey, activity: info.activity, guest: Boolean(options.readGuestJson) }),
+      {
+        mode: 0o600,
+      },
+    )
     writeFileSync(
       join(temp, "passwd"),
       `qa:x:${process.getuid!()}:${process.getgid!()}:Workbench:/tmp/home:/bin/bash\n`,
       { mode: 0o600 },
     )
-    progress?.("Starting a fresh offline Android 36.1 emulator")
+    progress?.(
+      options.readGuestJson
+        ? "Starting a private Android 36.1 emulator with one JSON endpoint"
+        : "Starting a fresh offline Android 36.1 emulator",
+    )
     signal?.throwIfAborted()
-    return await execute(phone(sdk, java, temp), { ...options, journey })
+    return await execute(phone(sdk, java, temp, Boolean(options.readGuestJson)), { ...options, journey })
   } catch (e) {
     return {
       observations: [],

@@ -1,0 +1,4 @@
+<resources>
+  <item name="message" type="id"/>
+  <item name="refresh" type="id"/>
+</resources>
