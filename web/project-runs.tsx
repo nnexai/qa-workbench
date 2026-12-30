@@ -14,7 +14,7 @@ import { applies } from "./collections.tsx"
 import { resultsLink } from "./stability-links.ts"
 import { historyLink } from "./deployment-history.tsx"
 import { place } from "./routes.ts"
-import { api, displayDate, duration, Icon, Mark, message, Notice, statuses, targetLabel, type Open } from "./ui.tsx"
+import { api, displayDate, duration, Icon, Mark, message, Notice, readCopy, statuses, targetLabel, type Copy, type Open } from "./ui.tsx"
 import { count, runReport } from "./verify-shared.tsx"
 
 type Status = Entry["status"]
@@ -201,6 +201,8 @@ const expanded = new Set<string>()
 type Snapshot = { reports: Activity; runs: Listing[]; links?: RunReport[] }
 let loaded: Snapshot | undefined
 let older: Activity = []
+// The responses behind `loaded`, in memory only. An unchanged one is not sent again.
+let held: { reports?: Copy; links?: Copy } = {}
 
 // Coming back from a result finds its row again, wherever it was in the list.
 let left: string | undefined
@@ -276,16 +278,21 @@ function useResults(data: Catalog, list: RefObject<HTMLElement>) {
     const request = new AbortController()
     // Read the links after the runs, so a run never appears without its report.
     Promise.all([
-      api<Activity>("work/activity", undefined, request.signal),
-      api<RunReport[]>("work/run-reports", undefined, request.signal),
+      readCopy("work/activity", held.reports, request.signal),
+      readCopy("work/run-reports", held.links, request.signal),
     ])
       .then(([reports, links]) => {
-        loaded = { reports, runs: data.runs, links }
+        // A newer request can start while the tags are computed.
+        if (request.signal.aborted) return
+        loaded = { reports: JSON.parse(reports.text), runs: data.runs, links: JSON.parse(links.text) }
+        held = { reports, links }
         setSnapshot(loaded)
         setError("")
       })
       .catch((e) => {
-        if (!request.signal.aborted) setError(message(e))
+        if (request.signal.aborted) return
+        held = {}
+        setError(message(e))
       })
     return () => request.abort()
   }, [data])

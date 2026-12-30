@@ -166,9 +166,10 @@ export type Copy = { text: string; tag?: string }
  * means the server would send exactly that text again. Browsers offer no digest
  * over plain HTTP to another host. Such a window always gets the full response.
  */
-export async function readCopy(path: string, held?: Copy): Promise<Copy> {
+export async function readCopy(path: string, held?: Copy, signal?: AbortSignal): Promise<Copy> {
   const res = await fetch("/api/" + path, {
     headers: { ...ownKey(), ...(held?.tag && { "If-None-Match": held.tag }) },
+    signal,
   })
   if (held?.tag && res.status === 304) return held
   const text = await res.text()

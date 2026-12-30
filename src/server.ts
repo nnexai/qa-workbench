@@ -266,7 +266,8 @@ export async function serve(port: number, signIn = new SignIn()) {
       if (path.startsWith("/api/readiness/")) return json(res, await readinessGet(path))
       if (path === "/api/verify" || path.startsWith("/api/verify/")) return await verificationGet(path, res)
       if (path.startsWith("/api/stability/")) return await stability.get(path, res)
-      if (path === "/api/work" || path.startsWith("/api/work/")) return workGet(path, res)
+      if (path === "/api/work" || path.startsWith("/api/work/"))
+        return workGet(path, res, (data) => jsonIfChanged(req, res, data))
       if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))
       if (path === "/api/lab") {
         const filter = new URL(req.url!, url).searchParams.get("collection")

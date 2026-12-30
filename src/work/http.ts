@@ -22,15 +22,16 @@ import { orderSchema, refName, summary } from "./types.ts"
 
 // Called only after the Workbench's origin, method and API key checks.
 // Project registration, script installation and host paths stay CLI-only.
-export function workGet(path: string, res: ServerResponse) {
+// Results polls two lists. `polled` sends one only if the window lacks it.
+export function workGet(path: string, res: ServerResponse, polled: (data: unknown) => void) {
   function json(data: unknown) {
     res.setHeader("Content-Type", "application/json; charset=utf-8")
     res.end(JSON.stringify(data))
   }
   if (path === "/api/work") return json(board())
-  if (path === "/api/work/activity") return json(activity())
+  if (path === "/api/work/activity") return polled(activity())
   if (path === "/api/work/activity/older") return json(activity(olderLimit))
-  if (path === "/api/work/run-reports") return json(runReports())
+  if (path === "/api/work/run-reports") return polled(runReports())
   const search = /^\/api\/work\/([0-9a-f-]+)\/isolate\/([a-z][a-z0-9-]{0,47})$/.exec(path)
   if (search) return json(latestIsolation(z.uuidv4().parse(search[1]), search[2]) ?? null)
   const match =
