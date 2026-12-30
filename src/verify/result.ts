@@ -1,0 +1,143 @@
+import { isDeepStrictEqual as equal } from "node:util"
+import { z } from "zod"
+import { InputError, key } from "../model.ts"
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/)
+const commit = z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/)
+const label = z.string().max(4096)
+const verdict = z.enum(["pass", "fail", "review", "cancelled", "inconclusive"])
+const counts = { passed: z.int().nonnegative(), failed: z.int().nonnegative() }
+const criterion = z.strictObject({
+  text: label,
+  outcome: z.enum(["pass", "fail", "review", "inconclusive"]),
+  checks: z.array(label),
+})
+const subject = z.strictObject({
+  id: key,
+  kind: z.enum(["project", "collection"]),
+  title: label,
+  verdict,
+  work: z.uuidv4().optional(),
+  view: label.optional(),
+  commit: commit.optional(),
+  checkout: commit.optional(),
+  trackedChanges: z.boolean().optional(),
+  patchOrigin: z.enum(["tracked", "file"]).optional(),
+  reference: commit.optional(),
+  patch: digest.optional(),
+  issues: z.array(z.string()),
+  next: label.optional(),
+  omitted: z.array(key).optional(),
+  criteria: z.array(criterion).max(40).optional(),
+  tests: z.strictObject({ ...counts, skipped: z.int().nonnegative() }).optional(),
+  proof: z
+    .strictObject({ folder: z.string().regex(/^proof\/[0-9]{2}\/$/), verified: z.int().nonnegative() })
+    .optional(),
+  rows: z.array(
+    z.strictObject({
+      id: key,
+      title: label,
+      recorded: label.optional(),
+      status: z.enum([...verdict.options, "separate", "agent", "unavailable", "withdrawn"]),
+      reason: z.string().optional(),
+      run: z.uuidv4().optional(),
+      simulated: z.literal(true).optional(),
+      failures: z.array(z.string()).optional(),
+      comparison: label.optional(),
+      confirmation: label.optional(),
+    }),
+  ),
+})
+export type Target = z.infer<typeof subject>
+const envelope = z.strictObject({
+  format: z.literal("qa.verification/v1"),
+  id: z.uuidv4(),
+  title: label,
+  stamp: digest,
+  started: z.iso.datetime(),
+  ended: z.iso.datetime(),
+  verdict,
+  ready: z.boolean(),
+  summary: z.strictObject({
+    ...counts,
+    targets: z.int().positive(),
+    review: z.int().nonnegative(),
+    inconclusive: z.int().nonnegative(),
+    cancelled: z.int().nonnegative(),
+  }),
+  items: z.array(subject).min(1).max(40),
+})
+
+export type Verification = z.infer<typeof envelope>
+type Verdict = Verification["verdict"]
+
+export function overall(statuses: Verdict[]): Verdict {
+  if (!statuses.length) return "inconclusive"
+  for (const s of ["cancelled", "fail", "inconclusive", "review"] as const) if (statuses.includes(s)) return s
+  return statuses.every((s) => s === "pass") ? "pass" : "inconclusive"
+}
+export function totals(items: Pick<Target, "verdict">[]) {
+  const count = (v: Verdict) => items.filter((i) => i.verdict === v).length
+  const verdict = overall(items.map((i) => i.verdict))
+  return {
+    verdict,
+    ready: verdict === "pass",
+    summary: {
+      targets: items.length,
+      passed: count("pass"),
+      failed: count("fail"),
+      inconclusive: count("inconclusive"),
+      review: count("review"),
+      cancelled: count("cancelled"),
+    },
+  }
+}
+// Stored results and portable reports obey the same rules. Validate the
+// recorded decision before a fresh evidence check can recalculate totals.
+export function checkedResult(input: unknown) {
+  const v = envelope.parse(input)
+  const expected = totals(v.items)
+  if (expected.verdict !== v.verdict || expected.ready !== v.ready || !equal(expected.summary, v.summary))
+    throw new InputError("The reported totals or verdict disagree with the individual results.")
+  const subjects = new Set<string>()
+  const mismatch = () => {
+    throw new InputError("The reported target does not match its rows and proof.")
+  }
+  for (const [i, s] of v.items.entries()) {
+    const id = s.kind + "/" + s.id
+    if (subjects.has(id) || new Set(s.rows.map((r) => r.id)).size !== s.rows.length) mismatch()
+    subjects.add(id)
+    if (s.proof && s.proof.folder !== "proof/" + String(i + 1).padStart(2, "0") + "/") mismatch()
+    if (s.kind === "project") {
+      if ((s.proof && (!s.work || !s.commit)) || s.rows.some((r) => !!r.run)) mismatch()
+    } else {
+      const runs = s.rows.flatMap((r) => (r.run ? [r.run] : []))
+      if (
+        s.work ||
+        s.commit ||
+        s.patch ||
+        s.criteria ||
+        s.tests ||
+        s.reference ||
+        new Set(runs).size !== runs.length
+      )
+        mismatch()
+      if (s.proof && s.proof.verified !== runs.length) mismatch()
+    }
+    if (s.rows.some((r) => r.status === "fail") && !["fail", "cancelled"].includes(s.verdict)) mismatch()
+    if (
+      s.verdict === "pass" &&
+      (s.issues.length ||
+        !s.proof?.verified ||
+        !s.rows.length ||
+        s.rows.some(
+          (r) =>
+            r.status !== "pass" || r.failures?.length || (s.kind === "collection" && (!r.run || r.reason)),
+        ) ||
+        s.criteria?.some((c) => c.outcome !== "pass" || !c.checks.length) ||
+        (s.kind === "project" && (!s.tests || s.tests.failed || s.tests.skipped)))
+    )
+      mismatch()
+  }
+  return v
+}

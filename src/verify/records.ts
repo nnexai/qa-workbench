@@ -4,8 +4,11 @@ import { DatabaseSync } from "node:sqlite"
 import { z } from "zod"
 import { InputError } from "../model.ts"
 import { identity, live } from "../process-owner.ts"
+import { parseJson } from "../request-json.ts"
 import { workDir } from "../work/artifacts.ts"
-import type { Progress, Verification } from "./run.ts"
+import { hash } from "../work/projects.ts"
+import { checkedResult, type Verification } from "./result.ts"
+import type { Progress } from "./run.ts"
 
 const file = join(workDir, "verifications.sqlite")
 let connection: DatabaseSync | undefined
@@ -66,15 +69,22 @@ export function wasStopped(id: string) {
   return !!db().prepare("SELECT stopped FROM verification WHERE id=? AND ended IS NULL").get(id)?.stopped
 }
 export function finishRecord(id: string, result?: Verification, error?: string) {
+  const contents = result ? JSON.stringify(result) : null
+  if (result) {
+    const { progress } = record(id)
+    if (!matches(progress, checkedResult(result)))
+      throw new InputError("The final result differs from the submitted work.")
+  }
   const saved = db()
     .prepare(
-      "UPDATE verification SET ended=?,owner=NULL,verdict=?,result=?,error=? WHERE id=? AND owner=? AND ended IS NULL",
+      "UPDATE verification SET ended=?,owner=NULL,verdict=?,result=?,error=?,progress=json_set(progress,'$.digest',?) WHERE id=? AND owner=? AND ended IS NULL",
     )
     .run(
       result?.ended ?? new Date().toISOString(),
       result?.verdict ?? null,
-      result ? JSON.stringify(result) : null,
+      contents,
       error ?? null,
+      contents && hash(contents),
       id,
       owner(),
     )
@@ -96,7 +106,7 @@ type Row = {
 }
 function listing(raw: unknown): Listing {
   const r = raw as Row
-  const p: Progress = JSON.parse(r.progress)
+  const { digest: _, ...p } = JSON.parse(r.progress) as Progress & { digest?: string }
   return {
     ...p,
     phase: r.ended ? (r.error ? "interrupted" : "finished") : r.stopped ? "stopping" : "running",
@@ -104,6 +114,23 @@ function listing(raw: unknown): Listing {
     recorded: r.verdict ?? undefined,
     error: r.error ?? undefined,
   }
+}
+function matches(p: Progress, v: Verification) {
+  return (
+    p.id === v.id &&
+    p.title === v.title &&
+    p.stamp === v.stamp &&
+    p.started === v.started &&
+    p.targets.length === v.items.length &&
+    v.items.every((item, i) => {
+      const target = p.targets[i]!
+      if (target.kind !== item.kind || target.id !== item.id || target.title !== item.title) return false
+      if (item.verdict === "pass" && target.phase !== "measured") return false
+      if (item.work !== target.work && (item.work || item.proof)) return false
+      const runs = item.rows.flatMap((r) => (r.run ? [r.run] : []))
+      return (!runs.length && !item.proof) || JSON.stringify(runs) === JSON.stringify(target.runs ?? [])
+    })
+  )
 }
 export function latestRecords(limit = 50) {
   if (!existsSync(file)) return []
@@ -122,10 +149,18 @@ export function record(id: string) {
       : db().prepare("SELECT * FROM verification WHERE id=?").get(idSchema.parse(id))
   if (!raw) throw new InputError("Verification not found.")
   const progress = listing(raw)
-  const result: Verification | undefined = raw.result ? JSON.parse(String(raw.result)) : undefined
+  const contents = raw.result && String(raw.result)
+  const digest = parseJson(String(raw.progress)).digest
+  if (digest && (!contents || digest !== hash(contents)))
+    throw new InputError(
+      "The verification record changed since completion. Check the original work and browser runs.",
+    )
+  const result = contents ? checkedResult(parseJson(contents)) : undefined
   if (
-    result &&
-    (result.id !== progress.id || result.stamp !== progress.stamp || result.verdict !== progress.recorded)
+    raw.id !== progress.id ||
+    raw.stamp !== progress.stamp ||
+    (result &&
+      (!matches(progress, result) || result.ended !== progress.ended || result.verdict !== progress.recorded))
   )
     throw new InputError("The verification record could not be matched to its request.")
   return { progress, result }
@@ -139,8 +174,11 @@ export function requestStop(id: string) {
   return record(id).progress
 }
 export function forget(id: string) {
-  const { progress } = record(idSchema.parse(id))
-  if (!db().prepare("DELETE FROM verification WHERE id=? AND ended IS NOT NULL").run(progress.id).changes)
+  idSchema.parse(id)
+  recover()
+  if (!db().prepare("SELECT 1 FROM verification WHERE id=?").get(id))
+    throw new InputError("Verification not found.")
+  if (!db().prepare("DELETE FROM verification WHERE id=? AND ended IS NOT NULL").run(id).changes)
     throw new InputError("Wait for this verification to finish before removing it.")
   return { id, removed: true }
 }

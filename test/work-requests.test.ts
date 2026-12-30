@@ -379,16 +379,18 @@ test(
 
 test("contradictory or interrupted earlier passes do not settle an absent test", linux, async () => {
   for (const id of ["mixed-check", "interrupted-check"]) {
-    const { order, resolved, commit, base } = checkout(id, false)
+    const { order, resolved, commit } = checkout(id, false)
     const failed = await submit({ ...order, ...resolved }, undefined, true)
     commit("visible")
     const passed = await retry(failed.id, "HEAD", undefined, true)
     const db = new DatabaseSync(join(workDir, "queue.sqlite"))
     try {
       if (id === "mixed-check") {
+        // Simulate the failure at the tested commit, as in the independent
+        // observation fixture below. Keep the pass bound to its real log.
         db.prepare("UPDATE work SET detail=json_set(detail,'$.plan.source.commit',?) WHERE id=?").run(
-          base,
-          passed.id,
+          passed.plan.source.commit,
+          failed.id,
         )
         assert.equal(work(passed.id).verdict, "review")
       } else {

@@ -83,7 +83,9 @@ export const savedTestsSchema = z.strictObject({
     needsRecheck: count.optional().describe("Overlaps the measured outcomes. Do not count as extra tests."),
   }),
   missingSummaries: count.describe("Missing collection run summaries prevent confirming the latest result."),
-  tests: z.array(savedTest).describe("Every saved test, in collection order. Only current results have a run."),
+  tests: z
+    .array(savedTest)
+    .describe("Every saved test, in collection order. Only current results have a run."),
   results: z.array(collectionSchema.shape.results.element.omit({ earlierWidths: true })),
 })
 type SavedTests = z.infer<typeof savedTestsSchema>
@@ -127,12 +129,13 @@ export function collectionHandoff(group: Pick<Collection, "runs">, history: List
   })
 }
 
-function images(b: Handoff) {
-  const hashes = new Map<string, string>()
-  for (const group of [...b.findings, ...b.passed])
-    for (const { evidence } of group.observations)
-      if (evidence) hashes.set(evidence.file, evidence.sha256)
-  return hashes
+// Group order can change when a pass is held for review. Match the actual
+// observations, including their source snapshots and screenshot hashes.
+function observations(b: Handoff, held = false) {
+  return [...b.findings, ...b.passed]
+    .flatMap((g) => g.observations.map((observation) => ({ ...observation, group: g.key, title: g.title })))
+    .map((o) => (held && o.status === "review" ? { ...o, status: "pass" } : o))
+    .sort((a, b) => a.ref.localeCompare(b.ref))
 }
 
 function currentProof(latest: NonNullable<CollectionStatus["tests"][number]["latest"]>) {
@@ -149,18 +152,24 @@ function currentProof(latest: NonNullable<CollectionStatus["tests"][number]["lat
       return
     const result = handoff(run)
     if (result.correction) return
-    if (run.rows.some((r) => r.evidence)) {
-      // Rehashing a changed screenshot alone would bless the replacement.
-      // Compare with the report saved at completion before offering a ZIP.
-      const original: Handoff = read(join(runPath(id), "findings.json"))
-      const hashes = images(result)
-      if (
-        original.run.id !== id ||
-        run.rows.some((r) => r.evidence && !hashes.has(r.evidence)) ||
-        !isDeepStrictEqual(images(original), hashes)
-      )
-        return
-    }
+    // Rebuilding solely from run.json would bless changed measurements.
+    // Compare the JSON representation saved at completion, ignoring later
+    // annotations and presentation changes. A hold can only weaken a pass.
+    const original: Handoff = read(join(runPath(id), "findings.json"))
+    const held = original.run.verdict === "pass" && verdict === "review"
+    const rows = observations(result, held)
+    const images = new Set(rows.map((o) => o.evidence?.file))
+    if (
+      original.format !== result.format ||
+      original.run.id !== id ||
+      original.run.started !== started ||
+      original.run.ended !== run.ended ||
+      (!held && original.run.verdict !== verdict) ||
+      !isDeepStrictEqual(original.coverage, result.coverage) ||
+      !isDeepStrictEqual(observations(original), JSON.parse(JSON.stringify(rows))) ||
+      run.rows.some((r) => r.evidence && !images.has(r.evidence))
+    )
+      return
     return { folder: "runs/" + id + "/", result }
   } catch {
     // An unreadable result is a gap. Keep other cases and their proof usable.
@@ -238,11 +247,20 @@ export function savedTestsHandoff(group: Collection): SavedTests {
     results.set(id, proof)
     return { name, status: verdict, run: id, ...(recheck.has(id) && { needsRecheck: true }) }
   })
-  const total = (s: (typeof tests)[number]["status"]) => tests.filter((t) => t.status === s).length
-  const pending = tests.filter((t) => "needsRecheck" in t && t.needsRecheck).length
   return savedTestsSchema.parse({
     format: "qa-workbench/saved-tests-v1",
     selection: "latest-per-saved-test",
+    ...savedAssessment(tests, missingSummaries),
+    missingSummaries,
+    tests,
+    results: [...results.values()],
+  })
+}
+
+export function savedAssessment(tests: SavedTests["tests"], missingSummaries: number) {
+  const total = (s: (typeof tests)[number]["status"]) => tests.filter((t) => t.status === s).length
+  const pending = tests.filter((t) => "needsRecheck" in t && t.needsRecheck).length
+  return {
     ready: tests.length > 0 && !missingSummaries && !pending && total("pass") === tests.length,
     summary: {
       passed: total("pass"),
@@ -255,10 +273,7 @@ export function savedTestsHandoff(group: Collection): SavedTests {
       unavailable: total("unavailable"),
       ...(pending && { needsRecheck: pending }),
     },
-    missingSummaries,
-    tests,
-    results: [...results.values()],
-  })
+  }
 }
 
 export function savedTestsCode(b: SavedTests) {

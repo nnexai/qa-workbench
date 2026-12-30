@@ -3,6 +3,7 @@ import { z } from "zod"
 import { md } from "../handoff.ts"
 import { InputError, key } from "../model.ts"
 import { auditEvidence, evidence } from "./artifacts.ts"
+import { supportsPass } from "./consistency.ts"
 import { hash } from "./projects.ts"
 import { receipt } from "./summary.ts"
 import type { Attempt, Work } from "./types.ts"
@@ -39,22 +40,102 @@ const manifest = z.strictObject({
 const attempt = z.object({ check: key, kind: z.enum(["candidate", "confirmation", "reference"]) })
 const attachment = stamp.extend({ ...attempt.shape, name: z.string().min(1).max(484) })
 type Attachment = z.infer<typeof attachment>
+const outcome = z.enum(["pass", "fail", "review", "inconclusive"])
+const countFields = {
+  passed: z.int().nonnegative(),
+  failed: z.int().nonnegative(),
+  skipped: z.int().nonnegative(),
+}
+const cases = z
+  .array(z.object({ id: key, outcome }))
+  .max(40)
+  .optional()
+const observation = attempt.extend({
+  outcome,
+  reason: z.string(),
+  tests: z
+    .object({
+      ...countFields,
+      failures: z.array(z.string()),
+      namesHash: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+      expected: outcome.optional(),
+      cases,
+    })
+    .optional(),
+})
 const summary = z.object({
   format: z.literal("qa.work.receipt/v1"),
   id: z.uuidv4(),
   ended: z.string().min(1),
   verdict: z.enum(["pass", "fail", "review", "inconclusive", "cancelled"]),
   evidence: z.int().positive(),
+  tests: z.object(countFields),
+  reference: z.object({ commit: z.string() }).optional(),
+  criteria: z.array(z.object({ outcome, checks: z.array(z.string()) })).optional(),
+  unfinished: z.array(key),
+  gaps: z.array(z.string()),
+  concerns: z.array(z.unknown()).optional(),
+  error: z.string().optional(),
   checks: z
-    .array(z.object({ id: key }))
+    .array(
+      z.object({
+        id: key,
+        outcome,
+        reason: z.string(),
+        attempts: z.int().positive().max(3),
+        cases,
+        confirmation: z.enum(["reproduced", "consistent", "changed", "unverified"]).optional(),
+        comparison: z.enum(["regression", "improved", "still-failing", "unchanged", "uncertain"]).optional(),
+      }),
+    )
     .min(1)
     .max(40),
   bundle: z.object({
     include: modes,
     files: z.array(attachment).max(maxFiles - 4),
-    attempts: z.array(attempt).min(1).max(120),
+    attempts: z.array(observation).min(1).max(120),
   }),
 })
+
+function consistent(result: z.infer<typeof summary>) {
+  const seen = new Set<string>()
+  const totals = { passed: 0, failed: 0, skipped: 0 }
+  const links = new Set<string>()
+  for (const c of result.checks) {
+    if (seen.has(c.id)) return false
+    seen.add(c.id)
+    const measurements = result.bundle.attempts.filter((a) => a.check === c.id)
+    if (measurements.length !== c.attempts || measurements[0]?.kind !== "candidate") return false
+    const t = measurements[0].tests
+    if (t) for (const k of ["passed", "failed", "skipped"] as const) totals[k] += t[k]
+    if (c.outcome === "pass" && !supportsPass(c, measurements, !!result.reference, c.cases)) return false
+    if (result.verdict === "pass" && (c.outcome !== "pass" || c.cases?.some((x) => x.outcome !== "pass")))
+      return false
+    links.add(c.id)
+    for (const x of c.cases ?? []) links.add(c.id + "/" + x.id)
+  }
+  if (
+    result.tests.failed !== totals.failed ||
+    result.tests.passed !== totals.passed ||
+    result.tests.skipped !== totals.skipped
+  )
+    return false
+  if (
+    result.verdict === "pass" &&
+    (result.error ||
+      result.gaps.length ||
+      result.unfinished.length ||
+      result.concerns?.length ||
+      result.criteria?.some(
+        (c) => c.outcome !== "pass" || !c.checks.length || c.checks.some((link) => !links.has(link)),
+      ))
+  )
+    return false
+  return true
+}
 
 const safeName = (s: string) =>
   documents.includes(s) ||
@@ -344,6 +425,7 @@ export function verifyBundle(buffer: Buffer): BundleAudit {
       throw new InputError("Receipt and manifest disagree about the work or export mode.")
     const attempts = new Set(result.bundle.attempts.map((a) => a.check + "/" + a.kind))
     if (
+      !consistent(result) ||
       attempts.size !== result.bundle.attempts.length ||
       result.bundle.attempts.some((a) => !result.checks.some((c) => c.id === a.check)) ||
       result.checks.some((c) => !attempts.has(c.id + "/candidate"))

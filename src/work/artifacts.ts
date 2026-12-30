@@ -14,7 +14,10 @@ import { PNG } from "pngjs"
 import { z } from "zod"
 import { dataDir } from "../local.ts"
 import { InputError, key } from "../model.ts"
+import { parseJson } from "../request-json.ts"
+import { inconsistent } from "./consistency.ts"
 import { hash } from "./projects.ts"
+import { judge } from "./reports.ts"
 import type { Execution } from "./sandbox.ts"
 import type { Artifact, Attempt, CheckSpec, Patch, Work } from "./types.ts"
 
@@ -164,25 +167,88 @@ function checkFile(id: string, a: Attempt, i: number, cache: boolean) {
     "/",
   )
   if (cache && verified.get(file) === key) return
-  evidence(id, a, i)
+  const contents = evidence(id, a, i)
   if (verified.size >= 4096) verified.clear()
   verified.set(file, key)
+  return contents
+}
+
+// Rebuild the judgement from the command transcript. A parsed total in
+// the queue is never a substitute for its log. Dashboard reads may reuse
+// this only for the same attempt, suite, source and artifact hashes.
+const verifiedLogs = new Set<string>()
+function matchesLog(w: Work, a: Attempt, logs: Map<string, Buffer>) {
+  const spec = w.plan.checks.find((c) => c.id === a.check)
+  const source = a.kind === "reference" ? w.plan.reference : w.plan.source
+  if (!spec || !source) return false
+  const launch = parseJson(logs.get("invocation.log")!.toString())
+  if (
+    launch.check !== a.check ||
+    launch.kind !== a.kind ||
+    launch.report !== spec.report ||
+    launch.commit !== source.commit ||
+    launch.patch?.sha256 !== source.patch?.sha256 ||
+    launch.exit !== a.exit ||
+    launch.blocked ||
+    a.exit === null
+  )
+    return false
+  const measured = judge(
+    spec,
+    a.exit,
+    logs.get("stdout.log")?.toString() ?? "",
+    logs.get("stderr.log")?.toString() ?? "",
+    w.plan.control?.failure,
+  )
+  return (
+    measured.outcome === a.outcome &&
+    measured.reason === a.reason &&
+    JSON.stringify(measured.tests) === JSON.stringify(a.tests)
+  )
 }
 
 export function auditEvidence(w: Work, cache = false) {
   if (!w.ended) throw new InputError("Wait for the work to finish before checking its evidence.")
   let checked = 0
-  const damaged: string[] = []
+  const damaged = [...(w.integrity?.damaged ?? []), ...inconsistent(w)]
   for (const r of w.results)
     for (const attempt of r.attempts) {
+      const signature =
+        r.outcome === "pass"
+          ? hash(
+              JSON.stringify([
+                w.id,
+                w.plan.source,
+                w.plan.reference,
+                w.plan.control,
+                w.plan.checks.find((c) => c.id === r.id),
+                attempt,
+              ]),
+            )
+          : undefined
+      const recheck = signature && (!cache || !verifiedLogs.has(signature))
+      const logs = new Map<string, Buffer>()
       if (!attempt.artifacts.length && attempt.outcome !== "inconclusive")
         damaged.push(r.id + "/" + attempt.kind + "/invocation.log")
       for (const [i, artifact] of attempt.artifacts.entries()) {
         try {
-          checkFile(w.id, attempt, i, cache)
+          const log = recheck && artifact.name.endsWith(".log")
+          const bytes = checkFile(w.id, attempt, i, cache && !log)
+          if (bytes && log) logs.set(artifact.name, bytes)
           checked++
         } catch {
           damaged.push(r.id + "/" + attempt.kind + "/" + artifact.name)
+        }
+      }
+      if (signature && recheck) {
+        let matches = false
+        try {
+          matches = matchesLog(w, attempt, logs)
+        } catch {}
+        if (!matches) damaged.push(r.id + "/" + attempt.kind + "/result")
+        else {
+          if (verifiedLogs.size >= 4096) verifiedLogs.clear()
+          verifiedLogs.add(signature)
         }
       }
     }
@@ -190,7 +256,7 @@ export function auditEvidence(w: Work, cache = false) {
   return {
     id: w.id,
     checked,
-    damaged,
+    damaged: [...new Set(damaged)],
     intact: checked > 0 && !damaged.length,
     ...(w.patchIntact !== undefined ? { patchIntact: w.patchIntact } : {}),
   }
@@ -221,7 +287,7 @@ export function assessed(w: Work): Work {
   if (!damaged.length) return w
   const affected = new Set(damaged.map((name) => name.split("/")[0]))
   const results = w.results.map((r) => {
-    if (!affected.has(r.id)) return r
+    if (!affected.has(r.id) && !affected.has("receipt")) return r
     const outcome = r.outcome === "fail" ? ("fail" as const) : ("inconclusive" as const)
     return {
       ...r,

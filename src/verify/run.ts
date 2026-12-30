@@ -3,7 +3,7 @@ import { beginBatch, previewBatch } from "../batch.ts"
 import { getCollection } from "../collections.ts"
 import { getMarker } from "../marker.ts"
 import { savedTestsHandoff, savedTestsCode } from "../collection-handoff.ts"
-import { explain, InputError, type Batch, type Outcome } from "../model.ts"
+import { explain, InputError, type Batch } from "../model.ts"
 import { auditEvidence } from "../work/artifacts.ts"
 import { submit, wait } from "../work/dispatch.ts"
 import { prepareWork } from "../work/projects.ts"
@@ -12,62 +12,14 @@ import { receipt } from "../work/summary.ts"
 import type { Work, WorkPlan } from "../work/types.ts"
 import { previewVerification, readyTests, type Change, type Subject } from "./plan.ts"
 
-type Verdict = Outcome | "cancelled"
+import { overall, totals, type Target, type Verification } from "./result.ts"
+export type { Target, Verification } from "./result.ts"
+
+type Verdict = Verification["verdict"]
 type Project = Extract<Subject, { plan: WorkPlan }>
 type Suite = Extract<Subject, { kind: "collection"; plan: unknown }>
 type Saved = ReturnType<typeof savedTestsHandoff>
-type Row = {
-  id: string
-  title: string
-  status: string
-  recorded?: string
-  reason?: string
-  failures?: string[]
-  confirmation?: string
-  comparison?: string
-  run?: string
-  simulated?: true
-}
-export type Target = {
-  kind: Subject["kind"]
-  id: string
-  title: string
-  verdict: Verdict
-  work?: string
-  view?: string
-  commit?: string
-  checkout?: string
-  trackedChanges?: boolean
-  patchOrigin?: "tracked" | "file"
-  reference?: string
-  patch?: string
-  rows: Row[]
-  issues: string[]
-  next?: string
-  omitted?: string[]
-  criteria?: ReturnType<typeof receipt>["criteria"]
-  tests?: ReturnType<typeof receipt>["tests"]
-  proof?: { folder: string; verified: number }
-}
-export type Verification = {
-  format: "qa.verification/v1"
-  id: string
-  title: string
-  stamp: string
-  started: string
-  ended: string
-  verdict: Verdict
-  ready: boolean
-  summary: {
-    targets: number
-    passed: number
-    failed: number
-    inconclusive: number
-    review: number
-    cancelled: number
-  }
-  items: Target[]
-}
+type Row = Target["rows"][number]
 type Proof = { folder: string; work: Work } | { folder: string; saved: Saved }
 export type Verified = { result: Verification; proofs: Proof[] }
 export type Progress = {
@@ -100,27 +52,6 @@ type Measured = {
   cancelled?: boolean
 }
 
-export function overall(statuses: Verdict[]): Verdict {
-  if (!statuses.length) return "inconclusive"
-  for (const s of ["cancelled", "fail", "inconclusive", "review"] as const) if (statuses.includes(s)) return s
-  return statuses.every((s) => s === "pass") ? "pass" : "inconclusive"
-}
-export function totals(items: Pick<Target, "verdict">[]) {
-  const count = (v: Verdict) => items.filter((i) => i.verdict === v).length
-  const verdict = overall(items.map((i) => i.verdict))
-  return {
-    verdict,
-    ready: verdict === "pass",
-    summary: {
-      targets: items.length,
-      passed: count("pass"),
-      failed: count("fail"),
-      inconclusive: count("inconclusive"),
-      review: count("review"),
-      cancelled: count("cancelled"),
-    },
-  }
-}
 function rest(s: Subject, reason: string, cancelled = false): Target {
   return {
     kind: s.kind,

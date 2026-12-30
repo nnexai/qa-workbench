@@ -4,7 +4,8 @@ import { InputError } from "../model.ts"
 import { auditEvidence } from "../work/artifacts.ts"
 import { forSignoff, work } from "../work/store.ts"
 import { receipt } from "../work/summary.ts"
-import { overall, totals, type Target, type Verification, type Verified } from "./run.ts"
+import { overall, totals, type Target, type Verification } from "./result.ts"
+import type { Verified } from "./run.ts"
 
 function weaken(item: Target, status: "review" | "inconclusive", reason: string) {
   item.verdict = overall([item.verdict, status])
