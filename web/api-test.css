@@ -163,3 +163,127 @@
     padding: 11px 0;
   }
 }
+.api-test .api-intro {
+  gap: 6px 18px;
+  margin: 8px 0 20px;
+}
+.api-test .api-intro .lede {
+  margin: 0;
+}
+.api-test .api-intro .link {
+  min-height: 32px;
+}
+.api-test .verify-columns[hidden] {
+  display: none;
+}
+/* Import several tests from an OpenAPI document. */
+.openapi-import h2:focus,
+.openapi-start h2:focus {
+  outline: none;
+}
+.openapi-start > p {
+  max-width: 68ch;
+}
+.openapi-start > .btn {
+  margin-top: 16px;
+}
+.openapi-start .reuse-effect {
+  max-width: 78ch;
+  margin-top: 16px;
+  font-size: 13px;
+}
+.openapi-file {
+  min-width: 0;
+}
+.openapi-search {
+  padding: 0 clamp(16px, 2.4vw, 25px) 12px;
+}
+.openapi-search .search {
+  margin: 0;
+}
+.openapi-search .search input {
+  flex: 1;
+}
+.openapi-search .count {
+  flex: none;
+  white-space: nowrap;
+}
+.openapi-list {
+  min-width: 0;
+  margin: 0;
+}
+.openapi-list .deploy-pick {
+  padding-right: clamp(16px, 2.4vw, 25px);
+}
+.openapi-list .deploy-pick:hover {
+  background: #fafaff;
+}
+.openapi-list .deploy-pick + .deploy-pick {
+  border-top: 1px solid var(--line);
+}
+.openapi-skipped {
+  border-top: 1px solid var(--line);
+}
+.openapi-skipped details {
+  margin: 0;
+}
+.openapi-skipped dl {
+  margin: 0;
+}
+.openapi-skipped dt {
+  margin-top: 12px;
+  font-weight: 600;
+}
+.openapi-skipped dd {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+.openapi-import .reuse-tests ul {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+.openapi-list .deploy-pick span {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+}
+.openapi-names {
+  display: grid;
+  gap: 9px;
+}
+.verify-pad .openapi-advice {
+  flex-basis: 100%;
+  margin: 0;
+}
+.verification .openapi-base {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.openapi-base form {
+  display: flex;
+  gap: 9px;
+  max-width: 440px;
+  margin-top: 9px;
+}
+.openapi-base input {
+  flex: 1;
+  margin: 0;
+}
+@media (max-width: 880px) {
+  .openapi-choose {
+    padding-bottom: 60px;
+  }
+}
+@media (max-width: 540px) {
+  .openapi-import input[type="checkbox"] {
+    min-height: 0;
+  }
+  .openapi-import .deploy-bulk,
+  .openapi-list .deploy-pick {
+    min-height: 44px;
+  }
+}

@@ -1,8 +1,20 @@
 # Import API tests from OpenAPI
 
-Turn the public GET operations in a local OpenAPI document into saved API tests for one registered website. Each test checks the documented status, media type and required response fields. The import reads your file and the local workspace. It never contacts the website and uses no model.
+Turn the public GET operations in a local OpenAPI document into saved API tests for one registered website. Each test checks the documented status, media type and required response fields. The import reads your file and the local workspace. It never contacts the website and uses no model. You can import in the app or in a terminal. Both use the same rules and create the same tests.
 
-## Import and verify
+## Import in the app
+
+1. Open **Apps**, choose the website, then **Add test → New API test → Import from OpenAPI**.
+2. Choose a JSON file of up to 2 MiB. If the API lives under a prefix, enter it as the base path. Servers in the document are ignored.
+3. Select the endpoints you know are safe to read. Nothing is selected for you. **GET endpoints left out** gives the reason for each one that cannot be imported.
+4. Choose **Preview tests** and review every check and its limits. Then save.
+5. The website's page opens with only these tests selected. Choose **Run checks** when you are ready. This sends the first requests.
+
+The browser passes the file to the local app, which reads it in memory and keeps no copy. You do not need to remove examples, descriptions or server addresses. Endpoint paths and field names become part of the tests and their reports, so remove any that are confidential first.
+
+If the file, the website or an affected test changed after the preview, nothing is saved. Preview it again. If a test name is already taken by different checks, leave that endpoint out or start the new test names with another word. For files over 2 MiB, or if the app reports that a document is too complex, use the terminal.
+
+## Import in a terminal
 
 You need an OpenAPI 3.0 or 3.1 document as JSON and a website from `qa env list`.
 
@@ -75,4 +87,4 @@ Saved tests and registered endpoints are never replaced. An endpoint with the sa
 
 If a contract changed, the preview reports a conflict with the older test. Use `--prefix NAME` to save the new version beside it, or remove the old one with `qa case remove NAME` first.
 
-A website can register 40 endpoints in total. The list shows how many are left. Documents can be up to 8 MiB. Convert YAML and Swagger 2 documents first.
+A website can register 40 endpoints in total. The list shows how many are left. Documents can be up to 8 MiB in a terminal and 2 MiB in the app. Convert YAML and Swagger 2 documents first.

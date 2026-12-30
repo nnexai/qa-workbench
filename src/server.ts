@@ -7,6 +7,7 @@ import { stabilityApi } from "./stability/http.ts"
 import { editorGet, editorPost } from "./android/editor.ts"
 import { firstCheckPost } from "./first-check.ts"
 import { reusePost } from "./reuse.ts"
+import { openapiBody, openapiPost } from "./openapi-http.ts"
 import { readinessGet, readinessPost } from "./readiness.ts"
 import { supervise } from "./work/dispatch.ts"
 import { SkillSetupRequest } from "./skills.ts"
@@ -362,12 +363,21 @@ export async function serve(port: number, signIn = new SignIn()) {
     // the small envelope that pins the reviewed selection.
     const verificationInput = path === "/api/verify/plan" || path === "/api/verify/start"
     // A private trial can carry one base64-encoded patch of up to 2 MiB.
-    const bodyLimit = path === "/api/work/trial" ? 3 * 1024 * 1024 : verificationInput ? 260 * 1024 : undefined
+    const contractInput = path === "/api/openapi/review" || path === "/api/openapi/save"
+    const bodyLimit =
+      path === "/api/work/trial" ? 3 * 1024 * 1024 : verificationInput ? 260 * 1024 : contractInput ? openapiBody : undefined
     const raw = await body(req, bodyLimit)
     if (path.startsWith("/api/verify/")) return json(res, await verificationPost(path, raw))
     if (path.startsWith("/api/stability/")) return json(res, await stability.post(path, raw))
     if (path.startsWith("/api/first-check/")) return json(res, await firstCheckPost(path, raw))
     if (path.startsWith("/api/reuse/")) return json(res, await reusePost(path, raw))
+    if (contractInput) {
+      const request = new AbortController()
+      res.once("close", () => {
+        if (!res.writableEnded) request.abort()
+      })
+      return json(res, await openapiPost(path, raw, request.signal))
+    }
     if (path.startsWith("/api/android/editor/")) {
       const request = new AbortController()
       res.once("close", () => {

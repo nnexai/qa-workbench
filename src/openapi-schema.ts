@@ -3,6 +3,7 @@ import type { Reading } from "./evidence-spec.ts"
 export type ContractCheck = Omit<Reading, "source">
 export type Note = { reason: string; fields?: string[]; count?: number }
 export class Unsupported extends Error {}
+export const emptyListNote = "An empty list leaves its item checks unverified, so the test does not pass"
 
 type Fields = Record<string, unknown>
 type Atom = "string" | "boolean" | "object" | "array" | "null" | "integer" | "fraction"
@@ -279,6 +280,6 @@ export function contractChecks(reader: Reader, schema: unknown, room: number) {
   if (hidden) all.push({ reason: "Name looks private, so it is hidden and not checked", count: hidden })
   if (unusual) all.push({ reason: "Name has unusual characters, so it is not checked", count: unusual })
   if (checks.some((c) => c.items))
-    all.push({ reason: "An empty list leaves its item checks unverified, so the test does not pass" })
+    all.push({ reason: emptyListNote })
   return { checks, notes: all }
 }

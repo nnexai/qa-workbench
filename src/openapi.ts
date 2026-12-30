@@ -152,13 +152,26 @@ function response(reader: Reader, operation: Record<string, unknown>) {
   return { status: Number(code), media, schema: entry.schema }
 }
 
-/** Read one local document. Servers, examples and descriptions never leave it. */
+/** The document names a server path. The CLI and the app each say how to add one. */
+export const serverPathNote =
+  "The document lists a server with a path. Servers are ignored. Add --base-path if the site needs one."
+
+function checkBase(basePath: string) {
+  if (basePath && (!safePath(basePath) || basePath.endsWith("/")))
+    throw new InputError("Use a plain base path such as /api/v1 without a trailing slash.")
+}
+
+/** Read one local document. */
 export function readContract(file: string, basePath = ""): Contract {
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(file))
     throw new InputError("Choose a local file. Workbench does not download OpenAPI documents.")
-  if (basePath && (!safePath(basePath) || basePath.endsWith("/")))
-    throw new InputError("Use a plain base path such as /api/v1 without a trailing slash.")
-  const bytes = localFile(file, limits.mebibytes * 1024 ** 2)
+  checkBase(basePath)
+  return parseContract(localFile(file, limits.mebibytes * 1024 ** 2), basePath)
+}
+
+/** Read a document in memory. Servers, examples and descriptions never leave it. */
+export function parseContract(bytes: Uint8Array, basePath = ""): Contract {
+  checkBase(basePath)
   let root: unknown
   try {
     root = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
@@ -238,8 +251,7 @@ export function readContract(file: string, basePath = ""): Contract {
   const prefixed = (Array.isArray(root.servers) ? root.servers : []).some(
     (s) => isObject(s) && typeof s.url === "string" && /^(?:https?:\/\/[^/]+)?\/[^/]/i.test(s.url),
   )
-  if (prefixed && !basePath)
-    notes.push("The document lists a server with a path. Servers are ignored. Add --base-path if the site needs one.")
+  if (prefixed && !basePath) notes.push(serverPathNote)
   return {
     version,
     sha256: createHash("sha256").update(bytes).digest("hex"),

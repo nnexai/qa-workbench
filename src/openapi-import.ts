@@ -11,13 +11,13 @@ import { condition, probes } from "./scopes.ts"
 
 export type ImportOptions = {
   target: string
-  file: string
   basePath?: string
   /** Start of each test name. The environment name by default. */
   prefix?: string
   /** Exact paths from the listing. Omit to list what can be imported. */
   paths?: string[] | "all"
-}
+  /** A local file, or a document that was already read with the same base path. */
+} & ({ file: string } | { contract: Contract })
 type Selected = {
   path: string
   test: string
@@ -102,10 +102,11 @@ function matches({ name, request, revision }: Draft["tests"][number]) {
 }
 
 async function draft(options: ImportOptions): Promise<Draft> {
-  const { target, file, basePath, prefix = target, paths } = options
+  const { target, basePath, prefix = target, paths } = options
   const profile = site(target)
   key.parse(prefix)
-  const contract = readContract(file, basePath)
+  const cli = "file" in options
+  const contract = cli ? readContract(options.file, basePath) : options.contract
   const current = profile.sources ?? {}
   const { version, sha256, operations, skipped, otherMethods, notes } = contract
   const preview: ImportPreview = {
@@ -128,7 +129,9 @@ async function draft(options: ImportOptions): Promise<Draft> {
     throw new InputError(
       reason
         ? path + " was skipped. " + reason + "."
-        : "A selected path is not in the list of operations to import. Run the command without --paths to see them.",
+        : cli
+          ? "A selected path is not in the list of operations to import. Run the command without --paths to see them."
+          : "A selected endpoint is no longer in the document. Choose the file again.",
     )
   }
   const chosen = paths === "all" ? operations : operations.filter((op) => paths.includes(op.path))
@@ -156,7 +159,7 @@ async function draft(options: ImportOptions): Promise<Draft> {
   if (added > preview.room)
     throw new InputError(
       "This selection adds " + added + " endpoints. The website has room for " + preview.room +
-        ". Choose fewer paths with --paths.",
+        (cli ? ". Choose fewer paths with --paths." : ". Choose fewer endpoints."),
     )
 
   // Plan against the future setup in memory. The ordinary planner checks each

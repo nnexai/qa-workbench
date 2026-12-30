@@ -4,6 +4,7 @@ import type { Reading } from "../src/evidence-spec.ts"
 import type { Catalog, Environment, Plan, Probe } from "../src/model.ts"
 import { condition, probes } from "../src/scopes.ts"
 import { useSuggestions } from "./contract-suggestions.tsx"
+import { OpenapiImport } from "./openapi-import.tsx"
 import { NewSource } from "./setup-sources.tsx"
 import { api, Icon, message, Notice, type Refresh } from "./ui.tsx"
 import { revealPanel, sidebar } from "./sidebar.ts"
@@ -265,6 +266,7 @@ function Builder({ site, refresh }: { site: Environment; refresh?: Refresh }) {
   const [status, setStatus] = useState("200")
   const [rules, setRules] = useState<Rule[]>([])
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [review, setReview] = useState<Review>()
   const [name, setName] = useState<string>()
   const [busy, setBusy] = useState("")
@@ -402,10 +404,33 @@ function Builder({ site, refresh }: { site: Environment; refresh?: Refresh }) {
   }
   return (
     <>
-      <p class="lede">
-        <strong>{site.name}</strong> · {site.host}
-      </p>
-      <div class="verify-columns">
+      <div class="row wrap spread api-intro">
+        <p class="lede">
+          <strong>{site.name}</strong> · {site.host}
+        </p>
+        <button
+          type="button"
+          class="link"
+          aria-expanded={importing}
+          aria-controls="openapi-import"
+          disabled={!!busy}
+          onClick={() => setImporting(!importing)}
+        >
+          <Icon name={importing ? "cross" : "file"} size={15} /> {importing ? "Close import" : "Import from OpenAPI"}
+        </button>
+      </div>
+      <div id="openapi-import">
+        {importing && (
+          <OpenapiImport
+            site={site}
+            refresh={refresh}
+            busy={busy === "import"}
+            setBusy={(on) => setBusy(on ? "import" : "")}
+          />
+        )}
+      </div>
+      {/* A single test in progress stays as it is behind an import. */}
+      <div class="verify-columns" hidden={importing}>
         <fieldset class="work-surface api-editor" ref={editor} disabled={!!busy} aria-label="API test">
           <section class="verify-pad">
             <div class="row wrap spread">
