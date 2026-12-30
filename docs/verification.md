@@ -112,7 +112,7 @@ Repeating creates fresh work and fresh browser runs. The new report records the 
 - Branches follow the current local ref. A pinned commit stays pinned. Existing comparison commits stay fixed. A ref that moved backwards or onto another line of development requires a new selection.
 - Every earlier project check remains in scope. An explicitly linked request carries its latest assignments and any added checks forward. Matching text alone cannot join two requests. Repeating an old report can thus verify an assignment you corrected later.
 - Changed profiles, removed predecessor work and changed saved test membership or definitions block those targets. Other authorized targets can proceed. Review a new selection to accept a different scope.
-- For a private change, use `qa work retry WORK_ID` from the project receipt to repeat the retained patch. To test newer edits, submit a fresh `qa verify --tracked` or `--patch FILE`.
+- To try a fix before committing, open **Test a private fix** on the project's receipt or run `qa work trial WORK_ID --patch FILE --summary`. This keeps the original criteria and checks, tests the unmodified commit again, and leaves the request open. Use `--tracked` for edits on the same checked-out commit. Replay it with `qa work retry TRIAL_ID`. [Private trials and committed comparisons](projects.md#compare-a-change)
 
 ## Read and audit the result
 

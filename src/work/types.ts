@@ -2,6 +2,7 @@ import { z } from "zod"
 import { key } from "../keys.ts"
 import { changeRules, type ChangeSummary } from "./change-types.ts"
 import { androidToolsSchema } from "./android-tools.ts"
+import type { Trial } from "./trial-proof.ts"
 import type { Outcome, Verdict } from "../model.ts"
 
 const text = z
@@ -229,6 +230,7 @@ export type Source = {
 }
 export type WorkPlan = {
   stamp?: string
+  trial?: Trial
   control?: ControlPlan
   isolation?: { id: string; check: string; stamp: string; run: string; limit: number; step: number }
   order: Order
@@ -305,6 +307,7 @@ export type Work = {
   removed?: true
   withdrawn?: { check: string; signature?: string }[]
   previousRemoved?: true
+  trialRemoved?: true
   /** Local replay input, checked separately from the measured artifacts. */
   patchIntact?: boolean
   verdict: Verdict | "queued"
@@ -336,6 +339,7 @@ export function summary(w: Work) {
     profile,
     commit: source.commit,
     patch: source.patch,
+    trial: plan.trial?.id,
     control: plan.control?.id,
     isolation: plan.isolation?.id,
     total: plan.checks.length,

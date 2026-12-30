@@ -186,9 +186,16 @@ For [additional checks selected from the diff](changes.md), run `qa work plan PR
 ```sh
 qa work retry ID --summary
 qa work retry ID --ref NEW_COMMIT --against OLD_COMMIT --summary
+qa work trial ID --tracked --plan
+qa work trial ID --tracked --expect STAMP --summary
+qa work trial ID --patch fix.patch --background
 qa work run family-week-planner --checks carry --patch fix.patch --summary
 qa work run timekeeper --checks navigation --tracked --summary
 ```
+
+For uncommitted repairs, open a finished project receipt and choose **Test a private fix** or use `qa work trial ID`. Choose tracked edits or a Git patch. Review the pinned commit, patch hash and checks, then start the trial. It keeps all of the receipt’s checks, brief and acceptance criteria. Changed-file rules can add checks. Use `--budget SECONDS` if the comparison needs more time. The original observation must still have its evidence. Use the newest receipt for a request with follow-ups.
+
+A trial compares the patched copy to a fresh copy of the original **candidate**. When the original failure or set of tests cannot be reproduced, a passing edit still needs review. Trials leave open requests and project status alone. Use `qa work retry TRIAL_ID` to replay the same patch. After committing, repeat the original verification or retry the original work on the new ref to measure the actual fix. Any earlier reference comparison still belongs to that committed request.
 
 A retry keeps the original check profile and pins the old commit unless given another ref. If you replace commands, fixtures or the project checkout, inspect the new checks and submit a fresh request. This guard includes private patch retries. Updating only calibration controls leaves the test profile unchanged. For a code comparison, the same profile runs on both revisions. A changed set of named tests, incomplete output or a missing reference prevents a passing comparison. A repeated failure means the same uniquely identified test cases failed again. Check their diagnostics before attributing a common cause.
 

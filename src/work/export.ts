@@ -11,6 +11,7 @@ import { changeGroups, testChanges } from "./movement.ts"
 import { demonstratedFault } from "./control-result.ts"
 import { hash } from "./projects.ts"
 import { receipt } from "./summary.ts"
+import { substantiated, trialSchema } from "./trial-proof.ts"
 import type { Attempt, Work } from "./types.ts"
 
 const modes = z.enum(["summary", "evidence", "all"])
@@ -97,6 +98,7 @@ const summary = z.object({
     .object({ state: z.enum(["caught", "missed", "different", "inconclusive", "cancelled"]), check: key })
     .optional(),
   changes: changeSummary.optional(),
+  trial: trialSchema.optional(),
   criteria: z.array(z.object({ outcome, checks: z.array(z.string()) })).optional(),
   unfinished: z.array(key),
   gaps: z.array(z.string()),
@@ -125,6 +127,16 @@ const summary = z.object({
 })
 
 function consistent(result: z.infer<typeof summary>) {
+  if (
+    result.trial &&
+    (!result.source?.patch ||
+      result.source.commit !== result.reference?.commit ||
+      result.trial.checks.some(
+        (t) => !result.checks.some((c) => c.id === t.id) && !result.unfinished.includes(t.id),
+      ) ||
+      (result.verdict === "pass" && !substantiated(result.trial, result.bundle.attempts)))
+  )
+    return false
   if (result.calibration?.state === "caught") {
     const first = result.checks[0]
     if (
@@ -236,6 +248,11 @@ function scope(r: Packet) {
     r.unfinished.length && "Unfinished checks · " + r.unfinished.join(", "),
     r.omitted.length && "Outside this run · " + r.omitted.join(", "),
     ...(r.changes ? [changeLabel(r.changes), ...changeNotes(r.changes)] : []),
+    r.trial &&
+      "Private trial of work " +
+        r.trial.id +
+        ". A committed follow-up is still required to close the original request.",
+    r.trial?.reference && "Earlier comparison revision · " + r.trial.reference,
     r.isolation &&
       "Diagnostic run for a regression in " +
         r.isolation.check +

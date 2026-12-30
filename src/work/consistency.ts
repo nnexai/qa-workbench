@@ -1,5 +1,6 @@
 import type { Attempt, CheckResult, Work } from "./types.ts"
 import { changeSummary } from "./change-types.ts"
+import { substantiated, trialSchema } from "./trial-proof.ts"
 
 type Measurement = Pick<Attempt, "kind" | "check" | "outcome" | "tests" | "reason">
 type Claim = Pick<CheckResult, "id" | "comparison" | "confirmation" | "reason">
@@ -53,6 +54,20 @@ export function inconsistent(w: Work) {
   const broken: string[] = []
   const specs = w.plan.checks
   const changes = w.plan.changes
+  const trial = w.plan.trial
+  if (
+    trial &&
+    (!trialSchema.safeParse(trial).success ||
+      !w.plan.source.patch ||
+      w.plan.reference?.commit !== w.plan.source.commit ||
+      trial.checks.some((t) => !specs.some((s) => s.id === t.id)) ||
+      (w.verdict === "pass" &&
+        !substantiated(
+          trial,
+          w.results.flatMap((r) => r.attempts),
+        )))
+  )
+    broken.push("trial")
   if (
     changes
       ? !changeSummary.safeParse(changes).success ||

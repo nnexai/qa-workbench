@@ -322,6 +322,8 @@ export function forSignoff(w: Work, context = reviewContext()): Work {
 export function reviewed(w: Work, previous?: Work[], context = reviewContext()) {
   if (w.previous && !store().prepare("SELECT 1 FROM work WHERE id=?").get(w.previous))
     w = { ...w, previousRemoved: true }
+  if (w.plan.trial && !store().prepare("SELECT 1 FROM work WHERE id=?").get(w.plan.trial.id))
+    w = { ...w, trialRemoved: true }
   if (!w.request || w.verdict !== "pass") return w
   const older =
     previous ??

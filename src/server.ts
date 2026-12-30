@@ -335,7 +335,9 @@ export async function serve(port: number, signIn = new SignIn()) {
     // A verification file can hold several briefs. Allow its 256 KiB and
     // the small envelope that pins the reviewed selection.
     const verificationInput = path === "/api/verify/plan" || path === "/api/verify/start"
-    const raw = await body(req, verificationInput ? 260 * 1024 : undefined)
+    // A private trial can carry one base64-encoded patch of up to 2 MiB.
+    const bodyLimit = path === "/api/work/trial" ? 3 * 1024 * 1024 : verificationInput ? 260 * 1024 : undefined
+    const raw = await body(req, bodyLimit)
     if (path.startsWith("/api/verify/")) return json(res, await verificationPost(path, raw))
     if (path.startsWith("/api/work/")) {
       const request = new AbortController()

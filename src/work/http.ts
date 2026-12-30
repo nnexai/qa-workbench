@@ -2,7 +2,9 @@ import type { ServerResponse } from "node:http"
 import { z } from "zod"
 import { InputError } from "../model.ts"
 import { attemptFor, auditEvidence, evidence } from "./artifacts.ts"
-import { retry, submit } from "./dispatch.ts"
+import { retry, submit, submitTrial } from "./dispatch.ts"
+import { patchLimit } from "./git.ts"
+import { prepareTrial } from "./trial.ts"
 import { exportBundle } from "./export.ts"
 import { board } from "./insights.ts"
 import { draft } from "./intake.ts"
@@ -57,6 +59,30 @@ export function workGet(path: string, res: ServerResponse) {
 
 export async function workPost(path: string, raw: unknown, signal?: AbortSignal) {
   if (path === "/api/work/draft") return draft(raw)
+  if (path === "/api/work/trial") {
+    const { id, change, stamp } = z
+      .strictObject({
+        id: z.uuidv4(),
+        change: z.union([
+          z.literal("tracked"),
+          z.strictObject({
+            patch: z
+              .base64()
+              .min(4)
+              .max(4 * Math.ceil(patchLimit / 3)),
+          }),
+        ]),
+        stamp: z
+          .string()
+          .regex(/^[0-9a-f]{64}$/)
+          .optional(),
+      })
+      .parse(raw)
+    const edit =
+      change === "tracked" ? change : { origin: "file" as const, bytes: Buffer.from(change.patch, "base64") }
+    if (!stamp) return prepareTrial(id, edit).plan
+    return summary(await submitTrial(id, edit, { expect: stamp, background: true }))
+  }
   if (path === "/api/work/preview" || path === "/api/work/queue") {
     const { order, previous, tracked, stamp } = z
       .strictObject({

@@ -1,5 +1,9 @@
 /* Project work shares the workspace navigation, forms and outcome colors. */
 .work-board, .work-report { overflow-wrap: anywhere; }
+.trial-dialog { overflow-wrap:anywhere; }
+.trial-dialog [hidden] { display:none; }
+.trial-dialog .minor { margin:10px 0 16px; }
+.trial-dialog h3 { font-size:15px; }
 .work-surface {
   min-width: 0;
   background: white;

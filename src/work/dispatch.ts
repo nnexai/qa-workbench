@@ -7,6 +7,7 @@ import type { PatchInput } from "./git.ts"
 import { pinnedBase } from "./change-types.ts"
 import { prepareWork } from "./projects.ts"
 import { enqueue, patchFor, readyToRun, redelivery, stopWork, work } from "./store.ts"
+import { prepareTrial, type Edit } from "./trial.ts"
 import { orderSchema, type Work } from "./types.ts"
 
 export function workerEnvironment() {
@@ -113,9 +114,30 @@ export async function submit(
     throw new InputError(
       "The delivery key belongs to a different preview. Choose a new key for this revision.",
     )
+  return deliver(item, foreground, signal)
+}
+
+async function deliver(item: Work, foreground: boolean, signal?: AbortSignal) {
   if (foreground) return wait(item.id, { stopOnSignal: !signal, signal })
   if (item.verdict === "queued") await wake()
   return item.ended || item.verdict === "running" ? work(item.id) : item
+}
+
+export async function submitTrial(
+  id: string,
+  change: Edit,
+  options: {
+    budget?: number
+    expect?: string
+    background?: boolean
+    replay?: { id: string; stamp: string }
+  } = {},
+) {
+  const { plan, bytes } = prepareTrial(id, change, options.budget, options.replay?.stamp)
+  if (options.expect !== undefined && options.expect !== plan.stamp)
+    throw new InputError("The original work, test selection or patch changed. Review the trial again.")
+  const item = enqueue(plan, options.replay?.id ?? plan.trial!.id, false, bytes)
+  return deliver(item, !options.background)
 }
 
 export function retry(id: string, ref?: string, against?: string, foreground = false) {
@@ -139,6 +161,15 @@ export function retry(id: string, ref?: string, against?: string, foreground = f
         " --again.",
     )
   const change = plan.source.patch ? patchFor(prior) : undefined
+  if (plan.trial) {
+    if (prior.trialRemoved) throw new InputError("The original work was removed. Submit a fresh request.")
+    if (ref || against) throw new InputError("A linked private trial keeps the exact original commit.")
+    return submitTrial(plan.trial.id, change!, {
+      budget: plan.order.budget,
+      background: !foreground,
+      replay: { id: prior.id, stamp: plan.stamp! },
+    })
+  }
   return submit(
     {
       ...plan.order,

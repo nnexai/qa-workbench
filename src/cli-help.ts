@@ -137,6 +137,8 @@ isolation and selected bindings without running project commands or installing d
   qa work plan|run|submit --file ORDER.json|-
   qa work plan|run|submit PROJECT --requirement FILE|-
   qa work run PROJECT [--patch FILE.patch | --tracked] [--checks ID,...]
+  qa work trial ID --patch FILE.patch | --tracked
+                   [--budget SECONDS] [--plan | --background | --summary] [--expect HASH]
   qa work plan|run|submit PROJECT [--affected | --since REF]
   qa work patch ID --out FILE.patch
   qa work list [--project ID] [--last N] [--open]
@@ -165,6 +167,8 @@ pins a local Git commit. Local edits are excluded by default. Linux and bubblewr
 required. Failed checks repeat once unless --no-confirm is set. Use --against
 to measure the same checks on a second commit. --affected adds relevant checks
 since that reference or the first parent. --since REF only selects files.
+Trial tests a private fix on the original commit with every check and assignment
+from that work. Only a committed follow-up can close the original request.
 A title names work. Use --file
 for an order or --requirement for a text request. Prefix a criterion with
 [check/case] to assign a specific test. Draft suggests matches and returns an

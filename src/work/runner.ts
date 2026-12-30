@@ -8,6 +8,7 @@ import { fingerprint, project } from "./projects.ts"
 import { judge } from "./reports.ts"
 import { execute } from "./sandbox.ts"
 import { acceptance } from "./summary.ts"
+import { matchesOriginal } from "./trial-proof.ts"
 import { checkpoint, claim, patchFor, scratch, stopping } from "./store.ts"
 import type { Attempt, CheckResult, CheckSpec, Project, Work } from "./types.ts"
 
@@ -197,11 +198,18 @@ async function run(w: Work, shutdown: AbortSignal) {
     const a = await attempt(w, p, spec, dir, kind, signal, end)
     if (kind === "candidate") {
       w.results.push({ id, title: spec.title, outcome: a.outcome, reason: a.reason, attempts: [a] })
-    } else
-      addAttempt(
-        w.results.find((r) => r.id === id)!,
-        a,
-      )
+    } else {
+      const r = w.results.find((r) => r.id === id)!
+      addAttempt(r, a)
+      const original = kind === "reference" && w.plan.trial?.checks.find((c) => c.id === id)
+      if (original && !matchesOriginal(original, a)) {
+        r.comparison = "uncertain"
+        if (r.outcome === "pass") {
+          r.outcome = "review"
+          r.reason = "The patch passed, but the fresh reference could not reproduce the original observation."
+        }
+      }
+    }
     checkpoint(w)
   }
   try {

@@ -3,6 +3,7 @@ import type { Artifact, Attempt, CheckResult, Summary, Work } from "../src/work/
 import type { auditEvidence } from "../src/work/artifacts.ts"
 import type { Board } from "../src/work/insights.ts"
 import { ProjectForm } from "./work-form.tsx"
+import { TrialDialog } from "./work-trial.tsx"
 import { controlResult } from "../src/work/control-result.ts"
 import { FaultState } from "./calibration.tsx"
 import { FindChange } from "./isolate.tsx"
@@ -522,12 +523,22 @@ export function WorkReport({ id }: { id: string }) {
                 <Icon name="export" />
                 Export
               </button>
-              {!control && !plan.isolation && (
+              {!control && !plan.isolation && !w.trialRemoved && (
                 <button class="btn" disabled={!!busy} onClick={() => change("retry")}>
                   <Icon name="refresh" />
                   {plan.source.patch ? "Repeat trial" : "Run again"}
                 </button>
               )}
+              {!plan.source.patch &&
+                !plan.isolation &&
+                !w.error &&
+                !w.stopped &&
+                !w.integrity &&
+                w.verdict !== "cancelled" && (
+                  <button class="btn" disabled={!!busy} onClick={() => setAction("trial")}>
+                    Test a private fix
+                  </button>
+                )}
               {!plan.source.patch && !plan.isolation && (
                 <button class="btn primary" disabled={!!busy} onClick={compare}>
                   Check a fix
@@ -560,10 +571,17 @@ export function WorkReport({ id }: { id: string }) {
           )}
           <span>{displayDate(w.submitted)}</span>
           {w.started && w.ended && <span>{duration(Date.parse(w.ended) - Date.parse(w.started))}</span>}
-          {w.previousRemoved ? (
+          {plan.trial && !w.trialRemoved && (
+            <a class="link" href={"#projects/" + plan.trial.id}>
+              Original work
+            </a>
+          )}
+          {w.trialRemoved && <span>Original work removed</span>}
+          {w.previousRemoved && w.previous !== plan.trial?.id ? (
             <span>Earlier receipt removed</span>
           ) : (
-            w.previous && (
+            w.previous &&
+            w.previous !== plan.trial?.id && (
               <a class="link" href={"#projects/" + w.previous}>
                 Earlier work
               </a>
@@ -656,6 +674,13 @@ export function WorkReport({ id }: { id: string }) {
             {plan.source.patch.files === 1 ? "file" : "files"} changed
             {plan.source.patch.origin === "tracked" ? " in your tracked edits" : " in the supplied patch"}.
             The comparison uses the original commit. Its project status stays separate.
+            {plan.trial?.reference && (
+              <>
+                {" "}
+                The original request used <code>{plan.trial.reference.slice(0, 10)}</code> as its earlier
+                reference.
+              </>
+            )}
           </Notice>
         ) : (
           plan.source.trackedChanges && <Notice>Uncommitted edits were excluded from this test.</Notice>
@@ -748,6 +773,7 @@ export function WorkReport({ id }: { id: string }) {
         </details>
       </footer>
       {action === "export" && <ExportDialog w={w} close={() => setAction("")} />}
+      {action === "trial" && <TrialDialog work={w} close={() => setAction("")} />}
       {action === "revise" && <ProjectForm prior={w} close={() => setAction("")} />}
       {(action === "remove" || action === "compare") && (
         <Modal

@@ -5,7 +5,7 @@ import { init } from "../local.ts"
 import { InputError, key } from "../model.ts"
 import { code } from "../results.ts"
 import { attemptFor, auditEvidence, evidence } from "./artifacts.ts"
-import { retry, submit, wait, wake } from "./dispatch.ts"
+import { retry, submit, submitTrial, wait, wake } from "./dispatch.ts"
 import { projectDoctor } from "./doctor.ts"
 import { bundleLimit, exportBundle, verifyBundle } from "./export.ts"
 import { patchLimit } from "./git.ts"
@@ -27,6 +27,7 @@ import { board } from "./insights.ts"
 import { sweep } from "./sweep.ts"
 import { calibrate } from "./calibrate.ts"
 import { isolate } from "./isolate.ts"
+import { prepareTrial } from "./trial.ts"
 import { orderSchema, summary, type Work } from "./types.ts"
 
 export function projectCommand(args: string[]) {
@@ -98,6 +99,12 @@ export function projectCommand(args: string[]) {
 function result(w: Work, compact?: boolean) {
   process.exitCode = w.verdict === "queued" ? 2 : code(w.verdict)
   return compact ? receipt(w) : w
+}
+
+function localChange(tracked?: boolean, patch?: string) {
+  if (tracked && patch !== undefined) throw new InputError("Choose either --tracked or --patch FILE.")
+  if (tracked) return "tracked" as const
+  if (patch !== undefined) return { origin: "file" as const, bytes: localFile(patch, patchLimit) }
 }
 
 export async function workCommand(args: string[]) {
@@ -253,12 +260,7 @@ export async function workCommand(args: string[]) {
         confirm: !v["no-confirm"],
       }
     } else throw new InputError("Choose a project ID or --file ORDER.json.")
-    if (v.tracked && v.patch !== undefined) throw new InputError("Choose either --tracked or --patch FILE.")
-    const change = v.tracked
-      ? "tracked"
-      : v.patch !== undefined
-        ? { origin: "file" as const, bytes: localFile(v.patch, patchLimit) }
-        : undefined
+    const change = localChange(v.tracked, v.patch)
     if (op === "plan") return prepareWork(input, change).plan
     const w = await submit(input, undefined, op === "run", change, v.expect)
     if (op === "submit") return summary(w)
@@ -271,6 +273,17 @@ export async function workCommand(args: string[]) {
     return audit
   }
   if (!id) throw new InputError("Choose a work ID. See qa work --help.")
+  if (op === "trial") {
+    if (v.plan) only("patch", "tracked", "plan", "budget")
+    else if (v.background) only("patch", "tracked", "budget", "expect", "background")
+    else only("patch", "tracked", "budget", "expect", "summary")
+    const change = localChange(v.tracked, v.patch)
+    if (!change) throw new InputError("Choose a private fix with --tracked or --patch FILE.")
+    const budget = v.budget === undefined ? undefined : count(v.budget, 1800, 14400)
+    if (v.plan) return prepareTrial(id, change, budget).plan
+    const item = await submitTrial(id, change, { budget, background: v.background, expect: v.expect })
+    return v.background ? summary(item) : result(item, v.summary)
+  }
   if (op === "isolate") {
     only("limit", "check", "plan", "expect")
     const report = await isolate(id, {
