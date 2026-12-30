@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact"
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks"
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks"
 import {
   apkLimit, journeyLimit, openingProblem, policyLimit, readJourney, readPolicy,
   type ApkInput, type ApkReview, type FilesInput,
@@ -11,6 +11,7 @@ import { setupKey } from "../src/data-selection.ts"
 import { key as nameSchema } from "../src/keys.ts"
 import type { Environment } from "../src/model.ts"
 import { FindRoute, type ApkSource, type RouteDraft } from "./android-discover.tsx"
+import { emulatorName, Host, onMac } from "./android-emulator.tsx"
 import { apkSize, sendApk } from "./apk-upload.ts"
 import { Field } from "./phone-editor.tsx"
 import { StagingReview } from "./staging.tsx"
@@ -119,6 +120,7 @@ function EnvironmentField({ value, error, change }: { value: string; error?: str
 export function ApkTrust({ id, error, trusted, change, children }: {
   id: string; error?: string; trusted: boolean; change: (trusted: boolean) => void; children: ComponentChildren
 }) {
+  const host = useContext(Host)
   return (
     <div class="phone-field">
       <label class="checkbox">
@@ -128,7 +130,10 @@ export function ApkTrust({ id, error, trusted, change, children }: {
         I trust this build and where it came from
       </label>
       {error && <p class="phone-error" id={id + "trusted"}>{error}</p>}
-      <p class="muted small" id={id + "where"}>{children}</p>
+      <p class="muted small" id={id + "where"}>
+        {children}
+        {onMac(host.id) && " Its SDK tools read the APK during review. Native libraries must include arm64-v8a."}
+      </p>
     </div>
   )
 }
@@ -158,6 +163,7 @@ const JourneyReview = ({ review: { journey, staging } }: { review: ApkReview }) 
  * hold pauses refreshes of the page, which could replace this form during a search.
  */
 export function ApkImport({ refresh, hold }: { refresh: () => void; hold: (on: boolean) => void }) {
+  const host = useContext(Host)
   const id = useId()
   const [file, setFile] = useState<File>()
   const [by, setBy] = useState<ApkInput["by"]>("label")
@@ -382,6 +388,7 @@ export function ApkImport({ refresh, hold }: { refresh: () => void; hold: (on: b
               {files
                 ? <div><dt>Journey</dt><dd>{review.journey.title}</dd></div>
                 : <div><dt>Opening check</dt><dd>{exactAction(review.journey.steps[0]!)}</dd></div>}
+              {host.id !== "unsupported" && <div><dt>Phone</dt><dd>{emulatorName(host.id)}</dd></div>}
               <div><dt>Short name</dt><dd>{review.name}</dd></div>
               <div><dt>APK SHA-256</dt><dd>{review.sha256}</dd></div>
               {files && !review.staging && <div><dt>Network</dt><dd>Offline</dd></div>}

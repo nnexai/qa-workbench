@@ -67,7 +67,8 @@ function nextStep(h: ReleaseHistory, unit: string) {
     partial: h.attempt
       ? "Finish the newer check before relying on this answer."
       : h.untested
-        ? "Preview the registered " + (h.untested.journey ? "journey" : "APK") + " before relying on this answer."
+        ? h.untested.platform ? "Preview the journey on the current emulator before relying on this answer."
+          : "Preview the registered " + (h.untested.journey ? "journey" : "APK") + " before relying on this answer."
         : latestOf(h)?.held && !gapsOf(h)
           ? "Every " + unit + " passed, but the check itself did not. Resolve the issue above and check again."
           : "Close the gaps before treating every " + unit + " as checked.",
@@ -267,7 +268,8 @@ function Reports({ h }: { h: ReleaseHistory }) {
   }
   function changes(r: HistoryReport) {
     return [
-      r.changed.length && (phone ? "The journey changed. Not compared with older reports." : "Test or setup changed · " + names(r.changed)),
+      r.changed.length && (r.platform ? "The emulator changed. Start a new comparison on this platform."
+        : phone ? "The journey changed. Not compared with older reports." : "Test or setup changed · " + names(r.changed)),
       r.added.length && "Added · " + names(r.added),
       r.omitted.length && "Not included · " + names(r.omitted),
       r.unverified && count(r.unverified, "recorded result") + " no longer verified",
@@ -355,7 +357,7 @@ function Summary({ h }: { h: ReleaseHistory }) {
       )}
       {h.untested && (
         <Notice kind="warn">
-          {h.untested.journey ? "The registered journey changed" : "APK " + h.untested.version + " · " + h.untested.sha256.slice(0, 10) + " is registered"}
+          {h.untested.platform ? "The emulator changed" : h.untested.journey ? "The registered journey changed" : "APK " + h.untested.version + " · " + h.untested.sha256.slice(0, 10) + " is registered"}
           {" "}after the latest report. It has no result here.
         </Notice>
       )}

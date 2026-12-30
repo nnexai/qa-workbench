@@ -2,6 +2,14 @@
 .phone-apps, .phone-journeys { list-style: none; margin: 0; padding: 0; }
 .phone-choices > .phone-apps { margin-top: 13px; }
 .phone-choices > .verify-pad { margin-top: 13px; }
+/* The phone host. A list of reviews explains a Mac once, at its first journey. */
+.phone-host { margin-top: 8px; max-width: 760px; font-size: 14px; overflow-wrap: anywhere; }
+.phone-host.small { font-size: 13px; }
+.phone-host .phone-commands p + p { margin-top: 8px; }
+.phone-page > .phone-host code, .phone-choices > .phone-host code { background: white; }
+.phone-builds-list { margin-top: 16px; }
+.verify-inspect:has(.phone-trust) ~ .verify-inspect .phone-trust,
+.suite-plan > li:has(.phone-trust) ~ li .phone-trust { display: none; }
 .phone-choices > .verify-pad > details > .btn { margin-top: 14px; }
 .phone-apps li + li, .phone-journeys li + li { border-top: 1px solid var(--line); }
 .phone-apps a { display: flex; align-items: center; gap: 14px; padding: 15px 19px; border-radius: 13px; }

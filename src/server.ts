@@ -1,3 +1,4 @@
+import { emulatorHost } from "./android/emulator/profile.ts"
 import { registerService } from "./live.ts"
 import { gzipSync } from "node:zlib"
 import { activeVerification } from "./verify/records.ts"
@@ -258,11 +259,11 @@ export async function serve(port: number, signIn = new SignIn()) {
     if (req.method === "GET") {
       if (path === "/api/android") {
         const { androidList } = await import("./android/registry.ts")
-        return json(res, androidList())
+        return json(res, { ...androidList(), host: emulatorHost() })
       }
       if (path === "/api/android/apps") {
         const { androidApps } = await import("./android/apps.ts")
-        return json(res, { ...androidApps(), ...(importer && { apkImport: true }) })
+        return json(res, { ...androidApps(), host: emulatorHost(), ...(importer && { apkImport: true }) })
       }
       if (path === "/api/android/cleanup" || path.startsWith("/api/android/cleanup/"))
         return json(res, cleanupGet(path))

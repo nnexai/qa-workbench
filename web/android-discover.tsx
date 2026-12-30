@@ -6,6 +6,7 @@ import { stageProblem, type StageProof, type StagingBinding } from "../src/andro
 import { setupKey } from "../src/data-selection.ts"
 import { key as nameSchema } from "../src/keys.ts"
 import { useCleanupReview } from "./android-cleanup.tsx"
+import { emulatorName, emulatorOf, MacTrust, onMac, type Emulator } from "./android-emulator.tsx"
 import { apkSize, sendApk, Unanswered } from "./apk-upload.ts"
 import { Field } from "./phone-editor.tsx"
 import { StagingChanges, StagingReview } from "./staging.tsx"
@@ -43,6 +44,7 @@ type Preview = {
   limit: number
   saveAs: string
   staging?: StagingBinding
+  emulator?: Emulator
   hint?: string
   note: string
 }
@@ -79,6 +81,7 @@ function Review({ preview: p, approved, approve }: { preview: Preview; approved:
           <div><dt>Goal</dt><dd>Reach {targetName(p.goal)}</dd></div>
           <div><dt>Save as</dt><dd>{p.saveAs}<small class="muted">A new journey, unverified until you run it yourself.</small></dd></div>
           <div><dt>App</dt><dd>{p.package} · {p.version}<small class="muted">{p.source ? "From " + p.source : apkSize(p.size!)} · APK SHA-256 {p.sha256}</small></dd></div>
+          <div><dt>Phone</dt><dd>{emulatorName(emulatorOf(p))}{onMac(p.emulator) && <small class="muted"><MacTrust /></small>}</dd></div>
           {p.hint && <div><dt>Hint</dt><dd>{p.hint}</dd></div>}
           <div><dt>Limit</dt><dd>Up to {p.limit} {p.limit === 1 ? "action" : "actions"}</dd></div>
           <div>

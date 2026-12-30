@@ -4,6 +4,7 @@ import { FaultPreview } from "./verify-challenge.tsx"
 import { investigationPlan } from "../src/verify/investigation-notes.ts"
 import type { ComponentChildren } from "preact"
 import type { Preview, Subject } from "../src/verify/plan.ts"
+import { emulatorName, emulatorOf, guestUrl, MacTrust, onMac } from "./android-emulator.tsx"
 import { StagingReview } from "./staging.tsx"
 import { Badge, Icon, Notice } from "./ui.tsx"
 
@@ -68,6 +69,7 @@ export function Inspect({ s, window = false }: { s: Subject; window?: boolean })
   const p = !failed && s.kind === "project" ? s.plan : undefined
   const saved = !failed && (s.kind === "collection" || s.kind === "environment") ? s.plan : undefined
   const phone = !failed && s.kind === "android" ? s.plan : undefined
+  const emulator = phone && emulatorOf(phone)
   const excluded = saved?.tests.filter((t) => t.status !== "ready") ?? []
   const issues = failed ? 1 : p ? p.gaps.length : phone ? 0 : excluded.length + Number(!saved?.tests.length)
   return (
@@ -83,10 +85,11 @@ export function Inspect({ s, window = false }: { s: Subject; window?: boolean })
       {failed && <p class="verify-issue">{s.blocked}</p>}
       {phone && (
         <>
-          <p>{phone.package} · {phone.version} · {phone.guest || phone.staging ? "Private emulator" : "Offline emulator"}</p>
+          <p>{phone.package} · {phone.version} · {phone.guest || phone.staging ? "Private emulator" : "Offline emulator"} · {emulatorName(emulator)}</p>
+          {onMac(emulator) && <p class="small muted phone-trust"><MacTrust /></p>}
           {phone.guest && (
             <p class="verify-next">Guest GET · {phone.guest.environment} / {phone.guest.source} · {phone.guest.host}.
-              {" "}The app must read this endpoint. Up to eight requests are allowed.</p>
+              {" "}The app must read <b>{guestUrl}</b> on this phone{!onMac(emulator) && " (older builds can use 10.0.2.2)"}. Up to eight requests are allowed.</p>
           )}
           {phone.staging && <StagingReview staging={phone.staging} />}
           <p class="small muted">APK SHA-256 · {phone.sha256}</p>

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact"
-import { useCallback, useEffect, useRef, useState } from "preact/hooks"
+import { useCallback, useContext, useEffect, useRef, useState } from "preact/hooks"
 import type { AndroidApp, AndroidApps as Apps, AppBuild, JourneyStatus } from "../src/android/apps.ts"
 import type { AndroidPlan } from "../src/android/registry.ts"
 import type { Verdict } from "../src/model.ts"
@@ -12,6 +12,7 @@ import { count, Inspect, runReport } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
 import { PendingCleanups } from "./android-cleanup.tsx"
 import { FindRoute } from "./android-discover.tsx"
+import { emulatorName, guestUrl, Host, hostCommand, HostNote, legacyHost, phonesOff, type AndroidHost } from "./android-emulator.tsx"
 import { ApkImport } from "./apk-import.tsx"
 import { ApkMove } from "./apk-move.tsx"
 import { isOffline, networkLabel, StagingApproval, useStagingApproval } from "./staging.tsx"
@@ -33,7 +34,7 @@ const running = (j: JourneyStatus) => j.attempt?.state === "running"
 // Recorded results are cheap to read, so a returning tester sees new ones
 // without asking. Polling lasts only while a check is running.
 function useApps() {
-  const [data, setData] = useState<Apps & { apkImport?: boolean }>()
+  const [data, setData] = useState<Apps & { apkImport?: boolean; host?: AndroidHost }>()
   const [error, setError] = useState("")
   const request = useRef<AbortController>()
   const held = useRef(false)
@@ -70,7 +71,7 @@ function useApps() {
     const timer = setInterval(() => { if (!document.hidden) void refresh() }, 5000)
     return () => clearInterval(timer)
   }, [active])
-  return { data, error, refresh, hold }
+  return { data, error, refresh, hold, host: data?.host ?? legacyHost }
 }
 
 function Page({ title, links, children }: { title: string; links?: ComponentChildren; children: ComponentChildren }) {
@@ -131,22 +132,24 @@ function AppRow({ app }: { app: AndroidApp }) {
 }
 
 function RegisterSteps() {
+  const host = useContext(Host)
   return (
     <div class="phone-commands">
       <p>On the computer running Workbench, open a terminal in the folder with your APK.</p>
       <ol class="phone-register">
-        <li>Check that the private emulator is available.<code>qa android doctor</code></li>
+        <li>Check the local emulator setup.<code>{hostCommand(host, "qa android doctor")}</code>
+          Add <b>--smoke</b> to boot a fresh phone and test it with the bundled sample.</li>
         <li>
           Replace the APK filename and “Welcome” with an exact line you expect on the first screen.
-          <code>qa android add my-app --apk app.apk --visible "Welcome"</code>
+          <code>{hostCommand(host, 'qa android add my-app --apk app.apk --visible "Welcome"')}</code>
         </li>
         <li>Return here and open the app to run that check or build a longer journey.</li>
       </ol>
       <p class="muted small">
         Already have a journey? Register the APK with its steps.
-        <code>qa android add my-app --apk app.apk --journey journey.json</code>
+        <code>{hostCommand(host, "qa android add my-app --apk app.apk --journey journey.json")}</code>
         Apps stay offline by default. A debug app can read one registered JSON source as a guest with
-        {" "}<b>--environment NAME --source SOURCE</b>. For exact requests to a staging site, add a policy with
+        {" "}<b>--environment NAME --source SOURCE</b> at <b>{guestUrl}</b>. For exact requests to a staging site, add a policy with
         {" "}<b>--environment NAME --staging policy.json</b>.
       </p>
     </div>
@@ -173,13 +176,14 @@ const Unreadable = ({ names }: { names: string[] }) => names.length ? (
 
 /** The Android part of Apps. The page heading above it is the caller's. */
 export function AndroidChoices({ standalone = false }: { standalone?: boolean }) {
-  const { data, error, refresh, hold } = useApps()
+  const { data, error, refresh, hold, host } = useApps()
   const apps = data?.apps ?? []
+  const off = phonesOff(host)
   return (
     <section class="phone-choices" aria-label="Android apps">
       <div class="row wrap spread">
         {!standalone && <h2>Android apps</h2>}
-        {apps.some((app) => journeysOf(app).some(isOffline)) && (
+        {!off && apps.some((app) => journeysOf(app).some(isOffline)) && (
           <a class="link small" href={editor}><Icon name="plus" size={14} /> New Android journey</a>
         )}
       </div>
@@ -187,10 +191,11 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
       <PendingCleanups refreshed={data} />
       {!data && !error && <p role="status">Reading Android apps…</p>}
       {data && (
-        <>
+        <Host.Provider value={host}>
+          <HostNote apkImport={data.apkImport} />
           {!!apps.length && <ul class="work-surface phone-apps">{apps.map((app) => <AppRow key={app.package} app={app} />)}</ul>}
           <Unreadable names={data.unavailable} />
-          {apps.length || data.unavailable.length ? (
+          {off ? null : apps.length || data.unavailable.length ? (
             <details>
               <summary>Add an Android app</summary>
               <AddApp upload={data.apkImport} refresh={refresh} hold={hold} />
@@ -210,7 +215,7 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
               </details>
             </div>
           )}
-        </>
+        </Host.Provider>
       )}
     </section>
   )
@@ -243,7 +248,7 @@ function Result({ j, searched }: { j: JourneyStatus; searched?: number }) {
         <p class="phone-outcome"><span class="badge cancelled">Unreadable</span> <a href={runReport(unreadable)}>The latest record changed or cannot be read</a></p>
       ) : (
         <p class="phone-untested">
-          {earlier
+          {earlier?.otherHost ? "Not tested on this emulator" : earlier
             ? "Not tested " + (earlier.build && earlier.journey ? "with this build and these steps" : earlier.build ? "on this build" : "with these steps")
             : searched ? "No result in the last " + searched + " Android reports" : "Not tested yet"}
         </p>
@@ -253,7 +258,7 @@ function Result({ j, searched }: { j: JourneyStatus; searched?: number }) {
       )}
       {earlier && (
         <p class="muted">
-          {statuses[earlier.verdict]} {earlier.build ? "on " + earlier.version + " · APK " + shortSha(earlier.sha256) : "with earlier steps"}{" "}
+          {statuses[earlier.verdict]} {earlier.otherHost ? "on " + emulatorName(earlier.otherHost) : earlier.build ? "on " + earlier.version + " · APK " + shortSha(earlier.sha256) : "with earlier steps"}{" "}
           <a href={report(earlier.report, earlier.suite)}>{displayDate(earlier.started)}</a>
         </p>
       )}
@@ -291,6 +296,7 @@ function Build({ build, only, same, searched, move }: {
   build: AppBuild; only: boolean; same: boolean; searched?: number; move?: Move
 }) {
   const { journeys, sha256, version } = build
+  const host = useContext(Host)
   const [picked, setPicked] = useState<string[]>()
   const names = journeys.map((j) => j.name)
   const chosen = names.filter((name) => (picked ?? suggested(journeys)).includes(name))
@@ -300,7 +306,7 @@ function Build({ build, only, same, searched, move }: {
   const commands = (
     <>
       <p>Preview the change on the Workbench host. {several ? "All " + journeys.length + " journeys" : "The journey"} on this APK will move and must be run again.</p>
-      <code>qa android update {names[0]} --apk new.apk --plan</code>
+      <code>{hostCommand(host, "qa android update " + names[0] + " --apk new.apk --plan")}</code>
     </>
   )
   const review = !several || chosen.length === 1 ? page(chosen[0] ?? names[0]!) : phoneSuiteLink(chosen)
@@ -356,7 +362,7 @@ function Build({ build, only, same, searched, move }: {
 }
 
 function AndroidAppPage({ id }: { id: string }) {
-  const { data, error, refresh, hold } = useApps()
+  const { data, error, refresh, hold, host } = useApps()
   // The moved journeys leave their old build, so the outcome is shown here.
   const [moved, setMoved] = useState("")
   const outcome = useRef<HTMLDivElement>(null)
@@ -368,7 +374,7 @@ function AndroidAppPage({ id }: { id: string }) {
     <Page title={id} links={
       <>
         <a class="link" href={appResults(id)}>Results</a>
-        {app && journeysOf(app).some(isOffline) && (
+        {app && !phonesOff(host) && journeysOf(app).some(isOffline) && (
           <a class="link" href={editor}><Icon name="plus" size={14} /> New journey</a>
         )}
       </>
@@ -380,20 +386,21 @@ function AndroidAppPage({ id }: { id: string }) {
       )}
       {data && <Unreadable names={data.unavailable} />}
       {app && (
-        <>
+        <Host.Provider value={host}>
           <p class="lede">
             Results are shown as recorded, for the exact APK and steps registered now.
             {split && " This app has " + versions.length + " registered builds. Each one is tested on its own."}
           </p>
+          <HostNote apkImport={data!.apkImport} />
           <div class="phone-moved" ref={outcome} tabIndex={-1}>{moved && <Notice>{moved}</Notice>}</div>
           <div class="phone-builds-list">
             {app.builds.map((build) => (
               <Build key={build.sha256} build={build} only={!split} searched={data!.searched}
                 same={versions.filter((v) => v === build.version).length > 1}
-                move={data!.apkImport ? { refresh, hold, report: setMoved } : undefined} />
+                move={data!.apkImport && !phonesOff(host) ? { refresh, hold, report: setMoved } : undefined} />
             ))}
           </div>
-        </>
+        </Host.Provider>
       )}
     </Page>
   )
@@ -404,7 +411,8 @@ export function Android({ name }: { name: string }) {
 }
 
 function Journey({ name }: { name: string }) {
-  const { data, error: unknown, refresh } = useApps()
+  const { data, error: unknown, refresh, host } = useApps()
+  const off = phonesOff(host)
   const [plan, setPlan] = useState<Preview>()
   const [title, setTitle] = useState("")
   const [error, setError] = useState("")
@@ -449,7 +457,7 @@ function Journey({ name }: { name: string }) {
   const installed = phone?.package ?? app?.package
   const elsewhere = app ? journeysOf(app).length - build!.journeys.length : 0
   async function run() {
-    if (!plan || !ready || busy || !approval.ready) return
+    if (!plan || !ready || busy || off || !approval.ready) return
     setBusy(true)
     setError("")
     try {
@@ -484,11 +492,11 @@ function Journey({ name }: { name: string }) {
             <h2>Journey · {name}</h2>
             {phone && !phone.guest && (
               <span class="row wrap phone-links">
-                <button class="link small" aria-haspopup="dialog" disabled={!ready || busy}
+                <button class="link small" aria-haspopup="dialog" disabled={!ready || busy || off}
                   onClick={() => { approval.clear(); setStopped(false); find(phone) }}>
                   <Icon name="find" size={14} /> Find a route
                 </button>
-                {isOffline(phone) && (
+                {!off && isOffline(phone) && (
                   <a class="link small" href={editor + "/" + name}><Icon name="plus" size={14} /> New journey for this app</a>
                 )}
               </span>
@@ -511,14 +519,16 @@ function Journey({ name }: { name: string }) {
           </label>
           {error && <Notice kind="error">{error}</Notice>}
           <StagingApproval plan={phone && plan} approval={approval} disabled={!ready || busy} />
-          <button class="btn primary" onClick={run} disabled={!ready || busy || !approval.ready}>
+          <button class="btn primary" onClick={run} disabled={!ready || busy || off || !approval.ready}>
             <Icon name="play" />{busy ? "Starting…" : "Run journey"}
           </button>
-          <p class="muted small">Runs on a fresh emulator. The first failed step stops the journey.</p>
+          {off
+            ? <Host.Provider value={host}><HostNote apkImport={data?.apkImport} setup={!!phone} /></Host.Provider>
+            : <p class="muted small">Runs on a fresh emulator. The first failed step stops the journey.</p>}
           <button class="link small" disabled={busy} onClick={() => { approval.clear(); setReviewed(""); setAttempt(attempt + 1); void refresh() }}>
             <Icon name="refresh" size={14} /> Refresh build
           </button>
-          {data?.apkImport && app && <a class="link small" href={page(app.package)}><Icon name="phone" size={14} /> Move to a new build</a>}
+          {data?.apkImport && app && !off && <a class="link small" href={page(app.package)}><Icon name="phone" size={14} /> Move to a new build</a>}
         </aside>
       </div>
       {!!others.length && (
