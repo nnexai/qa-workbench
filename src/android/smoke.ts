@@ -6,7 +6,7 @@ import { PNG } from "pngjs"
 import { InputError } from "../model.ts"
 import { doctor, runJourney, type JourneyResult } from "./driver.ts"
 import { privateTemp, regular } from "./emulator/files.ts"
-import { requireBackend } from "./emulator/tools.ts"
+import { runBackend } from "./emulator/tools.ts"
 import { environment } from "./emulator/types.ts"
 import { journeySchema, stepTitle } from "./spec.ts"
 
@@ -62,7 +62,7 @@ async function finishes(file: string, args: string[], cwd: string, env: NodeJS.P
 // The only APK this command can run is the bundled sample. Its build sees the
 // tools that doctor checked and an empty home, never the caller's environment.
 async function buildSample(temp: string, signal: AbortSignal) {
-  const { backend, tools } = requireBackend("run")
+  const { backend, tools } = await runBackend(signal)
   const [home, scratch, apk] = [join(temp, "home"), join(temp, "tmp"), join(temp, "list.apk")]
   for (const dir of [home, scratch]) mkdirSync(dir, { mode: 0o700 })
   const args = [script, apk, ...(backend.profile.id === "macos-hvf" ? ["--native"] : [])]
@@ -103,12 +103,13 @@ const local = { doctor, build: buildSample, run: runJourney }
 
 export async function smoke(signal: AbortSignal, progress?: (message: string) => void, host: typeof local = local) {
   const started = Date.now()
-  const setup = host.doctor()
+  const setup = await host.doctor(signal)
   const report = (outcome: Outcome) => ({
     ...setup, ok: outcome.status === "pass",
     smoke: { ...outcome, seconds: Math.round((Date.now() - started) / 1000) },
   })
-  if (!setup.ok) return report({ status: "not-run", reason: "Fix the listed issues first. Nothing was built or started." })
+  if (!setup.ok) return report(signal.aborted ? cancelled
+    : { status: "not-run", reason: "Fix the listed issues first. Nothing was built or started." })
   let temp: string | undefined
   let outcome: Outcome
   try {
@@ -135,12 +136,20 @@ export async function smoke(signal: AbortSignal, progress?: (message: string) =>
   return report(outcome)
 }
 
-export async function smokeCommand(progress?: (message: string) => void) {
+// Native probes lead their own process groups. Forward cancellation even
+// when we're only checking setup, so a stalled SDK helper cannot linger.
+export async function doctorCommand(sample: boolean, progress?: (message: string) => void) {
   const controller = new AbortController()
   const stop = () => controller.abort()
   const signals = ["SIGHUP", "SIGINT", "SIGTERM"] as const
   for (const name of signals) process.on(name, stop)
   try {
+    if (!sample) {
+      const result = await doctor(controller.signal)
+      if (controller.signal.aborted) process.exitCode = 130
+      else if (!result.ok) process.exitCode = 2
+      return result
+    }
     const result = await smoke(controller.signal, progress)
     process.exitCode = exits[result.smoke.status]
     return result

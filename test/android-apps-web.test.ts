@@ -187,7 +187,7 @@ test("a larger group offers four journeys at a time, starting with those without
 })
 
 test("all journeys on a build run once through the suite review and update their results",
-  { timeout: 90000, skip: !doctor().ok && "No private namespace or KVM device on this machine." }, async (t) => {
+  { timeout: 90000, skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }, async (t) => {
     const build = apk("0.1.0", "Saved", timekeeper)
     await addJourney("timer", build, ["Open", "Started"])
     await addJourney("export", build)

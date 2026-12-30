@@ -1,14 +1,14 @@
 import { mkdirSync, realpathSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { directories, privateTemp, regular } from "./files.ts"
-import { probeFiles, probeIssues } from "./probes.ts"
+import { probeFiles, probeTools } from "./probes.ts"
 import { profiles, type EmulatorProfile } from "./profile.ts"
-import { buildTools, inspectionArgs, type EmulatorBackend, type Tools } from "./types.ts"
+import { buildTools, inspectionArgs, type CheckOptions, type EmulatorBackend, type FoundTools, type SdkTools } from "./types.ts"
 import { device, manifest, phoneEnvironment, workerArgs } from "./worker.ts"
 
 // The Apple SDK runs directly. Never inherit a developer's Android settings,
 // ADB endpoint, proxy, Java flags, signing files or shell startup environment.
-function nativeEnvironment({ sdk, java }: Tools, root: string) {
+function nativeEnvironment({ sdk, java }: SdkTools, root: string) {
   const home = join(root, "home")
   const temp = join(root, "tmp")
   const runtime = join(root, "run")
@@ -16,18 +16,17 @@ function nativeEnvironment({ sdk, java }: Tools, root: string) {
   return { ...phoneEnvironment(sdk, java, home, temp, runtime), CFFIXED_USER_HOME: home }
 }
 
-function inspectHost(profile: EmulatorProfile, tools: Tools, root: string) {
+async function inspectHost(profile: EmulatorProfile, tools: FoundTools, root: string, options?: CheckOptions) {
   const env = nativeEnvironment(tools, root)
-  const files = {
-    emulator: join(tools.sdk, probeFiles.emulator), adb: join(tools.sdk, probeFiles.adb), python: tools.python,
-  }
-  const issues = probeIssues(profile, tools, (tool, args) => ({ file: files[tool], args, cwd: root, env }))
+  const { python, issues } = await probeTools(profile, tools, (tool, args, python) => ({
+    file: tool === "python" ? python : join(tools.sdk, probeFiles[tool]), args, cwd: root, env, processGroup: true,
+  }), options)
   // The SDK shell wrapper splits its toolsdir on whitespace. The supervisor
   // uses the SDK's Java entry point in that case, so check that too.
   const manager = "cmdline-tools/latest/lib/avdmanager-classpath.jar"
   if (/\s/.test(tools.sdk) && !regular(join(tools.sdk, manager)))
     issues.push("The Android SDK needs " + manager + ".")
-  return issues
+  return { python, issues }
 }
 
 export const macos: EmulatorBackend = {
@@ -42,27 +41,31 @@ export const macos: EmulatorBackend = {
       "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home",
     ]
   },
-  python() {
-    for (const path of ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]) {
+  pythons() {
+    const files = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"].flatMap((path) => {
       try {
         const file = realpathSync(path)
-        if (regular(file, true)) return file
+        return regular(file, true) ? [file] : []
       } catch {
-        // Try the next installation.
+        return [] // Not installed here.
       }
-    }
-    return ""
+    })
+    return [...new Set(files)]
   },
 
-  check(tools) {
-    let root: string | undefined
+  async check(tools, options) {
     try {
-      root = privateTemp("qa-doctor-")
-      return inspectHost(this.profile, tools, root)
+      const root = privateTemp("qa-doctor-")
+      try {
+        return await inspectHost(this.profile, tools, root, options)
+      } finally {
+        // A tool stopped a moment ago may still be closing its files.
+        rmSync(root, { force: true, recursive: true, maxRetries: 3 })
+      }
     } catch {
-      return ["Cannot check the local Android SDK. Check permissions on the Mac’s temporary directory."]
-    } finally {
-      if (root) rmSync(root, { force: true, recursive: true })
+      return {
+        python: "", issues: ["Cannot check the local Android SDK. Check permissions on the Mac’s temporary directory."],
+      }
     }
   },
 

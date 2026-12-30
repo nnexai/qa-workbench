@@ -22,11 +22,13 @@ beforeEach(clear)
 
 // The host and emulator fields are added to real responses. No phone, SDK or Mac is used.
 async function start(t: TestContext, host?: EmulatorHost, { apkImport = false } = {}) {
+  const browser = await launch()
+  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } })
+  // A plan can still be checking its tools when a test ends. Let it finish.
+  t.after(() => page.unrouteAll({ behavior: "wait" }))
+  t.after(() => browser.close())
   const ui = await serve(0)
   t.after(() => ui.close())
-  const browser = await launch()
-  t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } })
   page.setDefaultTimeout(9000)
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))

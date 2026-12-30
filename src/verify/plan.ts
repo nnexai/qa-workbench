@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { z } from "zod"
 import { previewBatch, previewDeployment, type Deployment } from "../batch.ts"
+import { doctor } from "../android/driver.ts"
 import { configured, describe, previewAndroid, type AndroidPlan } from "../android/registry.ts"
 import { deploymentsSchema, selections, testNames, waitSeconds, type DeploymentEntry } from "./deployments.ts"
 import { prepareRelease, releaseSchema, type ReleasePlan } from "./release-guard.ts"
@@ -181,14 +182,14 @@ function projectPlan(request: Input["projects"][number], change?: Change) {
 }
 
 type Link = History["links"][number] | undefined
-function phoneSubject(id: string, link: Link): Subject {
+async function phoneSubject(id: string, link: Link, check: typeof doctor): Promise<Subject> {
   // A check that cannot start still belongs to its app. A repeat of other steps
   // can have been about another app that used this name before.
   let app: string | undefined
   try {
     const registered = describe(configured(id))
     if (!link?.identity || link.identity === registered.identity) app = registered.package
-    const plan = previewAndroid(id)
+    const plan = await previewAndroid(id, check)
     if (link?.identity && link.identity !== plan.identity)
       throw new InputError("The Android journey changed. Review it in a new selection.")
     return { kind: "android", id, title: plan.title, plan }
@@ -237,9 +238,13 @@ export async function previewVerification(
   if (change && (input.projects.length !== 1 || input.collections.length))
     throw new InputError("Test tracked edits or a supplied patch on a single project.")
   let subjects: Subject[] = []
+  // Phones in one preview share the first readiness check. It starts only if
+  // a phone needs it and ends with this preview. Every start checks again.
+  let ready: ReturnType<typeof doctor> | undefined
+  const check = () => ready ??= doctor()
   for (const s of selections(input)) {
     const link = history?.links[subjects.length]
-    subjects.push("android" in s ? phoneSubject(s.android, link) : await siteSubject(s, link))
+    subjects.push("android" in s ? await phoneSubject(s.android, link, check) : await siteSubject(s, link))
   }
   subjects = oneBuild(subjects)
   for (const request of input.projects) {

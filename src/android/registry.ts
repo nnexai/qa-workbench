@@ -210,14 +210,20 @@ export function checkBuild(app: Definition) {
   if (!stat?.isFile() || stat.nlink !== 1 || stat.size !== app.info.size) throw new InputError(changedBuild)
 }
 
-export function previewAndroid(name: string) {
-  const app = configured(name)
-  checkBuild(app)
-  if (app.guest) endpoint(app.guest)
-  if (app.staging) checkStaging(app.staging)
-  const { issues } = doctor()
+// A selection of several phones passes one shared check for all of them.
+export async function previewAndroid(name: string, check: () => ReturnType<typeof doctor> = doctor) {
+  const current = () => {
+    const app = configured(name)
+    checkBuild(app)
+    if (app.guest) endpoint(app.guest)
+    if (app.staging) checkStaging(app.staging)
+    return app
+  }
+  current() // Report a registration problem without starting any SDK tool.
+  const { issues } = await check()
   if (issues.length) throw new InputError(issues.join(" "))
-  return describe(app)
+  // Another request can replace the build while the tools answer.
+  return describe(current())
 }
 
 export function preparedPhone(expected: AndroidPlan) {

@@ -4,7 +4,6 @@ import { InputError } from "../model.ts"
 import { code } from "../results.ts"
 import { reportVerdict } from "../verify/phone-diff-notes.ts"
 import { phonePixels } from "../verify/phone-pixels.ts"
-import { doctor } from "./driver.ts"
 import { openingCheck } from "./opening.ts"
 import { androidList, previewAndroid, registerAndroid, removeAndroid, type AndroidPlan } from "./registry.ts"
 import { journeySchema } from "./spec.ts"
@@ -58,14 +57,8 @@ export async function androidCommand(args: string[]) {
   }
   if (op === "doctor" && p.length === 1) {
     only("smoke")
-    // Only this explicit flag builds the bundled sample and starts a phone.
-    if (v.smoke) {
-      const { smokeCommand } = await import("./smoke.ts")
-      return smokeCommand(process.stderr.isTTY && !v.json ? (message) => console.error(message) : undefined)
-    }
-    const result = doctor()
-    if (!result.ok) process.exitCode = 2
-    return result
+    const { doctorCommand } = await import("./smoke.ts")
+    return doctorCommand(!!v.smoke, process.stderr.isTTY && !v.json ? (message) => console.error(message) : undefined)
   }
   if (op === "list" && p.length === 1) {
     only()

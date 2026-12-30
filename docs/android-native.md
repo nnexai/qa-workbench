@@ -22,7 +22,7 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"
 abi=arm64-v8a
 ```
 
-On a Mac with a conventional JDK installation, `export JAVA_HOME="$(/usr/libexec/java_home -v 21)"` selects it. Workbench also looks in Android Studio, the standard JavaVirtualMachines folders and Homebrew's OpenJDK 21 location. If Node reports `darwin x64`, use a native arm64 terminal and Node installation. Intel Macs are unsupported.
+On a Mac with a conventional JDK installation, `export JAVA_HOME="$(/usr/libexec/java_home -v 21 -a arm64)"` selects a native JDK. Workbench skips JDKs identified as Intel builds and also looks in Android Studio, the standard JavaVirtualMachines folders and Homebrew's OpenJDK 21 location. If Node reports `darwin x64`, use a native arm64 terminal and Node installation. Intel Macs are unsupported.
 
 **On Linux x86_64**, install bubblewrap, allow unprivileged user namespaces and give the Workbench account read and write access to `/dev/kvm`. The default backend is `linux-kvm`.
 

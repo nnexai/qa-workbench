@@ -19,7 +19,7 @@ init()
 simulatedPhone()
 writeFileSync(join(process.env.ANDROID_HOME!, "build-tools/35.0.0/apksigner"),
   '#!/bin/sh\nif test "$1" = verify; then ! grep -q unsigned "$2"; else : > signed.apk; fi\n', { mode: 0o755 })
-const ready = { skip: !doctor().ok && "No private namespace or KVM device on this machine." }
+const ready = { skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }
 const notRoot = { skip: ready.skip || (process.getuid?.() === 0 && "Permissions do not apply to root.") }
 
 const registry = join(configDir, "android")

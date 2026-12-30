@@ -40,10 +40,13 @@ for (const name of ["existsSync", "accessSync", "lstatSync", "statSync", "readFi
   const original = fs[name] as (...args: unknown[]) => unknown
   const wrapped = (path: unknown, ...rest: unknown[]) => {
     if (linuxOnly.test(String(path))) note({ looked: path })
+    // Keep an installed copy of Android Studio on a real Mac out of this fixture.
+    if (platform === "darwin" && name === "realpathSync" && String(path).startsWith("/Applications/Android Studio.app/"))
+      return original("/nonexistent/Android Studio.app", ...rest)
     // The fixed macOS Python locations are the only paths a fixture cannot
-    // place in its own home. Only the first one exists, and only if supplied.
+    // place in its own home. The supplied ones stand in for them, in order.
     if (platform === "darwin" && name === "realpathSync" && pythons.includes(String(path)))
-      return original(python && path === pythons[0] ? python : "/nonexistent/python3", ...rest)
+      return original(python?.split(":")[pythons.indexOf(String(path))] || "/nonexistent/python3", ...rest)
     return original(path, ...rest)
   }
   Object.assign(fs, { [name]: Object.assign(wrapped, original) })

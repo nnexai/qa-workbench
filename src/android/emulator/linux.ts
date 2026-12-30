@@ -1,11 +1,10 @@
-import { spawnSync } from "node:child_process"
 import { accessSync, constants, existsSync, lstatSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { directories, regular } from "./files.ts"
-import { probeFiles, probeIssues, type ProbeTool } from "./probes.ts"
+import { ask, probeFiles, probeTools, trouble, type ProbeTool } from "./probes.ts"
 import { profiles } from "./profile.ts"
 import {
-  buildTools, environment, imagePath, inspectionArgs, MiB, sdkPlatform, type EmulatorBackend, type Tools,
+  buildTools, environment, imagePath, inspectionArgs, MiB, sdkPlatform, type EmulatorBackend,
 } from "./types.ts"
 import { phoneEnvironment, phoneFiles, workerArgs } from "./worker.ts"
 
@@ -56,7 +55,7 @@ const setenv = (vars: Record<string, string>) => Object.entries(vars).flatMap(([
 
 // Feature probes get a read-only SDK, no network and no home directory. Only
 // the emulator can open KVM, which its acceleration check needs.
-function probe({ sdk, python }: Tools, tool: ProbeTool, input: string[]) {
+function probe(sdk: string, tool: ProbeTool, input: string[], python: string) {
   const args = namespace(64)
   if (tool === "emulator") args.push("--dev-bind", "/dev/kvm", "/dev/kvm")
   for (const part of ["emulator", "platform-tools"]) args.push("--ro-bind", join(sdk, part), "/android/" + part)
@@ -69,15 +68,14 @@ export const linux: EmulatorBackend = {
   profile: profiles["linux-kvm"],
   sdkHome: (home) => join(home, "Android/Sdk"),
   javaHomes: () => [...directories("/usr/lib/jvm").filter((dir) => dir.includes("21")), "/opt/android-studio/jbr"],
-  python: () => existsSync("/usr/bin/python3") ? "python3" : "",
+  pythons: () => existsSync("/usr/bin/python3") ? ["python3"] : [],
 
-  check(tools) {
+  async check(tools, options) {
     const issues: string[] = []
-    if (!existsSync(bwrap) ||
-      spawnSync(bwrap, [...namespace(16), "--", "/usr/bin/true"], {
-        env: environment, stdio: "ignore", timeout: 3500,
-      }).status !== 0)
-      issues.push("Enable private bubblewrap user, PID and network namespaces.")
+    const jail = existsSync(bwrap) &&
+      await ask({ file: bwrap, args: [...namespace(16), "--", "/usr/bin/true"], cwd: "/", env: environment }, options)
+    if (jail && (jail.problem === "slow" || jail.problem === "cancelled")) issues.push(trouble("bubblewrap", jail.problem))
+    else if (!jail || !jail.ok) issues.push("Enable private bubblewrap user, PID and network namespaces.")
     try {
       if (!lstatSync("/dev/kvm").isCharacterDevice()) throw new Error()
       accessSync("/dev/kvm", constants.R_OK | constants.W_OK)
@@ -85,8 +83,9 @@ export const linux: EmulatorBackend = {
       issues.push("Enable KVM and give this account read and write access to /dev/kvm.")
     }
     // Without a jail, KVM or both SDK tools, report that and run nothing.
-    if (issues.length || !Object.values(probeFiles).every((file) => regular(join(tools.sdk, file), true))) return issues
-    return probeIssues(this.profile, tools, (tool, args) => probe(tools, tool, args))
+    if (issues.length || !Object.values(probeFiles).every((file) => regular(join(tools.sdk, file), true)))
+      return { python: "", issues }
+    return probeTools(this.profile, tools, (tool, args, python) => probe(tools.sdk, tool, args, python), options)
   },
 
   // Even the manifest and signature readers get no network, KVM or writable bind.

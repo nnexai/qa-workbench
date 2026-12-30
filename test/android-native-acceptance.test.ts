@@ -85,6 +85,9 @@ function mac() {
       return spawn.call(this, options)
     }
   `)
+  // The first Mac location holds a Python that is too old to run a phone.
+  const oldPython = file("old python3")
+  script(oldPython, "echo old")
   const trace = file("trace.jsonl")
   writeFileSync(trace, "")
   const lines = (path: string) => readFileSync(path, "utf8").split("\n").filter(Boolean)
@@ -102,7 +105,7 @@ function mac() {
           // The worker runs from a different directory. Make sure a relative
           // SDK is resolved against the directory that approved this job.
           ANDROID_HOME: "./Library/Android/sdk",
-          QA_FAKE_HOST: "darwin/arm64", QA_FAKE_PYTHON: pythonPath, QA_FAKE_TRACE: trace,
+          QA_FAKE_HOST: "darwin/arm64", QA_FAKE_PYTHON: oldPython + ":" + pythonPath, QA_FAKE_TRACE: trace,
         }),
       },
     })

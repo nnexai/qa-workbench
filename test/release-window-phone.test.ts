@@ -27,7 +27,7 @@ import { hash } from "../src/work/projects.ts"
 // The emulator is a script. The namespace, the JSON pipe, the staging gateway,
 // the sites, the receipts, the ledger and the reports are real.
 simulatedPhone()
-const simulated = { skip: !doctor().ok && "No private namespace or KVM device on this machine." }
+const simulated = { skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }
 beforeEach(() => { for (const { id } of latestRecords(-1)) forget(id) })
 
 const by = (v: Verification, id: string) => v.items.find((t) => t.id === id)!

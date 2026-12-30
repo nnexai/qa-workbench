@@ -4,11 +4,13 @@ import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
+import { setTimeout as delay } from "node:timers/promises"
 import { pathToFileURL } from "node:url"
 import { linux } from "../src/android/emulator/linux.ts"
 import { macos } from "../src/android/emulator/macos.ts"
 import { emulatorHost, hostIssue, platformEmulator } from "../src/android/emulator/profile.ts"
-import { sdkTools, toolIssues } from "../src/android/emulator/tools.ts"
+import { inspectIssues, runReadiness, sdkTools } from "../src/android/emulator/tools.ts"
+import type { CheckOptions, EmulatorBackend } from "../src/android/emulator/types.ts"
 import { root } from "../src/local.ts"
 
 // The Android settings of whoever runs these tests must not reach them.
@@ -25,6 +27,8 @@ function tool(path: string, body: string) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, "#!/bin/sh\n" + body + "\n", { mode: 0o755 })
 }
+const runIssues = async (backend: EmulatorBackend, { sdk, java, python }: { sdk: string; java: string; python: string }, options?: CheckOptions) =>
+  (await runReadiness(backend, { sdk, java, pythons: python ? [python] : [] }, options)).issues
 const says = (text: string) => "cat <<'END'\n" + text + "\nEND"
 function jdk(path: string, version = "21.0.7") {
   for (const name of ["java", "javac", "jar", "keytool"]) tool(join(path, "bin", name), "exit 99")
@@ -132,7 +136,9 @@ test("only Linux x86_64 and Apple Silicon have an emulator, and only an exact op
 
 test("SDK and JDK roots follow the Mac layout, including spaces, and explicit settings win", () => {
   const { home, sdk, java } = mac()
-  const find = (env: NodeJS.ProcessEnv = {}, backend = macos) => sdkTools(backend, env, home)
+  // Only the fixture's own Studio and JDKs are candidates.
+  const localMac = { ...macos, javaHomes: () => macos.javaHomes(home).filter((dir) => dir.startsWith(home + "/")) }
+  const find = (env: NodeJS.ProcessEnv = {}, backend: EmulatorBackend = localMac) => sdkTools(backend, env, home)
   assert.deepEqual([find().sdk, find().java], [sdk, java])
   assert.equal(find({}, linux).sdk, join(home, "Android/Sdk"))
 
@@ -151,6 +157,12 @@ test("SDK and JDK roots follow the Mac layout, including spaces, and explicit se
   const both = { JAVA_HOME_21_ARM64: arm, JAVA_HOME_21_X64: x64 }
   assert.deepEqual([find(both).java, find(both, linux).java, find({ JAVA_HOME_21_X64: x64 }).java], [arm, x64, java])
   assert.equal(find({ ...both, JAVA_HOME: x64 }).java, x64)
+  writeFileSync(join(x64, "release"), 'JAVA_VERSION="21.0.7"\nOS_ARCH="x86_64"\n')
+  for (const arch of ["aarch64", "arm64"]) {
+    writeFileSync(join(arm, "release"), 'JAVA_VERSION="21.0.7"\nOS_ARCH="' + arch + '"\n')
+    assert.equal(find({ ...both, JAVA_HOME: x64 }).java, arm)
+  }
+  assert.equal(find({ JAVA_HOME: x64 }, linux).java, x64)
 
   const other = join(home, "Other SDK")
   inspectors(other)
@@ -159,23 +171,25 @@ test("SDK and JDK roots follow the Mac layout, including spaces, and explicit se
 
   // Without Android Studio, an installed JDK 21 is preferred to JDK 17.
   rmSync(join(home, "Applications"), { recursive: true })
+  const intelOnly = find({ JAVA_HOME: x64 })
+  assert.equal(intelOnly.java, "")
+  assert.deepEqual(inspectIssues(localMac, intelOnly), ["Set JAVA_HOME to a native Apple Silicon JDK 21."])
   const machines = join(home, "Library/Java/JavaVirtualMachines")
   jdk(join(machines, "temurin-17.jdk/Contents/Home"), "17.0.15")
   const installed = jdk(join(machines, "temurin 21.jdk/Contents/Home"))
   assert(macos.javaHomes(home).includes(installed))
-  // A Mac running this test can have its own Android Studio.
-  if (!existsSync("/" + studio)) assert.equal(find().java, installed)
+  assert.equal(find().java, installed)
 })
 
-test("a linked SDK root is resolved, but a linked or non-executable tool is refused", () => {
+test("a linked SDK root is resolved, but a linked or non-executable tool is refused", async () => {
   const { home, sdk, java, python } = mac({ complete: false })
   const linked = join(home, "linked sdk")
   symlinkSync(sdk, linked)
   const tools = { ...sdkTools(macos, { ANDROID_HOME: linked }, home), java, python }
   assert.equal(tools.sdk, sdk)
-  assert.deepEqual(toolIssues(macos, tools, "inspect"), [])
+  assert.deepEqual(inspectIssues(linux, tools), [])
   // Inspection needs neither an emulator nor an image. A run names every gap.
-  const missing = toolIssues(macos, tools, "run")
+  const missing = await runIssues(macos, tools)
   for (const file of ["emulator/emulator", "cmdline-tools/latest/bin/avdmanager", "platform-tools/adb", "build-tools/35.0.0/d8",
     "platforms/android-36/android.jar", image]) assert(missing.includes("The Android SDK needs " + file + "."), file)
   assert(!missing.join().includes("x86_64"))
@@ -187,25 +201,25 @@ test("a linked SDK root is resolved, but a linked or non-executable tool is refu
   const refused = ["Set ANDROID_HOME to an Android SDK with build-tools 35.0.0."]
   renameSync(bin, bin + "-real")
   symlinkSync(bin + "-real", bin)
-  assert.deepEqual(toolIssues(macos, tools, "inspect"), refused)
+  assert.deepEqual(inspectIssues(linux, tools), refused)
   rmSync(bin)
   renameSync(bin + "-real", bin)
   rmSync(aapt2)
   symlinkSync("apksigner", aapt2)
-  assert.deepEqual(toolIssues(macos, tools, "inspect"), refused)
+  assert.deepEqual(inspectIssues(linux, tools), refused)
   rmSync(aapt2)
   writeFileSync(aapt2, "", { mode: 0o644 })
-  assert.deepEqual(toolIssues(macos, tools, "inspect"), refused)
-  assert.deepEqual(toolIssues(macos, { ...tools, java: "" }, "inspect"), ["Set JAVA_HOME to a local JDK 21.", ...refused])
+  assert.deepEqual(inspectIssues(linux, tools), refused)
+  assert.deepEqual(inspectIssues(linux, { ...tools, java: "" }), ["Set JAVA_HOME to a local JDK 21.", ...refused])
 })
 
-test("readiness accepts only Hypervisor.framework and the emulator, ADB and Python features a run needs", () => {
+test("readiness accepts only Hypervisor.framework and the emulator, ADB and Python features a run needs", async () => {
   const { sdk, java, python } = mac()
-  const check = () => toolIssues(macos, { sdk, java, python }, "run")
+  const check = () => runIssues(macos, { sdk, java, python })
   const file = join(sdk, "emulator/emulator")
-  assert.deepEqual(check(), [])
+  assert.deepEqual(await check(), [])
   tool(file, emulator("{ " + says(accel) + "\n} >&2"))
-  assert.deepEqual(check(), [])
+  assert.deepEqual(await check(), [])
   for (const [name, answer] of [
     ["unavailable", says("accel:\n4\nHypervisor.Framework is not supported\naccel")],
     ["two-digit code", says("accel:\n10\nHypervisor.Framework OS X Version 15.5\naccel")],
@@ -215,18 +229,100 @@ test("readiness accepts only Hypervisor.framework and the emulator, ADB and Pyth
     ["no output", ":"],
   ] as const) {
     tool(file, emulator(answer))
-    const issues = check()
+    const issues = await check()
     assert.equal(issues.length, 1, name)
     assert.match(issues[0]!, /Hypervisor\.framework\. Check emulator -accel-check/, name)
   }
   tool(file, emulator(says(accel), says("unknown option")))
   tool(join(sdk, "platform-tools/adb"), says("Android Debug Bridge version 1.0.39"))
   tool(python, "echo old")
-  const issues = check()
+  const issues = await check()
   assert.equal(issues.length, 3)
   for (const [index, wanted] of [/-net-socket fd support/, /dedicated ADB server/, /Python 3\.9 or later for Apple Silicon/].entries())
     assert.match(issues[index]!, wanted)
-  assert(toolIssues(macos, { sdk, java, python: "" }, "run").includes("Install Python 3.9 or later."))
+  assert((await runIssues(macos, { sdk, java, python: "" })).includes("Install Python 3.9 or later."))
+})
+
+test("a slow or broken tool gets its own advice, and its output is never shown", async () => {
+  const host = mac()
+  const { sdk, java, python } = host
+  const file = join(sdk, "emulator/emulator")
+  const adb = join(sdk, "platform-tools/adb")
+  const pid = join(host.home, "helper.pid")
+  // Its helper keeps the output open and ignores a polite request to stop.
+  tool(file, `echo "private $PWD"\ntrap "" TERM\nsleep 60 &\necho $! > "${pid}"\nwait`)
+  writeFileSync(adb, "\x7fELF not a program", { mode: 0o755 })
+  let ticks = 0
+  const timer = setInterval(() => ticks++, 20)
+  const started = Date.now()
+  const issues = await runIssues(macos, { sdk, java, python }, { limit: 2000 })
+  clearInterval(timer)
+  // The second question is not asked, so this waits for one limit only.
+  assert(Date.now() - started < 3900)
+  assert(ticks > 20, "the event loop kept running")
+  assert.equal(issues.length, 2)
+  assert.match(issues[0]!, /^The Android Emulator took too long to answer\. .*try again.*emulator -accel-check in a terminal/)
+  assert.match(issues[1]!, /^ADB from Android SDK Platform-Tools could not start\. Run adb help/)
+  assert(!issues.join().includes("private") && !issues.join().includes(sdk))
+  const helper = Number(readFileSync(pid, "utf8"))
+  const gone = () => { try { process.kill(helper, 0); return false } catch { return true } }
+  for (let n = 0; n < 100 && !gone(); n++) await delay(20)
+  assert(gone(), "no helper process survives")
+
+  // A crash is not a missing feature. A cancelled check asks nothing more.
+  tool(file, "kill -TERM $$")
+  tool(adb, "test \"$*\" = help || exit 99\n" + says(adbHelp))
+  const crashed = await runIssues(macos, { sdk, java, python })
+  assert.equal(crashed.length, 1)
+  assert.match(crashed[0]!, /^The Android Emulator could not start\./)
+  tool(file, "sleep 60")
+  const controller = new AbortController()
+  const pending = runIssues(macos, { sdk, java, python }, { signal: controller.signal })
+  setTimeout(() => controller.abort(), 300)
+  assert.deepEqual(await pending, ["The Android setup check was cancelled."])
+})
+
+test("Ctrl+C during a plain native doctor check stops the SDK probe and removes its home", () => {
+  const host = mac()
+  const pid = join(host.home, "probe.pid")
+  tool(join(host.sdk, "emulator/emulator"), 'echo $$ > "' + pid + '"\nkill -INT "$PPID"\nexec sleep 60')
+  const { code, out, err, started } = qa(["doctor"], host, { ...optIn, JAVA_HOME: host.java })
+  assert.equal(code, 130, err + out)
+  assert.deepEqual(JSON.parse(out).issues, ["The Android setup check was cancelled."])
+  assert.equal(existsSync(started[0]!.cwd), false)
+  assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" })
+})
+
+test("a slow first start is waited for", async () => {
+  const { sdk, java, python } = mac()
+  const adb = join(sdk, "platform-tools/adb")
+  tool(adb, "sleep 6\n" + says(adbHelp))
+  assert.deepEqual(await runIssues(macos, { sdk, java, python }), [])
+})
+
+test("a Mac uses the first Python that works", async () => {
+  const host = mac()
+  const [old, slow, broken, unused] = ["old", "slow", "broken", "unused"].map((name) => join(host.home, name + " python3")) as [string, string, string, string]
+  tool(old, "echo old")
+  tool(slow, "sleep 60")
+  writeFileSync(broken, "\x7fELF not a program", { mode: 0o755 })
+  tool(unused, "touch \"$0.ran\"\necho ready")
+  const pick = (...pythons: string[]) => runReadiness(macos, { sdk: host.sdk, java: host.java, pythons }, { limit: 1500 })
+  assert.deepEqual(await pick(old, broken, host.python, unused), { python: host.python, issues: [] })
+  assert(!existsSync(unused + ".ran"))
+  const failed = async (...pythons: string[]) => {
+    const { python, issues } = await pick(...pythons)
+    assert.deepEqual([python, issues.length], ["", 1])
+    return issues[0]!
+  }
+  assert.match(await failed(old, broken), /Python 3\.9 or later for Apple Silicon/)
+  assert.match(await failed(broken), /^Python could not start/)
+  assert.match(await failed(old, slow), /^Python took too long/)
+
+  // The command finds the same candidates in the fixed Mac locations.
+  const { code, out, started } = qa(["doctor"], { ...host, python: old + ":" + host.python }, optIn)
+  assert.equal(code, 0, out)
+  assert.deepEqual(started.filter(({ args }) => args[0] === "-ISB").map(({ file }) => file), [old, host.python])
 })
 
 test("the Mac doctor finds a default SDK, asks four questions in a private root and never looks for KVM", () => {
@@ -240,8 +336,8 @@ test("the Mac doctor finds a default SDK, asks four questions in a private root 
   assert.deepEqual(looked, [])
   const { sdk, python } = host
   assert.deepEqual(started.map(({ file, args }) => [file, ...args.slice(0, 2)]), [
-    [join(sdk, "emulator/emulator"), "-accel-check"], [join(sdk, "emulator/emulator"), "-help-net-socket"],
-    [join(sdk, "platform-tools/adb"), "help"], [python, "-ISB", "-c"],
+    [join(sdk, "emulator/emulator"), "-accel-check"], [join(sdk, "platform-tools/adb"), "help"],
+    [python, "-ISB", "-c"], [join(sdk, "emulator/emulator"), "-help-net-socket"],
   ])
   const [{ cwd }] = started as [Started]
   // Short enough for Unix sockets whatever TMPDIR says, and gone afterwards.
@@ -301,8 +397,8 @@ function linuxSdk() {
   return { ...host, sdk, python: "python3" }
 }
 // With no SDK, only a missing jail, KVM or Python is left to report.
-const jail = { skip: (process.platform !== "linux" || !linux.python() ||
-  linux.check({ sdk: "/nonexistent", java: "", python: "" }).length > 0) && "No private namespace or KVM device on this machine." }
+const jail = { skip: (process.platform !== "linux" || !linux.pythons().length ||
+  (await linux.check({ sdk: "/nonexistent", java: "", pythons: [] })).issues.length > 0) && "No private namespace or KVM device on this machine." }
 
 test("the Linux doctor asks the same four questions, each inside bubblewrap", jail, () => {
   const host = linuxSdk()
@@ -311,8 +407,8 @@ test("the Linux doctor asks the same four questions, each inside bubblewrap", ja
   assert.deepEqual(JSON.parse(out).issues, [])
   assert(started.every(({ file }) => file === "/usr/bin/bwrap"))
   assert.deepEqual(started.map(({ args }) => args.slice(args.indexOf("--") + 1).slice(0, 3)), [
-    ["/usr/bin/true"], ["/android/emulator/emulator", "-accel-check"], ["/android/emulator/emulator", "-help-net-socket"],
-    ["/android/platform-tools/adb", "help"], ["python3", "-ISB", "-c"],
+    ["/usr/bin/true"], ["/android/emulator/emulator", "-accel-check"], ["/android/platform-tools/adb", "help"],
+    ["python3", "-ISB", "-c"], ["/android/emulator/emulator", "-help-net-socket"],
   ])
   for (const { args, env } of started) {
     assert(args.includes("--unshare-all") && args.includes("--clearenv") && !args.includes("--bind"))
@@ -320,15 +416,15 @@ test("the Linux doctor asks the same four questions, each inside bubblewrap", ja
   }
 })
 
-test("Linux readiness names each outdated tool and starts none when the SDK is incomplete", jail, () => {
+test("Linux readiness names each outdated tool and starts none when the SDK is incomplete", jail, async () => {
   const { sdk, java, python } = linuxSdk()
-  const check = () => toolIssues(linux, { sdk, java, python }, "run")
+  const check = () => runIssues(linux, { sdk, java, python })
   const file = join(sdk, "emulator/emulator")
   const adb = join(sdk, "platform-tools/adb")
-  assert.deepEqual(check(), [])
+  assert.deepEqual(await check(), [])
   for (const answer of [says("accel:\n8\n/dev/kvm is not found"), says(accel), says(kvm) + "\nexit 1"]) {
     tool(file, emulator(answer))
-    const issues = check()
+    const issues = await check()
     assert.equal(issues.length, 1, answer)
     assert.match(issues[0]!, /can open KVM\. Check emulator -accel-check/)
   }
@@ -336,19 +432,21 @@ test("Linux readiness names each outdated tool and starts none when the SDK is i
   tool(adb, says("Android Debug Bridge version 1.0.39"))
   // A run finds python3 on the same path, where this one comes first.
   tool(join(sdk, "emulator/python3"), "echo old")
-  const issues = check()
+  const issues = await check()
   assert.equal(issues.length, 3)
   for (const [index, wanted] of [/-net-socket fd support/, /dedicated ADB server/, /Python 3\.9 or later as \/usr\/bin\/python3/].entries())
     assert.match(issues[index]!, wanted)
   rmSync(adb)
-  assert.deepEqual(check(), ["The Android SDK needs platform-tools/adb."])
+  assert.deepEqual(await check(), ["The Android SDK needs platform-tools/adb."])
 })
 
-test("a hung Linux tool is stopped with its jail", { ...jail, timeout: 20_000 }, () => {
+test("a hung Linux tool is stopped with its jail", { ...jail, timeout: 20_000 }, async () => {
   const { sdk, java, python } = linuxSdk()
   tool(join(sdk, "platform-tools/adb"), 'trap "" TERM\nsleep 60')
   const started = Date.now()
-  assert.deepEqual(toolIssues(linux, { sdk, java, python }, "run"), ["Update Android SDK Platform-Tools for a dedicated ADB server."])
+  const issues = await runIssues(linux, { sdk, java, python }, { limit: 3000 })
+  assert.equal(issues.length, 1)
+  assert.match(issues[0]!, /^ADB from Android SDK Platform-Tools took too long .* try again/)
   assert(Date.now() - started < 12_000)
 })
 

@@ -46,7 +46,7 @@ const loaded = (page: Page) =>
 const paths = (page: Page, selector: string) =>
   page.locator(selector).evaluateAll((all) => all.map((i) => new URL((i as HTMLImageElement).src).pathname))
 
-test("several journeys are selected, reviewed, saved and run from the builder", { timeout: 60000, skip: !doctor().ok && "No private namespace or KVM device on this machine." }, async (t) => {
+test("several journeys are selected, reviewed, saved and run from the builder", { timeout: 60000, skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }, async (t) => {
   const { calls } = await sites(t, "shop")
   const build = apk("1.0")
   for (const name of ["one", "two", "three", "four", "five"]) await addJourney(name, build)

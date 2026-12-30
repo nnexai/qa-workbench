@@ -1,6 +1,12 @@
 import type { EmulatorProfile } from "./profile.ts"
 
-export type Tools = { sdk: string; java: string; python: string }
+export type SdkTools = { sdk: string; java: string }
+/** Installed tools before any of them ran. Python candidates are in order of preference. */
+export type FoundTools = SdkTools & { pythons: string[] }
+/** Tools for one run, with the Python that passed the readiness check. */
+export type Tools = SdkTools & { python: string }
+export type Readiness = { python: string; issues: string[] }
+export type CheckOptions = { signal?: AbortSignal; limit?: number }
 export type Command = { file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; processGroup?: boolean }
 export type Phone = { directory: string; stage?: string }
 export type ApkTool = "aapt2" | "apksigner"
@@ -11,9 +17,11 @@ export interface EmulatorBackend {
   profile: EmulatorProfile
   sdkHome(home: string): string
   javaHomes(home: string): string[]
-  python(): string
-  check(tools: Tools): string[]
-  inspect(tools: Tools, apk: string, tool: ApkTool): Command
+  pythons(): string[]
+  /** Runs short SDK probes. Never cached, so every preview and start asks again. */
+  check(tools: FoundTools, options?: CheckOptions): Promise<Readiness>
+  /** Runs nothing itself. Registration needs no other tool than this command. */
+  inspect(tools: SdkTools, apk: string, tool: ApkTool): Command
   launch(tools: Tools, phone: Phone): Command
 }
 

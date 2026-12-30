@@ -263,7 +263,7 @@ test("explore refuses other options and incomplete reviews before it connects", 
   assert.equal(existsSync(log), false)
 })
 
-const ready = { timeout: 120_000, skip: !doctor().ok && "No private namespace or KVM device on this machine." }
+const ready = { timeout: 120_000, skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }
 test("a local APK runs on the runner and its report comes back", ready, async () => {
   runner(real)
   const json = async (...args: string[]) => {

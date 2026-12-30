@@ -21,8 +21,8 @@ import { firstDevicePort, type StageProof } from "./staging-spec.ts"
 
 import { directPath, privateTemp } from "./emulator/files.ts"
 import { executePhone } from "./emulator/protocol.ts"
-import { requireBackend } from "./emulator/tools.ts"
-import { MiB, type ApkTool, type EmulatorBackend, type Tools } from "./emulator/types.ts"
+import { inspectBackend, runBackend } from "./emulator/tools.ts"
+import { MiB, type ApkTool, type EmulatorBackend, type SdkTools } from "./emulator/types.ts"
 
 export { doctor } from "./emulator/tools.ts"
 export type { GuestDelivery, GuestReader } from "./device/guest.ts"
@@ -68,7 +68,7 @@ export async function snapshotApk(path: string, file: string, signal?: AbortSign
   }
 }
 
-async function metadata(apk: string, backend: EmulatorBackend, tools: Tools, signal?: AbortSignal) {
+async function metadata(apk: string, backend: EmulatorBackend, tools: SdkTools, signal?: AbortSignal) {
   const tool = (name: ApkTool) => {
     const { file, args, cwd, env } = backend.inspect(tools, apk, name)
     return promisify(execFile)(file, args, {
@@ -102,7 +102,7 @@ export async function inspectApk(apk: string, signal?: AbortSignal): Promise<Apk
   try {
     const file = join(temp, "app.apk")
     const copy = await snapshotApk(apk, file, signal)
-    const { backend, tools } = requireBackend("inspect")
+    const { backend, tools } = inspectBackend()
     return { ...copy, ...(await metadata(file, backend, tools, signal)) }
   } finally {
     rmSync(temp, { recursive: true, force: true })
@@ -134,7 +134,8 @@ export async function runJourney(options: JourneyOptions): Promise<JourneyResult
       readdirSync(output).length
     )
       throw new InputError("Choose a new, empty Android evidence directory.")
-    const { backend, tools } = requireBackend("run")
+    const { backend, tools } = await runBackend(signal)
+    signal?.throwIfAborted()
     progress?.("Checking the Android package and journey")
     temp = privateTemp("qa-phone-")
     const file = join(temp, "app.apk")

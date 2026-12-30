@@ -18,7 +18,7 @@ process.env.TMPDIR = temp
 const tools = join(process.env.ANDROID_HOME!, "build-tools/35.0.0")
 writeFileSync(join(tools, "apksigner"), '#!/bin/sh\n! head -c 4000 "$2" | grep -q unsigned\n', { mode: 0o755 })
 writeFileSync(join(tools, "aapt2"), "#!/bin/sh\ncase $(head -c 4000 /app.apk) in *slowly*) sleep 14;; *briefly*) sleep 1;; esac\nhead -c 4000 /app.apk\n", { mode: 0o755 })
-export const ready = { timeout: 60_000, skip: !doctor().ok && "No private namespace or KVM device on this machine." }
+export const ready = { timeout: 60_000, skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }
 
 export const notes = "org.qa.notes"
 export const bytes = (version: string, extra = "", id = notes) => readFileSync(apk(version, "", id), "utf8") + extra

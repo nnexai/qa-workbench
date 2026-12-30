@@ -33,6 +33,9 @@ function fixture(scenario: string, directory = mkdtempSync(join(temp, "phone-"))
     writeFileSync(path, contents, { mode: 0o700 })
   }
   for (const name of ["javac", "jar", "keytool"]) tool(join(java, "bin", name), "#!/bin/sh\nexit 0\n")
+  // With whitespace in the SDK path the supervisor invokes the same manager
+  // through its Java entry point. This can happen in the system temp path.
+  tool(join(java, "bin/java"), '#!/bin/sh\ntest "$4" = com.android.sdklib.tool.AvdManagerCli || exit 1\nshift 4\nexec "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" "$@"\n')
   symlinkSync(python, join(java, "bin/python3"))
   for (const name of ["aapt2", "d8", "apksigner"]) tool(join(sdk, "build-tools/35.0.0", name), "#!/bin/sh\nexit 0\n")
   for (const name of ["cmdline-tools/latest/bin/avdmanager", "platform-tools/adb", "emulator/emulator"])

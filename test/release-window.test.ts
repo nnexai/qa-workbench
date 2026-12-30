@@ -265,7 +265,7 @@ test("stopping while waiting, testing or taking the final reading is never a pas
 
 // No emulator is started. The registration changes at the first release
 // reading, so any later attempt to use the phone is refused before it boots.
-test("Android waits for the release checks and names a site it reads without one", { skip: !doctor().ok && "No Android tools on this machine." }, async (t) => {
+test("Android waits for the release checks and names a site it reads without one", { skip: !(await doctor()).ok && "No Android tools on this machine." }, async (t) => {
   const { calls, state } = await sites(t, "shop", "api")
   const apk = Buffer.from("synthetic build")
   const app: Definition = {

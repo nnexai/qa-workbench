@@ -28,7 +28,7 @@ function fake(change: (seen: Observation[], output: string) => string | void = (
   const calls: string[] = []
   let folder = ""
   const host: Host = {
-    doctor: () => ({ ok: true, emulator: undefined, issues: [] }),
+    doctor: async () => ({ ok: true, emulator: undefined, issues: [] }),
     async build(dir) {
       calls.push("build")
       folder = dir
@@ -68,7 +68,7 @@ test("the smoke journey matches the bundled sample and checks a label after its 
 })
 
 test("doctor problems build and start nothing", async () => {
-  const { run, calls } = fake(undefined, { doctor: () => ({ ok: false, emulator: undefined, issues: ["Enable KVM."] }) })
+  const { run, calls } = fake(undefined, { doctor: async () => ({ ok: false, emulator: undefined, issues: ["Enable KVM."] }) })
   const result = await run()
   assert.equal(result.ok, false)
   assert.equal(result.smoke.status, "not-run")
@@ -116,6 +116,13 @@ test("a failed build, unexpected error or cancellation never passes or starts a 
   assert.equal((await early.run(AbortSignal.abort())).smoke.status, "cancelled")
   assert.deepEqual(early.calls, [])
   const controller = new AbortController()
+  const checking = new AbortController()
+  const during = fake(undefined, { doctor: async () => {
+    checking.abort()
+    return { ok: false, emulator: undefined, issues: ["The Android setup check was cancelled."] }
+  } })
+  assert.equal((await during.run(checking.signal)).smoke.status, "cancelled")
+  assert.deepEqual(during.calls, [])
   const late = await fake(() => controller.abort()).run(controller.signal)
   assert.equal(late.ok, false)
   assert.equal(late.smoke.status, "cancelled")

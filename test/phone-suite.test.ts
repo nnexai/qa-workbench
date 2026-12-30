@@ -30,7 +30,7 @@ import { checkedResult, totals, type Verification } from "../src/verify/result.t
 import { verify } from "../src/verify/run.ts"
 
 simulatedPhone()
-const simulated = { skip: !doctor().ok && "No private namespace or KVM device on this machine." }
+const simulated = { skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }
 const all = ["pass", "pass", "pass", "pass"] as const
 const pass = [...all]
 const by = (v: Verification, id: string) => v.items.find((t) => t.id === id)!

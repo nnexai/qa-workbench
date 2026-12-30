@@ -109,7 +109,7 @@ test("the issuer refuses anything that belongs to the primary site", async (t) =
 
 test("a background verification uses the runner's additional staging certificate", { timeout: 45_000 }, async (t) => {
   simulatedPhone()
-  if (!doctor().ok) return t.skip("A private Android namespace is required.")
+  if (!(await doctor()).ok) return t.skip("A private Android namespace is required.")
   let requests = 0
   const site = createServer(tls, (req, res) => {
     if (req.url === "/build" && req.method === "GET") requests++

@@ -457,7 +457,7 @@ test("the guide shows valid selections and names files that exist", () => {
 })
 
 simulatedPhone()
-test("Android journeys report each step and hold back the pass with the site", { timeout: 120000, skip: !doctor().ok && "No private namespace or KVM device on this machine." }, async (t) => {
+test("Android journeys report each step and hold back the pass with the site", { timeout: 120000, skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }, async (t) => {
   await sites(t, "shop")
   await addJourney("timer", apk("1.0"))
   const file = selection(suite({ environment: "shop" }, { android: "timer" }))
