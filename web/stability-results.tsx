@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Results } from "../src/stability/http.ts"
 import {
-  agreement, checkTitle, findings, label, measurementNotes, measurementStatus, ordered, tones,
+  agreement, checkTitle, findings, label, measurementNotes, measurementStatus, ordered, repeated, tones,
 } from "../src/stability/labels.ts"
-import type { CheckReadings, Measurement, Outside, TestAgreement } from "../src/stability/types.ts"
+import type { CheckReadings, Measurement, Outside, Stability, TestAgreement } from "../src/stability/types.ts"
 import type { Verdict } from "../src/model.ts"
 import { api, displayDate, findingLink, Icon, Mark, message, Notice } from "./ui.tsx"
 import { home, planLink, resultsLink } from "./stability-links.ts"
@@ -21,8 +21,13 @@ function State({ value, text }: { value: Verdict; text: string }) {
 const inApp = (text: string) => text.replace(/\bmeasurement(s?)\b/g, "run$1")
 
 // The same advice serves the command line. Name the matching control here and
-// turn run IDs into links.
-function Advice({ text, results = [] }: { text: string; results?: TestAgreement["results"] }) {
+// turn run IDs into links, straight to the check that the advice is about.
+function Advice({ text, results = [], check }: { text: string; results?: TestAgreement["results"]; check?: CheckReadings }) {
+  const open = (run: string) => {
+    const n = results.find((r) => r.run === run)?.measurement
+    const seen = check?.readings.some((r) => r.measurement === n && r.status !== "absent")
+    return <a class="link" href={seen ? findingLink(run, check!.ref) : "#runs/" + run}>run {n}</a>
+  }
   const plain = inApp(text)
     .replace("Add --release if", "Select Check the release ID for the deployment if")
     .replace("qa verify --wait-seconds can confirm the release first.", "A deployment check can wait for the rollout first.")
@@ -31,17 +36,21 @@ function Advice({ text, results = [] }: { text: string; results?: TestAgreement[
   return (
     <li>
       {plain.split(/([0-9a-f]{8}-[0-9a-f-]{27})/).map((part, i) =>
-        i % 2 ? <a class="link" href={"#runs/" + part}>run {results.find((r) => r.run === part)?.measurement}</a> : part,
+        i % 2 ? open(part) : part,
       )}
     </li>
   )
 }
 
-function Check({ check: c, results, live }: { check: CheckReadings; results: TestAgreement["results"]; live: boolean }) {
+type CheckProps = { check: CheckReadings; results: TestAgreement["results"]; live: boolean; lead: boolean }
+function Check({ check: c, results, live, lead }: CheckProps) {
   // One reading, or a series that is still going, cannot show agreement yet.
-  const verdict = c.differs ? "Differs" : !live && c.readings.length > 1 ? "Same each time" : undefined
+  const verdict = c.differs ? "Differs"
+    : live || c.readings.length < 2 ? undefined
+    : c.readings.length === results.length ? "Same each time" : "Same in " + c.readings.length + " of " + results.length + " runs"
+  const unread = live ? [] : results.filter((t) => !c.readings.some((r) => r.measurement === t.measurement))
   return (
-    <details open={c.differs}>
+    <details open={c.differs || lead}>
       <summary>{checkTitle(c)}{verdict && " · " + verdict}</summary>
       <ol class="stability-readings">
         {c.readings.map((r) => {
@@ -56,6 +65,7 @@ function Check({ check: c, results, live }: { check: CheckReadings; results: Tes
           )
         })}
       </ol>
+      {!!unread.length && <p class="muted">No reading from run {unread.map((t) => t.measurement).join(", ")}</p>}
     </details>
   )
 }
@@ -70,6 +80,7 @@ function Test({ t, measurements, live, lost }: Shown & { t: TestAgreement }) {
   const state = (n: number) => measurements[n - 1]!.state
   // A run that never started has one reason. It is listed with the reports.
   const notes = t.results.filter((r) => (r.reason || r.recorded) && state(r.measurement) === "finished")
+  const lead = live ? undefined : repeated(t) ?? t.checks.find((c) => c.differs)
   return (
     <li class="stability-test">
       <h3>{t.name}</h3>
@@ -98,10 +109,10 @@ function Test({ t, measurements, live, lost }: Shown & { t: TestAgreement }) {
           {["Run " + r.measurement, r.recorded && "recorded as " + label(r.recorded).toLowerCase(), r.reason && inApp(r.reason)].filter(Boolean).join(" · ")}
         </p>
       ))}
-      {t.checks.map((c) => <Check key={c.ref} check={c} results={t.results} live={live} />)}
+      {t.checks.map((c) => <Check key={c.ref} check={c} results={t.results} live={live} lead={c === lead} />)}
       {!!t.moreChecks && <p class="muted small">{count(t.moreChecks, "more check")} in the linked runs</p>}
       {!live && !!t.next.length && (
-        <ul class="verify-next stability-next">{t.next.map((text) => <Advice key={text} text={text} results={t.results} />)}</ul>
+        <ul class="verify-next stability-next">{t.next.map((text) => <Advice key={text} text={text} results={t.results} check={lead} />)}</ul>
       )}
     </li>
   )
@@ -162,12 +173,36 @@ function Others({ total, failed, reports, ids, runs, pinned }: OthersProps) {
   )
 }
 
+// The first problem that every run confirmed, with its evidence one step away.
+// Gaps, contradictions and other reports have their own advice instead.
+function Repeated({ s }: { s: Stability }) {
+  const outcome = s.finding === "review" ? "review" : s.finding === "failing" ? "fail" : undefined
+  if (!outcome || s.next.length) return null
+  const test = ordered(s.tests).find((t) =>
+    t.agreement === "same" && t.results.length === s.planned && t.outcome === outcome && repeated(t))
+  const check = test && repeated(test)
+  const first = check?.readings[0]
+  const run = test?.results.find((r) => r.measurement === first?.measurement)?.run
+  if (!test || !check || !first || !run) return null
+  return (
+    <div class="stability-lead">
+      <h3>{checkTitle(check)}</h3>
+      <p class="muted">{(outcome === "fail" ? "Failed" : "Flagged") + " in " + (s.planned === 2 ? "both" : "all " + s.planned) + " runs of " + test.name}</p>
+      {first.actual && <p>{first.actual}</p>}
+      <a class="btn primary" href={findingLink(run, check.ref)}>
+        {outcome === "fail" ? "Inspect this failure" : "Review this warning"} <Icon name="right" size={15} />
+      </a>
+    </div>
+  )
+}
+
 function Finding({ data: { summary: s } }: { data: Results }) {
   return (
     <section class="work-surface verify-pad stability-finding" aria-label="Finding">
       <h2><Mark value={tones[s.finding]} decorative /> {findings[s.finding]}</h2>
       <p>{inApp(s.headline)}</p>
       {s.issues.map((text) => <p class="verify-issue" key={text}>{inApp(text)}</p>)}
+      <Repeated s={s} />
       {!!s.next.length && <ul class="verify-next stability-next">{s.next.map((text) => <Advice key={text} text={text} />)}</ul>}
     </section>
   )
@@ -278,7 +313,8 @@ export function SeriesResults({ ids, runs, select }: { ids: string[]; runs: numb
     )
   const { summary: s, request } = data
   // Repeat exactly the tests in these reports, even if others were added.
-  const again = planLink({ ...request, tests: s.tests.map((t) => t.name) }, runs)
+  const names = s.tests.map((t) => t.name)
+  const again = planLink({ ...request, tests: names }, runs)
   const measurements = s.measurements.map((m, i): Measurement =>
     data.live && i >= data.live.finished && data.ids[i] ? { ...m, state: "running", id: data.ids[i] } : m)
   return (
@@ -308,7 +344,10 @@ export function SeriesResults({ ids, runs, select }: { ids: string[]; runs: numb
       {data.live ? <Progress data={data} lost={lost} /> : <Finding data={data} />}
       <div class="verify-columns stability">
         <section class="work-surface verify-main">
-          <h2 class="verify-pad">Results by test</h2>
+          <div class="verify-pad row wrap spread">
+            <h2>Results by test</h2>
+            {!data.live && <a class="link" href={"#runs/deployment/" + request.environment + "/" + names.join(",")}>Open app tests</a>}
+          </div>
           <ul class="stability-tests">
             {(data.live ? s.tests : ordered(s.tests)).map((t) => (
               <Test key={t.name} t={t} measurements={measurements} live={!!data.live} lost={lost} />

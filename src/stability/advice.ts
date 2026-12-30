@@ -1,4 +1,5 @@
 import { count } from "../brief-text.ts"
+import { repeated } from "./labels.ts"
 import type { CheckReadings, Finding, Stability, TestAgreement } from "./types.ts"
 
 const list = (values: (string | number)[]) => values.join(" and ")
@@ -44,7 +45,7 @@ function unstableAdvice(t: TestAgreement, pinned: boolean, tested: number[]) {
 
 export function testAdvice(t: TestAgreement, pinned: boolean, tested: number[] = []): string[] {
   if (t.agreement === "contradictory") return unstableAdvice(t, pinned, tested)
-  const steady = t.checks.find((c) => c.readings.every((r) => r.status === t.outcome))
+  const steady = repeated(t)
   if (t.outcome === "fail") {
     const run = t.results.find((r) => r.status === "fail")!.run
     const every = t.agreement === "same" ? "in every measurement" : "each time it was measured"
@@ -59,10 +60,23 @@ export function testAdvice(t: TestAgreement, pinned: boolean, tested: number[] =
       "Resolve the gap in measurement " + gap?.measurement + " and measure a new series. Do not fill it with a separate pass.",
     ]
   }
-  if (t.outcome === "review")
+  if (t.outcome === "review") {
+    const run = t.results.find((r) => r.status === "review")!.run
+    // Every run samples page quality again. No saved expectation removes such
+    // a warning, so do not suggest one.
+    if (steady && /^(quality|smoke)\//.test(steady.ref))
+      return [
+        at(steady) + " was flagged in every measurement. Open qa show " + run +
+          " and check whether it gets in a visitor's way. If it does, fix the page and measure a new series. If it does not, leave the page as it is. The warning will appear again.",
+      ]
+    if (t.checks.length && t.checks.every((c) => c.readings.length < t.results.length))
+      return ["The evidence of a measurement is gone, so nothing confirms that this warning repeats. Measure a new series before deciding."]
+    if (!steady && t.checks.some((c) => c.differs))
+      return ["The warnings were not the same in every measurement. Open each one and check whether it affects a visitor."]
     return [
       "Decide the open review" + (steady ? " for " + at(steady) : "") + " and save an exact expectation. Another run will ask the same question.",
     ]
+  }
   return []
 }
 

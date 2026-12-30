@@ -44,6 +44,13 @@ export function agreement(t: TestAgreement) {
 }
 export const checkTitle = (c: CheckReadings) => c.title + (c.width ? " · " + c.width + " px" : "")
 
+// Keep the evidence link and the command-line advice on the same check.
+// A run whose evidence is gone cannot confirm a repeated observation.
+export const repeated = (t: TestAgreement) =>
+  t.checks.find((c) =>
+    c.readings.length > 0 && c.readings.every((r) => r.status === t.outcome) &&
+    (t.agreement !== "same" || c.readings.length === t.results.length))
+
 export const measurementStatus = (m: Measurement) =>
   m.state === "finished" ? label(m.verdict)
   : m.state === "not-run" ? "Not run"

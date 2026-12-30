@@ -82,5 +82,6 @@ A job can take `stamp` from the JSON preview and pass it on after a review of `b
 - **Same status, different value.** Look for mixed replicas, caches or shared data. Assert a value that is fixed for a guest.
 - **A browser check that comes and goes.** Compare the two runs. Wait for a visible state instead of a delay, and give the test its own data.
 - **The same failure every time.** Fix the product or correct the expectation. More runs add nothing.
+- **The same warning every time.** Choose **Review this warning** to see the observation at the affected screen size. Check how it affects a visitor. A repeated warning still needs a decision.
 
 After a change, measure a new series. Do not add retries to the test or keep only the passing reports.
