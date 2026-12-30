@@ -8,13 +8,25 @@ import { hash } from "../work/projects.ts"
 import { doctor, inspectApk, snapshotApk } from "./driver.ts"
 import { bindGuest, endpoint, guestBinding, type GuestSelection, type GuestBinding } from "./backend.ts"
 import { bindStaging, checkStaging, type StagingSelection } from "./staging.ts"
-import { stagingBinding } from "./staging-spec.ts"
+import { routeAt } from "./staging-http.ts"
+import { stagingBinding, type StagingBinding } from "./staging-spec.ts"
 import type { OpeningCheck } from "./opening.ts"
-import { journeySchema, packageSchema, stepTitle } from "./spec.ts"
+import { isWebStep, journeySchema, packageSchema, stepTitle, type Journey } from "./spec.ts"
 
 const registry = join(configDir, "android")
 const builds = join(dataDir, "android", "builds")
 const digest = z.string().regex(/^[0-9a-f]{64}$/)
+
+// A WebView step can only name a page that the staging review already lists.
+export function webProblem({ steps }: Journey, staging?: StagingBinding) {
+  for (const [i, step] of steps.entries()) {
+    if (!isWebStep(step)) continue
+    if (!staging) return "Step " + (i + 1) + " · A WebView step needs an Android staging policy."
+    if (["GET", "POST"].every((method) => routeAt(staging, step.origin ?? 0, method, step.path) < 0))
+      return "Step " + (i + 1) + " · List this WebView origin and path as a route in the Android staging policy."
+  }
+}
+
 export const definition = z.strictObject({
   name: key,
   info: z.strictObject({
@@ -28,6 +40,7 @@ export const definition = z.strictObject({
   guest: guestBinding.optional(),
   staging: stagingBinding.optional(),
 }).refine((app) => !app.staging || !app.guest, "Select a single Android network mode.")
+  .refine((app) => !webProblem(app.journey, app.staging), "Match every WebView step to a staging route.")
 export type Definition = z.infer<typeof definition>
 export const revision = (app: Definition) => hash(JSON.stringify(app))
 export const configFile = (name: string) => join(registry, key.parse(name) + ".json")
@@ -88,7 +101,10 @@ export function describe({ name, info, journey, guest, staging }: Definition) {
     identity: hash(JSON.stringify(staging ? [journey, staging] : guest ? [journey, guest] : journey)),
     ...(guest && { guest }),
     ...(staging && { staging }),
-    steps: journey.steps.map((step) => ({ action: step.action, title: stepTitle(step) })),
+    steps: journey.steps.map((step) => ({
+      action: step.action, title: stepTitle(step),
+      ...(isWebStep(step) && { id: step.id, origin: step.origin ?? 0, path: step.path }),
+    })),
   }
 }
 export type AndroidPlan = ReturnType<typeof describe>
@@ -232,6 +248,8 @@ export async function registerAndroid(
     connect && "staging" in connect ? bindStaging(connect) : undefined
   if (guest) endpoint(guest)
   if (staging) checkStaging(staging)
+  const problem = supplied && webProblem(supplied, staging)
+  if (problem) throw new InputError(problem)
   mkdirSync(registry, { recursive: true, mode: 0o700 })
   mkdirSync(builds, { recursive: true, mode: 0o700 })
   const temp = join(builds, randomUUID() + ".apk")

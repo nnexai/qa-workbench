@@ -1,5 +1,5 @@
 import type { z } from "zod"
-import { scrollLimit, stepTitle, type Journey, type Step } from "./spec.ts"
+import { isWebStep, scrollLimit, stepTitle, type Journey, type NativeStep, type Step } from "./spec.ts"
 
 // Safe for the browser and the server. This module never reads a registration.
 export const maxSteps = 24
@@ -9,7 +9,7 @@ export type EditorInput = { source: Source; name: string; title: string; steps: 
 // A starting step keeps safe labels, IDs and options. Fields listed in blank
 // were withheld on the server and need a deliberate new value from the user.
 export type StartingStep = {
-  action: Step["action"]
+  action: NativeStep["action"]
   label?: string
   id?: string
   title?: string
@@ -57,6 +57,8 @@ export function mayRepeat(line: string, typed: string[]) {
 export function startingSteps(journey: Journey): StartingStep[] {
   const typed = journey.steps.flatMap((s) => (s.action === "type" ? [s.text] : []))
   return journey.steps.map((step) => {
+    // WebView steps need a staging policy, so an offline copy never has one.
+    if (isWebStep(step)) throw new Error("WebView steps need Android staging.")
     const blank: StartingStep["blank"] = []
     const start: StartingStep = { action: step.action, blank }
     if (step.title !== undefined) {
@@ -133,6 +135,11 @@ export function exactAction(step: Step): string {
       return "Scroll " + step.direction + (step.within ? " inside resource ID " + step.within : "") + " until " +
         target(step) + " is visible, up to " + most + (most === 1 ? " scroll" : " scrolls")
     }
+    case "webTap":
+    case "webVisible":
+      return (step.action === "webTap" ? "Tap" : "Check that") + " HTML ID " + step.id +
+        (step.label ? " with label “" + step.label + "”" : "") + (step.action === "webTap" ? "" : " is visible") +
+        " on WebView page " + step.path + ", staging origin " + (step.origin ?? 0)
     case "type":
       return "Type “" + step.text + "”"
     default:
@@ -153,7 +160,7 @@ export function reviewNotes({ steps }: Journey): string[] {
   })
   const last = steps.at(-1)!
   // Scrolling only looks for something. It cannot produce the outcome.
-  const before = steps.findLastIndex((step) => step.action !== "visible" && step.action !== "scroll")
+  const before = steps.findLastIndex((step) => !["visible", "webVisible"].includes(step.action) && step.action !== "scroll")
   const action = steps[before]
   if (!action) notes.push("This journey only checks the opening screen. Add a tap to cover a path.")
   else if (action.action === "tap" && target(action) === target(last))

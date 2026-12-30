@@ -21,7 +21,7 @@ import { promisify } from "node:util"
 import { PNG } from "pngjs"
 import { InputError } from "../model.ts"
 import { guestPipe, type GuestDelivery, type GuestReader } from "./device/guest.ts"
-import { journeySchema, packageSchema, stepTitle, type Journey, type Observation } from "./spec.ts"
+import { isWebStep, journeySchema, packageSchema, stepTitle, type Journey, type Observation } from "./spec.ts"
 import type { DeviceGateway } from "./staging-run.ts"
 import { firstDevicePort, type StageProof } from "./staging-spec.ts"
 
@@ -33,7 +33,7 @@ const sharedRig = resolve(import.meta.dirname, "../work/android")
 const rig = join(import.meta.dirname, "device")
 const scripts = ["boot.sh", "compile.sh", "AndroidManifest.xml"]
   .map((file) => join(sharedRig, file))
-  .concat(["Inspect.java", "check.py", "guest.py", "guest-boot.sh"].map((file) => join(rig, file)))
+  .concat(["Inspect.java", "check.py", "guest.py", "guest-boot.sh", "webview.py"].map((file) => join(rig, file)))
 const MiB = 1024 ** 2
 
 export type { GuestDelivery, GuestReader } from "./device/guest.ts"
@@ -466,6 +466,8 @@ export async function runJourney(options: JourneyOptions): Promise<JourneyResult
       error: "Invalid Android journey. Check the steps and finish with a visible check.",
     }
   const journey = parsed.data
+  if (journey.steps.some((step) => isWebStep(step) && (!gateway || (step.origin ?? 0) >= gateway.ports)))
+    return { observations: [], error: "A WebView step needs its origin in the reviewed Android staging policy." }
   let temp: string | undefined
   try {
     signal?.throwIfAborted()

@@ -4,14 +4,14 @@ import {
   exactAction, fieldHelp, maxSteps, problems,
   type EditorApp, type EditorReview, type EditorStart, type StartingStep,
 } from "../src/android/journey-edit.ts"
-import { journeySchema, scrollLimit, type Step } from "../src/android/spec.ts"
+import { journeySchema, scrollLimit, type NativeStep } from "../src/android/spec.ts"
 import { setupKey } from "../src/data-selection.ts"
 import { key as nameSchema } from "../src/keys.ts"
 import { api, Icon, message, Notice } from "./ui.tsx"
 import { count, Layout } from "./verify-shared.tsx"
 import { revealPanel, sidebar } from "./sidebar.ts"
 
-const actions: Record<Step["action"], string> = {
+const actions: Record<NativeStep["action"], string> = {
   tap: "Tap a control",
   scroll: "Scroll until visible",
   visible: "Check something is visible",
@@ -22,7 +22,7 @@ const actions: Record<Step["action"], string> = {
 }
 type Row = {
   key: number
-  action: Step["action"]
+  action: NativeStep["action"]
   by: "label" | "id"
   label: string
   id: string
@@ -41,7 +41,7 @@ type Draft = Steps & { title: string; name?: string; touched: boolean }
 type Change = Partial<Omit<Row, "key">>
 
 let nextKey = 0
-const row = (action: Step["action"], start?: StartingStep): Row => ({
+const row = (action: NativeStep["action"], start?: StartingStep): Row => ({
   key: nextKey++,
   action,
   by: start?.id !== undefined ? "id" : "label",
@@ -134,7 +134,7 @@ function StepFields({ r, final, change, errors }: {
         {!final && (
           <label>
             Action
-            <select value={r.action} onChange={(e) => change({ action: e.currentTarget.value as Step["action"] })}>
+            <select value={r.action} onChange={(e) => change({ action: e.currentTarget.value as NativeStep["action"] })}>
               {Object.entries(actions).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
             </select>
           </label>

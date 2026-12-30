@@ -29,7 +29,7 @@ import {
   editRegistry,
   type Definition,
 } from "./registry.ts"
-import { journeySchema, packageSchema } from "./spec.ts"
+import { isWebStep, journeySchema, packageSchema } from "./spec.ts"
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/, "Refresh the app and try again.")
 const inputSchema = z.strictObject({
@@ -102,6 +102,7 @@ function review(raw: z.infer<typeof inputSchema>) {
     const { step, message } = problems(parsed.error)[0]!
     throw new InputError((step === undefined ? "" : "Step " + (step + 1) + " · ") + message)
   }
+  if (parsed.data.steps.some(isWebStep)) throw new InputError("This editor supports offline Android journeys only.")
   const next = definition.parse({ name: raw.name, info: app.info, journey: parsed.data })
   return { app, next, expect: hash(JSON.stringify([raw.source, next])) }
 }

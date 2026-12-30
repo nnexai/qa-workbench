@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import types
 from pathlib import Path
 
 CONTROLLERS = {"com.google.android.permissioncontroller", "com.android.permissioncontroller"}
@@ -92,6 +93,23 @@ def survey():
     return (fields[0], owned(*fields[:2]), json.loads(fields[2])) if fields else (None, [], [])
 
 
+def webs():
+    # Reads only the active window's WebView frames, never a web page's nodes.
+    # A long page therefore cannot exceed the inspector's node limit.
+    fields = instrument(("owner", "covers", "webs"), "-e", "covers", "yes", "-e", "webs", "yes")
+    return (fields[0], json.loads(fields[1]), json.loads(fields[2])) if fields else (None, [], [])
+
+
+def web(package, step, stage):
+    # Python runs with -I. Load only the read-only, workbench-owned file.
+    import runpy
+    drive = runpy.run_path(str(Path(__file__).with_name("webview.py")))["drive"]
+    phone = types.SimpleNamespace(
+        adb=adb, shell=shell, webs=webs, Unavailable=Unavailable, Mismatch=Mismatch, CONTROLLERS=CONTROLLERS,
+        PROMPT=PROMPT, LEFT=LEFT, NO_WINDOW=NO_WINDOW, CommandFailed=subprocess.CalledProcessError)
+    return drive(phone, package, step, stage)
+
+
 def ask(package, node, action):
     # Uses the app's own accessibility action. The inspector refuses if this
     # node moved or another app came forward after Workbench read the screen.
@@ -132,7 +150,7 @@ def wait_for_wifi():
     raise Unavailable("The private Android Wi-Fi connection did not become ready.")
 
 
-def launch(package, activity):
+def launch(package, activity, web_steps=False):
     result = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
                    "-c", "android.intent.category.LAUNCHER", "-n", package + "/" + activity, timeout=45)
     if not re.search(r"(?m)^Status: (?:ok|timeout)$", result):
@@ -148,6 +166,11 @@ def launch(package, activity):
         if owner in CONTROLLERS:
             permission_request(package, owner)
             return
+        if web_steps:
+            # A WebView can fill the opening screen without any native label.
+            owner, _, frames = webs()
+            if owner == package and frames:
+                return
         time.sleep(0.35)
     raise Unavailable("Android did not confirm that the tested app reached the foreground.")
 
@@ -442,8 +465,10 @@ def scroll(package, step):
         raise Mismatch("The " + what + " did not appear, and there was nothing to scroll " + way + ".")
 
 
-def perform(package, step):
+def perform(package, step, stage=None):
     action = step["action"]
+    if action in ("webVisible", "webTap"):
+        return web(package, step, stage)
     if action == "scroll":
         return scroll(package, step)
     node = target(package, step)
@@ -499,6 +524,7 @@ def steps(plan):
     if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", package)
             or not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+", activity)):
         raise Unavailable("Invalid APK launcher.")
+    web_steps = any(step["action"] in ("webVisible", "webTap") for step in plan["steps"])
     initial = services()
     for index, step in enumerate(plan["steps"]):
         report(index=index, started=True)
@@ -506,7 +532,7 @@ def steps(plan):
         try:
             if not index:
                 connect(plan)
-                launch(package, activity)
+                launch(package, activity, web_steps)
             if services() != initial:
                 raise Unavailable("Android system services restarted during the journey.")
             if step["action"] == "relaunch":
@@ -516,10 +542,10 @@ def steps(plan):
                 initial = None
                 initial = restart()
                 connect(plan)
-                launch(package, activity)
+                launch(package, activity, web_steps)
                 reason = "Confirmed a new phone boot and reopened the app without clearing data."
             else:
-                reason = perform(package, step)
+                reason = perform(package, step, plan.get("staging"))
         except (Mismatch, Unavailable) as exc:
             status = "fail" if isinstance(exc, Mismatch) else "inconclusive"
             reason = str(exc)

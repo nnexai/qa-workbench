@@ -25,6 +25,38 @@ const oneTarget = (s: { label?: string; id?: string }) => Boolean(s.label) !== B
 const oneTargetMessage = "Specify either one label or one resource ID."
 const oneTargetSchema = { oneOf: [{ required: ["label"] }, { required: ["id"] }] }
 
+// Pages of the reviewed staging policy only. The registry matches each origin
+// and path to a route. No selectors, scripts or addresses belong in a step.
+const webStep = z
+  .strictObject({
+    action: z.enum(["webTap", "webVisible"]),
+    title,
+    id: z
+      .string()
+      .max(128)
+      .regex(/^[A-Za-z][A-Za-z0-9_-]*$/, "Use one plain HTML ID.")
+      .describe("HTML id of one element on the page."),
+    path: z
+      .string()
+      .max(256)
+      .regex(/^\/[A-Za-z0-9._~/-]*$/)
+      .refine(
+        (value) => !value.includes("//") && !value.split("/").some((part) => part === "." || part === ".."),
+        "Use one literal path from the staging policy.",
+      )
+      .describe("Exact page path, listed as a route in the staging policy."),
+    origin: z
+      .number()
+      .int()
+      .min(0)
+      .max(4)
+      .describe("Position in the reviewed staging origins. 0, the environment's own site, if omitted.")
+      .optional(),
+    label: line.describe("The element's whole rendered text. Runs of whitespace count as one space.").optional(),
+    timeoutMs: z.number().int().min(500).max(30_000).optional(),
+  })
+  .meta({ description: "One element in the tested app's own debuggable WebView. Needs Android staging." })
+
 export const scrollLimit = { standard: 10, most: 20 }
 const stepSchema = z.discriminatedUnion("action", [
   z
@@ -76,6 +108,7 @@ const stepSchema = z.discriminatedUnion("action", [
     choice: z.enum(["allow", "deny"]),
     optional: z.boolean().optional(),
   }),
+  webStep,
 ])
 
 export const journeySchema = z.strictObject({
@@ -85,11 +118,14 @@ export const journeySchema = z.strictObject({
     .array(stepSchema)
     .min(1)
     .max(24)
-    .refine((steps) => steps.at(-1)?.action === "visible", "Finish with a visible check.")
-    .describe("Finish with a visible check. A relaunch reboots this virtual phone without clearing data."),
+    .refine((steps) => ["visible", "webVisible"].includes(steps.at(-1)?.action ?? ""), "Finish with a visible check.")
+    .describe("Finish with a visible or webVisible check. A relaunch reboots this virtual phone without clearing data."),
 })
 export type Journey = z.infer<typeof journeySchema>
 export type Step = Journey["steps"][number]
+export type WebStep = Extract<Step, { action: "webTap" | "webVisible" }>
+export type NativeStep = Exclude<Step, WebStep>
+export const isWebStep = (step: Step): step is WebStep => step.action === "webTap" || step.action === "webVisible"
 export type Observation = {
   index: number
   title: string
@@ -107,6 +143,9 @@ export function stepTitle(step: Step): string {
     case "tap":
     case "visible":
       return (step.action === "tap" ? "Tap " : "See ") + targetName(step)
+    case "webTap":
+    case "webVisible":
+      return (step.action === "webTap" ? "Tap " : "See ") + targetName(step) + " on " + step.path
     case "scroll":
       return "Scroll " + step.direction + " to " + targetName(step)
     case "type":

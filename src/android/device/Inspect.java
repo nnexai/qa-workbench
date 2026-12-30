@@ -18,6 +18,7 @@ import org.json.JSONObject;
 
 /**
  * Read just the active window. Omit hidden labels and password contents.
+ * With "webs" it reads only where WebViews are and never enters a web page.
  * With "act" it asks one node from an earlier read to scroll or show itself.
  * That uses the app's accessibility actions. It sends no touch or coordinates.
  */
@@ -55,7 +56,11 @@ public final class Inspect extends Instrumentation {
             }
             if (root == null) throw new IllegalStateException("window unavailable");
             status.putString("owner", encode(value(root.getPackageName())));
-            visit(root, 0);
+            if (request.containsKey("webs")) {
+                JSONArray frames = new JSONArray();
+                webs(root, 0, frames);
+                status.putString("webs", encode(frames.toString()));
+            } else visit(root, 0);
             if (covers) status.putString("covers", encode(covers(ui, root.getWindowId()).toString()));
             if (partial) status.putString("partial", "yes");
             byte[] json = nodes.toString().getBytes(StandardCharsets.UTF_8);
@@ -102,6 +107,20 @@ public final class Inspect extends Instrumentation {
             nodes.put(item);
         }
         for (int i = 0; i < node.getChildCount(); i++) visit(node.getChild(i), depth + 1);
+    }
+
+    /** Frames of the WebViews in this window. Their page content is not visited. */
+    private void webs(AccessibilityNodeInfo node, int depth, JSONArray frames) {
+        if (node == null) { partial = true; return; }
+        if (depth > 64 || ++visited > 512) throw new IllegalStateException("node limit exceeded");
+        if (!node.isVisibleToUser()) return;
+        if (value(node.getClassName()).equals("android.webkit.WebView")) {
+            Rect r = new Rect();
+            node.getBoundsInScreen(r);
+            frames.put(box(r));
+            return;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) webs(node.getChild(i), depth + 1, frames);
     }
 
     /** Facts Workbench needs to tell a vertical list from a carousel. */
