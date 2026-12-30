@@ -132,7 +132,7 @@ function AppRow({ app }: { app: AndroidApp }) {
 
 function RegisterSteps() {
   return (
-    <>
+    <div class="phone-commands">
       <p>On the computer running Workbench, open a terminal in the folder with your APK.</p>
       <ol class="phone-register">
         <li>Check that the private emulator is available.<code>qa android doctor</code></li>
@@ -149,7 +149,7 @@ function RegisterSteps() {
         {" "}<b>--environment NAME --source SOURCE</b>. For exact requests to a staging site, add a policy with
         {" "}<b>--environment NAME --staging policy.json</b>.
       </p>
-    </>
+    </div>
   )
 }
 

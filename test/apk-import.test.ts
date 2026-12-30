@@ -303,6 +303,7 @@ test("a first app is chosen, reviewed and saved in the browser without running i
   await page.getByRole("heading", { name: "Add your first Android app" }).waitFor()
   await page.getByText("Use the command line instead").click()
   await page.getByText("qa android doctor").waitFor()
+  assert.equal(await page.getByText("qa android doctor").evaluate((el) => getComputedStyle(el).display), "block")
   await page.getByText("Use the command line instead").click()
 
   await button("Review app").click()

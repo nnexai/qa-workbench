@@ -241,15 +241,28 @@ test("a staged search sends the raw policy and asks once for each start", { time
   await heading("Review before anything starts")
   assert(!(await allow.isChecked()) && await button("Find and save").isDisabled())
 
-  // Open Apps closes the dialog, even though this page is Apps already.
+  // The cleanup dialog inherits the Apps page's styles. Its expected value
+  // belongs in one sentence, even beside the terminal setup instructions.
+  const run = randomUUID()
+  await page.route("**/api/android/cleanup/" + run, (r) => r.fulfill({ json: { state: "ready", plan: {
+    run, stamp, environment: "demo", origin: "https://demo.example", cleanup: policy.cleanup,
+  } } }))
   answer.start = (route) => route.fulfill({ json: { status: "inconclusive", saved: false, reason: "The goal did not appear.", staging: {
-    ...bindStaging({ environment: "demo", staging: policy }), run: randomUUID(), traffic: [{ received: 0, delivered: 0 }, { received: 1, delivered: 1 }],
+    ...bindStaging({ environment: "demo", staging: policy }), run, traffic: [{ received: 0, delivered: 0 }, { received: 1, delivered: 1 }],
     blocked: 0, errors: 0, verification: "not run", cleanup: "unconfirmed",
   } } })
   await allow.check()
   await button("Find and save").click()
   await heading("No route saved")
   await dialog.getByText(/Test data may remain on demo/).waitFor()
+  await button("Review cleanup").click()
+  const recovery = page.getByRole("dialog", { name: "Review cleanup" })
+  const pointer = recovery.getByText("/orders", { exact: true })
+  await pointer.waitFor()
+  assert.equal(await pointer.evaluate((el) => getComputedStyle(el).display), "inline")
+  await look("staging-recovery")
+  await page.keyboard.press("Escape")
+  // Open Apps closes the dialog, even though this page is Apps already.
   await dialog.getByRole("link", { name: "Open Apps" }).click()
   await dialog.waitFor({ state: "detached" })
   assert(!posts.includes("/api/verify/start"))

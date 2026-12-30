@@ -73,11 +73,11 @@
 .apk-review h3:focus { outline: none; }
 .apk-review .notice p { margin: 6px 0 0; }
 .apk-review .stage dl { border: 0; }
-.phone-choices .apk-review .stage code, .phone-choices .apk-stage-help code { display: inline; margin: 0; padding: 0; }
 .apk-review .stage li { margin: 0; }
 .apk-import .phone-field > select { width: 100%; min-height: 41px; margin-top: 6px; }
 .apk-import .apk-drop { margin-top: 4px; }
 .apk-stage-help { font-size: 13px; overflow-wrap: anywhere; }
+.apk-stage-help code { padding: 0; }
 .apk-stage-help summary { color: var(--purple); font-weight: 600; cursor: pointer; padding: 8px 0; }
 .apk-stage-help p + p { margin-top: 8px; }
 .apk-stage-help a { text-decoration: underline; }

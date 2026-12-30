@@ -186,7 +186,7 @@
 
 .phone-choices { margin-top:32px; }
 .phone-choices .lede { margin-block:5px 15px; }
-.phone-choices code,.phone-choices pre { display:block; font-size:13px; white-space:pre-wrap; margin:9px 0; padding:9px; background:var(--paper); border-radius:6px; }
+.phone-commands code,.phone-choices pre { display:block; font-size:13px; white-space:pre-wrap; margin:9px 0; padding:9px; background:var(--paper); border-radius:6px; }
 .phone-steps { padding-left:22px; margin:18px 0 6px; }
 .phone-steps li { padding:7px 4px; font-size:14px; }
 .phone-steps small { font-size:13px; overflow-wrap:anywhere; }
