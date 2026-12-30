@@ -28,9 +28,9 @@ import { activity } from "../src/work/activity.ts"
 import { workDir } from "../src/work/artifacts.ts"
 import { hash } from "../src/work/projects.ts"
 
-const entry = (id: string) => activity().find((item) => item.id === id)!
-const state = (id: string) => {
-  const { attention, newer, changed } = entry(id)
+const entry = (id: string, limit?: number) => activity(limit).find((item) => item.id === id)!
+const state = (id: string, limit?: number) => {
+  const { attention, newer, changed } = entry(id, limit)
   return { attention, newer: newer?.id, changed }
 }
 const open = { attention: true, newer: undefined, changed: undefined }
@@ -388,10 +388,21 @@ test("a rollback cannot settle a failure when the older build was first seen in 
       const failed = await on("rc-2", false)
       assert.equal(failed.verdict, "fail")
       assert.equal((await on("rc-1")).verdict, "pass")
-      assert.deepEqual(state(failed.id), open)
+      // The list can end before the report that first tested the older build.
+      for (const limit of [2, undefined]) assert.deepEqual(state(failed.id, limit), open)
       const fixed = await on("rc-3")
-      assert.deepEqual(state(failed.id), settled(fixed.id))
+      for (const limit of [3, undefined]) assert.deepEqual(state(failed.id, limit), settled(fixed.id))
     })
+  await t.test("never deployed", async () => {
+    sql("DELETE FROM verification")
+    // Waiting for a build does not date it. No test ran, so this is a new one.
+    Object.assign(shop, { build: "rc-0", healthy: true, hold: undefined })
+    const early = await run(check("rc-1"))
+    assert.deepEqual([early.verdict, early.items[0]!.rows.flatMap((row) => row.run ?? [])], ["inconclusive", []])
+    const failed = await on("rc-2", false)
+    const passed = await on("rc-1")
+    for (const limit of [2, undefined]) assert.deepEqual(state(failed.id, limit), settled(passed.id))
+  })
 })
 
 test("only the same path on the site can settle a failure of a guest page or endpoint", { timeout: 60000 }, async (t) => {
@@ -460,6 +471,55 @@ test("a stopped phone journey still dates its APK", () => {
   assert.deepEqual(state(failed), open)
   const fixed = phone(6 * hours, "original", "pass", "v3")
   assert.deepEqual(state(failed), settled(fixed))
+})
+
+test("an APK keeps its place when the report that first tested it is no longer listed", () => {
+  const first = phone(9 * hours, "original", "pass", "v1", true)
+  const failed = phone(8 * hours, "original", "fail", "v2")
+  phone(7 * hours, "original", "pass", "v1")
+  // Reports from before the builds were indexed are read once.
+  sql("DELETE FROM tested_builds")
+  for (const limit of [2, 3, undefined]) assert.deepEqual(state(failed, limit), open)
+  assert.equal(sql("SELECT report FROM tested_builds").length, 3)
+
+  // Later polls date the build without opening that report again.
+  sql("UPDATE verification SET result='{' WHERE id=?", first)
+  assert.deepEqual(state(failed, 2), open)
+
+  const fixed = phone(6 * hours, "original", "pass", "v3")
+  for (const limit of [3, undefined]) assert.deepEqual(state(failed, limit), settled(fixed))
+})
+
+test("removing a report removes the builds it tested and leaves the date to the others", () => {
+  const first = phone(9 * hours, "original", "pass", "v1")
+  const second = phone(8 * hours, "original", "pass", "v1", true)
+  const failed = phone(7 * hours, "original", "fail", "v2")
+  const rollback = phone(6 * hours, "original", "pass", "v1")
+  assert.deepEqual(state(failed, 2), open)
+  const indexed = () => sql("SELECT report FROM tested_builds ORDER BY started").map((row) => row.report)
+  assert.deepEqual(indexed(), [first, second, failed, rollback])
+  forget(first)
+  assert.deepEqual(indexed(), [second, failed, rollback])
+  assert.deepEqual(state(failed, 2), open)
+
+  // Nothing here remembers that v1 was older once its last report is gone.
+  forget(second)
+  for (const limit of [2, undefined]) assert.deepEqual(state(failed, limit), settled(rollback))
+  forget(rollback)
+  forget(failed)
+  assert.deepEqual(activity(), [])
+  assert.deepEqual(indexed(), [])
+})
+
+test("a damaged report outside the list neither dates a build nor stops the rest", () => {
+  const damaged = phone(9 * hours, "original", "pass", "v1")
+  sql("UPDATE verification SET result='{' WHERE id=?", damaged)
+  phone(8 * hours, "original", "pass", "v1")
+  const failed = phone(7 * hours, "original", "fail", "v2")
+  phone(6 * hours, "original", "pass", "v1")
+  for (const limit of [2, 2, undefined]) assert.deepEqual(state(failed, limit), open)
+  assert.deepEqual(sql("SELECT report FROM tested_builds WHERE report=?", damaged), [])
+  assert.equal(entry(damaged).unreadable, true)
 })
 
 test("a withdrawn expectation neither answers for a failure nor keeps one open", async (t) => {

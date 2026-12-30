@@ -18,6 +18,8 @@
 
 [Challenges](../src/verify/challenge.ts) measure whether an installed check catches a specific fault twice. [Qualification](../src/work/qualification.ts) keeps a missed fault or missing proof visible even after an ordinary pass. [Update selection](../src/work/updates.ts) reconstructs verified Git ranges from retained work, adds changed-file and unresolved checks, and handles linked requests separately. The [field study](field-study.md) walks through the complete flow.
 
+In [recent activity](../src/work/activity.ts), a pass on an older build does not settle a failure on a newer one. A build is as old as the first report that tested it, even if that report was stopped or is past the end of the list. The local [records](../src/verify/records.ts) keep the site release or APK digest of each ended report in a small index, so a refresh does not reread old results. The first refresh after an update reads existing reports once. Removing a report also removes its entry. If no other report tested that build before the failure, a later pass on it counts as a newer build.
+
 ## Browser and response runs
 
 The same headless functions serve two clients. The CLI runs directly and exits with a result code. The local web app keeps the worker running if the browser tab closes. Restarting the server interrupts any worker it owns.

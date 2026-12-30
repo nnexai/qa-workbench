@@ -48,6 +48,13 @@ function db() {
     "CREATE TABLE IF NOT EXISTS series_report (report TEXT PRIMARY KEY, series TEXT NOT NULL, " +
       "number INTEGER NOT NULL, runs INTEGER NOT NULL, UNIQUE(series,number))",
   )
+  // The builds each ended report tested, so that a poll can date a build without
+  // reading old results. A row goes with its report, whichever way that is
+  // removed. Reports that ended without one are read once.
+  database.exec(
+    "CREATE TABLE IF NOT EXISTS tested_builds (report TEXT PRIMARY KEY REFERENCES verification(id) ON DELETE CASCADE, " +
+      "started TEXT NOT NULL, builds TEXT NOT NULL)",
+  )
   connection = database
   return database
 }
@@ -278,12 +285,13 @@ function outcome(raw: Stored): Recorded {
 // The index is polled. Hash each ended record every time, but validate it only
 // when its contents are new. Keep nothing beyond the reports just requested.
 let outcomes = new Map<string, { key: string; value: Recorded }>()
+const outcomeColumns = "id,stamp,progress,stopped,ended,verdict,error,result,selection"
 export function recordedOutcomes(ids: string[]) {
   const latest: typeof outcomes = new Map()
   if (existsSync(file)) {
     const rows = db()
       .prepare(
-        "SELECT id,stamp,progress,stopped,ended,verdict,error,result,selection FROM verification " +
+        "SELECT " + outcomeColumns + " FROM verification " +
           "WHERE ended IS NOT NULL AND id IN (SELECT value FROM json_each(?))",
       )
       .all(JSON.stringify(ids))
@@ -296,6 +304,69 @@ export function recordedOutcomes(ids: string[]) {
   }
   outcomes = latest
   return new Map([...latest].map(([id, { value }]) => [id, value]))
+}
+
+// Runs start only after the release matched, and only a measured phone has a
+// journey. The build was there even if nothing usable came back.
+function testedBuilds(raw: Stored) {
+  const { intact, items, builds } = outcome(raw)
+  if (!intact) return
+  const { targets } = listing(raw)
+  return targets.flatMap((t, i) => {
+    const item = items?.[i]
+    const build = item?.build ?? builds?.[i]
+    return build && (item?.journey || t.runs?.length) ? [build] : []
+  })
+}
+// A damaged report names no build. Try it once per process, not on every poll.
+let damaged = new Set<string>()
+function indexBuilds() {
+  const store = db()
+  // Compare the two ID indexes first. The end date can lie behind long progress.
+  const missing = store
+    .prepare(
+      "SELECT id FROM verification WHERE id IN (SELECT id FROM verification EXCEPT SELECT report FROM tested_builds) " +
+        "AND ended IS NOT NULL",
+    )
+    .all()
+    .map((row) => String(row.id))
+  damaged = new Set(missing.filter((id) => damaged.has(id)))
+  const unread = missing.filter((id) => !damaged.has(id))
+  const read = store.prepare("SELECT " + outcomeColumns + " FROM verification WHERE id=?")
+  // Another process can remove the report in the meantime. Then add nothing.
+  const add = store.prepare(
+    "INSERT OR IGNORE INTO tested_builds(report,started,builds) " +
+      "SELECT id,json_extract(progress,'$.started'),? FROM verification WHERE id=?",
+  )
+  // The first poll after an update reads the whole history. Read before taking
+  // the lock and write in batches, so other processes can still save results.
+  for (let i = 0; i < unread.length; i += 100) {
+    const found: [string, string][] = []
+    for (const id of unread.slice(i, i + 100)) {
+      const raw = read.get(id)
+      const builds = raw && testedBuilds(raw)
+      if (builds) found.push([JSON.stringify(builds), id])
+      else if (raw) damaged.add(id)
+    }
+    store.exec("BEGIN IMMEDIATE")
+    try {
+      for (const values of found) add.run(...values)
+      store.exec("COMMIT")
+    } catch (e) {
+      store.exec("ROLLBACK")
+      throw e
+    }
+  }
+}
+// When each build was first tested, over every report that still exists. The
+// answer must not depend on how many reports the caller lists.
+export function firstTested() {
+  if (!existsSync(file)) return new Map<string, string>()
+  indexBuilds()
+  const rows = db()
+    .prepare("SELECT value AS build,MIN(started) AS started FROM tested_builds,json_each(builds) GROUP BY value")
+    .all()
+  return new Map(rows.map((row) => [String(row.build), String(row.started)]))
 }
 
 // Android journeys always come first in a report. This names the build and
