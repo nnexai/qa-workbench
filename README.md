@@ -80,7 +80,7 @@ node src/cli.ts verify --audit report.zip
 
 The preview lists the tests and anything that would block them, without contacting the site. Pass its `stamp` on, and the run is refused if the selection has changed. Use the returned `id` to collect the result. `--junit` and `--out` never overwrite a file.
 
-Saved tests belong to the target they were saved for. `smoke staging --save` adds a test to `staging`. `smoke https://… --save` saves it for that bare address, so `verify --environment staging` does not include it.
+Use `qa smoke staging --path /delivery --save delivery` to include another page in the next check of `staging`. A test saved against a bare URL stays outside the site's release check. See [another path on a saved site](docs/test-a-url.md#another-path-on-a-saved-site).
 
 ### A report or a single run
 

@@ -33,6 +33,7 @@ const intro = `QA Workbench
   qa env show ENV                               Check permissions, accounts and available data
   qa run ENV --requirement - --agent --summary  Test a ticket supplied on stdin
   qa smoke URL --summary                        Quick browser check without models
+  qa smoke ENV --path /page --save NAME         Save a page check for qa verify --environment
   qa export ID --json                           Get criteria, observations and evidence references
   qa replay ID --summary                        Recheck after a fix
 
@@ -534,9 +535,22 @@ name and all gaps. It writes the report and exits 0 for all passed, 1 on failure
 2 for missing or inconclusive evidence, 3 for review.
 Deleting a collection keeps tests and runs. ` + confirm,
   smoke:
-    `  qa smoke ENV|URL [--widths 390,1280] [--no-screenshots] [--read-paths /a,/b] [--save NAME]
+    `  qa smoke ENV [--path /page] [--save NAME] [--plan]
+  qa smoke URL [--read-paths /a,/b] [--save NAME] [--plan]
 
-Run standard page checks without models. Screenshots are enabled by default.
+Run standard page checks as a guest without models. Both forms also accept
+--widths 390,1280 and --no-screenshots. Screenshots are enabled by default.
+
+To repeat a page check after each deployment, save it for a site
+  qa smoke shop --path /delivery --save delivery
+  qa verify --environment shop
+
+--path opens another page at the site's exact origin. It keeps the site's widths,
+locale, masks and asset hosts. Its ready marker, accounts and approved POST paths
+are not used. Without --path, or with the start page, the site's own settings apply.
+--save with a URL keeps a test of that address only. It belongs to no site, so
+qa verify --environment leaves it out. The note after the run shows how to add it.
+--plan previews without opening the page or saving. Add --json for the full plan.
 ` + runOutput,
   replay:
     `  qa replay ID|latest [--fresh] [--allow-commit]

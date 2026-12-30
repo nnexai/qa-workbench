@@ -32,6 +32,7 @@ import { openapiCommand } from "./openapi-cli.ts"
 import { reuseCommand } from "./reuse-cli.ts"
 import { sourceCommand } from "./source-cli.ts"
 import { labCommand } from "./lab-cli.ts"
+import { savedSmoke, smokePath, smokePreview } from "./smoke-cli.ts"
 import { selection } from "./data-selection.ts"
 import {
   caseInventory,
@@ -45,8 +46,8 @@ import {
   runPath,
 } from "./local.ts"
 import { observationRef, scopeLabel } from "./scopes.ts"
-import { explain, InputError, type Plan } from "./model.ts"
-import { address, responseGoal, smokeGoal, splitRequest } from "./request.ts"
+import { explain, InputError, key, type Plan } from "./model.ts"
+import { address, isAddress, responseGoal, smokeGoal, splitRequest } from "./request.ts"
 import { environments, frozen, parse, plan, requestDocument } from "./plan.ts"
 import { readScratch, runtimes, scratchFiles, preparedFiles } from "./scratch.ts"
 import { hasPi, runnerDefault } from "./pi.ts"
@@ -141,6 +142,8 @@ async function cli() {
       case: { type: "string" },
       collection: { type: "string" },
       save: { type: "string" },
+      path: { type: "string", multiple: true },
+      plan: { type: "boolean" },
       ready: { type: "string" },
       replace: { type: "boolean" },
       port: { type: "string" },
@@ -243,6 +246,8 @@ async function cli() {
   options.launch = [...requestOptions, "collection", "port"]
   options.run = options.test = [...options.plan, "no-survey", "jsonl", "summary"]
   options.smoke = [
+    "path",
+    "plan",
     "save",
     "collection",
     "widths",
@@ -255,6 +260,7 @@ async function cli() {
   ]
   if (!Object.hasOwn(options, cmd)) throw new InputError("Unknown command. Use qa --help to list commands.")
   if (v.jsonl && (v.json || v.summary)) throw new InputError("Use --jsonl without --json or --summary.")
+  if (v.plan && (v.jsonl || v.summary)) throw new InputError("Use --plan on its own or with --json.")
   if (v.summary) v.json = true
   const flag = v["wrong-expectation"],
     undo = v["clear-correction"],
@@ -645,7 +651,7 @@ async function cli() {
       /\s/.test(args[0]!))
   )
     throw new InputError(
-      "Use smoke with a single URL or environment. Provide a requirement with run instead.",
+      "Use smoke with a single URL or environment. Choose another page of a saved site with --path /page. Provide a requirement with run instead.",
     )
   if (v.screenshots && v["no-screenshots"]) throw new InputError("Choose one screenshot setting.")
   const saved = v.case ? loadCase(v.case) : undefined
@@ -674,6 +680,10 @@ async function cli() {
     req.responseOnly = true
     if (!v.file && !v.requirement && !source && !splitRequest(args.join(" ")).goal && req.goal === smokeGoal)
       req.goal = responseGoal
+  }
+  if (cmd === "smoke") {
+    const path = smokePath(req.target, v.path)
+    if (path !== undefined) req.path = path
   }
   if (v.screenshots || cmd === "smoke") req.screenshots = true
   if (v["no-screenshots"]) req.screenshots = false
@@ -733,6 +743,17 @@ async function cli() {
     throw new InputError("The saved test or environment has changed. Review the plan before saving again.")
   if (saved && v.save === saved.name && p.coverageGaps.length)
     throw new InputError("A required check is missing. Keep the saved test and review the plan.")
+  if (v.plan) {
+    // Find anything that would stop the save, such as its name, without saving.
+    if (v.save) {
+      key.parse(v.save)
+      frozen(p)
+    }
+    if (v.json) print(p)
+    else console.log(smokePreview(p, v.save))
+    if (v.save && isAddress(p.request.target)) console.error("\n" + savedSmoke(p, v.save, true))
+    return
+  }
   if (v.save)
     storeTest(
       [v.save, frozen(p), p.revision, preparedFiles(p), p.effect === "commit"],
@@ -741,7 +762,14 @@ async function cli() {
       saved && v.save === saved.name ? saved.updated : null,
     )
   if (cmd === "plan") return print(p)
-  return execute(p)
+  if (cmd !== "smoke" || !v.save) return execute(p)
+  try {
+    return await execute(p)
+  } finally {
+    // Say it last, where the results cannot push it out of view. Output for
+    // programs stays on stdout and only a test left out of a site needs a note.
+    if (!(v.json || v.jsonl) || isAddress(p.request.target)) console.error("\n" + savedSmoke(p, v.save))
+  }
 }
 cli().catch((error) => {
   const errno = (error as NodeJS.ErrnoException).code

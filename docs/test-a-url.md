@@ -16,6 +16,16 @@ For a site that starts at `/`, you can add `/delivery` as a web page and `/api/s
 
 A guest check on another path uses the site's language, time zone, allowed asset hosts and masking rules. It skips any readiness marker for the starting page. Accounts, models, scripts and approved POST paths stay out of these checks. Review the screen sizes and whether screenshots will be kept before saving.
 
+For the same workflow in a terminal, use the saved site name and an exact path. The preview opens no page and saves nothing.
+
+```sh
+qa smoke shop --path /delivery --save delivery --plan
+qa smoke shop --path /delivery --save delivery
+qa verify --environment shop --tests delivery --plan
+```
+
+Specifying the site's own start path has the same effect as omitting `--path`. It keeps that page's readiness marker and any approved read-only POST paths. To check a separate address without attaching it to a site, use the full URL.
+
 ## What runs
 
 | Choice | Requests | Checks |
