@@ -176,6 +176,15 @@ export async function probe(page: Page, id: string, traffic: Traffic): Promise<R
         actual: `The entry page returned HTTP ${traffic.response}.`,
         advice: "Check the configured entry link and the availability of this deployment.",
       }
+    if (traffic.readyIssue)
+      return {
+        status: "inconclusive",
+        blockedBy: "setup",
+        expected: "The first element matching the environment’s ready selector is visible.",
+        actual: traffic.readyIssue,
+        network: httpEvidence(traffic),
+        advice: "Check for startup errors and compare the environment’s ready selector with the current page.",
+      }
     const { visible, minimal } = await page.evaluate(() => {
       const shown = (selector: string) =>
         Array.from(document.querySelectorAll(selector)).some((e) => {

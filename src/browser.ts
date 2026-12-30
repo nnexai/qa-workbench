@@ -13,6 +13,7 @@ import { trackResponses, type NetworkContext, type ResponseIssue } from "./http-
 import type { Resolved } from "./plan.ts"
 
 export class AccountBlocked extends InputError {}
+const controlTimeout = 7500
 
 export function chrome() {
   if (process.env.CHROME) {
@@ -91,6 +92,7 @@ export type Traffic = {
   issues?: ResponseIssue[]
   exceptions: number
   response?: number
+  readyIssue?: string
   documentChanges?: number
   approved?: ReadonlySet<string>
   submissionClosed?: boolean
@@ -273,7 +275,7 @@ export async function openPage(
         )
         await client.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] })
       }
-      page.setDefaultTimeout(7500)
+      page.setDefaultTimeout(controlTimeout)
       page.setDefaultNavigationTimeout(check.effect === "commit" && profile.pauseRedirects ? 75000 : 20000)
       page.on("pageerror", () => {
         traffic.exceptions++
@@ -304,10 +306,26 @@ export async function openPage(
     try {
       const ready = r.prepared?.address ? undefined : profile.ready
       const measureEntry = !ready && !plan.account && (check.id === "render" || check.id === "smoke")
-      await page
-        .locator(ready || "body")
-        .first()
-        .waitFor({ state: measureEntry ? "attached" : "visible" })
+      const marker = page.locator(ready || "body").first()
+      try {
+        await marker.waitFor({ state: measureEntry ? "attached" : "visible" })
+      } catch (error) {
+        if (!ready || !(error instanceof Error) || error.name !== "TimeoutError") throw error
+        // A selector can contain private text. Report what matched, without
+        // copying the selector or Playwright's call log into the receipt.
+        const found = await marker.count().catch(() => undefined)
+        const status = traffic.response ? `The entry page returned HTTP ${traffic.response}. ` : ""
+        const issue =
+          found === 0
+            ? "The configured ready selector matched no elements after"
+            : "The first match for the configured ready selector was not visible within"
+        const reason = `${status}${issue} ${controlTimeout / 1000} seconds.`
+        // Smoke can capture the opening screen as evidence of this blocker.
+        // Never start a journey or confirm a login on an unready page.
+        if (check.id !== "smoke" || plan.account || plan.verifying) throw new InputError(reason)
+        traffic.readyIssue = reason
+        return { page, context, traffic }
+      }
       if (!ready) {
         try {
           await page.waitForFunction(

@@ -30,9 +30,12 @@ export const smokeCheck: Check = {
 // so it cannot change the layout observed by the accessibility scan.
 export async function smoke(kit: Kit, traffic: Traffic) {
   const { page } = kit
-  await page.waitForLoadState("load", { timeout: 2000 }).catch(() => {})
-  // Leave a short observation window for delayed rendering and layout shifts.
-  await page.waitForTimeout(300)
+  // Capture an unmet readiness condition immediately. Otherwise leave a
+  // short observation window for delayed rendering and layout shifts.
+  if (!traffic.readyIssue) {
+    await page.waitForLoadState("load", { timeout: 2000 }).catch(() => {})
+    await page.waitForTimeout(300)
+  }
   let screenshot: string | undefined
   for (const [id, title] of pages) {
     kit.step(title)

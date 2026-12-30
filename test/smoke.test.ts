@@ -4,8 +4,10 @@ import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
 import { createServer } from "node:http"
 import { once } from "node:events"
+import { statSync } from "node:fs"
+import { join } from "node:path"
 import { launch } from "../src/browser.ts"
-import { config, getRun, init, root } from "../src/local.ts"
+import { config, getRun, init, root, runPath, saveConfig } from "../src/local.ts"
 import { configSchema, type Run } from "../src/model.ts"
 import { overview } from "../src/overview.ts"
 import { frozen, plan } from "../src/plan.ts"
@@ -27,6 +29,10 @@ async function target(t: TestContext) {
     res.end(`<!doctype html><html lang="en"><title>Tests</title>
       <main style="min-width:${req.url === "/wide" ? 780 : 100}px"><h1>Test page</h1>
       <button onclick="fetch('/activated')">Continue</button></main>
+      ${req.url === "/responsive" ? `<script>
+        if (innerWidth > 600) document.querySelector("main").dataset.ready = "private-marker"
+        else fetch("/missing")
+      </script>` : ""}
       ${req.url === "/scoped" ? '<script>fetch("/bootstrap?value=temporary", {method:"POST"}).catch(() => {})</script>' : ""}
       </html>`)
   }).listen(0, "127.0.0.1")
@@ -95,6 +101,30 @@ test("CLI smoke loads one document per width, takes no actions and needs no prov
   assert.equal(missing.verdict, "fail")
   assert.equal(missing.coverage.reached, 1)
   assert.match(overview(missing).fallback, /HTTP 404 at 320 px/)
+})
+test("smoke retains evidence and stops only the width where the ready selector was missing", async (t) => {
+  const { url, visits } = await target(t)
+  const site = {
+    url: "http://" + url + "/responsive",
+    ready: '[data-ready="private-marker"]',
+    screenshots: true,
+  }
+  saveConfig(configSchema.parse({ environments: { staging: site } }))
+  const run = await start(await plan({ target: "staging", goal: smokeGoal, widths: [390, 1280] })).done
+  assert.equal(run.verdict, "inconclusive")
+  const blocked = run.rows.find((r) => r.width === 390 && r.id === "render")
+  assert.equal(blocked?.status, "inconclusive")
+  assert.equal(blocked.blockedBy, "setup")
+  assert.match(blocked.actual, /HTTP 200.*ready selector matched no elements after 7\.5 seconds/)
+  assert.equal(overview(run).fallback, blocked.actual)
+  assert.equal(blocked.network?.[0]?.status, 404)
+  assert(blocked.evidence && statSync(join(runPath(run.id), blocked.evidence)).size > 0)
+  assert(!JSON.stringify(run).includes("private-marker"))
+  assert(!run.rows.some((r) => r.width === 390 && ["layout", "keyboard", "accessibility"].includes(r.id)))
+  assert.equal(run.coverage.required, 14)
+  assert.equal(run.coverage.reached, 7)
+  assert.equal(run.rows.find((r) => r.width === 1280 && r.id === "render")?.status, "pass")
+  assert.deepEqual(visits, ["GET /responsive", "GET /missing", "GET /responsive"])
 })
 test("New test accepts a fresh address, explains the issue and reopens it for a story", async (t) => {
   const { url, visits } = await target(t)
