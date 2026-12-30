@@ -74,6 +74,8 @@ qa verify --result ID --wait --out desk-proof.zip --include evidence --junit des
 qa verify --audit desk-proof.zip
 ```
 
+On a private server with [APK imports enabled](android-driver.md#add-an-app-in-the-web-app), you can also use **Apps → Add an Android app**. Choose **Use a journey file**, attach the APK and both JSON files, and select the existing environment. Compare the digest, steps and staging access before choosing **Save app**. The browser cannot change the site permissions.
+
 Saving and previewing grant no permission to make changes. A run that needs submission approval must carry both the current stamp and `--allow-commit`. For a [release suite](release-suites.md), review all changes in that suite. Repeats and saved requests never inherit this approval. Replacing an APK retains its policy unless you explicitly change it. To switch to offline, supply `--offline` with an offline-compatible journey.
 
 ## What the policy permits

@@ -34,11 +34,12 @@ Turn it on only where everyone who can open the web app is trusted to add builds
 If Workbench runs on another computer, [open it through an SSH tunnel](android-remote.md#use-the-web-app). Do not expose it to the network.
 
 1. Open **Apps → Add an Android app**. For a first app, open **Choose an APK**.
-2. Choose the APK and enter one full line or one resource ID that its opening screen should show.
+2. Choose the APK and enter one full line or one resource ID that its opening screen should show. If you have steps already, choose **Use a journey file** and attach the JSON. For a [staging journey](android-staging.md), attach the policy under **Staging file** and pick the existing environment.
 3. Check the short name. Confirm that you trust the build, then choose **Review app**.
-4. Compare the package, version, size, SHA-256 and opening check with what you expect. Choose **Save app**.
+4. Compare the package, version, size, SHA-256 and steps with what you expect. Check any staging routes and cleanup. Choose **Save app**. Saving cannot authorize a run.
 5. Preview and run the check on the page that opens, or choose **New journey for this app** to cover more.
 
+- Journey files can be up to 64 KiB, and staging files up to 96 KiB before validation. Only attach files with synthetic test data. Review shows your steps, including text to enter.
 - The APK goes to the computer running Workbench. Reviewing and saving start no phone and run no app code. Screenshots from later runs stay with the reports.
 - The SDK reads the manifest and verifies the signature in a private sandbox without network access. An intact signature does not prove who made the app.
 - The review keeps no file. Saving sends the APK again and inspects it again. If the bytes, name or check differ from the review, nothing is saved.

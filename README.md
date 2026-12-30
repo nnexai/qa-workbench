@@ -57,7 +57,7 @@ For an offline app, give Workbench a screen to find. It can [explore the APK](do
 node src/cli.ts android explore --apk /path/to/app.apk --agent --visible "Saved items" --save-as saved-items
 ```
 
-For a staging build, [configure the approved endpoints](docs/android-staging.md). Workbench can follow native and [WebView steps](docs/android-webview.md), check the result on your backend and clean up even after failure. The [Quiet Hours sample](examples/android/hybrid/README.md) includes a signed APK build, sandbox sign-in and a desk reservation. The phone stays isolated. Apps need configurable test endpoints. A simpler [one-endpoint JSON mode](docs/android-driver.md#read-a-deployed-json-endpoint) is also available.
+For a staging build, [configure the approved endpoints](docs/android-staging.md). In the same APK form choose **Use a journey file**, attach the journey and staging policy, and select the environment. Workbench can follow native and [WebView steps](docs/android-webview.md), check the result on your backend and clean up even after failure. The [Quiet Hours sample](examples/android/hybrid/README.md) includes a signed APK build, sandbox sign-in and a desk reservation. The phone stays isolated. Apps need configurable test endpoints. A simpler [one-endpoint JSON mode](docs/android-driver.md#read-a-deployed-json-endpoint) is also available.
 
 ## Check a release
 

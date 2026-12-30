@@ -199,7 +199,7 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
               <p>
                 Workbench installs a signed APK on a private emulator and follows the steps you describe.{" "}
                 {data.apkImport
-                  ? "Choose a build you trust and a label to check on its opening screen."
+                  ? "Choose a build you trust. Add an opening check or import a journey file."
                   : "Register the build from a terminal on the computer running Workbench."}
               </p>
               <details open={standalone}>
