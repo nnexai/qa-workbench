@@ -235,6 +235,8 @@
 .deploy-add li { position:relative; background:white; padding:12px clamp(16px,2.4vw,25px); }
 .deploy-add li:hover { background:#fafaff; }
 .deploy-add :is(a,button) { font-size:14px; font-weight:650; color:var(--purple); }
+/* A transform would shrink the full-row hit area to the title on press. */
+.deploy-add button:not(:disabled):active { transform:none; }
 .deploy-add :is(a,button)::after { content:""; position:absolute; inset:0; }
 .deploy-add :is(a,button):focus-visible { outline:none; }
 .deploy-add :is(a,button):focus-visible::after { outline:3px solid #8271e3; outline-offset:-3px; }

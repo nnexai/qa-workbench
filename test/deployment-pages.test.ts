@@ -109,6 +109,14 @@ test("a phone keeps the run in reach and every row lines up", { timeout: 60000 }
     await page.getByRole("link", { name, exact: true }).waitFor()
   await button("New web test").waitFor()
   await sound(page)
+  // The explanatory line is part of the choice, even during a press.
+  const description = page.getByText("Describe what a page should show or do.")
+  await description.evaluate((e) => e.scrollIntoView({ block: "center" }))
+  const rect = await box(description)
+  await page.mouse.click(rect.x + 8, rect.y + rect.height / 2)
+  await page.getByRole("dialog").waitFor()
+  await page.keyboard.press("Escape")
+  await page.getByRole("dialog").waitFor({ state: "detached" })
   await button("Close").press("Enter")
   assert.equal(await button("New web test").count(), 0)
 

@@ -5,7 +5,8 @@ import { fromRequest } from "../src/journey.ts"
 import type { Catalog, Environment } from "../src/model.ts"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Progress } from "../src/verify/run.ts"
-import { api, displayDate, Icon, jumpTo, Mark, message, Notice, statuses, type Open } from "./ui.tsx"
+import { api, displayDate, Icon, jumpTo, Mark, message, Notice, type Open } from "./ui.tsx"
+import { evidence } from "./saved-facts.ts"
 import { newRelease, ReleaseFields, releaseInput } from "./release-fields.tsx"
 import { Layout, count, runReport, testFacts } from "./verify-shared.tsx"
 import { AndroidChoices } from "./android.tsx"
@@ -91,15 +92,15 @@ const finder = (query: string) => {
 }
 
 function siteFacts(tests: Saved[]) {
-  const ran = tests.filter((t) => t.latest)
-  const having = (...verdicts: string[]) => ran.filter((t) => verdicts.includes(t.latest!.verdict)).length
+  const ran = tests.map(evidence).filter((r) => r !== undefined)
   // A test without a plan has no widths yet, but it is still a web test.
   const api = tests.filter((t) => t.request.responseOnly || (!t.request.widths?.length && t.request.probes?.length)).length
   return {
-    failed: having("fail"),
-    attention: having("review", "inconclusive", "cancelled"),
-    passed: having("pass"),
-    last: ran.map((t) => t.latest!.started).sort().at(-1),
+    failed: ran.filter((r) => r.mark === "fail").length,
+    attention: ran.filter((r) => r.attention && r.mark !== "fail").length,
+    running: ran.some((r) => r.mark === "running"),
+    passed: ran.filter((r) => r.mark === "pass").length,
+    last: ran.map((r) => r.started).sort().at(-1),
     kinds: [tests.length - api && tests.length - api + " web", api && api + " API"].filter(Boolean).join(" · "),
   }
 }
@@ -164,7 +165,7 @@ function Overview({ sites, data, missing, reviewAddress }: {
         )}
         {!!shown.length && (
           <ul class="work-surface deploy-sites">
-            {shown.map(({ site, tests, failed, attention, passed, last, kinds }) => (
+            {shown.map(({ site, tests, failed, attention, passed, running, last, kinds }) => (
               <li key={site.name}>
                 <a href={route(site.name)}>
                   <span class="deploy-name"><b>{site.name}</b> <small>{site.host}</small></span>
@@ -176,7 +177,7 @@ function Overview({ sites, data, missing, reviewAddress }: {
                     <span class="deploy-health">
                       {!!failed && <span class="deployment-fail">{failed} failed</span>}{" "}
                       {!!attention && <span class="deploy-held">{attention} {attention === 1 ? "needs" : "need"} attention</span>}
-                      {!failed && !attention && (passed ? passed + " of " + tests.length + " passed" : "Not run yet")}
+                      {!failed && !attention && (running ? "Running" : last ? passed + " of " + tests.length + " passed" : "Not run yet")}
                       {" "}{last && <small>Last run {displayDate(last)}</small>}
                     </span>
                   )}
@@ -237,13 +238,14 @@ function AddTests({ site, open }: { site: string; open: Open }) {
 }
 
 function LastRun({ test }: { test: Saved }) {
-  if (!test.latest) return <span class="deploy-last muted">Not run yet</span>
-  const { id, verdict, started } = test.latest
+  const result = evidence(test)
+  if (!result) return <span class="deploy-last muted">Not run yet</span>
+  const { id, mark, label, started } = result
   return (
     <a class="deploy-last" href={"#runs/" + id}
-      aria-label={statuses[verdict] + " " + displayDate(started) + ", last run of " + test.name}>
-      <Mark value={verdict} decorative />
-      <span>{statuses[verdict]} <small>{displayDate(started)}</small></span>
+      aria-label={label + " " + displayDate(started) + ", last run of " + test.name}>
+      <Mark value={mark} decorative />
+      <span>{label} <small>{displayDate(started)}</small></span>
     </a>
   )
 }
@@ -320,11 +322,15 @@ function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"
   )
   // API tests never wait for the page, so they cannot be held by its selector.
   const browserTests = items.filter((t) => t.widths.length)
-  const held = browserTests.filter((t) => saved.get(t.name)?.latest?.verdict === "inconclusive").length
+  const latest = (name: string) => {
+    const test = saved.get(name)
+    return test && evidence(test)
+  }
+  const held = browserTests.filter((t) => latest(t.name)?.mark === "inconclusive").length
   const readiness = <a class="link" href={"#runs/ready/" + site.name}>Check page readiness</a>
   const groups = data.collections.filter((g) => g.tests.some((name) => names.includes(name)))
   const filters: Record<string, { label: string; has: (t: (typeof items)[number]) => boolean }> = {
-    failed: { label: "Failed last run", has: (t) => saved.get(t.name)?.latest?.verdict === "fail" },
+    failed: { label: "Failed last run", has: (t) => latest(t.name)?.mark === "fail" },
     unrun: { label: "Not run yet", has: (t) => !saved.get(t.name)?.latest },
     blocked: { label: "Blocked", has: (t) => t.status !== "ready" },
     web: { label: "Web tests", has: (t) => !!t.widths.length },
@@ -462,7 +468,13 @@ function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"
                         {fromRequest(current.request) && (
                           <a class="deploy-quiet" href={"#runs/journey/" + site.name + "/" + t.name} aria-label={"Edit journey " + t.name}>Edit</a>
                         )}
-                        <button class="deploy-quiet" aria-label={"Preview test " + t.name} onClick={() => open({ saved: t.name })}>Preview</button>
+                        {current.latest?.correction ? (
+                          <button class="deploy-quiet" aria-label={"Edit copy of " + t.name} onClick={() => open({ input: current.request })}>Edit copy</button>
+                        ) : (
+                          <button class="deploy-quiet" aria-label={(current.stale ? "Review plan for " : "Preview test ") + t.name} onClick={() => open({ saved: t.name })}>
+                            {current.stale ? "Review plan" : "Preview"}
+                          </button>
+                        )}
                       </div>
                     )}
                     {current && <StrengthLink test={t} />}
