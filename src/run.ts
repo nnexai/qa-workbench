@@ -285,9 +285,11 @@ export function timeoutFor(plan: Plan) {
       reads +
         (plan.widths.length ? (480_000 + 45_000 * (plan.maxSteps ?? 200)) * plan.widths.length : 480_000),
     )
+  const { recording } = plan.request
   return Math.min(
     1_200_000,
     reads +
+      (recording?.waitMs ? recording.waitMs * recording.checkpoints.length * plan.widths.length : 0) +
       (plan.effect === "commit" ? 150000 : 60000) +
       plan.widths.length * plan.checks.length * 30000 +
       Object.keys(plan.models).length * 120000,

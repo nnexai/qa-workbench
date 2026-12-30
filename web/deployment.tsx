@@ -8,6 +8,7 @@ import { newRelease, ReleaseFields, releaseInput } from "./release-fields.tsx"
 import { Layout, count, runReport, testFacts } from "./verify-shared.tsx"
 import { AndroidChoices } from "./android.tsx"
 import { historyLink } from "./deployment-history.tsx"
+import { EditJourney } from "./journey.tsx"
 
 type Props = { data: Catalog; name?: string; tests?: string; open: Open }
 const route = (id: string) => "#runs/deployment/" + id
@@ -172,6 +173,9 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
               <button class="link small" onClick={() => open({ input: { target: site.name, goal: "" } })}>
                 <Icon name="plus" size={14} /> New web test
               </button>
+              <a class="link small" href={"#runs/journey/" + site.name}>
+                <Icon name="plus" size={14} /> Build a journey
+              </a>
               <a class="link small" href={"#runs/api/" + site.name}>
                 <Icon name="plus" size={14} /> New API test
               </a>
@@ -210,6 +214,7 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
                 <div class="row spread wrap">
                   {current?.latest && <a class="link small" href={"#runs/" + current.latest.id}>Last run · {statuses[current.latest.verdict]}</a>}
                   {current && <button class="link small" aria-label={"Review test " + t.name} onClick={() => open({ saved: t.name })}>Review test</button>}
+                  {current && <EditJourney test={current} />}
                 </div>
               </div>
             )

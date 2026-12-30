@@ -7,6 +7,7 @@ import { clockTime, priceStates, type Assertion, type Target } from "./actions.t
 import type { Observation, TextPart, TextRange } from "./observation.ts"
 import { InputError, type Outcome } from "./model.ts"
 import { hits } from "./checks.ts"
+import { paymentLabel, unsafeLabel } from "./sensitive.ts"
 
 export function hasTarget(t: Target) {
   return !!(t.ref || t.selector || t.role || t.label || t.name)
@@ -212,12 +213,18 @@ export async function measure(
   if (!hasTarget(s)) {
     if (state === "contains" || state === "excludes") {
       if (!value().trim()) throw new InputError("Use a nonempty comparison.")
-      const page = await o.comparisonText(undefined, markPhrase)
+      let page = await o.comparisonText(undefined, markPhrase)
+      if (page.truncated && !includes(page.text, value())) {
+        // Look for the phrase in the rest of a long page. A match has to
+        // satisfy the same comparison as text from the beginning.
+        const match = !s.from && (await o.findText(value(), (text) => includes(text, value())))
+        if (!match)
+          throw new InputError(
+            "The visible text was truncated. Retry this id on a smaller target. No result was recorded.",
+          )
+        page = match
+      }
       const present = includes(page.text, value())
-      if (!present && page.truncated)
-        throw new InputError(
-          "The visible text was truncated. Retry this id on a smaller target. No result was recorded.",
-        )
       const measured = result(
         present === (state === "contains"),
         (present ? "Found " : "Did not find ") +
@@ -581,10 +588,9 @@ export async function guard(
   options: { enter?: boolean; submissions?: Set<string>; literal?: boolean; download?: boolean } = {},
 ) {
   const { blocked, card, sensitive, action } = await el.evaluate(
-    (node, { enter, download }) => {
-      const unsafe = /\b(?:subscribe|send|delete|erase|transfer|sign out|log out|löschen|senden|supprimer)\b/i
-      const payment =
-        /\b(?:pay(?:ment)?(?: now)?|place (?:an? )?order|purchase|buy now|book now|confirm (?:order|booking)|bestellen|bezahlen|kaufen|zahlungspflichtig|buchen|payer|acheter|commander)\b/i
+    (node, { enter, download, labels }) => {
+      const unsafe = new RegExp(labels.unsafe, "i")
+      const payment = new RegExp(labels.payment, "i")
       const label = (e: Element) =>
         [
           e.getAttribute("aria-label"),
@@ -627,7 +633,11 @@ export async function guard(
       const button = candidates.find((e) => e.matches(activator) && payment.test(label(e)))
       return { blocked, card, sensitive, action: button ? location.origin + " " + label(button) : null }
     },
-    { enter: !!options.enter, download: !!options.download },
+    {
+      enter: !!options.enter,
+      download: !!options.download,
+      labels: { unsafe: unsafeLabel.source, payment: paymentLabel.source },
+    },
   )
   if (blocked || ((card || sensitive) && !options.submissions))
     throw new InputError("This control may submit a sensitive action. Stop before it and record a gap.")

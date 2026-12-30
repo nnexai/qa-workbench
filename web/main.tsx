@@ -16,6 +16,7 @@ import { ApiTest } from "./api-test.tsx"
 import { Android } from "./android.tsx"
 import { PhoneEditor } from "./phone-editor.tsx"
 import { PhoneComparison } from "./phone-diff.tsx"
+import { JourneyBuilder } from "./journey.tsx"
 import { Report } from "./verify-report.tsx"
 import { Requirement, Runs } from "./run-view.tsx"
 import {
@@ -472,6 +473,8 @@ function App() {
             <Suite data={catalog} />
           ) : section === "runs" && selected === "api" && report ? (
             <ApiTest key={report} {...shared} name={report} />
+          ) : section === "runs" && selected === "journey" && report ? (
+            <JourneyBuilder key={report + "/" + detail} {...shared} name={report} test={detail} />
           ) : section === "runs" && selected === "android" && report ? (
             <Android key={report} name={report} />
           ) : section === "runs" && selected === "android-journey" ? (

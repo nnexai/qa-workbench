@@ -2,6 +2,7 @@ import { z } from "zod"
 import { browserAims, condition } from "./scopes.ts"
 import { downloadGroup, receiveDownload, measureDownload } from "./download.ts"
 import { createHash } from "node:crypto"
+import { setTimeout as pause } from "node:timers/promises"
 import { replayClick } from "./replay-click.ts"
 import { watchReload } from "./watch-reload.ts"
 import { reverseReplies, orderingResult } from "./response-order.ts"
@@ -10,7 +11,7 @@ import { wordingExample } from "./criteria.ts"
 import { Prices } from "./prices.ts"
 import { LiveReadings } from "./live-values.ts"
 import type { QualityMonitor } from "./quality.ts"
-import { actionSchema, descriptions, priceStates, stepCost, type Action, type Target } from "./actions.ts"
+import { actionSchema, descriptions, priceStates, stepCost, type Action, type Assertion, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
 import type { GuestTab } from "./guest-tabs.ts"
 import type { NetworkContext } from "./http-observations.ts"
@@ -594,13 +595,8 @@ export class BrowserSession {
         advice: result.advice && clean(result.advice),
       }
     } else {
-      const { highlight: target, ...measurement } = await measure(
-        a,
-        this.view,
-        kit.fixture,
-        clean,
-        this.prices,
-        example,
+      const { highlight: target, ...measurement } = await this.patiently(a, () =>
+        measure(a, this.view, kit.fixture, clean, this.prices, example),
       )
       highlight = target
       data = { source: "browser", ...measurement }
@@ -733,6 +729,25 @@ export class BrowserSession {
     this.findings.push(finding)
     scratch.put("checks.json", this.evidence)
     return { id: a.id, status: finding.status, actual: finding.actual }
+  }
+  // A deployed page can show its result after the click has settled. Keep the
+  // last measurement if the expected state never arrives. A price reading is
+  // a baseline for later comparisons, so it is only ever taken once.
+  private async patiently<T extends { status: string }>(a: Assertion, read: () => Promise<T>): Promise<T> {
+    const wait = this.options.plan.request.recording?.waitMs ?? 0
+    if (!wait || a.state === "price-sum" || priceStates.some((state) => state === a.state)) return read()
+    const until = performance.now() + wait
+    while (true) {
+      const last = performance.now() >= until
+      try {
+        const result = await read()
+        if (result.status === "pass" || last) return result
+      } catch (error) {
+        if (last || !(error instanceof InputError)) throw error
+      }
+      this.view.assertScope()
+      await pause(150, undefined, { signal: this.options.signal })
+    }
   }
   private async clickText(a: Extract<Action, { op: "click_text" }>) {
     const text = input(a, this.options.kit.fixture)

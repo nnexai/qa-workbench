@@ -43,6 +43,7 @@ import { localUsage } from "./meter.ts"
 import { changeSummary } from "./insights.ts"
 import { Preparations } from "./preparation.ts"
 import { visualJob } from "./visual-job.ts"
+import { planJourney, readPage, type Edit } from "./journey-run.ts"
 import { beginBatch, previewBatch } from "./batch.ts"
 import { editMarker, getMarker } from "./marker.ts"
 import { cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
@@ -107,6 +108,8 @@ type Pending = {
   previous?: string
   saved?: string
   reviewVersion?: string
+  /** An edited journey can replace only the version its author opened. */
+  edit?: Edit
   expires: number
   collections?: string[]
 }
@@ -133,7 +136,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
     ],
     "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
-    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite"]
+    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey"]
       .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }
@@ -445,6 +448,15 @@ export async function serve(port: number, signIn = new SignIn()) {
       }
       return json(res, { ok: true })
     }
+    if (path === "/api/journey/plan" || path === "/api/journey/read") {
+      const request = new AbortController()
+      res.once("close", () => {
+        if (!res.writableEnded) request.abort()
+      })
+      if (path === "/api/journey/read") return json(res, await readPage(raw, request.signal))
+      const { plan: p, edit } = await planJourney(raw, request.signal)
+      return json(res, { token: remember(p, { edit }), plan: p })
+    }
     if (path === "/api/plan") {
       const input = z
         .strictObject({
@@ -529,7 +541,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         if (p.revision !== revision(resolve(p.target), p.checks, p))
           throw new InputError("The setup changed. Preview the saved test again.")
         if (overwrite) {
-          if (!preview.reviewVersion || name !== preview.saved)
+          if (preview.edit ? name !== preview.edit.name : !preview.reviewVersion || name !== preview.saved)
             throw new InputError("Open the saved test to review its changed setup before updating it.")
           if (p.coverageGaps.length)
             throw new InputError(
@@ -548,8 +560,9 @@ export async function serve(port: number, signIn = new SignIn()) {
           ],
           ids ?? preview.collections,
           preview.previous ? { run: preview.previous } : preview.saved ? { test: preview.saved } : undefined,
-          overwrite ? preview.reviewVersion : null,
+          overwrite ? (preview.edit?.updated ?? preview.reviewVersion) : null,
         )
+        preview.edit = undefined
         preview.saved = saved.name
         preview.collections = ids ?? preview.collections
         preview.reviewVersion = undefined

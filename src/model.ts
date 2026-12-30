@@ -389,6 +389,13 @@ export const recordingSchema = z
       .max(MAX_STEPS)
       .optional(),
     checkpoints: z.array(aimSchema).min(1).max(MAX_STEPS).superRefine(validateLive),
+    waitMs: z
+      .number()
+      .int()
+      .min(0)
+      .max(10000)
+      .optional()
+      .describe("Let each comparison wait up to this long for the expected state. Omit to measure once."),
   })
   .refine(
     (r) => !r.anchors || r.anchors.length === r.actions.length,

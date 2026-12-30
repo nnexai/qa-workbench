@@ -379,7 +379,17 @@ export class Observation {
       : role
         ? p.getByRole(role, { name, exact: true })
         : label
-          ? p.getByLabel(label, { exact: true }).or(p.getByRole("combobox", { name: label, exact: true }))
+          ? p
+              .getByLabel(label, { exact: true })
+              .or(p.getByRole("combobox", { name: label, exact: true }))
+              // Many search boxes only have a placeholder. It counts when it
+              // is also the field's accessible name.
+              .or(
+                p
+                  .getByRole("textbox", { name: label, exact: true })
+                  .or(p.getByRole("searchbox", { name: label, exact: true }))
+                  .and(p.getByPlaceholder(label, { exact: true })),
+              )
           : p.getByText(name!, { exact: true })
     if (visible) loc = loc.filter({ visible: true })
     return nth === undefined ? loc : loc.nth(nth)
@@ -543,6 +553,22 @@ export class Observation {
     if (labels.some((s, i) => this.clean(s) !== s || this.clean(normalized[i]!) !== normalized[i]))
       throw new InputError("A label contains protected data. Use a public list.")
     return { labels: normalized, boxes }
+  }
+  // A page reading stops after a fixed length. Search the rest of a long page
+  // for one phrase. Undefined means neither presence nor absence is certain.
+  async findText(phrase: string, matches: (text: string) => boolean): Promise<ComparisonText | undefined> {
+    const found = this.page
+      .getByText(phrase)
+      .and(this.page.locator(":not(input,textarea,option)"))
+      .filter({ visible: true })
+    const count = await found.count()
+    if (count > 50) return
+    for (let i = 0; i < count; i++) {
+      const { text, truncated } = await this.comparisonText(found.nth(i))
+      if (matches(text)) return { text, truncated: false }
+      if (truncated) return
+    }
+    return { text: "", truncated: false }
   }
   // Only for comparisons inside the browser host. Never expose the raw text to tools or scripts.
   async comparisonText(el?: Locator, withBoxes = false): Promise<ComparisonText> {

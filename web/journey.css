@@ -1,0 +1,62 @@
+/* Build a browser journey from readable steps. */
+.journey .journey-editor > section + section { border-top:1px solid var(--line); }
+.journey .journey-editor .checkbox { display:flex; margin-top:16px; }
+.journey .journey-account { max-width:320px; margin-top:16px; }
+.journey .journey-sizes { display:flex; flex-wrap:wrap; gap:10px; margin-top:8px; }
+.journey .journey-sizes label { display:flex; align-items:center; gap:8px; padding:9px 13px; border:1px solid #d5dae5; border-radius:8px; cursor:pointer; }
+.journey .journey-sizes label:has(:checked) { background:var(--pale); border-color:#b5a9f0; }
+.journey .journey-sizes input { margin:0; }
+.journey .journey-sizes small { font-weight:400; }
+.journey .journey-start { margin:16px 0; padding:14px; border-radius:8px; background:var(--paper); }
+.journey .journey-start .row { margin-top:8px; }
+.journey .journey-list { min-width:0; }
+.journey .journey-list ol { margin:0; padding:0; list-style:none; }
+.journey .journey-list li + li { border-top:1px solid var(--line); }
+.journey .journey-step { position:relative; min-width:0; margin:0; padding:6px 0 18px 14px; }
+.journey .journey-step:before { content:""; position:absolute; inset:14px auto 18px 0; width:3px; border-radius:2px; background:#c9cfdd; }
+.journey .journey-step.check:before { background:#5fae8f; }
+.journey .journey-step legend { float:left; width:100%; padding:12px 116px 12px 0; font-size:14px; font-weight:650; }
+.journey .journey-step legend span { margin-left:6px; color:var(--muted); font-weight:500; font-size:13px; }
+.journey .journey-tools { position:absolute; top:8px; right:0; display:flex; gap:2px; }
+.journey .journey-up { transform:rotate(180deg); }
+.journey .journey-fields { clear:both; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; }
+.journey .journey-fields label { min-width:0; }
+.journey .journey-wide { grid-column:1/-1; }
+.journey .journey-more { margin-top:12px; }
+.journey .journey-more label { margin-top:8px; }
+.journey .journey-more input { max-width:130px; }
+.journey .journey-problem { margin-top:10px; color:#9b2337; font-size:13px; }
+.journey .journey-problem:focus { outline:none; text-decoration:underline; }
+.journey input[aria-invalid] { border-color:#bd3740; }
+.journey .journey-outcome { display:flex; align-items:flex-start; gap:8px; margin-top:12px; font-size:13px; color:var(--text); }
+.journey .journey-side { display:grid; gap:16px; }
+.journey .journey-side:focus { outline:none; }
+.journey .journey-side section { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; font-size:14px; }
+.journey .journey-side p, .journey .journey-side .notice { margin:0; }
+.journey .journey-page img { display:block; justify-self:start; max-width:100%; max-height:380px; border:1px solid var(--line); border-radius:8px; }
+.journey .journey-items { max-height:420px; overflow:auto; margin:0; padding:0; list-style:none; border-block:1px solid var(--line); }
+.journey .journey-items li { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 2px; }
+.journey .journey-items li + li { border-top:1px solid var(--line); }
+.journey .journey-items li > span:first-child { min-width:0; overflow-wrap:anywhere; }
+.journey .journey-items small { display:block; }
+.journey .journey-item-actions { display:flex; flex:none; gap:6px; }
+.journey .journey-destination { padding:12px; border-radius:8px; background:var(--pale); }
+.journey .journey-review ol { padding-left:22px; }
+.journey .journey-review li + li { margin-top:7px; }
+.journey .journey-review li small { display:block; margin-top:2px; color:#785218; }
+.journey .journey-buttons { display:grid; gap:9px; }
+.journey .journey-buttons .link { min-height:36px; }
+@media (min-width:881px) {
+  .journey .verify-columns { grid-template-columns:minmax(0,1fr) minmax(290px,34%); }
+  .journey .journey-side { position:sticky; top:16px; max-height:calc(100dvh - 32px); overflow:auto; }
+}
+@media (max-width:880px) {
+  .journey .journey-side { position:static; }
+}
+@media (max-width:540px) {
+  .journey .journey-fields { grid-template-columns:minmax(0,1fr); }
+  .journey :is(input:not([type=checkbox]),select,.btn) { min-height:44px; font-size:16px; }
+  .journey .icon { width:38px; height:44px; }
+  .journey .tiny { min-height:44px; min-width:48px; }
+  .journey .journey-step legend { padding:14px 124px 14px 0; }
+}

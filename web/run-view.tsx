@@ -49,6 +49,7 @@ import {
 } from "../src/overview.ts"
 import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
 import { VisualCompare } from "./visual.tsx"
+import { EditRunJourney } from "./journey.tsx"
 import { Screenshot, Storyboard, Viewer } from "./storyboard.tsx"
 import {
   findingHeading,
@@ -1161,6 +1162,7 @@ function Detail({
             <Promote key={r.id} run={r} refresh={refresh} />
           </div>
         )}
+        {r.ended && <EditRunJourney run={r} data={data} />}
         {r.baseline && <Comparison r={r} select={select} visual={visual} />}
         {r.previous && !r.baseline && (
           <div class="comparison">
