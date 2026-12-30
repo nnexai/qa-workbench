@@ -31,6 +31,7 @@ async function inspectHost(profile: EmulatorProfile, tools: FoundTools, root: st
 
 export const macos: EmulatorBackend = {
   profile: profiles["macos-hvf"],
+  sampleArgs: ["--native"],
   sdkHome: (home) => join(home, "Library/Android/sdk"),
   javaHomes(home) {
     return [

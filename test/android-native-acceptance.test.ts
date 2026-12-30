@@ -92,7 +92,7 @@ function mac() {
   writeFileSync(trace, "")
   const lines = (path: string) => readFileSync(path, "utf8").split("\n").filter(Boolean)
 
-  function qa(args: string[], pretend = true) {
+  function qa(args: string[], pretend = true, status = 0) {
     const child = spawnSync(process.execPath, [
       ...(pretend ? ["--import", pathToFileURL(shim).href] : []), join(root, "src/cli.ts"), ...args,
     ], {
@@ -109,7 +109,7 @@ function mac() {
         }),
       },
     })
-    assert.equal(child.status, 0, args.join(" ") + "\n" + child.stderr + child.stdout.slice(0, 2000))
+    assert.equal(child.status, status, args.join(" ") + "\n" + child.stderr + child.stdout.slice(0, 2000))
     return JSON.parse(child.stdout)
   }
   return {
@@ -126,6 +126,16 @@ function running(pid: number) {
     return false
   }
 }
+
+test("a Mac without the signing jars offers the native sample command and starts no emulator", { skip }, () => {
+  const host = mac()
+  const result = host.qa(["android", "doctor", "--smoke", "--json"], true, 2)
+  assert.equal(result.smoke.status, "inconclusive")
+  assert.match(result.smoke.reason, /bash examples\/android\/list\/build\.sh sample\.apk --native from the checkout/)
+  const build = host.trace().find(({ file }) => file === "/bin/bash")
+  assert.equal(build?.args.at(-1), "--native")
+  assert.deepEqual(host.events(), [])
+})
 
 test("an APK registered on Apple Silicon is planned, verified and reported as macOS arm64, also in the background",
   { skip, timeout: 180_000 }, async () => {

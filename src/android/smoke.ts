@@ -65,10 +65,12 @@ async function buildSample(temp: string, signal: AbortSignal) {
   const { backend, tools } = await runBackend(signal)
   const [home, scratch, apk] = [join(temp, "home"), join(temp, "tmp"), join(temp, "list.apk")]
   for (const dir of [home, scratch]) mkdirSync(dir, { mode: 0o700 })
-  const args = [script, apk, ...(backend.profile.id === "macos-hvf" ? ["--native"] : [])]
+  const args = [script, apk, ...backend.sampleArgs]
   const env = { ...environment, HOME: home, TMPDIR: scratch, JAVA_HOME: tools.java, ANDROID_HOME: tools.sdk }
-  if (!regular(script) || !(await finishes("/bin/bash", args, temp, env, signal)) || !regular(apk))
-    throw new InputError("Could not build the bundled sample. Run examples/android/list/build.sh to see why.")
+  if (!regular(script) || !(await finishes("/bin/bash", args, temp, env, signal)) || !regular(apk)) {
+    const retry = ["bash examples/android/list/build.sh sample.apk", ...backend.sampleArgs].join(" ")
+    throw new InputError("Could not build the bundled sample. Set JAVA_HOME to JDK 21 and run " + retry + " from the checkout for details.")
+  }
   return apk
 }
 

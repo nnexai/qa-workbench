@@ -66,6 +66,7 @@ function probe(sdk: string, tool: ProbeTool, input: string[], python: string) {
 
 export const linux: EmulatorBackend = {
   profile: profiles["linux-kvm"],
+  sampleArgs: [],
   sdkHome: (home) => join(home, "Android/Sdk"),
   javaHomes: () => [...directories("/usr/lib/jvm").filter((dir) => dir.includes("21")), "/opt/android-studio/jbr"],
   pythons: () => existsSync("/usr/bin/python3") ? ["python3"] : [],

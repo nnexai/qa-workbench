@@ -201,6 +201,7 @@ test("a failing build exits 2 without its tool output", options, async () => {
   const { code, value } = await command().ended
   assert.equal(code, 2)
   assert.match(value.smoke.reason, /Could not build the bundled sample/)
+  assert.match(value.smoke.reason, /bash examples\/android\/list\/build\.sh sample\.apk from the checkout/)
   assert.equal(value.smoke.steps, undefined)
 })
 

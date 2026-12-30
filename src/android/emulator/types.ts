@@ -15,6 +15,8 @@ export type ApkTool = "aapt2" | "apksigner"
 // approval checks. The host decides how its trusted SDK tools are launched.
 export interface EmulatorBackend {
   profile: EmulatorProfile
+  /** Fixed options for the bundled sample builder. Never supplied by a test plan. */
+  sampleArgs: readonly string[]
   sdkHome(home: string): string
   javaHomes(home: string): string[]
   pythons(): string[]
