@@ -1,3 +1,5 @@
+import { deviceName, emulatorOf, readDevice } from "./emulator/device.ts"
+import type { EmulatorId } from "./emulator/profile.ts"
 import { record, phoneRecords, type PhoneRecord } from "../verify/records.ts"
 import type { Verification } from "../verify/result.ts"
 import { androidList, type AndroidPlan } from "./registry.ts"
@@ -12,6 +14,7 @@ export type Outcome = {
   steps: number
   version: string
   sha256: string
+  emulator: EmulatorId
   // A suite has its own verdict. A journey that passed says nothing about it.
   suite?: { targets: number; verdict: Verification["verdict"] }
 }
@@ -22,7 +25,7 @@ export type JourneyStatus = Omit<AndroidPlan, "steps" | "size" | "version" | "pa
   // Its record was altered or cannot be read. Never replaced by an older pass.
   unreadable?: string
   // Set without a result. The build or the steps were different.
-  earlier?: Outcome & { build: boolean; journey: boolean }
+  earlier?: Outcome & { build: boolean; journey: boolean; otherHost?: EmulatorId }
   // A newer report that has no usable result for this journey.
   attempt?: { report: string; started: string; state: "running" | "interrupted" | "unusable" }
 }
@@ -52,7 +55,8 @@ export function androidApps(limit = reportLimit) {
   function outcome({ listing, place, tested }: Match): Outcome | undefined {
     const result = open(listing.id)
     const item = result?.items[place]
-    if (!result || !item?.android || item.android.sha256 !== tested?.sha256 || item.android.identity !== tested.identity) return
+    if (!result || !item?.android || item.android.sha256 !== tested?.sha256 || item.android.identity !== tested.identity ||
+      item.android.device !== tested.device) return
     return {
       report: result.id,
       started: result.started,
@@ -60,6 +64,7 @@ export function androidApps(limit = reportLimit) {
       passed: item.rows.filter((r) => r.status === "pass").length,
       steps: item.android.steps,
       version: item.android.version,
+      emulator: readDevice(item.android.device).emulator,
       sha256: item.android.sha256,
       ...(result.items.length > 1 && { suite: { targets: result.items.length, verdict: result.verdict } }),
     }
@@ -70,16 +75,21 @@ export function androidApps(limit = reportLimit) {
       const place = listing.targets.findIndex((t) => t.kind === "android" && t.id === name)
       return place < 0 ? [] : [{ listing, place, tested: listing.tested[place] }]
     })
-    const same = found.find(({ tested: t }) => t?.sha256 === sha256 && t.identity === identity)
+    const device = deviceName(emulatorOf(app), staging ? "staging" : guest ? "guest JSON" : "offline")
+    const same = found.find(({ tested: t }) => t?.sha256 === sha256 && t.identity === identity && t.device === device)
     // A name can be removed and used again for another app.
     const other = same ? undefined : found.find(({ tested: t }) => t?.sha256 && t.package === app.package)
     const result = same && outcome(same)
     const before = other && outcome(other)
+    const previous = before?.emulator
     const newest = found[0]
     return {
-      name, title, sha256, identity, guest, ...(staging && { staging }), steps: app.steps.length, result,
+      name, title, sha256, identity, emulator: app.emulator, guest, ...(staging && { staging }), steps: app.steps.length, result,
       unreadable: same && !result ? same.listing.id : undefined,
-      earlier: before && { ...before, build: before.sha256 !== sha256, journey: other.tested!.identity !== identity },
+      earlier: before && {
+        ...before, build: before.sha256 !== sha256, journey: other.tested!.identity !== identity,
+        ...(previous && previous !== emulatorOf(app) && { otherHost: previous }),
+      },
       attempt: newest && !newest.tested?.sha256 ? {
         report: newest.listing.id,
         started: newest.listing.started,

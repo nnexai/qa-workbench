@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { emulatorId } from "./emulator/profile.ts"
+import { existsSync, rmSync } from "node:fs"
+import { privateTemp } from "./emulator/files.ts"
 import { z } from "zod"
 import { InputError, key } from "../model.ts"
 import { hash } from "../work/projects.ts"
@@ -40,7 +40,7 @@ async function discover({ input, expect, allowCommit }: Search, subject: Subject
   const check = openingCheck({ label, id, title: wanted.length <= 160 ? wanted : "Find the expected screen" })
   const journey = journeySchema.parse({ ...check, package: info.package })
   signal.throwIfAborted()
-  const output = mkdtempSync(join(tmpdir(), "qa-find-"))
+  const output = privateTemp("qa-find-")
   try {
     if (staging && mayTap) {
       const result = await discoverOnStaging(
@@ -54,7 +54,7 @@ async function discover({ input, expect, allowCommit }: Search, subject: Subject
     if (current && registered && (current.identity !== describe(registered).identity || current.sha256 !== info.sha256))
       throw new InputError("The Android journey changed. Refresh the app.")
     const review = {
-      format: "qa.android.discovery/v1", ...(registered && { source: registered.name, revision: revision(registered) }),
+      format: "qa.android.discovery/v1", emulator: emulatorId(), ...(registered && { source: registered.name, revision: revision(registered) }),
       package: info.package, version: info.version, sha256: info.sha256, size: info.size,
       title: journey.title, goal: journey.steps[0]!, hint, limit, saveAs: name,
     }

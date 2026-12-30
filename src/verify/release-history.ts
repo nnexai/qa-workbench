@@ -1,6 +1,7 @@
 import { isDeepStrictEqual as equal } from "node:util"
 import { z } from "zod"
-import { androidList } from "../android/registry.ts"
+import { emulatorOf, readDevice } from "../android/emulator/device.ts"
+import { androidList, type AndroidPlan } from "../android/registry.ts"
 import { caseHistory, definition } from "../case-history.ts"
 import { recordedProof } from "../collection-handoff.ts"
 import { caseInventory } from "../local.ts"
@@ -82,6 +83,8 @@ export type HistoryReport = {
   held?: true
   suite?: { targets: number; recorded?: Verdict; others: (HistorySubject & { recorded?: Verdict })[] }
   build?: { version: string; sha256: string; same?: boolean }
+  // The report before this one ran on another kind of emulator.
+  platform?: true
   tests: number
   // Tests with an earlier comparable result. Zero cannot mean "no change".
   compared: number
@@ -136,12 +139,18 @@ function webResult(listing: Listing, item: Target, row: Row, result: Verificatio
   return { ...base, outcome: row.status, identity, listing: run }
 }
 
+// Steps are comparable only for the same journey on the same kind of emulator.
+// An x86 result is never a baseline for ARM, even with the same APK.
+type Phone = NonNullable<Target["android"]>
+const emulator = (app: Phone) => readDevice(app.device).emulator
+const phoneIdentity = (app?: Phone) => app && app.identity + "/" + emulator(app)
+
 function phoneRow(listing: Listing, item: Target, row: Row, result: Verification): Observed {
   const base = {
     report: listing.id,
     started: listing.started,
     recorded: (row.recorded === "pass" ? "pass" : row.status) as Row["status"],
-    identity: item.android?.identity,
+    identity: phoneIdentity(item.android),
     build: item.android?.sha256,
   }
   if (!item.proof)
@@ -281,6 +290,7 @@ function summarize(entries: Entry[], index: number, series: Map<string, Observed
     const { version, sha256 } = item.android
     const prior = previous?.item?.android
     report.build = { version, sha256, same: prior && prior.sha256 === sha256 }
+    if (prior && emulator(prior) !== emulator(item.android)) report.platform = true
   }
   for (const id of rows.keys()) {
     const points = series.get(id)!
@@ -288,8 +298,8 @@ function summarize(entries: Entry[], index: number, series: Map<string, Observed
     if (before && settled(rows.get(id)!)) report.compared++
     if (state === "regressed" || state === "recovered") report[state].push(id)
   }
-  const journey = previous?.item?.android?.identity
-  if (journey && item?.android && journey !== item.android.identity) report.changed = [...rows.keys()]
+  const journey = phoneIdentity(previous?.item?.android)
+  if (journey && item?.android && journey !== phoneIdentity(item.android)) report.changed = [...rows.keys()]
   else if (previous && rows.size) {
     report.added = [...rows.keys()].filter((id) => !previous.rows.has(id))
     report.omitted = [...previous.rows.keys()].filter((id) => !rows.has(id))
@@ -388,8 +398,9 @@ export function releaseHistory(input: HistorySubject) {
   const latest = entries.find((e) => e.listing.phase === "finished")
   const newer = latest ? entries.slice(0, entries.indexOf(latest)) : entries
   // Android rows are positions in one journey. A changed journey gives the
-  // same position another meaning, so keep only the latest measured one.
-  const journey = phone ? entries.find((e) => e.item?.android)?.item?.android?.identity : undefined
+  // same position another meaning, so keep only the latest measured one. The
+  // same applies to a journey that moved to another kind of emulator.
+  const journey = phone ? phoneIdentity(entries.find((e) => e.item?.android)?.item?.android) : undefined
   const series = new Map<string, Observed[]>()
   const all = new Map<string, Observed[]>()
   for (const entry of entries)
@@ -397,7 +408,7 @@ export function releaseHistory(input: HistorySubject) {
       all.set(id, [...(all.get(id) ?? []), point])
       if (!phone || point.identity === journey) series.set(id, [...(series.get(id) ?? []), point])
     }
-  const title = (id: string) => entries.find((e) => e.rows.has(id) && (!phone || e.item?.android?.identity === journey))!.titles.get(id)!
+  const title = (id: string) => entries.find((e) => e.rows.has(id) && (!phone || phoneIdentity(e.item?.android) === journey))!.titles.get(id)!
   const saved: SavedTests = phone ? { names: [], state: () => undefined } : savedTests(subject.id)
   const tests = latest
     ? [...series]
@@ -411,11 +422,16 @@ export function releaseHistory(input: HistorySubject) {
   // A blocked journey is recorded under its ID. Use its last known title.
   const titles = listed.map((r) => r.targets.find(covers(subject))!.title)
   const label = (phone && titles.find((t) => t !== subject.id)) || titles[0] || subject.id
-  const registered = phone ? androidList().journeys.find((j) => j.name === subject.id) : undefined
+  const registered: AndroidPlan | undefined = phone ? androidList().journeys.find((j) => j.name === subject.id) : undefined
   const tested = latest?.item?.android
+  const moved = !!registered && !!tested && emulatorOf(registered) !== emulator(tested)
   const untested =
-    registered && tested && (registered.sha256 !== tested.sha256 || registered.identity !== tested.identity)
-      ? { version: registered.version, sha256: registered.sha256, journey: registered.identity !== tested.identity }
+    registered && tested && (registered.sha256 !== tested.sha256 || registered.identity !== tested.identity || moved)
+      ? {
+          version: registered.version, sha256: registered.sha256, journey: registered.identity !== tested.identity,
+          // The next run would use another kind of emulator than the latest result.
+          ...(moved && { platform: true as const }),
+        }
       : undefined
   // Work that changed after the latest report has no result yet. An older
   // pass can still be shown, but it cannot settle the answer on its own.

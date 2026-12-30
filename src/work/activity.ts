@@ -12,7 +12,7 @@ export const olderLimit = 2000
 // definition that was planned. Without a list, nothing was measured and any
 // result for the target will do. Answers are the checks that returned a usable
 // result. Older reports have no definitions, so only their names can match.
-type Part = { subject: string; trial: boolean; build?: string }
+type Part = { subject: string; trial: boolean; build?: string; emulator?: string }
 type Check = { definition?: string; run?: string }
 type Open = Part & { checks?: Map<string, Check> }
 type Answer = Part & { checks: Map<string, Check & { status: string }> }
@@ -32,7 +32,7 @@ function reportParts(r: Listing, { items, planned, builds }: Recorded, scopes: M
     const scope = t.work ? scopes.get(t.work) : undefined
     const subject = t.kind === "project" ? projectSubject(scope, t.work ?? r.id) : t.kind + "/" + t.id
     const item = items?.[i]
-    const part = { subject, trial: !!scope?.trial, build: item?.build ?? builds?.[i] }
+    const part = { subject, trial: !!scope?.trial, build: item?.build ?? builds?.[i], emulator: item?.emulator }
     // A phone journey stops at its first failure, so it counts as one check.
     const checks =
       t.kind === "android"
@@ -94,6 +94,10 @@ function corrections() {
 }
 type Correction = ReturnType<typeof corrections>
 
+// A pass on ARM says nothing about a failure on x86, or the other way around.
+// A phone that never started has no emulator, so any later result will do.
+const sameEmulator = (a: Part, b: Part) => !a.emulator || !b.emulator || a.emulator === b.emulator
+
 const statuses = ["fail", "review", "pass"] as const
 const worst = (found: string[]) => statuses.find((s) => found.includes(s))!
 
@@ -115,7 +119,7 @@ function repeated(open: Open[], since: string, newer: { id: string; answers: Ans
     for (const o of parts) {
       if (!o.waiting.length) continue
       const n = answers.find((n) => n.subject === o.subject && (o.trial || !n.trial))
-      if (!n?.checks.size || !follows(n.build, o.build, since, builds)) continue
+      if (!n?.checks.size || !sameEmulator(n, o) || !follows(n.build, o.build, since, builds)) continue
       o.waiting = o.waiting.filter((check) => {
         const rows = (check.id === undefined ? [...n.checks.values()] : [n.checks.get(check.id)])
           .filter((row) => row !== undefined)

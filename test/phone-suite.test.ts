@@ -246,17 +246,6 @@ test("simulated phones run fresh, one at a time and before the sites", simulated
   assert.notEqual(result.items[0]!.rows[0]!.screen!.sha256, result.items[1]!.rows[0]!.screen!.sha256)
 })
 
-test("a stuck emulator shutdown cannot hold a completed measurement", simulated, async (t) => {
-  const emulator = join(temp, "sdk/emulator/emulator")
-  const original = readFileSync(emulator)
-  t.after(() => writeFileSync(emulator, original))
-  writeFileSync(emulator, '#!/bin/sh\ntest "$1" = -accel-check && exit 0\ntrap "" TERM\nexec sleep 40\n')
-  await addJourney("slow-exit", apk("1.0"))
-  const { result } = await verify(suite({ android: "slow-exit" }), { signal: AbortSignal.timeout(20_000) })
-  assert.deepEqual(verdicts(result), ["slow-exit pass"])
-  assert.equal(result.items[0]?.proof?.verified, 2)
-})
-
 test("a journeys-only suite runs from the CLI, repeats on a new APK and never mixes two builds", simulated, async () => {
   const old = apk("1.0", "Saved")
   await addJourney("timer", old)

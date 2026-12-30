@@ -1,4 +1,4 @@
-"""One private, bodyless GET. Only fixed control words leave the namespace."""
+"""One private, bodyless GET. Only fixed control words leave the emulator worker."""
 import base64
 import os
 import select
@@ -29,10 +29,11 @@ def receive(fd, marker, limit, timeout):
     return bytes(data[:-len(marker)])
 
 
-def permitted(raw):
+def permitted(raw, *, legacy):
     line, *headers = raw.split(b"\r\n")
     if line != b"GET /qa-data HTTP/1.1":
         return False
+    allowed = (b"127.0.0.1:18765", b"10.0.2.2:18765") if legacy else (b"127.0.0.1:18765",)
     host = False
     for header in headers:
         key, colon, value = header.partition(b":")
@@ -40,7 +41,7 @@ def permitted(raw):
         if not colon or not key or key.strip() != key or key in (b"transfer-encoding", b"expect", b"upgrade"):
             return False
         if key == b"host":
-            if host or value.strip() != b"10.0.2.2:18765":
+            if host or value.strip() not in allowed:
                 return False
             host = True
         if key == b"content-length" and value.strip() != b"0":
@@ -49,16 +50,17 @@ def permitted(raw):
 
 
 @contextmanager
-def serve(report):
-    # This process is inside bubblewrap. Never bind on a networked host.
-    if {name for _, name in socket.if_nameindex()} != {"lo"}:
+def serve(report, path=None):
+    # The native backend gets only a private Unix socket. The legacy TCP
+    # bridge stays inside a Linux network namespace with no external device.
+    if not path and {name for _, name in socket.if_nameindex()} != {"lo"}:
         raise RuntimeError("The Android network is not private.")
 
     class Handler(socketserver.BaseRequestHandler):
         def handle(self):
             try:
                 request = receive(self.request.fileno(), b"\r\n\r\n", 8192, 3)
-                if not permitted(request):
+                if not permitted(request, legacy=not path):
                     raise ValueError()
                 report(guest="get")
                 encoded = receive(sys.stdin.fileno(), b"\n", ENCODED_LINE, 13)
@@ -78,7 +80,8 @@ def serve(report):
 
     # Serialize reads. The parent never handles an app-supplied URL,
     # header, body, request ID or error string.
-    with socketserver.TCPServer(("127.0.0.1", 18765), Handler) as server:
+    listener = socketserver.UnixStreamServer(path, Handler) if path else socketserver.TCPServer(("127.0.0.1", 18765), Handler)
+    with listener as server:
         thread = threading.Thread(target=server.serve_forever, args=(0.1,), daemon=True)
         thread.start()
         try:

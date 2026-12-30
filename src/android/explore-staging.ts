@@ -1,3 +1,4 @@
+import { emulatorId } from "./emulator/profile.ts"
 import { csv, objectInput } from "../cli-input.ts"
 import { InputError } from "../model.ts"
 import { hash } from "../work/projects.ts"
@@ -40,7 +41,7 @@ export async function discoverOnStaging(
   const staging = checkStaging(pin ?? registered!.staging!)
   if (registered) checkBuild(registered)
   const review = {
-    format: "qa.android.discovery/v1", package: info.package, version: info.version, sha256: info.sha256,
+    format: "qa.android.discovery/v1", emulator: emulatorId(), package: info.package, version: info.version, sha256: info.sha256,
     ...(registered && { source: registered.name, revision: revision(registered) }),
     title: journey.title, goal: journey.steps[0]!, hint, mayTap, limit, saveAs: name, staging,
   }

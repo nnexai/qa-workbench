@@ -3,6 +3,8 @@ import { join } from "node:path"
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite"
 import { z } from "zod"
 import { InputError, key } from "../model.ts"
+import { readDevice } from "../android/emulator/device.ts"
+import type { EmulatorId } from "../android/emulator/profile.ts"
 import { identity, live } from "../process-owner.ts"
 import { parseJson } from "../request-json.ts"
 import { runLimit } from "../stability/types.ts"
@@ -227,6 +229,7 @@ export type Recorded = {
   identities?: (string | undefined)[]
   items?: (Pick<Item, "verdict"> & {
     journey?: string
+    emulator?: EmulatorId
     package?: string
     build?: string
     release?: { expected: string; confirmed: boolean }
@@ -272,6 +275,7 @@ function outcome(raw: Stored): Recorded {
     return {
       verdict: item.verdict,
       journey: item.android?.identity,
+      emulator: item.android && readDevice(item.android.device).emulator,
       package: item.android?.package,
       release: item.release && { expected: item.release.plan.expected, confirmed: releaseConfirmed(result, item) },
       apk: item.android && { version: item.android.version, sha256: item.android.sha256 },
@@ -380,7 +384,7 @@ export function firstTested() {
 // journey each target tested, but it does not check the record. Callers must
 // open a record before showing its result.
 export type PhoneRecord = Listing & {
-  tested: { package: string | null; sha256: string | null; identity: string | null }[]
+  tested: { package: string | null; sha256: string | null; identity: string | null; device: string | null }[]
 }
 export function phoneRecords(limit: number): PhoneRecord[] {
   if (!existsSync(file)) return []
@@ -389,7 +393,7 @@ export function phoneRecords(limit: number): PhoneRecord[] {
   return db()
     .prepare(
       "SELECT progress,stopped,ended,verdict,error,(SELECT json_group_array(json_object(" +
-        ["package", "sha256", "identity"].map(field).join(",") +
+        ["package", "sha256", "identity", "device"].map(field).join(",") +
         ")) FROM json_each(CASE WHEN json_valid(result) THEN result ELSE '{}' END,'$.items') AS t) AS tested " +
         "FROM verification WHERE json_extract(progress,'$.targets[0].kind')='android' ORDER BY rowid DESC LIMIT ?",
     )

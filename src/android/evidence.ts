@@ -1,4 +1,5 @@
-import { lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs"
+import { directPath } from "./emulator/files.ts"
+import { lstatSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { isDeepStrictEqual as equal } from "node:util"
 import { z } from "zod"
@@ -12,6 +13,7 @@ import { overall, type Target } from "../verify/result.ts"
 import { runJourney, type JourneyResult } from "./driver.ts"
 import { preparedPhone, type AndroidPlan } from "./registry.ts"
 import { guestReader } from "./backend.ts"
+import { deviceName, emulatorOf } from "./emulator/device.ts"
 import { stagedJourney } from "./staging-run.ts"
 import { completeTraffic, stageProblem } from "./staging-spec.ts"
 
@@ -50,7 +52,7 @@ export function phoneReceipt(id: string, item: Target) {
 function evidence(id: string, folder: string, file: string, maximum: number) {
   const path = join(phoneDir(id, folder), file)
   const stat = lstatSync(path)
-  if (realpathSync(path) !== path || !stat.isFile() || stat.nlink !== 1 || !stat.size || stat.size > maximum)
+  if (!directPath(path) || !stat.isFile() || stat.nlink !== 1 || !stat.size || stat.size > maximum)
     throw invalid()
   return readFileSync(path)
 }
@@ -147,8 +149,8 @@ export function phoneResult(
     view: "#runs/android/" + plan.name,
     android: {
       package: plan.package, version: plan.version, sha256: plan.sha256, identity: plan.identity,
-      size: plan.size, device: staging ? "Android 36.1 · x86_64 · staging" :
-        guest ? "Android 36.1 · x86_64 · guest JSON" : "Android 36.1 · x86_64 · offline",
+      size: plan.size,
+      device: deviceName(emulatorOf(plan), staging ? "staging" : guest ? "guest JSON" : "offline"),
       steps: plan.steps.length, ...(guest && { guest }), ...(staging && { staging }),
     },
     proof: { folder, verified: rows.filter((r) => r.screen).length },

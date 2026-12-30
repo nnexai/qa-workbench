@@ -114,6 +114,8 @@ export async function background(job: Start) {
       ANDROID_SDK_ROOT: process.env.ANDROID_SDK_ROOT,
       JAVA_HOME: process.env.JAVA_HOME,
       JAVA_HOME_21_X64: process.env.JAVA_HOME_21_X64,
+      JAVA_HOME_21_ARM64: process.env.JAVA_HOME_21_ARM64,
+      QA_ANDROID_BACKEND: process.env.QA_ANDROID_BACKEND,
     },
   })
   return new Promise<Progress>((resolve, reject) => {

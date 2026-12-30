@@ -1,3 +1,5 @@
+import { emulatorId } from "./emulator/profile.ts"
+import { emulatorOf } from "./emulator/device.ts"
 import { randomUUID } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -91,8 +93,10 @@ function stored(name: string) {
 // Keep typed values and host paths private. The identity still covers every
 // instruction, including the input omitted from this public description.
 export function describe({ name, info, journey, guest, staging }: Definition) {
+  const emulator = emulatorId()
   return {
     name,
+    ...(emulator && { emulator }),
     title: journey.title,
     package: info.package,
     version: info.version,
@@ -219,6 +223,8 @@ export function previewAndroid(name: string) {
 export function preparedPhone(expected: AndroidPlan) {
   const app = configured(expected.name)
   const plan = describe(app)
+  if (emulatorOf(plan) !== emulatorOf(expected))
+    throw new InputError("The Android emulator changed. Review the current host before running this journey.")
   if (plan.identity !== expected.identity || expected.sha256 !== plan.sha256)
     throw new InputError("The APK or Android journey changed. Preview the new build before running it.")
   return { apk: build(app), journey: app.journey, sha256: expected.sha256 }

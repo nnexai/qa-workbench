@@ -2,7 +2,6 @@
 import base64
 import json
 import re
-import resource
 import shlex
 import subprocess
 import tempfile
@@ -12,8 +11,8 @@ import types
 from pathlib import Path
 
 CONTROLLERS = {"com.google.android.permissioncontroller", "com.android.permissioncontroller"}
-PLAN = Path("/bench/plan.json")
-SERIAL = "emulator-5554"
+PHONE = None
+STAGE = Path("/bench/stage")
 
 PROMPT = "An Android permission prompt is blocking the app. Add a permission step."
 NO_WINDOW = "Android could not inspect the foreground window."
@@ -34,7 +33,7 @@ def adb(*args, timeout=16):
     # All device output is private. Never send raw errors or window contents
     # to the parent process, even if an app supplied them.
     with tempfile.TemporaryFile() as output:
-        subprocess.run(["adb", "-s", SERIAL, *args], stdin=subprocess.DEVNULL, stdout=output,
+        subprocess.run(PHONE.command(*args), stdin=subprocess.DEVNULL, stdout=output,
                        stderr=subprocess.DEVNULL, check=True, timeout=timeout)
         output.seek(0)
         data = output.read((1 << 20) + 1)
@@ -213,6 +212,8 @@ def restart():
             continue
         if ready != (now, current):
             raise Unavailable("Android services restarted while unlocking the phone.")
+        if PHONE and not PHONE.recheck():
+            raise Unavailable("Android could not confirm the same test phone and network after reboot.")
         shell("input", "keyevent", "82")
         time.sleep(2)
         if services() != current or shell("cat", "/proc/sys/kernel/random/boot_id", timeout=5) != now:
@@ -514,14 +515,18 @@ def report(**record):
 
 def connect(plan):
     if plan.get("guest"):
-        wait_for_wifi()
+        if PHONE.wifi:
+            wait_for_wifi()
+        # The portable loopback endpoint never needs a host TCP listener.
+        address = "localfilesystem:" + PHONE.guest_socket if PHONE.guest_socket else "tcp:18765"
+        adb("reverse", "--no-rebind", "tcp:18765", address)
     if plan.get("staging"):
-        # ADB and these sockets exist only inside this disposable phone's
-        # namespace. No host paths or addresses come from the APK.
+        # The adapter supplies a private directory. No host paths or
+        # addresses come from the APK or its journey.
         stage = plan["staging"]
         for i in range(stage["count"]):
             adb("reverse", "--no-rebind", "tcp:" + str(stage["first"] + i),
-                "localfilesystem:/bench/stage/" + str(i))
+                "localfilesystem:" + str(STAGE / str(i)))
 
 
 def steps(plan):
@@ -572,7 +577,11 @@ def steps(plan):
             break
 
 
-def run(plan):
+def run(plan, phone=None):
+    global PHONE, STAGE
+    PHONE = phone
+    if phone and phone.stage:
+        STAGE = Path(phone.stage)
     if plan.get("explore"):
         import runpy
         explore = runpy.run_path(str(Path(__file__).with_name("explore.py")))["explore"]
@@ -581,13 +590,8 @@ def run(plan):
         # Python runs with -I. Load only the read-only, workbench-owned file.
         import runpy
         serve = runpy.run_path(str(Path(__file__).with_name("guest.py")))["serve"]
-        with serve(report):
+        with serve(report, PHONE.guest_socket):
             steps(plan)
     else:
         steps(plan)
     report(done=True)
-
-
-if __name__ == "__main__":
-    resource.setrlimit(resource.RLIMIT_FSIZE, (4 << 20, 4 << 20))
-    run(json.loads(PLAN.read_text()))

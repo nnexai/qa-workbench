@@ -3,6 +3,7 @@ import { z } from "zod"
 import { InputError, key } from "../model.ts"
 import { packageSchema } from "../android/spec.ts"
 import { guestBinding } from "../android/backend.ts"
+import { deviceNames, readDevice } from "../android/emulator/device.ts"
 import { completeTraffic, stagingProof } from "../android/staging-spec.ts"
 import { siteSummary } from "./site-summary.ts"
 import { maxPhones, maxSites } from "./deployments.ts"
@@ -44,7 +45,7 @@ const subject = z.strictObject({
     sha256: digest,
     identity: digest,
     size: z.int().positive().max(160 * 1024 * 1024),
-    device: z.enum(["Android 36.1 · x86_64 · offline", "Android 36.1 · x86_64 · guest JSON", "Android 36.1 · x86_64 · staging"]),
+    device: z.enum(deviceNames),
     staging: stagingProof.optional(),
     guest: guestBinding.extend({
       requests: z.int().min(0).max(8), delivered: z.int().min(0).max(8), bytes: z.int().min(0).max(8 * 256 * 1024),
@@ -169,7 +170,8 @@ export function checkedResult(input: unknown) {
   }
   // A suite holds deployments only. No browser run or release reading can
   // count for two sites, and the phones keep the first places. One app has one
-  // build, so a pass can never combine journeys from two releases of it.
+  // build, so a pass can never combine journeys from two releases of it. One
+  // computer runs them all, so they also share one kind of emulator.
   const sites = v.items.filter((s) => s.kind === "environment")
   const phones = v.items.filter((s) => s.kind === "android").length
   const builds = v.items.flatMap((s) => (s.android ? [s.android] : []))
@@ -182,6 +184,7 @@ export function checkedResult(input: unknown) {
       phones > maxPhones ||
       v.items.slice(0, phones).some((s) => s.kind !== "android") ||
       builds.some((a) => builds.some((b) => a.package === b.package && a.sha256 !== b.sha256)) ||
+      new Set(builds.map((a) => readDevice(a.device).emulator)).size > 1 ||
       new Set(runs).size !== runs.length ||
       new Set(bindings).size !== bindings.length
     )
@@ -256,7 +259,8 @@ export function checkedResult(input: unknown) {
       if (s.kind === "android") {
         const guest = s.android?.guest
         const stage = s.android?.staging
-        if (!!stage !== (s.android?.device === "Android 36.1 · x86_64 · staging")) mismatch()
+        const network = s.android && readDevice(s.android.device).network
+        if (!!stage !== (network === "staging")) mismatch()
         if (stage && (
           stage.traffic.length !== stage.policy.routes.length ||
           stage.traffic.some((row, i) => row.delivered > row.received || row.received > stage.policy.routes[i]!.limit) ||
@@ -270,7 +274,7 @@ export function checkedResult(input: unknown) {
             (stage.policy.verify && stage.verification !== "matched") ||
             (stage.policy.cleanup && stage.cleanup !== "verified")))
         )) mismatch()
-        if (!!guest !== (s.android?.device === "Android 36.1 · x86_64 · guest JSON") ||
+        if (!!guest !== (network === "guest JSON") ||
             (guest && (guest.delivered > guest.requests || guest.bytes > guest.delivered * 256 * 1024 ||
              guest.bytes < guest.delivered || (s.verdict === "pass" &&
                (!guest.delivered || guest.requests !== guest.delivered))))) mismatch()

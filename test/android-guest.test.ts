@@ -113,22 +113,27 @@ test("Closing a live guest aborts its read and prevents a late write", async () 
 })
 
 test(
-  "The guest listener admits only one exact bodyless request shape and never starts on the host",
-  { skip: process.platform !== "linux" },
+  "Guest JSON accepts phone loopback on both backends and the legacy alias only inside a Linux namespace",
+  { skip: process.platform !== "linux" && process.platform !== "darwin" },
   () => {
     const script = String.raw`
 import runpy
 module = runpy.run_path("src/android/device/guest.py")
 ok=module["permitted"]
 valid=b"GET /qa-data HTTP/1.1\r\nHost: 10.0.2.2:18765\r\nAccept: application/json"
-assert ok(valid)
+portable=valid.replace(b"10.0.2.2",b"127.0.0.1")
+assert ok(valid, legacy=True)
+assert not ok(valid, legacy=False)
+assert ok(portable, legacy=False)
+assert ok(portable, legacy=True)
 for bad in [valid.replace(b"GET",b"POST"), valid.replace(b"/qa-data",b"/other"),
             valid.replace(b"/qa-data",b"/qa-data?value=1"),
-            valid.replace(b"10.0.2.2",b"127.0.0.1"),
+            valid.replace(b"10.0.2.2",b"localhost"),
             valid+b"\r\nContent-Length: 1", valid+b"\r\nHost: 10.0.2.2:18765",
             valid+b"\r\nTransfer-Encoding: chunked", valid+b"\r\nExpect: 100-continue",
             valid+b"\r\nUpgrade: websocket"]:
-    assert not ok(bad)
+    assert not ok(bad, legacy=True)
+    assert not ok(bad.replace(b"10.0.2.2",b"127.0.0.1"), legacy=False)
 # Exercise the guard without creating a socket.
 sock=module["socket"]
 sock.if_nameindex=lambda: [(1,"lo"),(2,"eth0")]

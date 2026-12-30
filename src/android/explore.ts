@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, mkdirSync, rmSync } from "node:fs"
+import { privateTemp } from "./emulator/files.ts"
 import { join } from "node:path"
 import { z } from "zod"
 import { cliArgs } from "../cli-input.ts"
@@ -66,7 +66,7 @@ export async function exploreCommand(args: string[]) {
   const controller = new AbortController()
   const { signal } = controller
   const stop = () => controller.abort()
-  const temp = mkdtempSync(join(tmpdir(), "qa-explore-"))
+  const temp = privateTemp("qa-explore-")
   process.on("SIGHUP", stop)
   process.on("SIGINT", stop)
   process.on("SIGTERM", stop)

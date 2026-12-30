@@ -44,11 +44,12 @@ export function phonesRun(journeys: Journey[], previous?: Verification, others: 
   return { result, proofs }
 }
 
-// Small scripts in the places of the SDK, the JDK and the emulator. The real
-// namespace, startup script, event protocol and evidence checks still run.
+// Replace the supervisor in the isolated SDK path. The real namespace,
+// event protocol, APK checks and evidence validation still run.
 const phoneScript = (request: "GET /build" | "POST /reserve") => String.raw`
 import base64, hashlib, json, os, socket, struct, sys, time, zlib
-assert open(os.environ["ANDROID_AVD_HOME"] + "/bench.ini").read().strip() == "target=android-36.1"
+assert os.environ["QA_PHONE_NAMESPACE"] == "1"
+assert sys.argv[1:5] == ["/bench/inspect/emulator.py", "x86_64", "/bench/inspect/AndroidManifest.xml", "/bench"]
 plan = json.load(open("/bench/plan.json"))
 apk = open("/bench/app.apk").read()
 fresh = not os.path.exists("/tmp/home/used")
@@ -89,11 +90,16 @@ export function simulatedPhone(request: "GET /build" | "POST /reserve" = "GET /b
     writeFileSync(path, body, { mode: 0o755 })
   }
   const sh = (path: string, body: string) => tool(path, "#!/bin/sh\n" + body + "\n")
-  sh(join(sdk, "emulator/emulator"), 'test "$1" = -accel-check || exec sleep 300')
-  sh(join(sdk, "emulator/python3"), "exec /usr/bin/python3 -IS /android/emulator/phone.py")
+  // Readiness probes ask these three for features. Everything else fails.
+  sh(join(sdk, "emulator/emulator"), String.raw`case "$*" in
+-accel-check) printf 'accel:\n0\nKVM (version 12) is installed and usable.\naccel\n';;
+-help-net-socket) echo '  <option> is one of fd=, listen=, or connect=.';;
+*) exit 1;;
+esac`)
+  sh(join(sdk, "emulator/python3"), 'test "$2" = -c && exec /usr/bin/python3 "$@"\nshift; exec /usr/bin/python3 -ISB /android/emulator/phone.py "$@"')
   tool(join(sdk, "emulator/phone.py"), phoneScript(request))
-  sh(join(sdk, "cmdline-tools/latest/bin/avdmanager"), 'cat >/dev/null; mkdir -p "$ANDROID_AVD_HOME/bench.avd"; echo target=android-0 > "$ANDROID_AVD_HOME/bench.ini"; : > "$ANDROID_AVD_HOME/bench.avd/config.ini"')
-  sh(join(sdk, "platform-tools/adb"), "printf '1\\n101 102\\n[x] com.android.internal.systemui.navbar.threebutton\\nSuccess\\n'")
+  sh(join(sdk, "cmdline-tools/latest/bin/avdmanager"), "exit 1")
+  sh(join(sdk, "platform-tools/adb"), 'test "$*" = help || exit 1\necho " --one-device SERIAL|USB"')
   sh(join(sdk, "build-tools/35.0.0/aapt2"), 'if test "$1" = dump; then cat /app.apk; else : > base.apk; fi')
   sh(join(sdk, "build-tools/35.0.0/d8"), ": > classes.dex")
   sh(join(sdk, "build-tools/35.0.0/apksigner"), 'test "$1" = verify || : > signed.apk')

@@ -1,3 +1,4 @@
+import { readDevice } from "../android/emulator/device.ts"
 import { InputError } from "../model.ts"
 import type { Files } from "../proof-zip.ts"
 import { movement, outcomeChanged, suiteNote, type Movement } from "./phone-diff-notes.ts"
@@ -145,6 +146,11 @@ function mismatch(before: Phone, after: Phone) {
   if (a.android.identity !== b.android!.identity || a.rows.length !== b.rows.length ||
       a.rows.some((row, i) => row.id !== b.rows[i]!.id || row.title !== b.rows[i]!.title))
     return "The journey changed between these reports, so their steps cannot be matched."
+  // Another processor and system image can change an outcome on their own.
+  const was = readDevice(a.android.device), now = readDevice(b.android!.device)
+  if (was.emulator !== now.emulator)
+    return "The two runs used different emulators · " + was.platform + " before and " + now.platform +
+      " now. A changed outcome or screen could come from the platform, so they are not compared."
 }
 
 function buildNotes(before: PhoneRun, after: PhoneRun, changed: boolean) {

@@ -6,9 +6,11 @@ import { DatabaseSync } from "node:sqlite"
 import { beforeEach, test } from "node:test"
 import { androidApps } from "../src/android/apps.ts"
 import { phoneDir } from "../src/android/evidence.ts"
+import { androidList, preparedPhone } from "../src/android/registry.ts"
 import { finishRecord, forget, latestRecords, startRecord } from "../src/verify/records.ts"
 import { workDir } from "../src/work/artifacts.ts"
 import { hash } from "../src/work/projects.ts"
+import { phonesRun } from "./phone-suite-fixture.ts"
 
 beforeEach(() => {
   clear()
@@ -16,6 +18,21 @@ beforeEach(() => {
 })
 const journey = (name: string) =>
   androidApps().apps.flatMap((a) => a.builds.flatMap((b) => b.journeys)).find((j) => j.name === name)!
+
+test("the same APK and journey on another emulator need their own approval and result", () => {
+  register("timer", { steps: 2 })
+  const plan = androidList().journeys[0]!
+  const other = plan.emulator === "macos-hvf" ? "linux-kvm" as const : "macos-hvf" as const
+  const moved = { ...plan, emulator: other }
+  assert.throws(() => preparedPhone(moved), /emulator changed/)
+  assert.equal(preparedPhone(plan).sha256, moved.sha256)
+  const { result } = phonesRun([{ name: plan.name, app: moved, marks: ["pass", "pass"] }])
+  const prior = journey("timer")
+  assert.equal(prior.result, undefined)
+  assert.deepEqual([prior.earlier?.report, prior.earlier?.otherHost], [result.id, other])
+  const local = check({ timer: 1 })
+  assert.deepEqual([journey("timer").result?.report, journey("timer").result?.verdict], [local.id, "fail"])
+})
 
 test("journeys are grouped by app and exact APK, never by version alone", () => {
   assert.deepEqual(androidApps(), { apps: [], unavailable: [] })
