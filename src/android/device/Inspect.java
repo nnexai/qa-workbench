@@ -194,7 +194,7 @@ public final class Inspect extends Instrumentation {
         for (int i = 0; i < 10; i++) {
             AccessibilityNodeInfo root = ui.getRootInActiveWindow();
             visited = 0;
-            AccessibilityNodeInfo node = root == null ? null : find(root, wanted);
+            AccessibilityNodeInfo node = root == null ? null : find(root, wanted, false);
             if (node != null && node.isVisibleToUser() && here(root) && here(node)) {
                 Rect r = new Rect();
                 node.getBoundsInScreen(r);
@@ -226,12 +226,15 @@ public final class Inspect extends Instrumentation {
         return value(node.getPackageName()).equals(request.getString("pkg"));
     }
 
-    /** Count nodes in the same order as visit. */
-    private AccessibilityNodeInfo find(AccessibilityNodeInfo node, int wanted) {
+    /** Count nodes in visit order, even while crossing a WebView. A staged
+     * discovery may act on web content only through the reviewed DOM checks. */
+    private AccessibilityNodeInfo find(AccessibilityNodeInfo node, int wanted, boolean inWeb) {
         if (node == null || visited >= wanted) return null;
-        if (++visited == wanted) return node;
+        if (request.containsKey("native") && "android.webkit.WebView".equals(value(node.getClassName())))
+            inWeb = true;
+        if (++visited == wanted) return inWeb ? null : node;
         for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo found = find(node.getChild(i), wanted);
+            AccessibilityNodeInfo found = find(node.getChild(i), wanted, inWeb);
             if (found != null) return found;
         }
         return null;

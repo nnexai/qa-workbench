@@ -1,4 +1,4 @@
-"""Look for a route to one exact label or resource ID in an offline test app.
+"""Find a route to an exact label or resource ID offline or on reviewed staging.
 
 check.py loads this file and calls explore(plan, globals()). The result is only
 a suggestion for a fresh replay, so every offered control follows the replay's
@@ -6,6 +6,9 @@ own rules: exactly one match, enabled, and a center that a tap would reach.
 
 Frames: choices=[...] asks for one index on stdin, acted=INDEX confirms it,
 and exactly one of found=True or stopped=CODE ends the run.
+
+A staging plan uses the separate Staged mode below. It offers only labels the
+user has reviewed, each once, and never Back, typing or scrolling.
 """
 import base64
 import re
@@ -13,10 +16,13 @@ import sys
 import unicodedata
 
 MOST_CHOICES, MOST_ACTIONS = 18, 12
+PATIENCE = 30  # Seconds for a staging screen, which can load over several pages.
 WIDTH, HEIGHT = 540, 1140
 LETTER = "A-Za-z0-9À-ÖØ-öø-ž"
 LABEL = re.compile("[" + LETTER + "][" + LETTER + " '’&,.!?()/+:%…-]{0,63}")
 ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+# One literal path, without empty or dot segments.
+PATH = re.compile(r"/(?!/)(?!.*(?://|/\.\.?(?:/|$)))[A-Za-z0-9._~/-]{0,255}")
 CLOCK = re.compile(r"\b\d{1,2}:\d\d(?::\d\d)?\b")
 
 # Best effort, matched on lower-case words without accents. Too strict is fine.
@@ -97,7 +103,8 @@ class Screen:
                              if n["text"] or n["desc"] or n["id"])
         self.controls = self.find(d, package, goal, covers)
 
-    def find(self, d, package, goal, covers):
+    def group(self, d, package, goal, covers):
+        """Each control with the nodes that name it, and a check that a tap reaches one."""
         view = d["View"](package, goal, self.nodes, covers)
         # Labels often sit inside a clickable row. Group them by that row.
         groups, paths, path, rows = {}, {}, [], set()
@@ -119,9 +126,6 @@ class Screen:
             if at is not None and not any(map(secret, path)) and all(n["enabled"] for n in path[at:]):
                 groups.setdefault(path[at]["n"], (path[at], []))[1].append(node)
         solid = [n for n in self.nodes if n.get("clickable") or n["n"] in rows or secret(n)]
-        asking = any(n.get("private") for n in self.nodes) or any(
-            UNDOABLE.search(text) or "?" in text and risky(text)
-            for n in self.nodes if not secret(n) for text in words(n))
 
         def reachable(node, control):
             left, top, right, bottom = node["bounds"]
@@ -130,8 +134,15 @@ class Screen:
                     and view.placement(node)[0]
                     and not any(contains(n, x, y) for n in solid if n["n"] not in paths[control["n"]]))
 
+        return groups.values(), reachable, rows
+
+    def find(self, d, package, goal, covers):
+        groups, reachable, rows = self.group(d, package, goal, covers)
+        asking = any(n.get("private") for n in self.nodes) or any(
+            UNDOABLE.search(text) or "?" in text and risky(text)
+            for n in self.nodes if not secret(n) for text in words(n))
         found = {}
-        for control, members in groups.values():
+        for control, members in groups:
             left, top, right, bottom = control["bounds"]
             said = [text for node in members for text in words(node)]
             if ((right - left) * (bottom - top) > WIDTH * HEIGHT // 2  # A background, not a button.
@@ -183,14 +194,15 @@ class Explorer:
             time.sleep(0.25)
         raise Stop(problem)
 
-    def click(self, node):
+    def click(self, node, native_only=False):
         # The inspector checks the app, position and name again and clicks in
         # one go, so a window that opens now cannot receive a stray tap.
         name = "\n".join((node["id"], node["text"], node["desc"])).encode("utf-8", "replace")
         done = self.d["instrument"](
             ("acted",), "-e", "act", "click", "-e", "node", str(int(node["n"])), "-e", "pkg", self.package,
             "-e", "bounds", " ".join(str(int(edge)) for edge in node["bounds"]),
-            "-e", "is", base64.b64encode(name).decode("ascii"))
+            "-e", "is", base64.b64encode(name).decode("ascii"),
+            *(("-e", "native", "yes") if native_only else ()))
         if not done:
             raise Stop("blocked")
         if done[0] != "yes":
@@ -253,11 +265,187 @@ class Explorer:
                 tried.discard((screen.key, None))
 
 
-def valid(plan):
+def meets(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+class StagedScreen(Screen):
+    """One reading of the staging app, with native and web controls kept apart."""
+
+    def __init__(self, d, package, goal, nodes, covers, frames, labels, discover):
+        self.nodes, self.labels, self.frames = nodes, labels, [tuple(frame) for frame in frames]
+        # Everything at or below a node with a WebView's exact frame counts as
+        # web content, so its accessibility nodes never look like native ones.
+        self.web, self.around, path = set(), set(), []
+        for node in nodes:
+            while path and path[-1]["depth"] >= node["depth"]:
+                path.pop()
+            if tuple(node["bounds"]) in self.frames:
+                self.around.update(n["n"] for n in path)
+            if tuple(node["bounds"]) in self.frames or path and path[-1]["n"] in self.web:
+                self.web.add(node["n"])
+            path.append(node)
+        native = [n for n in nodes if n["n"] not in self.web]
+        self.found = any(d["matches"](n, goal, package) for n in native)
+        page, offers = (None, {}) if self.found or not frames else discover(labels, (covers, frames)) or (None, {})
+        self.busy = bool(frames) and page is None
+        self.controls = {}
+        taps = self.find(d, package, goal, covers)
+        for label in labels:
+            named = [n for n in nodes if d["matches"](n, {"label": label}, package)]
+            if label in offers:
+                # The same words on a native view, or a native view over this
+                # point, leave it unclear what the user has allowed.
+                if (offers[label] and not any(n["n"] not in self.web for n in named)
+                        and not any(contains(n, *offers[label][1]) for n in native if n["n"] not in self.around)):
+                    self.controls[label] = offers[label]
+            elif len(named) == 1 and label in taps:
+                self.controls[label] = {"action": "tap", "label": label}, taps[label]
+        self.place = page, self.frames, [(n["id"], n["bounds"]) for n in native]
+        self.state = self.found, self.place, self.controls
+
+    def find(self, d, package, goal, covers):
+        groups, reachable, rows = self.group(d, package, goal, covers)
+        found = {}
+        for control, members in groups:
+            left, top, right, bottom = control["bounds"]
+            # The reviewed label has to be everything this control says.
+            said = {text.strip() for n in members for text in (n["text"], n["desc"]) if text.strip()}
+            if (len(said) != 1 or not said <= set(self.labels) or control["n"] in rows
+                    or any(n["n"] in self.web for n in members) or any(meets(control["bounds"], f) for f in self.frames)
+                    or (right - left) * (bottom - top) > WIDTH * HEIGHT // 2):
+                continue
+            node = next(n for n in members if n["text"].strip() or n["desc"].strip())
+            if reachable(node, control):
+                found[said.pop()] = node
+        return found
+
+
+class Staged(Explorer):
+    """Taps only reviewed labels, each once, on native views or reviewed web pages."""
+
+    def __init__(self, plan, d):
+        super().__init__(plan, d)
+        stage, allowed = plan["staging"], plan["explore"]
+        self.plan, self.labels = plan, list(allowed["mayTap"])
+        self.origins = ["http://127.0.0.1:" + str(stage["first"] + i) for i in range(stage["count"])]
+        self.pages = {(page["origin"], page["path"]) for page in allowed["pages"]}
+        self.tools, self.phone = d["webview"]()
+
+    def discover(self, labels, screen):
+        return self.tools["discover"](self.phone, self.package, self.origins, self.pages, labels, screen)
+
+    def once(self):
+        owner, nodes, covers = self.d["survey"]()
+        if owner in self.d["CONTROLLERS"]:
+            raise Stop("blocked")
+        if owner != self.package or not nodes:
+            return None
+        holder, above, frames = self.d["webs"]()
+        # Both readings have to describe the same window and the same WebViews.
+        if holder != owner or above != covers or any(f not in [n["bounds"] for n in nodes] for f in frames):
+            return None
+        return StagedScreen(self.d, self.package, self.goal, nodes, covers, frames, list(self.labels), self.discover)
+
+    def read(self, before=None, again=None, last_one=False):
+        """Two equal readings in a row, taken again just before an action.
+
+        A screen without a usable control, or a WebView that cannot be read, may
+        still be loading and gets the full time. So does the goal after the last
+        allowed action.
+        """
+        time = self.d["time"]
+        started = since = time.monotonic()
+        last, same = None, False
+        while time.monotonic() - started < PATIENCE:
+            self.services()
+            screen = self.once()
+            same = screen is not None and last is not None and last.state == screen.state
+            if not same:
+                since = time.monotonic()
+            last = screen
+            if same:
+                # The old page can stay for a while after the tap that leaves it.
+                quiet = 5 if screen.place == before else 2
+                if screen.found or (screen.busy <= again.busy if again else not screen.busy and screen.controls
+                                    and not last_one and time.monotonic() - since >= quiet):
+                    self.services()
+                    return screen
+            time.sleep(0.25)
+        if not same:
+            raise Stop("unstable" if last else "blocked")
+        if last.busy and not last.controls:
+            raise Stop("blocked")
+        return last
+
+    def act(self, label, screen):
+        now = self.read(again=screen)
+        if now.found:
+            return False
+        if now.controls.get(label) != screen.controls[label]:
+            raise Stop("stale")
+        choice, target = now.controls[label]
+        self.labels.remove(label)  # Used up even if the outcome stays unknown.
+        if choice["action"] == "tap":
+            self.click(target, native_only=True)
+            return True
+        try:
+            sent = self.tools["press"](self.phone, self.package, self.origins, choice)
+        except Exception:
+            raise Stop("unstable") from None  # A touch may have been sent, so nothing may follow.
+        if not sent:
+            raise Stop("stale")
+        return True
+
+    def run(self, activity, limit):
+        self.services()
+        self.d["connect"](self.plan)
+        self.d["launch"](self.package, activity, True)
+        screen = self.read()
+        for left in range(limit, -1, -1):
+            if screen.found:
+                return
+            if not left:
+                raise Stop("limit")
+            offered = list(screen.controls)
+            if not offered:
+                raise Stop("no-route")
+            self.d["report"](choices=[screen.controls[label][0] for label in offered])
+            answer = re.fullmatch(r"(0|[1-9][0-9]?)\n", sys.stdin.readline(10))
+            if not answer or int(answer[1]) >= len(offered):
+                raise Stop("declined")
+            if not self.act(offered[int(answer[1])], screen):
+                return
+            self.d["report"](acted=int(answer[1]))
+            self.d["time"].sleep(0.35)
+            screen = self.read(before=screen.place, last_one=left == 1)
+
+
+def whole(value, low, high):
+    return type(value) is int and low <= value <= high
+
+
+def granted(plan):
+    """A complete staging grant, with nothing missing, unknown or left over."""
+    stage, allowed = plan["staging"], plan["explore"]
+    if set(stage) != {"first", "count", "screenshots"} or set(allowed) != {"limit", "mayTap", "pages"}:
+        return False
+    labels, pages = allowed["mayTap"], allowed["pages"]
+    return (whole(stage["count"], 1, 5) and whole(stage["first"], 1024, 65536 - stage["count"])
+            and type(stage["screenshots"]) is bool
+            and isinstance(labels, list) and 1 <= len(labels) <= MOST_ACTIONS
+            and all(isinstance(x, str) and 1 <= len(x) <= 64 and x.isprintable() and " ".join(x.split()) == x
+                    for x in labels) and len(set(labels)) == len(labels)
+            and isinstance(pages, list) and 1 <= len(pages) <= 40
+            and all(set(p) == {"origin", "path"} and whole(p["origin"], 0, stage["count"] - 1)
+                    and PATH.fullmatch(p["path"]) for p in pages))
+
+
+def valid(plan, staged=False):
     limit, steps = plan["explore"]["limit"], plan["steps"]
     goal = steps[0] if len(steps) == 1 else {}
     names = [goal[key] for key in ("label", "id") if key in goal]
-    return (not plan.get("guest") and not plan.get("staging")
+    return (not plan.get("guest") and (granted(plan) if staged else not plan.get("staging"))
             and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", plan["package"])
             and re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+", plan["activity"])
             and type(limit) is int and 1 <= limit <= MOST_ACTIONS
@@ -266,9 +454,11 @@ def valid(plan):
 
 def explore(plan, d):
     try:
-        if not valid(plan):
+        # Either part of a staging grant selects that mode, which needs both.
+        staged = plan.get("staging") is not None or bool({"mayTap", "pages"} & set(plan["explore"]))
+        if not valid(plan, staged):
             raise Stop("blocked")
-        Explorer(plan, d).run(plan["activity"], plan["explore"]["limit"])
+        (Staged if staged else Explorer)(plan, d).run(plan["activity"], plan["explore"]["limit"])
     except Stop as stop:
         d["report"](stopped=str(stop))
     except Exception:

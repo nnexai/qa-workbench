@@ -9,11 +9,12 @@ import { execute, prepareJob } from "../verify/jobs.ts"
 import { inspectApk, runJourney, snapshotApk } from "./driver.ts"
 import { editorStart, reviewJourney, saveJourney } from "./editor.ts"
 import { exploration, selector } from "./explore-agent.ts"
+import { discoveryAccess, discoverOnStaging } from "./explore-staging.ts"
 import { openingCheck } from "./opening.ts"
 import { build, configFile, configured, describe, registerAndroid } from "./registry.ts"
 import { journeySchema } from "./spec.ts"
 
-async function offlineBuild(file: string | undefined, name: string | undefined, temp: string, signal: AbortSignal) {
+async function selectedBuild(file: string | undefined, name: string | undefined, temp: string, signal: AbortSignal, staged: boolean) {
   if (file !== undefined) {
     // Keep the original bytes pinned until the proposal has been saved.
     const apk = join(temp, "app.apk")
@@ -22,7 +23,13 @@ async function offlineBuild(file: string | undefined, name: string | undefined, 
     if (info.sha256 !== sha256) throw new InputError("The Android build changed while opening it.")
     return { apk, info }
   }
-  const { source } = editorStart(key.parse(name))
+  const registered = configured(key.parse(name))
+  if (staged) {
+    if (!registered.staging) throw new InputError("Choose an Android app registered with a staging policy.")
+    return { apk: build(registered), info: registered.info, registered }
+  }
+  if (registered.staging) throw new InputError("For staging discovery, list the permitted button labels with --may-tap and review with --plan.")
+  const { source } = editorStart(registered.name)
   const app = configured(source.name)
   if (app.guest || app.staging || describe(app).identity !== source.identity || app.info.sha256 !== source.sha256)
     throw new InputError("Choose an unchanged, offline Android app to explore.")
@@ -31,7 +38,8 @@ async function offlineBuild(file: string | undefined, name: string | undefined, 
 
 export async function exploreCommand(args: string[]) {
   const { p, v } = cliArgs(args,
-    ["apk", "visible", "visible-id", "title", "hint", "max-steps", "model", "save-as"], ["agent"])
+    ["apk", "visible", "visible-id", "title", "hint", "max-steps", "model", "save-as",
+      "environment", "staging", "may-tap", "expect"], ["agent", "plan", "allow-commit"])
   if (p.length !== (v.apk === undefined ? 1 : 0) || !v.agent)
     throw new InputError("Use qa android explore with NAME or --apk FILE.apk, --agent and --visible TEXT or --visible-id ID.")
   const title = "Find " + (v.visible ?? v["visible-id"] ?? "")
@@ -42,18 +50,25 @@ export async function exploreCommand(args: string[]) {
   const name = key.optional().parse(v["save-as"])
   if (name && existsSync(configFile(name))) throw new InputError("That journey already exists. Choose a new --save-as name.")
   const goal = [hint, v.visible ?? v["visible-id"]].filter(Boolean).join(" ")
+  const access = discoveryAccess(v)
   const controller = new AbortController()
   const { signal } = controller
   const stop = () => controller.abort()
-  const explore = exploration(Number(limit), selector(goal, v.model, signal))
   const temp = mkdtempSync(join(tmpdir(), "qa-explore-"))
   process.on("SIGINT", stop)
   process.on("SIGTERM", stop)
   try {
-    const { apk, info, source } = await offlineBuild(v.apk, p[0], temp, signal)
+    const { apk, info, source, registered } = await selectedBuild(v.apk, p[0], temp, signal, !!access)
     const journey = journeySchema.parse({ ...expected, package: info.package })
     const output = join(temp, "evidence")
     mkdirSync(output, { mode: 0o700 })
+    if (access) {
+      const result = await discoverOnStaging({ apk, info, registered, name, journey, hint, limit: Number(limit), output, signal }, access)
+      if ("status" in result && (result.status === "inconclusive" || result.status === "cancelled"))
+        process.exitCode = result.status === "cancelled" ? 130 : 2
+      return result
+    }
+    const explore = exploration(Number(limit), selector(goal, v.model, signal))
     const attempt = await runJourney({ apk, sha256: info.sha256, journey, output, signal, explore })
     const steps = explore.path
     if (attempt.error || !steps) {

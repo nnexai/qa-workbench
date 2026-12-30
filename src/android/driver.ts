@@ -475,9 +475,9 @@ export async function runJourney(options: JourneyOptions): Promise<JourneyResult
   const journey = parsed.data
   if (journey.steps.some((step) => isWebStep(step) && (!gateway || (step.origin ?? 0) >= gateway.ports)))
     return { observations: [], error: "A WebView step needs its origin in the reviewed Android staging policy." }
-  if (options.explore && (gateway || options.readGuestJson || journey.steps.length !== 1 ||
+  if (options.explore && (!!gateway !== !!options.explore.grants || options.readGuestJson || journey.steps.length !== 1 ||
       journey.steps[0]!.action !== "visible"))
-    throw new InputError("Explore one expected screen on an offline Android app.")
+    throw new InputError("Explore one expected screen with the reviewed Android network mode.")
   let temp: string | undefined
   try {
     signal?.throwIfAborted()
@@ -502,7 +502,7 @@ export async function runJourney(options: JourneyOptions): Promise<JourneyResult
       join(temp, "plan.json"),
       JSON.stringify({
         ...journey, activity: info.activity, guest: Boolean(options.readGuestJson),
-        ...(options.explore && { explore: { limit: options.explore.limit } }),
+        ...(options.explore && { explore: { limit: options.explore.limit, ...options.explore.grants } }),
         ...(gateway && { staging: { first: firstDevicePort, count: gateway.ports, screenshots: gateway.screenshots } }),
       }),
       {

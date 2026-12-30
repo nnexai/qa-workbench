@@ -100,14 +100,19 @@ def webs():
     return (fields[0], json.loads(fields[1]), json.loads(fields[2])) if fields else (None, [], [])
 
 
-def web(package, step, stage):
+def webview():
     # Python runs with -I. Load only the read-only, workbench-owned file.
     import runpy
-    drive = runpy.run_path(str(Path(__file__).with_name("webview.py")))["drive"]
+    tools = runpy.run_path(str(Path(__file__).with_name("webview.py")))
     phone = types.SimpleNamespace(
         adb=adb, shell=shell, webs=webs, Unavailable=Unavailable, Mismatch=Mismatch, CONTROLLERS=CONTROLLERS,
         PROMPT=PROMPT, LEFT=LEFT, NO_WINDOW=NO_WINDOW, CommandFailed=subprocess.CalledProcessError)
-    return drive(phone, package, step, stage)
+    return tools, phone
+
+
+def web(package, step, stage):
+    tools, phone = webview()
+    return tools["drive"](phone, package, step, stage)
 
 
 def ask(package, node, action):

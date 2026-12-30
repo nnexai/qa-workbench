@@ -1,8 +1,9 @@
-"""Two fixed operations in the foreground app's own debuggable WebView.
+"""A few fixed operations in the foreground app's own debuggable WebView.
 
 The phone, ADB server and forwarded port exist only in this private namespace.
 Page text, addresses and protocol errors never leave this file. The page
-answers with one fixed word and a tap position.
+answers with one fixed word and a tap position. Discovery also learns the HTML
+IDs of controls that show a label the user has reviewed.
 """
 import base64
 import http.client
@@ -21,6 +22,7 @@ WORLD = "qa-workbench"
 NO_PAGE = "The app exposes no debuggable WebView page in its main process."
 NO_ANSWER = "The WebView debugging connection did not give a complete answer."
 MOVED = "The WebView kept moving. No tap was sent."
+ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,127}")
 
 # Runs in an isolated world, so the page cannot replace the functions it uses.
 # Values arrive as protocol arguments. They are never joined into this source.
@@ -46,7 +48,10 @@ LOOK = r"""function (o) {
   const left = view.offsetLeft, top = view.offsetTop, right = left + view.width, bottom = top + view.height
   const box = el.getBoundingClientRect()
   const center = () => el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" })
-  if (box.left < left - 1 || box.top < top - 1 || box.right > right + 1 || box.bottom > bottom + 1) center()
+  if (box.left < left - 1 || box.top < top - 1 || box.right > right + 1 || box.bottom > bottom + 1) {
+    if (o.still) return { state: "unseen" } // Discovery never scrolls.
+    center()
+  }
   const spot = () => {
     for (const r of el.getClientRects()) {
       const a = Math.max(r.left, left), b = Math.min(r.right, right)
@@ -61,7 +66,7 @@ LOOK = r"""function (o) {
     return hit && (el.contains(hit) || (through && hit.contains(el))) ? hit : null
   }
   let at = spot()
-  if (!reached(at)) {
+  if (!reached(at) && !o.still) {
     center() // Scrolling can bring it out from under a fixed header.
     at = spot()
   }
@@ -91,6 +96,29 @@ LOOK = r"""function (o) {
   }
   const scale = view.scale * devicePixelRatio
   return { state: "ready", x: (x - left) * scale, y: (y - top) * scale, width: view.width * scale }
+}"""
+
+# Find reviewed labels on the page's controls. The answer holds positions in the
+# given list and HTML IDs, never page text. Two controls with one label, or an ID
+# that a web step cannot use, give null. Hidden controls do not count.
+FIND = r"""function (o) {
+  if (window.top !== window || location.origin !== o.origins[o.origin] || location.pathname !== o.path)
+    return { state: "elsewhere" }
+  if (document.visibilityState !== "visible") return { state: "hidden" }
+  if (document.readyState !== "complete") return { state: "loading" }
+  const roles = ["button", "link", "menuitem", "tab", "option", "switch", "checkbox", "radio"]
+  const controls = "a, area, button, input, summary, [onclick], " + roles.map((r) => `[role="${r}"]`).join()
+  const seen = new Map()
+  for (const el of document.querySelectorAll(controls)) {
+    if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue
+    const text = el.localName !== "input" ? (el.isContentEditable ? "" : el.innerText ?? "")
+      : ["button", "submit", "reset"].includes(el.type) ? el.value : ""
+    const label = o.labels.indexOf(text.replace(/\s+/g, " ").trim())
+    if (label >= 0) seen.set(label, seen.has(label) ? null : el.getAttribute("id"))
+  }
+  const usable = (id) => typeof id === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(id) &&
+    document.querySelectorAll("#" + CSS.escape(id)).length === 1
+  return { state: "listed", found: [...seen].map(([label, id]) => [label, usable(id) ? id : null]) }
 }"""
 
 # Report where one real Android touch lands. This never creates an event. The
@@ -340,8 +368,8 @@ def site(url):
     return found.groups() if found else (None, None)
 
 
-def page(phone, port, want):
-    """Exactly one shown WebView on the approved origin and path."""
+def views(phone, port):
+    """Every shown WebView with its name, place, origin and path."""
     targets = fetch(port, "/json/list")
     if not isinstance(targets, list) or not all(isinstance(t, dict) for t in targets):
         raise Lost()
@@ -363,6 +391,12 @@ def page(phone, port, want):
         shown.append((name, place, *site(target.get("url"))))
     if not shown:
         raise Later(phone.Unavailable(NO_PAGE))
+    return shown
+
+
+def page(phone, port, want):
+    """Exactly one shown WebView on the approved origin and path."""
+    shown = views(phone, port)
     exact = [s for s in shown if s[2:] == (want["origins"][want["origin"]], want["path"])]
     if len(exact) > 1:
         raise Later(phone.Unavailable("More than one visible WebView shows the expected page."))
@@ -438,16 +472,79 @@ def attempt(phone, package, want):
             # Reading may have scrolled the page. Tap only if a second
             # complete reading agrees about the window, page and position.
             screen = window(phone, package)
+            if want.get("still") and listed(phone, session, want) != {0: want["id"]}:
+                raise Later(phone.Unavailable(MOVED))
             if page(phone, port, want) != (name, place) or look(phone, session, want, place, screen) != spot:
                 raise Later(phone.Unavailable(MOVED))
             touch(phone, session, want, spot)
             return "Tapped the unique visible control on the approved WebView page."
 
 
+def listed(phone, session, want):
+    """HTML IDs by position in the reviewed labels. None marks an ambiguous one."""
+    answer = session.call(FIND, want)
+    state, found = answer.get("state"), answer.get("found")
+    if state in UNCLEAR:
+        raise Later(phone.Unavailable(UNCLEAR[state]))
+    if (state != "listed" or not isinstance(found, list)
+            or not all(isinstance(item, list) and len(item) == 2 and type(item[0]) is int
+                       and 0 <= item[0] < len(want["labels"])
+                       and (item[1] is None or isinstance(item[1], str) and ID.fullmatch(item[1])) for item in found)):
+        raise Lost()
+    return dict(found)
+
+
+def discover(phone, package, origins, pages, labels, screen):
+    """Reviewed labels on the only shown WebView, if it is on a reviewed page.
+
+    Gives the page and, for each label found there, its web step and screen
+    position, or None if it cannot be tapped now. Gives None without a readable
+    reviewed page. Nothing is scrolled or touched.
+    """
+    try:
+        with bridge(phone, package) as port:
+            shown = views(phone, port)
+            name, place, origin, path = shown[0]
+            if len(shown) != 1 or origin not in origins or (origins.index(origin), path) not in pages:
+                return None
+            index = origins.index(origin)
+            want = dict(origins=origins, origin=index, path=path, labels=labels, tap=True, still=True)
+            with Session(port, name) as session:
+                session.open()
+                found = {}
+                for at, name_id in listed(phone, session, want).items():
+                    label, found[labels[at]] = labels[at], None
+                    if name_id is None:
+                        continue
+                    try:
+                        spot = look(phone, session, dict(want, id=name_id, label=label), place, screen)
+                    except (Later, phone.Unavailable):
+                        continue
+                    found[label] = dict(action="webTap", id=name_id, label=label, origin=index, path=path), spot
+                return (name, index, path), found
+    except (Later, Lost, phone.Unavailable, phone.CommandFailed):
+        return None
+
+
+def press(phone, package, origins, choice):
+    """One attempt at a discovered control. False means that no touch was sent.
+
+    True needs the page's own trusted report. Everything else raises, and the
+    caller must not go on, because a touch may have been sent.
+    """
+    want = dict(origins=origins, origin=choice["origin"], path=choice["path"], id=choice["id"],
+                label=choice["label"], labels=[choice["label"]], tap=True, still=True)
+    try:
+        attempt(phone, package, want)
+    except (Later, Lost):
+        return False
+    return True
+
+
 def drive(phone, package, step, stage):
     index, wait = step.get("origin", 0), step.get("timeoutMs", 12000)
     if (not stage or type(index) is not int or not 0 <= index < stage["count"] or not 500 <= wait <= 30000
-            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,127}", step["id"])
+            or not ID.fullmatch(step["id"])
             or not re.fullmatch(r"/[A-Za-z0-9._~/-]{0,255}", step["path"])):
         raise phone.Unavailable("Unsupported WebView step.")
     want = dict(origins=["http://127.0.0.1:" + str(stage["first"] + i) for i in range(stage["count"])],

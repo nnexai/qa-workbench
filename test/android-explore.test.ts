@@ -63,7 +63,7 @@ test("only one index can come back, the agent has no tool or unbounded fallback"
   assert.throws(() => limited.receive(offer, assert.fail, assert.fail))
 })
 
-test("explore requires an explicit goal and stays separate from network or write approvals", async () => {
+test("offline exploration requires a goal and rejects incomplete staging or write approvals", async () => {
   for (const args of [["--visible", "Desk"], ["--agent"], ["--agent", "--visible", "Desk", "--max-steps", "13"],
     ["--agent", "--visible", "Desk", "--visible-id", "booking"], ["--agent", "--visible", "Desk", "--allow-commit"],
     ["--agent", "--visible", "Desk", "--staging", "routes.json"], ["--agent", "--visible", "Desk", "--replace"]])

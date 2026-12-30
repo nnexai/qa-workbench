@@ -224,6 +224,41 @@ export function preparedPhone(expected: AndroidPlan) {
   return { apk: build(app), journey: app.journey, sha256: expected.sha256 }
 }
 
+// Save a new journey on an already inspected APK. An editor or discovery
+// session pins both the exact APK and the registration it started from.
+export async function saveInspectedJourney(
+  apk: string, next: Definition, signal?: AbortSignal, checkSource?: () => void,
+) {
+  mkdirSync(registry, { recursive: true, mode: 0o700 })
+  mkdirSync(builds, { recursive: true, mode: 0o700 })
+  const file = configFile(next.name)
+  const temp = join(builds, randomUUID() + ".apk")
+  try {
+    const copy = await snapshotApk(apk, temp, signal).catch(() => {
+      throw new InputError(signal?.aborted ? "Saving was cancelled." : changedBuild)
+    })
+    // The same bytes were inspected on import. A matching digest keeps those
+    // facts valid without asking the Android SDK to read the APK again.
+    if (copy.sha256 !== next.info.sha256 || copy.size !== next.info.size) throw new InputError(changedBuild)
+    return editRegistry(() => {
+      signal?.throwIfAborted()
+      if (existsSync(file)) throw new InputError("That Android journey name is taken. Choose another name.")
+      if (next.staging) checkStaging(next.staging)
+      checkSource?.()
+      renameSync(temp, build(next))
+      try {
+        write(file, next)
+      } catch (e) {
+        rmSync(build(next), { force: true })
+        throw e
+      }
+      return { name: next.name }
+    })
+  } finally {
+    rmSync(temp, { force: true })
+  }
+}
+
 export async function registerAndroid(
   name: string, apk: string, raw?: unknown, replace = false, connect?: GuestSelection | StagingSelection | null, opening?: OpeningCheck,
 ) {

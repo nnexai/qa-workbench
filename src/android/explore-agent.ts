@@ -1,12 +1,22 @@
 import { z } from "zod"
 import { InputError, roleSchema } from "../model.ts"
 import { askPiWithPrompt, hasPi } from "../pi.ts"
+import type { StagingBinding } from "./staging-spec.ts"
 
 const tap = z.literal("tap")
+export const tapLabel = z.string().min(1).max(64).regex(/^[^\p{C}\u2028\u2029]+$/u)
+export const permittedLabels = z.array(
+  tapLabel.regex(/^\S+(?: \S+)*$/u, "Use a single space between words in each permitted label."),
+).min(1).max(12, "Choose at most 12 button labels.")
+  .refine((labels) => new Set(labels).size === labels.length, "List each permitted label only once.")
 const choice = z.union([
-  z.strictObject({ action: tap, label: z.string().min(1).max(64).regex(/^[^\p{C}\u2028\u2029]+$/u) }),
+  z.strictObject({ action: tap, label: tapLabel }),
   z.strictObject({ action: tap, id: z.string().max(64).regex(/^[A-Za-z_][A-Za-z0-9_]*$/) }),
   z.strictObject({ action: z.literal("back") }),
+  z.strictObject({
+    action: z.literal("webTap"), label: tapLabel, id: z.string().max(128).regex(/^[A-Za-z][A-Za-z0-9_-]*$/),
+    origin: z.int().min(0).max(4), path: z.string().max(256),
+  }),
 ])
 type Choice = z.infer<typeof choice>
 type Select = (choices: Choice[], history: Choice[]) => Promise<number>
@@ -51,15 +61,42 @@ export function selector(goal: string, model?: string, signal?: AbortSignal): Se
   }
 }
 
+export function exploration(limit: number, choose: Select) {
+  return track(limit, choose)
+}
+
+type Grants = { mayTap: string[]; pages: { origin: number; path: string }[] }
+
+// Staging uses local selection only. Give the device the reviewed labels and
+// page positions. No staging URL, query value or host setting goes to a model.
+export function stagedExplorer(limit: number, goal: string, mayTap: string[], pin: StagingBinding) {
+  const pages: Grants["pages"] = []
+  for (const route of pin.policy.routes) {
+    const origin = route.origin ? pin.origins.indexOf(route.origin) : 0
+    if (!pages.some((p) => p.origin === origin && p.path === route.path)) pages.push({ origin, path: route.path })
+  }
+  return track(limit, selector(goal), { mayTap: [...mayTap], pages })
+}
+
+function permitted(options: Choice[], path: Choice[], grants?: Grants) {
+  if (!grants) return options.every((c) => c.action !== "webTap")
+  const remaining = new Set(grants.mayTap)
+  for (const step of path) if ("label" in step) remaining.delete(step.label)
+  // No Back, ID-only or repeated actions. The label must be unambiguous in
+  // this offer even if native and web controls have the same visible name.
+  return options.every((c) => "label" in c && remaining.delete(c.label) &&
+    (c.action !== "webTap" || grants.pages.some((p) => p.origin === c.origin && p.path === c.path)))
+}
+
 // An exploration has no verdict. Only the exact actions acknowledged by
 // the private inspector can go into a proposed replay.
-export function exploration(limit: number, choose: Select) {
+function track(limit: number, choose: Select, grants?: Grants) {
   const path: Choice[] = []
   let active: { choice: Choice; index: number } | undefined
   let selecting = false, ended = false
   let error: string | undefined
   return {
-    limit,
+    limit, grants,
     get ended() { return ended },
     get error() { return error },
     get path() { return ended && !error ? [...path] : undefined },
@@ -69,7 +106,11 @@ export function exploration(limit: number, choose: Select) {
       const msg = message.parse(raw)
       if (error && !("stopped" in msg)) throw new Error(invalid)
       if ("stopped" in msg) {
-        error = reasons[msg.stopped]
+        error = grants && msg.stopped === "blocked"
+          ? "The phone could not confirm a permitted control or screen. Check the labels, WebView debugging and approved paths."
+          : grants && msg.stopped === "no-route"
+            ? "No permitted control led to the expected screen. Check the exact labels and approved WebView paths."
+            : reasons[msg.stopped]
         ended = true
       } else if ("acted" in msg) {
         if (!active || active.index !== msg.acted) throw new Error(invalid)
@@ -82,7 +123,7 @@ export function exploration(limit: number, choose: Select) {
       } else if (active) throw new Error(invalid)
       else {
         const { choices } = msg
-        if (path.length >= limit || (!path.length && choices.some((c) => c.action === "back")) ||
+        if (path.length >= limit || !permitted(choices, path, grants) || (!path.length && choices.some((c) => c.action === "back")) ||
             new Set(choices.map((c) => JSON.stringify(c))).size !== choices.length)
           throw new Error(invalid)
         selecting = true

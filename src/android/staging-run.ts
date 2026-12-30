@@ -20,7 +20,8 @@ export async function stagedJourney(
   launch: (gateway: DeviceGateway) => Promise<JourneyResult>,
   progress: (text: string) => void,
   signal?: AbortSignal,
-): Promise<JourneyResult> {
+  discovered?: () => boolean,
+): Promise<JourneyResult & { staging: StageProof }> {
   checkStaging(pin)
   if (pin.requiresCommit && !allowCommit) throw new InputError("Review and approve the Android staging changes.")
   const { policy } = pin
@@ -128,8 +129,11 @@ export async function stagedJourney(
       // Drain bounded upstream calls before cleanup. An aborted client
       // does not mean that the staging server stopped processing a POST.
       await Promise.allSettled(inFlight)
-      if (!signal?.aborted && !result.error && result.observations.length &&
-          result.observations.every((o) => o.status === "pass") && completeTraffic(staging) && policy.verify) {
+      // Discovery offers a route without manufacturing step observations.
+      // Confirm its backend result before cleanup, just like a scripted test.
+      const completed = discovered ? discovered() :
+        result.observations.length && result.observations.every((o) => o.status === "pass")
+      if (!signal?.aborted && !result.error && completed && completeTraffic(staging) && policy.verify) {
         try {
           progress("Checking the staging result on the backend")
           staging.verification = await confirmState(pin, run, policy.verify, signal) ? "matched" : "mismatch"

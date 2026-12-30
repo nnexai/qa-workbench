@@ -1,11 +1,7 @@
-import { randomUUID } from "node:crypto"
-import { existsSync, renameSync, rmSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { existsSync } from "node:fs"
 import { z } from "zod"
-import { write } from "../local.ts"
 import { InputError, key } from "../model.ts"
 import { hash } from "../work/projects.ts"
-import { snapshotApk } from "./driver.ts"
 import {
   maxSteps,
   mayRepeat,
@@ -20,13 +16,12 @@ import {
 import {
   androidList,
   build,
-  changedBuild,
   checkBuild,
   configFile,
   configured,
   definition,
   describe,
-  editRegistry,
+  saveInspectedJourney,
   type Definition,
 } from "./registry.ts"
 import { isWebStep, journeySchema, packageSchema } from "./spec.ts"
@@ -120,31 +115,7 @@ export async function saveJourney(raw: unknown, signal?: AbortSignal) {
   const { expect, ...input } = saveSchema.parse(raw)
   const { app, next, expect: reviewed } = review(input)
   if (expect !== reviewed) throw new InputError("The journey changed after its review. Review it again.")
-  const file = configFile(next.name)
-  const temp = join(dirname(build(app)), randomUUID() + ".apk")
-  try {
-    const copy = await snapshotApk(build(app), temp, signal).catch(() => {
-      throw new InputError(signal?.aborted ? "Saving was cancelled." : changedBuild)
-    })
-    // The same bytes were inspected on import. A matching digest keeps those
-    // facts valid without asking the Android SDK to read the APK again.
-    if (copy.sha256 !== app.info.sha256 || copy.size !== app.info.size) throw new InputError(changedBuild)
-    return editRegistry(() => {
-      signal?.throwIfAborted()
-      if (existsSync(file)) throw new InputError(taken)
-      current(input.source)
-      renameSync(temp, build(next))
-      try {
-        write(file, next)
-      } catch (e) {
-        rmSync(build(next), { force: true })
-        throw e
-      }
-      return { name: next.name }
-    })
-  } finally {
-    rmSync(temp, { force: true })
-  }
+  return saveInspectedJourney(build(app), next, signal, () => current(input.source))
 }
 
 const base = "/api/android/editor"
