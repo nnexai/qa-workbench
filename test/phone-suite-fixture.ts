@@ -48,6 +48,7 @@ export function phonesRun(journeys: Journey[], previous?: Verification, others: 
 // namespace, startup script, event protocol and evidence checks still run.
 const phoneScript = String.raw`
 import base64, hashlib, json, os, struct, time, zlib
+assert open(os.environ["ANDROID_AVD_HOME"] + "/bench.ini").read().strip() == "target=android-36.1"
 plan = json.load(open("/bench/plan.json"))
 apk = open("/bench/app.apk").read()
 fresh = not os.path.exists("/tmp/home/used")
@@ -78,7 +79,7 @@ export function simulatedPhone() {
   sh(join(sdk, "emulator/emulator"), 'test "$1" = -accel-check || exec sleep 300')
   sh(join(sdk, "emulator/python3"), "exec /usr/bin/python3 -IS /android/emulator/phone.py")
   tool(join(sdk, "emulator/phone.py"), phoneScript)
-  sh(join(sdk, "cmdline-tools/latest/bin/avdmanager"), 'cat >/dev/null; mkdir -p "$ANDROID_AVD_HOME/bench.avd"; : > "$ANDROID_AVD_HOME/bench.avd/config.ini"')
+  sh(join(sdk, "cmdline-tools/latest/bin/avdmanager"), 'cat >/dev/null; mkdir -p "$ANDROID_AVD_HOME/bench.avd"; echo target=android-0 > "$ANDROID_AVD_HOME/bench.ini"; : > "$ANDROID_AVD_HOME/bench.avd/config.ini"')
   sh(join(sdk, "platform-tools/adb"), "printf '1\\n101 102\\n[x] com.android.internal.systemui.navbar.threebutton\\nSuccess\\n'")
   sh(join(sdk, "build-tools/35.0.0/aapt2"), 'if test "$1" = dump; then cat /app.apk; else : > base.apk; fi')
   sh(join(sdk, "build-tools/35.0.0/d8"), ": > classes.dex")

@@ -14,6 +14,10 @@ chmod 700 "$XDG_RUNTIME_DIR"
 emulator -accel-check
 sh /bench/inspect/compile.sh
 echo no | avdmanager create avd --name bench --package 'system-images;android-36.1;google_apis_playstore;x86_64' >/tmp/avd.log 2>&1 || { tail -12 /tmp/avd.log; exit 1; }
+# Older avdmanager releases write android-0 for dotted API levels. That
+# selects incompatible graphics features and can crash system_server as it
+# snapshots a second activity. Only correct our own disposable 36.1 profile.
+sed -i 's/^target=android-0$/target=android-36.1/' "$ANDROID_AVD_HOME/bench.ini"
 conf="$ANDROID_AVD_HOME/bench.avd/config.ini"
 sed -i -E '/^(hw.lcd|hw.camera|hw.ramSize|hw.cpu.ncore|hw.keyboard|hw.gpu|disk.dataPartition.size|hw.audio)/d' "$conf"
 cat >> "$conf" <<'CFG'
