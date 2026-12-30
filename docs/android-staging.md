@@ -1,6 +1,6 @@
 # Test a hybrid APK against staging
 
-Start with a **signed test build whose endpoints you can configure**. Workbench installs it on a fresh Android emulator, runs native and WebView steps, checks the backend independently and releases the test data. From a Mac, [use your Linux runner over SSH](android-remote.md). A repository checkout of the app is unnecessary.
+Start with a **signed test build whose endpoints you can configure**. Workbench installs it on a fresh Android emulator, runs native and WebView steps, checks the backend independently and releases the test data. Use the same [local emulator workflow on Linux or Apple Silicon](android-native.md). A repository checkout of the app is unnecessary.
 
 To try the whole flow with a disposable backend, follow [Quiet Hours](../examples/android/hybrid/README.md). It includes a real native Android app, a WebView, a sandbox authorization service and a single desk to reserve. The [journey](../examples/android/hybrid/journey.json) and [policy](../examples/android/hybrid/policy.json) are ready to use.
 
@@ -12,7 +12,7 @@ To try the whole flow with a disposable backend, follow [Quiet Hours](../example
 | A public JSON response | [Guest bridge](android-driver.md#read-a-deployed-json-endpoint). The app can read one endpoint. |
 | HTML, more than one API route, sandbox sign-in, a reversible change | Register a staging policy and an environment. Review a new plan for each run. |
 
-Staging keeps the emulator in its private network namespace. ADB reverse connections inside that namespace carry requests from the device loopback ports to private Unix sockets. The runner sends approved requests to the configured origins. There is no host ADB connection, general-purpose proxy or new host TCP listener for this gateway. Workbench never installs a CA or intercepts production TLS. Android's [emulator proxy documentation](https://developer.android.com/studio/run/emulator-networking-proxy) explains why a transparent HTTPS tunnel would not provide the method and path checks this mode needs.
+Staging runs on a phone with its virtual radios disabled and its network adapter disconnected. The Linux backend adds a private network namespace. A dedicated ADB server reverses the device’s loopback ports to private Unix sockets on both hosts. The runner sends approved requests to the configured origins. This gateway needs no general-purpose proxy or host TCP listener. The runner does not use a developer’s ADB server. Workbench never installs a CA or intercepts production TLS. Android's [emulator proxy documentation](https://developer.android.com/studio/run/emulator-networking-proxy) explains why a transparent HTTPS tunnel would not provide the method and path checks this mode needs.
 
 ### Private HTTPS certificates
 

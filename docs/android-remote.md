@@ -1,8 +1,8 @@
-# Run Android tests from macOS
+# Run Android tests on a separate Linux host
 
-Android phones run on Linux only. From a Mac or any other workstation, use a Linux runner that you control over SSH. The phone, SDK, APK copies and reports stay on the runner. Your workstation needs a browser and `ssh`. It needs no Android SDK or Node.
+For a phone running directly on an Apple Silicon Mac, see [local emulator setup](android-native.md). To keep Android tests on a separate Linux machine, use a runner you control over SSH. The phone, SDK, APK copies and reports stay on the runner. Your workstation needs a browser and `ssh`. It needs no Android SDK or Node.
 
-Workbench keeps listening on the runner's loopback address. Nothing new is opened to the network. This is not a local macOS emulator backend.
+Workbench keeps listening on the runner's loopback address. Nothing new is opened to the network.
 
 ## Prepare the runner
 
@@ -95,7 +95,7 @@ The [sample](../examples/android/hybrid/README.md) signs in through a web view a
 ssh -t runner '/usr/bin/node qa-workbench/examples/android/hybrid/server.ts --port 4817'
 ```
 
-In a second terminal, change to your local checkout. The sample's build script needs Linux, so build on the runner and copy the APK back. Adjust the JDK path as in `~/qa-runner`. Your own app can be built locally as usual.
+In a second terminal, change to your local checkout. Here we build the sample on the runner and copy the APK back. You can also [build it on a Mac](../examples/android/README.md). Adjust the JDK path as in `~/qa-runner`. Your own app can be built locally as usual.
 
 ```sh
 ssh runner 'JAVA_HOME=/usr/lib/jvm/java-21-openjdk bash qa-workbench/examples/android/hybrid/build.sh hybrid.apk'

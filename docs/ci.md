@@ -106,7 +106,7 @@ A suite takes up to 10 sites or APIs and 4 Android journeys. They run one at a t
 | Android app | `{ "android": "timer" }` | Every step of the journey passed on a new emulator with the registered APK |
 
 - List `tests` to keep the scope fixed. Without the list, tests saved later join the run.
-- Android uses the APK you [registered](android-driver.md) and never builds or downloads one. [Move the journey to the new APK](android-updates.md) before the job. The runner needs KVM, and `ANDROID_HOME` and `JAVA_HOME` in its environment.
+- Android uses the APK you [registered](android-driver.md) and never builds or downloads one. [Move the journey to the new APK](android-updates.md) before the job. Use a [configured Android host](android-native.md) with KVM on Linux or Hypervisor.framework on Apple Silicon. Pass the same SDK, JDK and backend settings to every job.
 - The phone is offline unless the journey has an approved guest endpoint. A pass then says nothing about the app and the site working together.
 
 The script takes any scope that `qa verify` takes.

@@ -2,7 +2,7 @@
 
 Start with a trusted, standalone APK and something its opening screen should show. Workbench tests the built app through Android’s accessibility tree on a disposable phone. You need no JSON, checkout, Gradle or signing key.
 
-If you already know the result but need a route to it, [find a route on an offline or staging build](android-exploration.md). For sign-in, a backend or a WebView, see [staging journeys](android-staging.md). On a Mac, [connect to your Linux runner](android-remote.md).
+If you already know the result but need a route to it, [find a route on an offline or staging build](android-exploration.md). For sign-in, a backend or a WebView, see [staging journeys](android-staging.md). For Linux or Apple Silicon, [set up the local emulator](android-native.md). On a Mac, first run `export QA_ANDROID_BACKEND=macos-hvf` in this terminal. Use only trusted apps because SDK tools run directly under your account.
 
 ```sh
 qa android doctor
@@ -132,7 +132,7 @@ To cover another path without writing JSON, use the [journey editor](android-jou
 
 The emulator has no general internet access. A trusted **debug build** can request a public JSON document from a registered site through a private bridge. Use a test endpoint with synthetic data. Everyone who can review this app’s screenshots may see the returned content.
 
-1. Configure the debug client to GET `http://10.0.2.2:18765/qa-data` over HTTP/1.1 with the exact path and host. Allow cleartext for the test client only. Keep the production build separate.
+1. Configure the debug client to GET `http://127.0.0.1:18765/qa-data` over HTTP/1.1 with the exact path and host. Linux also supports the older `http://10.0.2.2:18765/qa-data` endpoint. Allow cleartext for the test client only. Keep the production build separate.
 2. Register the source and bind the app to it on the Workbench host. Use a journey that checks a fresh expected value on screen, then checks again after a refresh when relevant.
 
 ```sh
@@ -146,7 +146,7 @@ Each read makes one guest GET from Workbench to the pinned site and path. The ap
 
 The report includes the approved source, host, delivery counts and total bytes. The bridge keeps no response body. Successful delivery proves the transfer only. Use visible assertions to check how the app handled the data. A replacement APK keeps its approved endpoint unless you specify a new one or use `--replace --offline`. If the source changes, review and re-register it explicitly.
 
-The [sample client](../examples/android/guest/MainActivity.java) displays a `message` property at startup and when you tap **Read again**. With the host prerequisites and `JAVA_HOME` pointing to JDK 21, run this round trip using a temporary local server. It checks two unpredictable messages and verifies the exported screenshots. The script generates a disposable signing key inside a private namespace.
+The [sample client](../examples/android/guest/MainActivity.java) displays a `message` property at startup and when you tap **Read again**. With the host prerequisites and `JAVA_HOME` pointing to JDK 21, run this round trip using a temporary local server. It checks two unpredictable messages and verifies the exported screenshots. The script generates a disposable signing key. On a Mac, add `--native` to the end of each sample build command below.
 
 ```sh
 sample=$(mktemp -d)
@@ -174,11 +174,10 @@ qa verify --android parcels --expect STAMP
 
 ## Host requirements and limits
 
-- These requirements apply to the computer that runs the phone. From macOS or another workstation, [use a Linux runner over SSH](android-remote.md).
-- Linux x86_64, KVM, bubblewrap with private namespaces, Python 3 and JDK 21. Set `JAVA_HOME` if needed.
-- The local Android SDK needs the emulator, platform tools, command line tools under `latest`, platform 36, build-tools 35.0.0 and the `system-images;android-36.1;google_apis_playstore;x86_64` image. Set `ANDROID_HOME` if the SDK is outside `~/Android/Sdk`. The doctor checks local prerequisites without starting a phone or downloading components.
+- Use a [local Linux x86_64 or Apple Silicon host](android-native.md). Both use JDK 21, Python 3.9 or later and the Android SDK with platform 36, build-tools 35.0.0, current platform and command line tools, the emulator and the Android 36.1 Play image for that host. `qa android doctor` lists the required image and missing tools. Add `--smoke` for a real sample run.
+- Linux uses KVM and private bubblewrap namespaces. On Apple Silicon, set `QA_ANDROID_BACKEND=macos-hvf` for the CLI or web app. The Mac uses Hypervisor.framework and runs SDK tools as your account. The [Linux runner over SSH](android-remote.md) remains available.
 - Use one regular, unlinked APK of at most 160 MiB with a launcher activity. Choose offline, one approved public JSON read endpoint or [reviewed staging routes](android-staging.md). Split APK sets, app bundles, device selection and arbitrary commands are unsupported.
-- Each run creates a 540 × 1140 virtual phone with three-button navigation, 3 GiB of RAM and a 12 GiB temporary filesystem limit. A private ADB server connects only to this phone. Host ADB, USB, existing AVDs, user credentials and external networking are outside the device namespace. The inspector is built and signed there with a temporary identity. The phone and identity are discarded afterward.
+- Each run creates a 540 × 1140 virtual phone with three-button navigation and 3 GiB of RAM. Linux uses a 12 GiB temporary filesystem limit. A dedicated ADB server connects the runner to its fresh AVD. Workbench builds and signs the inspector with a temporary identity. It discards the phone and identity afterward.
 - The ten-minute run limit includes boot and installation. The Android 36.1 image can restart a system service while saving a foreground task thumbnail on force-stop. A deliberate reboot avoids this failure mode and tests app data across a full device restart. Unexpected system service restarts invalidate the current measurement.
 - Native controls and Flutter semantics can expose labels. Custom drawings without accessibility data cannot be identified from screenshots by this driver. This check covers the virtual phone only. The [Timekeeper notification check](../examples/projects/timekeeper/README.md#android-notification-actions) remains a separate source-based profile.
 

@@ -42,7 +42,7 @@ qa verify --result ID --wait --out desk-proof.zip --include evidence
 qa verify --audit desk-proof.zip
 ```
 
-Use the new preview’s stamp for `RUN_STAMP` and the job ID for `ID`. Replay uses the saved actions and the policy’s screenshot setting. From macOS, use the [remote runner commands](android-remote.md#find-a-route-without-a-journey-file).
+Use the new preview’s stamp for `RUN_STAMP` and the job ID for `ID`. Replay uses the saved actions and the policy’s screenshot setting. These commands also run [locally on Apple Silicon](android-native.md). For a separate Linux host, see the [remote runner commands](android-remote.md#find-a-route-without-a-journey-file).
 
 For an existing staging build, use `qa android explore NAME --agent` with the same goal, labels and review options. Omit `--apk`, `--environment` and `--staging` to use the registered build and policy. Omit `--allow-commit` when the preview requires no change approval.
 

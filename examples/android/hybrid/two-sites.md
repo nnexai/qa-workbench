@@ -19,7 +19,7 @@ The test starts both servers, creates the certificate and registers the app in a
 node --test test/android-hybrid-origins.test.ts
 ```
 
-This sends the pages through the real gateway in a local browser. It does not run the Java code. For the real app on KVM, set `JAVA_HOME` to JDK 21, build the two-site APK and run the same file.
+This sends the pages through the real gateway in a local browser. It does not run the Java code. For the real app on a [local emulator](../../../docs/android-native.md), set `JAVA_HOME` to JDK 21, build the two-site APK and run the same file. On a Mac, export `QA_ANDROID_BACKEND=macos-hvf` and add `--native` after `--two-sites`.
 
 ```sh
 sample=$(mktemp -d)
@@ -35,7 +35,7 @@ QA_TEST_TWO_SITES_APK="$sample/two-sites.apk" node --test test/android-hybrid-or
 - The issuer refuses a run ID, a cookie or an `Authorization` header, so none reached it.
 - The 303 from the issuer led to `/callback` on the primary site. The app checked state, nonce, PKCE, the RS256 signature and the exact issuer.
 - The primary site confirmed one reservation, and its release was verified.
-- On KVM, the evidence bundle also passes its audit.
+- On a real emulator, the evidence bundle also passes its audit.
 
 ## How it fits together
 

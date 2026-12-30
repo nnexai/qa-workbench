@@ -12,7 +12,7 @@ The sign-in follows the authorization code flow for one invented person. The fix
 
 ## Run it
 
-Set `JAVA_HOME` to JDK 21. Start the server in one terminal from the Workbench checkout. It listens on 127.0.0.1 only, keeps its state in memory and prints its address.
+Set `JAVA_HOME` to JDK 21. On an [Apple Silicon Mac](../../../docs/android-native.md), export `QA_ANDROID_BACKEND=macos-hvf` and append `--native` to the sample build command in the second terminal. Start the server in one terminal from the Workbench checkout. It listens on 127.0.0.1 only, keeps its state in memory and prints its address.
 
 ```sh
 node examples/android/hybrid/server.ts --port 4817
@@ -74,7 +74,7 @@ node --test test/android-hybrid-example.test.ts
 
 This runs the server through the real staging gateway and the pages in a local Chromium. It does not run the Java code.
 
-## Run the regression tests on KVM
+## Run the regression tests on an emulator
 
 After building the sample, run the following command. It starts its own temporary server and isolated workspace. No saved environment or running service is needed.
 

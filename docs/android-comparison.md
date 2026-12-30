@@ -39,7 +39,7 @@ If a suite has several journeys, each one has its own comparison. Open it from t
 
 A comparison needs the exact report recorded by `qa verify --repeat` or **Run again**. The registration name, package, journey, ordered steps, earlier APK hash and earlier verdict must all agree. For a suite this includes the order and earlier verdict of every target. A journey checked alone is never paired with one in a suite. Workbench rechecks both receipts and every screenshot hash each time. It never substitutes a similar run.
 
-- **No comparison available** means the link is missing, the earlier report was removed or unreadable, the journey differs, or Android did not start in one of the runs. The other targets of a suite can still have results. The page gives the reason.
+- **No comparison available** means the link is missing, the earlier report was removed or unreadable, the journey differs, the runs used different emulators (x86_64 on Linux and ARM on a Mac), or Android did not start in one of the runs. The other targets of a suite can still have results. The page gives the reason.
 - **These outcomes cannot be compared** means a receipt or screenshot is missing or changed. Recorded outcomes stay visible as history without a claim about what changed. Screens from the intact report remain available.
 
 Two runs of the same APK check repeatability. A changed outcome there cannot come from a new build. If two different APKs report the same version, confirm that you imported the intended build.

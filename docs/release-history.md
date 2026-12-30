@@ -35,7 +35,7 @@ A running suite has progress but no results. They appear when the suite ends. If
 ## What is comparable
 
 - **Websites and APIs.** Both runs must have the same request, prepared files, trusted code and environment setup, including the host. Editing a test starts a new comparison for that test only. Saving it again without a change does not.
-- **Android.** Both reports must use the same journey. A different APK is the change being tested. A changed journey is not compared with older reports.
+- **Android.** Both reports must use the same journey. A different APK is the change being tested. A changed journey is not compared with older reports. Neither are results from x86_64 on Linux and ARM on a Mac, even for the same APK.
 
 Each website result is checked against its original run. Each Android result is checked against its receipt and screenshots. A withdrawn expectation, a missing run or altered evidence becomes a gap and cannot serve as a baseline. The recorded outcome stays visible. **Recheck evidence** reads everything again.
 

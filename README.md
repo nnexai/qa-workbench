@@ -40,7 +40,9 @@ The first three need no model. Journeys can use a [saved sign-in](docs/configura
 
 On a private host with [APK imports enabled](docs/android-driver.md), open **Apps → Android apps**. Choose an APK, enter a label you expect on the opening screen and confirm that you trust the build. Choose **Review app**, check its package and SHA-256, then **Save app**. Choose **Run journey** when you are ready to start the emulator. After a release, [move its journeys to the new APK](docs/android-updates.md#in-the-web-app) from the app's page.
 
-Android checks need Linux x86_64 with KVM, JDK 21 and a local Android SDK. `android doctor` lists what is missing. From a Mac, [use a Linux runner over SSH](docs/android-remote.md). To register the same opening test from the terminal, run the following commands.
+[Run the Android Emulator locally](docs/android-native.md) on Linux x86_64 with KVM or a Mac with Apple Silicon. Both use a local Android SDK and JDK 21. On a Mac, first set `export QA_ANDROID_BACKEND=macos-hvf` in the terminal that starts Workbench. Use trusted APKs because the SDK tools run under your account without Linux isolation.
+
+Run `node src/cli.ts android doctor --smoke` to boot the emulator and test a bundled sample. To check your own APK, use the same commands on either host.
 
 ```sh
 node src/cli.ts android doctor
@@ -153,7 +155,7 @@ If a check passes and fails on the same build, [measure its stability](docs/stab
 **Android**
 
 - [Register an APK and write journeys](docs/android-driver.md) or use the [journey editor](docs/android-journey-editor.md)
-- [Run Android tests from macOS](docs/android-remote.md) on your own Linux runner
+- [Set up a local Android emulator on Linux or Apple Silicon](docs/android-native.md) or [connect to a separate Linux runner over SSH](docs/android-remote.md)
 - [Explore a built APK and replay the result](docs/android-exploration.md)
 - [Test a hybrid staging app](docs/android-staging.md) and [check WebView screens](docs/android-webview.md)
 - [Move journeys to a new APK](docs/android-updates.md) and [compare repeated runs](docs/android-comparison.md)
