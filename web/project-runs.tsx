@@ -61,7 +61,10 @@ export function RecentReports({ data }: { data: Catalog }) {
     <section class="recent-reports" aria-label="Recent reports">
       <div class="row wrap spread">
         <h2>Recent reports</h2>
-        {deploy}
+        <div class="row wrap">
+          <a class="link" href="#runs/history">Deployment history</a>
+          {deploy}
+        </div>
       </div>
       {error && <p role="status">Could not refresh reports. {error}</p>}
       {!!items.length && (

@@ -1,0 +1,384 @@
+import { isDeepStrictEqual as equal } from "node:util"
+import { z } from "zod"
+import { androidList } from "../android/registry.ts"
+import { caseHistory, definition } from "../case-history.ts"
+import { recordedProof } from "../collection-handoff.ts"
+import { caseInventory } from "../local.ts"
+import { key, type Listing as Run } from "../model.ts"
+import { resolve } from "../plan.ts"
+import { recordedHistory } from "../run.ts"
+import { portableText } from "../work/export.ts"
+import { deploymentRecords, record, type Listing } from "./records.ts"
+import { reopen } from "./reopen.ts"
+import type { Target } from "./result.ts"
+import { summarizeSite } from "./site-summary.ts"
+
+// Every result used in a comparison is reopened. Bound the work instead of
+// caching a proof that can be withdrawn or lost between two reads.
+const reportLimit = 20
+const resultLimit = 400
+
+export const subjectSchema = z.strictObject({ kind: z.enum(["environment", "android"]), id: key })
+export type HistorySubject = z.infer<typeof subjectSchema>
+type Row = Target["rows"][number]
+
+export type Point = {
+  report: string
+  started: string
+  run?: string
+  outcome: "pass" | "fail" | "review" | "gap"
+  recorded: Row["status"]
+  reason?: string
+  // False means another test definition or setup produced this result.
+  comparable: boolean
+}
+type Observed = Omit<Point, "comparable"> & { identity?: string; build?: string; listing?: Run }
+
+export type TrendState =
+  | "regressed"
+  | "failing"
+  | "unmatched"
+  | "unreliable"
+  | "review"
+  | "gap"
+  | "absent"
+  | "recovered"
+  | "first"
+  | "steady"
+  | "retired"
+export type Trend = {
+  id: string
+  title: string
+  state: TrendState
+  // Results that disagree without an explanation in the evidence.
+  mixed: boolean
+  changes: number
+  compared: number
+  // The nearest earlier comparable pass or failure.
+  before?: Point
+  lastPass?: Point
+  failingSince?: Point
+  // Whether the latest result still describes the test saved now.
+  saved?: "current" | "changed" | "removed"
+  points: Point[]
+}
+export type HistoryReport = {
+  id: string
+  title: string
+  started: string
+  phase: Listing["phase"]
+  recorded?: Listing["recorded"]
+  issue?: string
+  build?: { version: string; sha256: string; same?: boolean }
+  tests: number
+  // Tests with an earlier comparable result. Zero cannot mean "no change".
+  compared: number
+  unverified: number
+  regressed: string[]
+  recovered: string[]
+  added: string[]
+  omitted: string[]
+  changed: string[]
+}
+type Entry = { listing: Listing; item?: Target; issue?: string; rows: Map<string, Observed>; titles: Map<string, string> }
+
+const settled = (p: Observed) => p.outcome === "pass" || p.outcome === "fail"
+const lostRun = "The original evidence is missing or changed."
+const notRun: Partial<Record<Row["status"], string>> = {
+  separate: "A submission needs a separate run.",
+  agent: "This test needs a separate model run.",
+  unavailable: "The saved test was unavailable.",
+  withdrawn: "This expectation was withdrawn.",
+  cancelled: "The check stopped before this result.",
+}
+
+function webResult(listing: Listing, item: Target, row: Row): Observed {
+  const base = { report: listing.id, started: listing.started, run: row.run, recorded: row.status }
+  const gap = (reason: string, identity?: string): Observed => ({ ...base, outcome: "gap", reason, identity })
+  const unmeasured = row.reason ?? notRun[row.status] ?? "This test returned no conclusive result."
+  if (!row.run) return gap(unmeasured)
+  const [run] = recordedHistory([row.run])
+  if (run?.id !== row.run || run.target !== item.id || !run.ended)
+    return gap("The original run was removed or can no longer be read.")
+  const identity = definition(run)
+  if (run.mark?.correction) return gap("This expectation was withdrawn. Its recorded result does not count.", identity)
+  if (row.status !== "pass" && row.status !== "fail" && row.status !== "review") return gap(unmeasured, identity)
+  const proof = recordedProof(run)
+  if (!proof || !identity || (row.site && !equal(row.site, summarizeSite(proof.result)))) return gap(lostRun, identity)
+  const held = row.status === "pass" && run.verdict === "review"
+  if (run.verdict !== row.status && !held) return gap("The run no longer matches the result in this report.", identity)
+  if (held || proof.needsRecheck || row.status === "review")
+    return { ...base, outcome: "review", reason: "Review the outstanding evidence for this test.", identity, listing: run }
+  return { ...base, outcome: row.status, identity, listing: run }
+}
+
+function phoneRow(listing: Listing, item: Target, row: Row): Observed {
+  const base = {
+    report: listing.id,
+    started: listing.started,
+    recorded: (row.recorded === "pass" ? "pass" : row.status) as Row["status"],
+    identity: item.android?.identity,
+    build: item.android?.sha256,
+  }
+  if (!item.proof)
+    return { ...base, outcome: "gap", reason: "The original screenshots or receipt are missing or changed." }
+  if (row.status !== "pass" && row.status !== "fail")
+    return { ...base, outcome: "gap", reason: row.reason ?? "The phone returned no observation." }
+  return { ...base, outcome: row.status, reason: row.status === "fail" ? row.reason : undefined }
+}
+
+function readReport(listing: Listing): Entry {
+  const entry: Entry = { listing, rows: new Map(), titles: new Map() }
+  if (listing.phase !== "finished") return { ...entry, issue: listing.error && portableText(listing.error) }
+  try {
+    const original = record(listing.id).result
+    if (!original) return { ...entry, issue: "This report has no recorded result." }
+    const phone = original.items[0]!.kind === "android"
+    const item = (phone ? reopen(original).result : original).items[0]!
+    for (const row of item.rows) {
+      entry.titles.set(row.id, portableText(row.title))
+      const value = (phone ? phoneRow : webResult)(listing, item, row)
+      entry.rows.set(row.id, { ...value, reason: value.reason && portableText(value.reason) })
+    }
+    const issue = item.rows.length ? undefined : portableText(item.issues[0] ?? "No tests were recorded.")
+    return { ...entry, item, issue }
+  } catch {
+    return { ...entry, issue: "This report changed since completion or cannot be read. Its results were not used." }
+  }
+}
+
+// Points are newest first. The first is the result being judged. Only runs of
+// the same definition can establish a change, including across a gap.
+function compare(points: Observed[]) {
+  const now = points[0]!
+  const matching = now.identity ? points.filter((p) => p.identity === now.identity && settled(p)) : []
+  const earlier = matching.filter((p) => p !== now)
+  const before = earlier[0]
+  const changes = matching.filter((p, i) => matching[i + 1] && matching[i + 1]!.outcome !== p.outcome).length
+  // A website has no build identity here. One break and fix is a normal
+  // release cycle, so require repeated movement. An APK has a digest, so a
+  // single disagreement on the same file already rules out a code change.
+  const mixed =
+    settled(now) &&
+    (now.build ? earlier.some((p) => p.build === now.build && p.outcome !== now.outcome) : changes >= 3)
+  let state: TrendState
+  if (now.outcome === "review" || now.outcome === "gap") state = now.outcome
+  else if (mixed && (now.build || now.outcome === "pass")) state = "unreliable"
+  else if (now.outcome === "fail") state = !before ? "unmatched" : before.outcome === "pass" ? "regressed" : "failing"
+  else state = !before ? "first" : before.outcome === "fail" ? "recovered" : "steady"
+  const lastPass = earlier.find((p) => p.outcome === "pass")
+  let failingSince: Observed | undefined
+  if (now.outcome === "fail") for (const p of matching) if (p.outcome === "fail") failingSince = p; else break
+  return { state, mixed, changes, compared: matching.length, before, lastPass, failingSince }
+}
+
+function publish(p: Observed, identity: string | undefined): Point {
+  const { report, started, run, outcome, recorded, reason } = p
+  return { report, started, run, outcome, recorded, reason, comparable: !!identity && p.identity === identity }
+}
+
+type SavedState = (id: string, points: Observed[]) => Trend["saved"]
+type SavedTests = { names: string[]; state: SavedState }
+// The saved tests can move on without a new report. Never offer an old pass
+// as evidence for the definition that would run today.
+function savedTests(environment: string): SavedTests {
+  const tests = caseInventory().available.filter((t) => t.request.target === environment)
+  const state: SavedState = (id, points) => {
+    const test = tests.find((t) => t.name === id)
+    if (!test) return "removed"
+    const last = points.find((p) => p.listing)?.listing
+    if (!last) return
+    const [row] = caseHistory([last], [test]).selection({ tests: [id], runs: [last.id] }).tests
+    return row?.latest ? "current" : "changed"
+  }
+  return { names: tests.map((t) => t.name).sort(), state }
+}
+
+function trend(id: string, title: string, points: Observed[], latest: string, saved: SavedState): Trend {
+  const present = points[0]!.report === latest
+  const definitionState = saved(id, points)
+  const { state, before, lastPass, failingSince, ...counts } = compare(points)
+  const last = points.find(settled)
+  // For a gap, name the last measured result without comparing it to anything.
+  const identity = points[0]!.identity ?? last?.identity
+  const show = (p?: Observed) => p && publish(p, identity)
+  return {
+    id,
+    title,
+    ...counts,
+    state: present ? state : definitionState === "removed" && last?.outcome !== "fail" ? "retired" : "absent",
+    before: show(present && points[0]!.identity ? before : last),
+    lastPass: show(lastPass),
+    failingSince: show(failingSince),
+    saved: definitionState,
+    points: points.map((p) => publish(p, identity)),
+  }
+}
+
+function summarize(entries: Entry[], index: number, series: Map<string, Observed[]>): HistoryReport {
+  const { listing, item, rows, issue } = entries[index]!
+  const report: HistoryReport = {
+    id: listing.id,
+    title: portableText(listing.title),
+    started: listing.started,
+    phase: listing.phase,
+    recorded: listing.recorded,
+    issue,
+    tests: rows.size,
+    compared: 0,
+    unverified: [...rows.values()].filter((p) => p.outcome === "gap" && ["pass", "fail"].includes(p.recorded)).length,
+    regressed: [],
+    recovered: [],
+    added: [],
+    omitted: [],
+    changed: [],
+  }
+  const previous = entries.slice(index + 1).find((e) => e.rows.size)
+  if (item?.android) {
+    const { version, sha256 } = item.android
+    const prior = previous?.item?.android
+    report.build = { version, sha256, same: prior && prior.sha256 === sha256 }
+  }
+  for (const id of rows.keys()) {
+    const points = series.get(id)!
+    const { state, before } = compare(points.slice(points.indexOf(rows.get(id)!)))
+    if (before && settled(rows.get(id)!)) report.compared++
+    if (state === "regressed" || state === "recovered") report[state].push(id)
+  }
+  const journey = previous?.item?.android?.identity
+  if (journey && item?.android && journey !== item.android.identity) report.changed = [...rows.keys()]
+  else if (previous && rows.size) {
+    report.added = [...rows.keys()].filter((id) => !previous.rows.has(id))
+    report.omitted = [...previous.rows.keys()].filter((id) => !rows.has(id))
+    report.changed = [...rows].flatMap(([id, p]) => {
+      const earlier = previous.rows.get(id)?.identity
+      return p.identity && earlier && p.identity !== earlier ? [id] : []
+    })
+  }
+  return report
+}
+
+export type Answer = "regressed" | "failing" | "unreliable" | "partial" | "clear" | "unknown"
+const states: TrendState[] = [
+  "regressed",
+  "failing",
+  "unmatched",
+  "unreliable",
+  "review",
+  "gap",
+  "absent",
+  "recovered",
+  "first",
+  "steady",
+  "retired",
+]
+function answer(count: Record<TrendState, number>, unfinished: boolean): Answer {
+  if (count.regressed) return "regressed"
+  if (count.failing || count.unmatched) return "failing"
+  if (count.unreliable) return "unreliable"
+  if (!count.recovered && !count.steady) return "unknown"
+  return unfinished || count.review || count.gap || count.absent ? "partial" : "clear"
+}
+
+function webReady(id: string) {
+  try {
+    const { env } = resolve(id)
+    return !env.localOnly && !env.builtin
+  } catch {
+    return false
+  }
+}
+
+export function historySubjects() {
+  const seen = new Map<string, HistorySubject & Pick<Listing, "title" | "started" | "phase" | "recorded">>()
+  for (const { targets, started, phase, recorded } of deploymentRecords()) {
+    const { kind, id, title } = targets[0]!
+    const name = kind + "/" + id
+    if ((kind === "environment" || kind === "android") && !seen.has(name))
+      seen.set(name, { kind, id, title: portableText(title), started, phase, recorded })
+  }
+  return { format: "qa.deployment.subjects/v1" as const, subjects: [...seen.values()] }
+}
+export type HistorySubjects = ReturnType<typeof historySubjects>
+
+export function releaseHistory(input: HistorySubject) {
+  const subject = subjectSchema.parse(input)
+  const phone = subject.kind === "android"
+  const listed = deploymentRecords(subject, reportLimit + 1)
+  const entries: Entry[] = []
+  let results = 0
+  for (const listing of listed.slice(0, reportLimit)) {
+    // The newest two finished reports are always read, whatever their size.
+    if (results > resultLimit && entries.filter((e) => e.rows.size).length > 1) break
+    const entry = readReport(listing)
+    results += entry.rows.size
+    entries.push(entry)
+  }
+  const latest = entries.find((e) => e.listing.phase === "finished")
+  const newer = latest ? entries.slice(0, entries.indexOf(latest)) : entries
+  // Android rows are positions in one journey. A changed journey gives the
+  // same position another meaning, so keep only the latest measured one.
+  const journey = phone ? entries.find((e) => e.item?.android)?.item?.android?.identity : undefined
+  const series = new Map<string, Observed[]>()
+  const all = new Map<string, Observed[]>()
+  for (const entry of entries)
+    for (const [id, point] of entry.rows) {
+      all.set(id, [...(all.get(id) ?? []), point])
+      if (!phone || point.identity === journey) series.set(id, [...(series.get(id) ?? []), point])
+    }
+  const title = (id: string) => entries.find((e) => e.rows.has(id) && (!phone || e.item?.android?.identity === journey))!.titles.get(id)!
+  const saved: SavedTests = phone ? { names: [], state: () => undefined } : savedTests(subject.id)
+  const tests = latest
+    ? [...series]
+        .map(([id, points]) => trend(id, title(id), points, latest.listing.id, saved.state))
+        .sort((a, b) => states.indexOf(a.state) - states.indexOf(b.state) || (phone ? a.id.localeCompare(b.id) : 0))
+    : []
+  const count = Object.fromEntries(
+    states.map((state) => [state, tests.filter((t) => t.state === state).length]),
+  ) as Record<TrendState, number>
+  const attempt = newer[0]?.listing
+  const registered = phone ? androidList().journeys.find((j) => j.name === subject.id) : undefined
+  const tested = latest?.item?.android
+  const untested =
+    registered && tested && (registered.sha256 !== tested.sha256 || registered.identity !== tested.identity)
+      ? { version: registered.version, sha256: registered.sha256, journey: registered.identity !== tested.identity }
+      : undefined
+  // Work that changed after the latest report has no result yet. An older
+  // pass can still be shown, but it cannot settle the answer on its own.
+  const unchecked = latest ? saved.names.filter((id) => !series.has(id)) : []
+  const edited = tests.filter((t) => t.saved === "changed").map((t) => t.id)
+  const skipped: Row["status"][] = ["separate", "agent"]
+  return {
+    format: "qa.deployment.history/v1" as const,
+    subject: { ...subject, title: portableText(listed[0]?.targets[0]?.title ?? subject.id) },
+    // Whether a preview can be opened now. Nothing here starts a check.
+    configured: phone ? !!registered : webReady(subject.id),
+    answer: answer(count, !!attempt || !!untested || unchecked.length + edited.length > 0),
+    count,
+    latest: latest?.listing.id,
+    attempt: attempt && {
+      id: attempt.id,
+      started: attempt.started,
+      phase: attempt.phase,
+      error: attempt.error && portableText(attempt.error),
+    },
+    untested,
+    unchecked,
+    edited,
+    available: saved.names.length,
+    affected: tests
+      .filter(
+        (t) =>
+          !phone &&
+          t.saved !== "removed" &&
+          !skipped.includes(t.points[0]!.recorded) &&
+          (t.saved === "changed" || !["recovered", "first", "steady", "retired"].includes(t.state)),
+      )
+      .map((t) => t.id)
+      .concat(unchecked),
+    tests,
+    reports: entries.map((_, i) => summarize(entries, i, all)),
+    older: listed.length > entries.length,
+  }
+}
+export type ReleaseHistory = ReturnType<typeof releaseHistory>

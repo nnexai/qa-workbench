@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import type { Deployment as Scope } from "../src/batch.ts"
 import type { Catalog, Environment } from "../src/model.ts"
 import type { Preview } from "../src/verify/plan.ts"
@@ -6,11 +6,12 @@ import type { Progress } from "../src/verify/run.ts"
 import { api, Icon, message, Notice, statuses, type Open } from "./ui.tsx"
 import { Layout, count, runReport } from "./verify-shared.tsx"
 import { AndroidChoices } from "./android.tsx"
+import { historyLink } from "./deployment-history.tsx"
 
-type Props = { data: Catalog; name?: string; open: Open }
+type Props = { data: Catalog; name?: string; tests?: string; open: Open }
 const route = (id: string) => "#runs/deployment/" + id
 
-export function Deployment({ data, name, open }: Props) {
+export function Deployment({ data, name, tests, open }: Props) {
   const sites = data.environments.filter((e) => !e.localOnly && !e.builtin)
   const site = sites.find((e) => e.name === name)
   return (
@@ -18,14 +19,17 @@ export function Deployment({ data, name, open }: Props) {
       <div class="row wrap spread">
         <h1>Test a deployment</h1>
         {site ? (
-          <a class="link" href="#runs/deployment">Change environment</a>
+          <span class="row wrap">
+            <a class="link" href={historyLink("environment", site.name)}>Deployment history</a>
+            <a class="link" href="#runs/deployment">Change environment</a>
+          </span>
         ) : (
           <a class="link" href="#environments">Manage environments <Icon name="right" /></a>
         )}
       </div>
       {name && !site && <Notice kind="error">This website is unavailable. Choose a configured environment.</Notice>}
       {site ? (
-        <Site key={site.name} site={site} data={data} open={open} />
+        <Site key={site.name} site={site} data={data} tests={tests} open={open} />
       ) : (
         <>
           <p class="lede">Choose a website, API or Android app to preview the checks before starting.</p>
@@ -67,7 +71,7 @@ const reasons = {
 }
 type Review = { payload: string; scope: Scope; stamp: string }
 
-function Site({ data, site, open }: Props & { site: Environment }) {
+function Site({ data, site, tests, open }: Props & { site: Environment }) {
   const [title, setTitle] = useState("")
   const [pin, setPin] = useState(false)
   const [source, setSource] = useState("entry")
@@ -75,6 +79,9 @@ function Site({ data, site, open }: Props & { site: Environment }) {
   const [expected, setExpected] = useState("")
   const [wait, setWait] = useState(0)
   const [selected, setSelected] = useState<string[]>()
+  // A history link can suggest tests. Apply it once the full scope is known.
+  const suggested = useRef(tests?.split(","))
+  const [unavailable, setUnavailable] = useState(false)
   const [review, setReview] = useState<Review>()
   const [all, setAll] = useState<Scope>()
   const [error, setError] = useState("")
@@ -102,6 +109,18 @@ function Site({ data, site, open }: Props & { site: Environment }) {
         if (!s || s.kind !== "environment") throw new Error("No deployment preview was returned.")
         if ("blocked" in s) throw new Error(s.blocked)
         if (!selected) setAll(s.plan)
+        const requested = suggested.current
+        if (requested) {
+          suggested.current = undefined
+          const wanted = s.plan.tests.filter((t) => requested.includes(t.name)).map((t) => t.name)
+          if (wanted.length !== requested.length) {
+            setUnavailable(true)
+            return setSelected([])
+          }
+          // Keep the requested scope explicit even if it happens to contain
+          // all tests. A future addition must not widen a history link.
+          return setSelected(wanted)
+        }
         setReview({ payload, scope: s.plan, stamp: plan.stamp })
       } catch (e) {
         if (!request.signal.aborted) setError(message(e))
@@ -122,6 +141,7 @@ function Site({ data, site, open }: Props & { site: Environment }) {
     (!selected && saved.size !== items.length)
   )
   function choose(names: string[]) {
+    setUnavailable(false)
     setSelected(names.length === items.length ? undefined : names)
   }
   async function run() {
@@ -248,12 +268,13 @@ function Site({ data, site, open }: Props & { site: Environment }) {
             </div>
           )}
           {changed && <Notice kind="warn">Saved tests or the host changed. Refresh the selection.</Notice>}
+          {unavailable && <Notice kind="warn">Some requested tests are no longer available. Choose the tests to run.</Notice>}
           {error && <Notice kind="error">{error}</Notice>}
           <button class="btn primary" onClick={run} disabled={!ready || !!changed || busy}>
             <Icon name="play" />{busy ? "Starting…" : "Run checks"}
           </button>
           <p class="muted small">Uses saved accounts and setup. Runs in the background without submissions or model calls.</p>
-          <button class="link small" disabled={busy} onClick={() => {setSelected(undefined); setAttempt(attempt + 1)}}>
+          <button class="link small" disabled={busy} onClick={() => {setUnavailable(false); setSelected(undefined); setAttempt(attempt + 1)}}>
             <Icon name="refresh" size={14} /> Refresh selection
           </button>
         </aside>

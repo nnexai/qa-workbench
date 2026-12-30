@@ -10,6 +10,7 @@ import { followups } from "./followups.ts"
 import { background, open, prepareJob } from "./jobs.ts"
 import { junit } from "./junit.ts"
 import { previewVerification } from "./plan.ts"
+import { historySubjects, releaseHistory, subjectSchema } from "./release-history.ts"
 import { forget, latestRecords, record, requestStop } from "./records.ts"
 
 function index() {
@@ -37,6 +38,9 @@ export async function verificationGet(path: string, res: ServerResponse) {
     res.end(JSON.stringify(data))
   }
   if (path === "/api/verify") return json(index())
+  if (path === "/api/verify/history") return json(historySubjects())
+  const history = /^\/api\/verify\/history\/([a-z]+)\/([a-z0-9-]+)$/.exec(path)
+  if (history) return json(releaseHistory(subjectSchema.parse({ kind: history[1], id: history[2] })))
   const image = /^\/api\/verify\/([0-9a-f-]+)\/images\/(\d\d\.png)$/.exec(path)
   if (image) {
     const id = z.uuidv4().parse(image[1])

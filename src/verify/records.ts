@@ -158,6 +158,24 @@ export function latestRecords(limit = 50) {
     .all(limit)
     .map(listing)
 }
+// Deployment reports have a single target. Read only their progress here.
+// Callers must open a record to check its digest before relying on a result.
+export function deploymentRecords(subject?: { kind: string; id: string }, limit = 500) {
+  if (!existsSync(file)) return []
+  recover()
+  const kind = "json_extract(progress,'$.targets[0].kind')"
+  const where = subject
+    ? kind + "=? AND json_extract(progress,'$.targets[0].id')=?"
+    : kind + " IN ('environment','android')"
+  return db()
+    .prepare(
+      "SELECT progress,stopped,ended,verdict,error FROM verification WHERE " +
+        where +
+        " ORDER BY rowid DESC LIMIT ?",
+    )
+    .all(...(subject ? [subject.kind, subject.id] : []), limit)
+    .map(listing)
+}
 export function record(id: string) {
   if (!existsSync(file)) throw new InputError("Verification not found.")
   recover()

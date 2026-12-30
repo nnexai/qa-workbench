@@ -62,6 +62,10 @@ function recorded(r: Listing, unreadable?: (r: Listing) => void) {
   }
 }
 
+// Two runs with the same definition used the same request, prepared files,
+// trusted code and environment setup, including the host.
+export const definition = (r: Listing) => recorded(r, () => {})?.key
+
 function result(r?: Listing) {
   if (r)
     return {

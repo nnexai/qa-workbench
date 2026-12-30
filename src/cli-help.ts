@@ -114,6 +114,7 @@ ${confirm}`,
   qa verify [PROJECT ...] --background
   qa verify [PROJECT ...] --brief             Compact Markdown with evidence and next actions
   qa verify --list [--last N]
+  qa verify --history [--environment ENV | --android NAME]
   qa verify --result ID|latest [--wait] [--out NEW.zip] [--junit NEW.xml] [--brief]
   qa verify --repeat ID|latest [--add-controls] [--plan | --expect STAMP] [--background]
   qa verify --stop ID
@@ -136,6 +137,7 @@ Use --junit NEW.xml for a CI test report, alone or with --out. Every result
 other than a pass is a failure or an error. See docs/ci.md.
 Use --background to leave it running and --result ID --wait to collect it.
 Use --brief for a Markdown handoff instead of JSON. Exit status is unchanged.
+Use --history to compare deployment reports without running a check.
 Use --repeat ID to rerun the original checks at their current refs.
 After installing a control for a previously empty challenge, preview the
 linked retry with --repeat ID --add-controls --plan.

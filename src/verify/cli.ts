@@ -15,6 +15,7 @@ import { currentProject, previewGaps, verificationSchema, type Change } from "./
 import { background, execute, open, prepareJob } from "./jobs.ts"
 import { junit, unfinishedJunit, type Junit } from "./junit.ts"
 import { latestRecords, forget, requestStop } from "./records.ts"
+import { historySubjects, releaseHistory } from "./release-history.ts"
 import type { Progress, Verified } from "./run.ts"
 
 // Refuse existing outputs before running a large selection. The final write
@@ -76,6 +77,7 @@ export async function verifyCommand(args: string[]) {
       "add-controls",
       "investigate",
       "brief",
+      "history",
     ],
   )
   if (v.brief && (v.json || v.plan || v.background))
@@ -89,6 +91,13 @@ export async function verifyCommand(args: string[]) {
     const report = verifyPackage(localFile(v.audit, bundleLimit), v.expect)
     if (!report.intact) process.exitCode = 2
     return report
+  }
+  if (v.history && !p.length) {
+    only("history", "environment", "android")
+    if (v.environment !== undefined && v.android !== undefined)
+      throw new InputError("Choose either --environment or --android with --history.")
+    if (v.environment !== undefined) return releaseHistory({ kind: "environment", id: v.environment })
+    return v.android !== undefined ? releaseHistory({ kind: "android", id: v.android }) : historySubjects()
   }
   if (v.list && !p.length) {
     only("list", "last")

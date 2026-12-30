@@ -4,6 +4,7 @@ import { FaultResults } from "./verify-challenge.tsx"
 import { investigationLabel } from "../src/verify/investigation-notes.ts"
 import { releaseNotes, siteNotes, visibleScope } from "../src/verify/site-notes.ts"
 import type { Followup } from "../src/work/followup.ts"
+import { historyLink } from "./deployment-history.tsx"
 import { LaterWork } from "./work-followup.tsx"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
@@ -260,6 +261,9 @@ function TargetCard({
             {s.kind === "project" ? "Inspect project work" : s.kind === "android" ? "Review this journey" : s.kind === "environment" ? "Test this environment" : "Inspect collection"}{" "}
             <Icon name="right" size={14} />
           </a>
+          {(s.kind === "environment" || s.kind === "android") && (
+            <a class="link" href={historyLink(s.kind, s.id)}>Deployment history</a>
+          )}
           {s.proof && (
             <span class="muted small">
               {count(s.proof.verified, s.kind === "project" ? "file" : s.kind === "android" ? "screenshot" : "run")} verified

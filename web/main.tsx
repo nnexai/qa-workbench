@@ -10,6 +10,7 @@ import { Composer } from "./composer.tsx"
 import { Collections, Organize, CollectionFilter, applies, UnavailableTests } from "./collections.tsx"
 import { Projects } from "./projects.tsx"
 import { Deployment } from "./deployment.tsx"
+import { DeploymentHistory } from "./deployment-history.tsx"
 import { ApiTest } from "./api-test.tsx"
 import { Android } from "./android.tsx"
 import { PhoneEditor } from "./phone-editor.tsx"
@@ -326,7 +327,7 @@ function App() {
   const [error, setError] = useState("")
   const [compose, setCompose] = useState<OpenTest>()
   const [hash, setHash] = useState(location.hash)
-  const [tab, selected, report] = hash.slice(1).split("/")
+  const [tab, selected, report, detail] = hash.slice(1).split("/")
   const hasWebTests = catalog?.environments.some(
     (e) => !e.builtin && !e.localOnly && catalog.cases.some((c) => c.request.target === e.name),
   )
@@ -454,7 +455,17 @@ function App() {
           ) : section === "projects" ? (
             <Projects id={selected} report={report} />
           ) : section === "runs" && selected === "deployment" ? (
-            <Deployment key={report} {...shared} name={report} />
+            <Deployment key={report + "/" + detail} {...shared} name={report} tests={detail} />
+          ) : section === "runs" && selected === "history" ? (
+            <DeploymentHistory
+              kind={report}
+              id={detail}
+              select={(path) => {
+                const next = "#runs/history/" + path
+                window.history.replaceState(null, "", next)
+                setHash(next)
+              }}
+            />
           ) : section === "runs" && selected === "api" && report ? (
             <ApiTest key={report} {...shared} name={report} />
           ) : section === "runs" && selected === "android" && report ? (

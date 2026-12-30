@@ -2,7 +2,7 @@
 
 ## Combined verification
 
-[Verification](verification.md) uses the same [planner](../src/verify/plan.ts) and [coordinator](../src/verify/run.ts) for the CLI and the local app. Each request binds the project scope and saved tests before running. A separate [record](../src/verify/records.ts) keeps progress and an outcome. The background owner accepts one submission, then delegates to the existing FIFO and browser batch runner. An interrupted coordinator never silently repeats a delivery. [Reopening](../src/verify/reopen.ts) checks the original evidence by ID. [Packaging](../src/verify/bundle.ts) audits the combined result and its nested proofs.
+[Verification](verification.md) uses the same [planner](../src/verify/plan.ts) and [coordinator](../src/verify/run.ts) for the CLI and the local app. Each request binds the project scope and saved tests before running. A separate [record](../src/verify/records.ts) keeps progress and an outcome. The background owner accepts one submission, then delegates to the existing FIFO and browser batch runner. An interrupted coordinator never silently repeats a delivery. [Reopening](../src/verify/reopen.ts) checks the original evidence by ID. [Release history](../src/verify/release-history.ts) compares deployment reports by test definition and only uses evidence that still checks out. [Packaging](../src/verify/bundle.ts) audits the combined result and its nested proofs.
 
 ## Local Git projects
 

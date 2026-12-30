@@ -1,0 +1,46 @@
+# Compare deployments
+
+Open **Runs → Deployment history** to see whether the latest deployment regressed. The page starts with the environment or Android app checked most recently. Use **Deployment** to choose another. Deployment pages and reports link to the same view.
+
+The page reads existing reports. It never contacts the site, starts an emulator, calls a model or runs a check. **Preview all checks** and **Preview affected tests** open the usual preview. Nothing runs until you start it there.
+
+## Read the answer
+
+| Result | Meaning |
+|---|---|
+| Regressed | Fails now. The last comparable result passed. |
+| Failing | Fails now and failed before, or has no comparable earlier result. The row says which. |
+| Unreliable | A website test passes now but changed result at least three times. For Android, the same APK both passed and failed. |
+| Gaps | No usable result in the latest report. This includes blocked tests, tests left out, reviews, withdrawn expectations and lost evidence. |
+| Recovered | Passes now. The last comparable result failed. |
+| Passing | Passes now and passed before, or has no comparable earlier result. |
+| Removed | No longer saved and did not fail when last measured. |
+
+One break and one fix is a normal release cycle, so it does not count as unreliable. A website regression with at least three changes stays under **Regressed** and carries a note.
+
+The heading says **No regression** only for the tests it could compare. Gaps, a newer unfinished check, edited or new saved tests and an untested APK all keep the answer incomplete.
+
+## What is comparable
+
+- **Websites and APIs.** Both runs must have the same request, prepared files, trusted code and environment setup, including the host. Editing a test starts a new comparison for that test only. Saving it again without a change does not.
+- **Android.** Both reports must use the same journey. A different APK is the change being tested. A changed journey is not compared with older reports.
+
+Each website result is checked against its original run. Each Android result is checked against its receipt and screenshots. A withdrawn expectation, a missing run or altered evidence becomes a gap and cannot serve as a baseline. The recorded outcome stays visible. **Recheck evidence** reads everything again.
+
+## Limits
+
+- A changed result does not identify its cause. Workbench does not know which revision a website was running. Report titles are labels. Add an [independent check](independent-checks.md) of your release identifier when that matters.
+- The view covers up to 20 recent reports and stops adding older ones after about 400 results. It says when older reports exist.
+- Only deployment reports count. Single runs, projects and collections are separate. Removed reports are not included.
+
+## Use from a terminal
+
+```sh
+qa verify --history
+qa verify --history --environment staging
+qa verify --history --android my-app
+```
+
+The first command lists the deployments with reports. The others return `qa.deployment.history/v1`. The local app serves the same data at `/api/verify/history` and `/api/verify/history/environment/staging`.
+
+`answer` is `regressed`, `failing`, `unreliable`, `partial`, `clear` or `unknown`. Read `attempt` as well. It names a newer check that is still running or was interrupted. `affected` lists the saved tests worth previewing again. The command exits 0 when the history can be read, whatever the answer.

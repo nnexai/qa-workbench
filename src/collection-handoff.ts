@@ -2,7 +2,7 @@ import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { zipSync } from "fflate"
 import { z } from "zod"
-import { caseHistory, type CollectionStatus } from "./case-history.ts"
+import { caseHistory } from "./case-history.ts"
 import {
   archive,
   bundleFiles,
@@ -138,7 +138,7 @@ function observations(b: Handoff, held = false) {
     .sort((a, b) => a.ref.localeCompare(b.ref))
 }
 
-function currentProof(latest: NonNullable<CollectionStatus["tests"][number]["latest"]>) {
+function currentProof(latest: Pick<Listing, "id" | "started" | "verdict">) {
   try {
     const { id, started, verdict } = latest
     const run = getRun(id)
@@ -185,6 +185,13 @@ function needsRecheck(run: Handoff["run"]) {
   } catch {
     return true
   }
+}
+
+// Check one recorded run without requiring the current saved definition.
+// History can then describe a test that was edited after the run.
+export function recordedProof(latest: Pick<Listing, "id" | "started" | "verdict">) {
+  const proof = currentProof(latest)
+  return proof && { result: proof.result, needsRecheck: needsRecheck(proof.result.run) }
 }
 
 // Keep saved requests, prepared files and local annotations private. Only

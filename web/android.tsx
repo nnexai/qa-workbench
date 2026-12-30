@@ -3,6 +3,7 @@ import type { androidList } from "../src/android/registry.ts"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Progress } from "../src/verify/run.ts"
 import { api, Icon, message, Notice } from "./ui.tsx"
+import { historyLink } from "./deployment-history.tsx"
 import { count, Inspect, Layout, runReport } from "./verify-shared.tsx"
 
 export function AndroidChoices() {
@@ -102,7 +103,10 @@ export function Android({ name }: { name: string }) {
     <Layout>
       <div class="row wrap spread">
         <h1>Test an Android app</h1>
-        <a class="link" href="#runs/deployment">Change deployment</a>
+        <span class="row wrap">
+          <a class="link" href={historyLink("android", name)}>Deployment history</a>
+          <a class="link" href="#runs/deployment">Change deployment</a>
+        </span>
       </div>
       <p class="lede">A fresh private phone. Workbench keeps an image for each measured step.</p>
       <div class="verify-columns">
