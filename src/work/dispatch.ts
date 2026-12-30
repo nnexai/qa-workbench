@@ -8,6 +8,19 @@ import { prepareWork } from "./projects.ts"
 import { enqueue, patchFor, readyToRun, redelivery, stopWork, work } from "./store.ts"
 import { orderSchema, type Work } from "./types.ts"
 
+export function workerEnvironment() {
+  return {
+    HOME: process.env.HOME,
+    PATH: process.env.PATH,
+    CHROME: process.env.CHROME,
+    QA_WORKBENCH_HOME: process.env.QA_WORKBENCH_HOME && resolve(process.env.QA_WORKBENCH_HOME),
+    XDG_DATA_HOME: process.env.XDG_DATA_HOME && resolve(process.env.XDG_DATA_HOME),
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME && resolve(process.env.XDG_CONFIG_HOME),
+    QA_PARENT_DATA: dataDir,
+    QA_PARENT_CONFIG: configDir,
+  }
+}
+
 // Starts on demand and drains outstanding items in order. Concurrent wakeups
 // are harmless. The database, not the spawning UI, assigns ownership.
 export async function wake() {
@@ -17,16 +30,7 @@ export async function wake() {
     detached: true,
     execArgv: [],
     stdio: ["ignore", "ignore", "ignore", "ipc"],
-    env: {
-      HOME: process.env.HOME,
-      PATH: process.env.PATH,
-      CHROME: process.env.CHROME,
-      QA_WORKBENCH_HOME: process.env.QA_WORKBENCH_HOME && resolve(process.env.QA_WORKBENCH_HOME),
-      XDG_DATA_HOME: process.env.XDG_DATA_HOME && resolve(process.env.XDG_DATA_HOME),
-      XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME && resolve(process.env.XDG_CONFIG_HOME),
-      QA_PARENT_DATA: dataDir,
-      QA_PARENT_CONFIG: configDir,
-    },
+    env: workerEnvironment(),
   })
   await new Promise<void>((resolve, reject) => {
     const fail = () => {

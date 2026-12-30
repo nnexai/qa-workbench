@@ -3,7 +3,6 @@ import { dirname, resolve } from "node:path"
 import { z } from "zod"
 import { saveFile, localFile } from "../cli-files.ts"
 import { cliArgs, count, csv, objectInput, readText } from "../cli-input.ts"
-import { init } from "../local.ts"
 import { InputError } from "../model.ts"
 import { bundleLimit } from "../proof-zip.ts"
 import { code } from "../results.ts"
@@ -11,7 +10,9 @@ import { patchLimit } from "../work/git.ts"
 import { projectList } from "../work/projects.ts"
 import { makeBundle, verifyPackage } from "./bundle.ts"
 import { currentProject, previewGaps, previewVerification, verificationSchema, type Change } from "./plan.ts"
-import { verify } from "./run.ts"
+import { background, execute, open } from "./jobs.ts"
+import { latestRecords, forget, requestStop } from "./records.ts"
+import type { Verified } from "./run.ts"
 
 // Refuse existing outputs before running a large selection. The final write
 // is still exclusive in case another process created it in the meantime.
@@ -43,8 +44,12 @@ export async function verifyCommand(args: string[]) {
       "include",
       "expect",
       "audit",
+      "result",
+      "remove",
+      "stop",
+      "last",
     ],
-    ["all", "schema", "tracked", "plan"],
+    ["all", "schema", "tracked", "plan", "list", "wait", "background"],
   )
   if (v.schema && !p.length) {
     only("schema")
@@ -56,13 +61,36 @@ export async function verifyCommand(args: string[]) {
     if (!report.intact) process.exitCode = 2
     return report
   }
-  const reporting = ["out", "include", "plan", "expect"] as const
+  if (v.list && !p.length) {
+    only("list", "last")
+    return latestRecords(count(v.last, 50, 500)).map((r) => ({ ...r, view: view(r.id) }))
+  }
+  if (v.stop !== undefined && !p.length) {
+    only("stop")
+    return requestStop(v.stop)
+  }
+  if (v.remove !== undefined && !p.length) {
+    only("remove")
+    return forget(v.remove)
+  }
+  const reporting = ["out", "include", "plan", "expect", "background"] as const
+  if (v.background && (v.plan || v.out !== undefined))
+    throw new InputError(
+      "Use --background to start a verification, then --result ID --wait --out FILE.zip to collect it.",
+    )
   if (v.plan && (v.expect !== undefined || v.out !== undefined))
     throw new InputError("Use --plan alone to preview. Run the reviewed plan with --expect or --out.")
   if (v.include !== undefined && v.out === undefined)
     throw new InputError("Use --include with --out FILE.zip.")
   const mode = z.enum(["summary", "evidence"]).parse(v.include ?? "summary")
   if (v.out !== undefined) destination(v.out)
+  if (v.result !== undefined && !p.length) {
+    only("result", "out", "include", "wait")
+    const { verified, progress } = await open(v.result, v.wait)
+    if (verified) return deliver(verified, mode, v.out)
+    process.exitCode = 2
+    return { ...progress, view: view(progress.id) }
+  }
   let input: unknown
   let change: Change | undefined
   if (v.file !== undefined) {
@@ -109,34 +137,42 @@ export async function verifyCommand(args: string[]) {
     if (previewGaps(preview)) process.exitCode = 2
     return preview
   }
+  const job = { input, expect: v.expect, change }
+  if (v.background) {
+    const progress = await background(job)
+    return { ...progress, view: view(progress.id) }
+  }
   const ctrl = new AbortController()
   const cancel = () => ctrl.abort()
-  init()
   process.on("SIGINT", cancel)
   process.on("SIGTERM", cancel)
   try {
-    const verified = await verify(input, { expect: v.expect, change, signal: ctrl.signal })
-    const { result } = verified
-    process.exitCode = code(result.verdict)
-    if (v.out === undefined) return result
-    try {
-      const data = makeBundle(verified, mode)
-      const checked = verifyPackage(data)
-      if (!checked.intact) throw new InputError(checked.reasons[0] ?? "Could not verify the exported report.")
-      const saved = saveFile(result.id, v.out, data)
-      return { ...result, bundle: { ...saved, ...checked } }
-    } catch (e) {
-      if (result.verdict !== "cancelled") process.exitCode = 2
-      return {
-        ...result,
-        bundle: {
-          intact: false,
-          error: e instanceof InputError ? e.message : "The report could not be packaged.",
-        },
-      }
-    }
+    return deliver(await execute(job, { signal: ctrl.signal }), mode, v.out)
   } finally {
     process.off("SIGINT", cancel)
     process.off("SIGTERM", cancel)
+  }
+}
+
+const view = (id: string) => "#projects/verify/" + id
+function deliver(verified: Verified, mode: "summary" | "evidence", out?: string) {
+  const result = { ...verified.result, view: view(verified.result.id) }
+  process.exitCode = code(result.verdict)
+  if (out === undefined) return result
+  try {
+    const data = makeBundle(verified, mode)
+    const checked = verifyPackage(data)
+    if (!checked.intact) throw new InputError(checked.reasons[0] ?? "Could not verify the exported report.")
+    const saved = saveFile(result.id, out, data)
+    return { ...result, bundle: { ...saved, ...checked } }
+  } catch (e) {
+    if (result.verdict !== "cancelled") process.exitCode = 2
+    return {
+      ...result,
+      bundle: {
+        intact: false,
+        error: e instanceof InputError ? e.message : "The report could not be packaged.",
+      },
+    }
   }
 }

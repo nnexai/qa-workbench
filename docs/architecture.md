@@ -1,5 +1,9 @@
 # How a run works
 
+## Combined verification
+
+[Verification](verification.md) uses the same [planner](../src/verify/plan.ts) and [coordinator](../src/verify/run.ts) for the CLI and the local app. Each request binds the project scope and saved tests before running. A separate [record](../src/verify/records.ts) keeps progress and an outcome. The background owner accepts one submission, then delegates to the existing FIFO and browser batch runner. An interrupted coordinator never silently repeats a delivery. [Reopening](../src/verify/reopen.ts) checks the original evidence by ID. [Packaging](../src/verify/bundle.ts) audits the combined result and its nested proofs.
+
 ## Local Git projects
 
 [Project verification](projects.md) has a durable queue independent of live browser sessions. The CLI installs trusted profiles and fixture scripts. [Planning](../src/work/projects.ts) resolves local objects, check selections, criteria and limits. [Storage](../src/work/store.ts) assigns one item at a time in submission order. A worker launched by either client owns the item until completion. The UI can close without stopping that worker.

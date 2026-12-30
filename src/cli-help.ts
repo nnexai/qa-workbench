@@ -88,6 +88,11 @@ const manual: Record<string, string> = {
   qa verify [PROJECT] [--checks ID,...] [--ref REF] [--against REF] [--budget SECONDS]
   qa verify [PROJECT] [--requirement FILE|-] [--tracked | --patch FILE]
   qa verify --file SELECTION.json|-
+  qa verify [PROJECT ...] --background
+  qa verify --list [--last N]
+  qa verify --result ID|latest [--wait] [--out NEW.zip]
+  qa verify --stop ID
+  qa verify --remove ID
   qa verify --schema
   qa verify --audit FILE.zip [--expect SHA256]
 
@@ -95,6 +100,8 @@ Run fresh checks in order and get one result with proof links. The default proje
 is the one containing this directory. --all selects the registered projects only.
 Use --plan before execution to see the scope and --expect STAMP to pin it.
 Use --out NEW.zip [--include summary|evidence] for a verified offline report.
+Use --background to leave it running and --result ID --wait to collect it.
+Removing a report keeps its separate project work and browser runs.
 Saved browser tests run only if ready without a model or a submission.
 
 Exit codes are 0 for pass, 1 for failure, 2 for gaps or a blocked export, 3 for

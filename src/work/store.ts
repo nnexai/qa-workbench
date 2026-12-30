@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { z } from "zod"
 import { InputError } from "../model.ts"
+import { identity, live } from "../process-owner.ts"
 import { assessed, evidenceDir, workDir } from "./artifacts.ts"
 import { cleanDirectory } from "./cleanup.ts"
 import { selection } from "./summary.ts"
@@ -75,28 +76,6 @@ function edit<T>(action: (db: DatabaseSync) => T): T {
   }
 }
 
-// Include the boot and start ticks on Linux. A recycled PID isn't the owner.
-function identity(pid: number) {
-  try {
-    const stat = readFileSync("/proc/" + pid + "/stat", "utf8")
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ")
-    if (fields[0] === "Z" || fields[0] === "X") return ""
-    return [pid, fields[19], readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()].join("/")
-  } catch {
-    return String(pid)
-  }
-}
-function live(owner: string) {
-  const pid = Number(owner.split("/")[0])
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false
-  try {
-    process.kill(pid, 0)
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code !== "ESRCH"
-  }
-  const who = identity(pid)
-  return who === owner || who === String(pid)
-}
 type Row = { detail: string; owner: string | null }
 function get(row: unknown): Work {
   if (!row) throw new InputError("Work item not found.")

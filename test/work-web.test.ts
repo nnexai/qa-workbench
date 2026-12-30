@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import axe from "axe-core"
-import type { Page } from "playwright-core"
+import { accessible, fits } from "./web-checks.ts"
 import { PNG } from "pngjs"
 import { launch } from "../src/browser.ts"
 import { init } from "../src/local.ts"
@@ -149,33 +149,6 @@ test("project API enforces the local boundary from review to file retrieval and 
   assert.equal((await post("remove", { id })).status, 200)
   assert.equal((await get()).status, 400)
 })
-
-async function accessible(page: Page) {
-  const issues = await page.evaluate(async () => {
-    const { violations } = await (window as any).axe.run(document, {
-      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-    })
-    return violations.map((v: { id: string; nodes: { html: string }[] }) => ({
-      id: v.id,
-      nodes: v.nodes.map((n) => n.html),
-    }))
-  })
-  assert.deepEqual(issues, [])
-}
-
-async function fits(page: Page) {
-  for (const width of [320, 390, 812, 1024, 1320]) {
-    await page.setViewportSize({ width, height: 825 })
-    const overflow = await page.evaluate(() => {
-      const dialog = document.querySelector("dialog")
-      return (
-        document.documentElement.scrollWidth > document.documentElement.clientWidth ||
-        !!(dialog && dialog.scrollWidth > dialog.clientWidth)
-      )
-    })
-    assert.equal(overflow, false, "Horizontal overflow at " + width)
-  }
-}
 
 test(
   "project work in Chrome maps criteria, confirms a failure, inspects proof, exports and checks a fix",

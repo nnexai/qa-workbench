@@ -1,0 +1,68 @@
+import type { ServerResponse } from "node:http"
+import { z } from "zod"
+import { collections } from "../collections.ts"
+import { InputError } from "../model.ts"
+import { projectList } from "../work/projects.ts"
+import { makeBundle, verifyPackage } from "./bundle.ts"
+import { background, open } from "./jobs.ts"
+import { previewVerification } from "./plan.ts"
+import { forget, latestRecords, requestStop } from "./records.ts"
+
+function index() {
+  const { projects, unavailable } = projectList()
+  return {
+    projects: projects.map(({ id, name, ref, checks, defaults }) => ({
+      id,
+      name,
+      ref,
+      checks: checks.map(({ id, title }) => ({ id, title })),
+      defaults: defaults ?? checks.map((c) => c.id),
+    })),
+    unavailable,
+    collections: collections().map(({ id, title, tests }) => ({ id, title, count: tests.length })),
+    recent: latestRecords(),
+  }
+}
+export type Index = ReturnType<typeof index>
+
+// The shared loopback API has already checked the origin and local key.
+// This interface never takes a file path, runner credentials or patch bytes.
+export async function verificationGet(path: string, res: ServerResponse) {
+  function json(data: unknown) {
+    res.setHeader("Content-Type", "application/json; charset=utf-8")
+    res.end(JSON.stringify(data))
+  }
+  if (path === "/api/verify") return json(index())
+  const match = /^\/api\/verify\/([0-9a-f-]+)(?:\/(result\.json|summary\.zip|evidence\.zip))?$/.exec(path)
+  if (!match) throw new InputError("Unknown verification resource.")
+  const id = z.uuidv4().parse(match[1]),
+    asset = match[2]
+  const { progress, verified } = await open(id)
+  if (!asset) return json({ progress, result: verified?.result })
+  if (!verified) throw new InputError("A completed report is required for export.")
+  const disposition = 'attachment; filename="qa-verify-' + id + "-" + asset + '"'
+  if (asset === "result.json") {
+    res.setHeader("Content-Disposition", disposition)
+    return json(verified.result)
+  }
+  const data = makeBundle(verified, asset === "summary.zip" ? "summary" : "evidence")
+  const checked = verifyPackage(data)
+  if (!checked.intact) throw new InputError(checked.reasons[0] ?? "Could not verify the exported report.")
+  res.setHeader("Content-Disposition", disposition)
+  res.setHeader("Content-Type", "application/zip")
+  res.setHeader("X-QA-SHA256", checked.sha256)
+  res.end(data)
+}
+export async function verificationPost(path: string, raw: unknown) {
+  if (path === "/api/verify/plan") return previewVerification(raw)
+  if (path === "/api/verify/start") {
+    const input = z
+      .strictObject({ input: z.unknown(), expect: z.string().regex(/^[0-9a-f]{64}$/) })
+      .parse(raw)
+    return background(input)
+  }
+  const { id } = z.strictObject({ id: z.uuidv4() }).parse(raw)
+  if (path === "/api/verify/stop") return requestStop(id)
+  if (path === "/api/verify/remove") return forget(id)
+  throw new InputError("Unknown verification operation.")
+}

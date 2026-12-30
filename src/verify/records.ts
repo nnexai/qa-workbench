@@ -1,0 +1,146 @@
+import { chmodSync, existsSync, mkdirSync } from "node:fs"
+import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
+import { z } from "zod"
+import { InputError } from "../model.ts"
+import { identity, live } from "../process-owner.ts"
+import { workDir } from "../work/artifacts.ts"
+import type { Progress, Verification } from "./run.ts"
+
+const file = join(workDir, "verifications.sqlite")
+let connection: DatabaseSync | undefined
+const owner = () => identity(process.pid)
+function db() {
+  if (connection) return connection
+  mkdirSync(workDir, { recursive: true, mode: 0o700 })
+  const database = new DatabaseSync(file)
+  chmodSync(file, 0o600)
+  database.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF")
+  database.exec(
+    "CREATE TABLE IF NOT EXISTS verification (id TEXT PRIMARY KEY,stamp TEXT NOT NULL, owner TEXT," +
+      "progress TEXT NOT NULL, stopped INTEGER NOT NULL DEFAULT 0, ended TEXT, verdict TEXT, result TEXT, error TEXT)",
+  )
+  database.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS one_verification ON verification(stamp) WHERE ended IS NULL",
+  )
+  connection = database
+  return database
+}
+const idSchema = z.uuidv4()
+
+// The coordinator owns only the selection. A separate project worker may
+// still be alive after it exits. Do not retry or take over those deliveries.
+function recover() {
+  const store = db()
+  const pending = store.prepare("SELECT id,owner FROM verification WHERE ended IS NULL").all()
+  for (const row of pending) {
+    if (typeof row.owner === "string" && live(row.owner)) continue
+    store
+      .prepare("UPDATE verification SET ended=?,error=?,owner=NULL WHERE id=? AND ended IS NULL AND owner=?")
+      .run(
+        new Date().toISOString(),
+        "Verification was interrupted. Check the linked work and recorded runs before trying again.",
+        row.id!,
+        row.owner!,
+      )
+  }
+}
+
+export function startRecord(p: Progress) {
+  recover()
+  const created = db()
+    .prepare("INSERT OR IGNORE INTO verification(id,stamp,owner,progress) VALUES(?,?,?,?)")
+    .run(p.id, p.stamp, owner(), JSON.stringify(p))
+  if (!created.changes)
+    throw new InputError("This verification is already running. Open the existing request.")
+}
+export function updateRecord(p: Progress) {
+  if (
+    !db()
+      .prepare("UPDATE verification SET progress=? WHERE id=? AND owner=? AND ended IS NULL")
+      .run(JSON.stringify(p), p.id, owner()).changes
+  )
+    throw new InputError("This process no longer owns the verification.")
+}
+export function wasStopped(id: string) {
+  return !!db().prepare("SELECT stopped FROM verification WHERE id=? AND ended IS NULL").get(id)?.stopped
+}
+export function finishRecord(id: string, result?: Verification, error?: string) {
+  const saved = db()
+    .prepare(
+      "UPDATE verification SET ended=?,owner=NULL,verdict=?,result=?,error=? WHERE id=? AND owner=? AND ended IS NULL",
+    )
+    .run(
+      result?.ended ?? new Date().toISOString(),
+      result?.verdict ?? null,
+      result ? JSON.stringify(result) : null,
+      error ?? null,
+      id,
+      owner(),
+    )
+  if (!saved.changes) throw new InputError("The verification is no longer active.")
+}
+
+export type Listing = Progress & {
+  phase: "running" | "stopping" | "finished" | "interrupted"
+  ended?: string
+  recorded?: Verification["verdict"]
+  error?: string
+}
+type Row = {
+  progress: string
+  stopped: number
+  ended: string | null
+  verdict: Verification["verdict"] | null
+  error: string | null
+}
+function listing(raw: unknown): Listing {
+  const r = raw as Row
+  const p: Progress = JSON.parse(r.progress)
+  return {
+    ...p,
+    phase: r.ended ? (r.error ? "interrupted" : "finished") : r.stopped ? "stopping" : "running",
+    ended: r.ended ?? undefined,
+    recorded: r.verdict ?? undefined,
+    error: r.error ?? undefined,
+  }
+}
+export function latestRecords(limit = 50) {
+  if (!existsSync(file)) return []
+  recover()
+  return db()
+    .prepare("SELECT progress,stopped,ended,verdict,error FROM verification ORDER BY rowid DESC LIMIT ?")
+    .all(limit)
+    .map(listing)
+}
+export function record(id: string) {
+  if (!existsSync(file)) throw new InputError("Verification not found.")
+  recover()
+  const raw =
+    id === "latest"
+      ? db().prepare("SELECT * FROM verification ORDER BY rowid DESC LIMIT 1").get()
+      : db().prepare("SELECT * FROM verification WHERE id=?").get(idSchema.parse(id))
+  if (!raw) throw new InputError("Verification not found.")
+  const progress = listing(raw)
+  const result: Verification | undefined = raw.result ? JSON.parse(String(raw.result)) : undefined
+  if (
+    result &&
+    (result.id !== progress.id || result.stamp !== progress.stamp || result.verdict !== progress.recorded)
+  )
+    throw new InputError("The verification record could not be matched to its request.")
+  return { progress, result }
+}
+export function requestStop(id: string) {
+  const { progress } = record(idSchema.parse(id))
+  if (
+    !db().prepare("UPDATE verification SET stopped=1 WHERE id=? AND ended IS NULL").run(progress.id).changes
+  )
+    throw new InputError("This verification already ended.")
+  return record(id).progress
+}
+export function forget(id: string) {
+  const { progress } = record(idSchema.parse(id))
+  if (!db().prepare("DELETE FROM verification WHERE id=? AND ended IS NOT NULL").run(progress.id).changes)
+    throw new InputError("Wait for this verification to finish before removing it.")
+  return { id, removed: true }
+}

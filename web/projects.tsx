@@ -6,6 +6,7 @@ import { api, displayDate, duration, Icon, Mark, message, Notice } from "./ui.ts
 import { ProjectForm } from "./work-form.tsx"
 import { State, WorkReport } from "./work-report.tsx"
 import { Reliability, ReliabilityLink } from "./calibration.tsx"
+import { Verifications, verifyDefaults } from "./verify.tsx"
 
 const workLink = (id: string) => "#projects/" + id
 
@@ -335,6 +336,8 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
       if (project) {
         const w = await api<Summary>("work/submit", { project: project.id, key: crypto.randomUUID() })
         location.hash = workLink(w.id)
+      } else if (mode === "all" && data) {
+        await verifyDefaults([...data.projects.map((p) => p.id), ...data.unavailable])
       } else {
         const r = await api<Awaited<ReturnType<typeof sweep>>>("work/sweep", { mode })
         setNotice(
@@ -394,7 +397,10 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
       </div>
       <p class="lede">
         Run each project’s default checks on a private copy of its local Git commit. Failed checks repeat
-        once. <ReliabilityLink projects={projects} />
+        once. <ReliabilityLink projects={projects} /> ·{" "}
+        <a class="link" href="#projects/verify">
+          Combined reports
+        </a>
       </p>
       {error && (
         <Notice kind="error">
@@ -529,7 +535,8 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
   )
 }
 
-export function Projects({ id }: { id?: string }) {
+export function Projects({ id, report }: { id?: string; report?: string }) {
+  if (id === "verify") return <Verifications id={report} />
   if (id === "controls") return <ProjectBoard controls key="controls" />
   return id ? <WorkReport id={id} key={id} /> : <ProjectBoard />
 }

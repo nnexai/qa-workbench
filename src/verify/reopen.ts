@@ -1,0 +1,110 @@
+import { getCollection } from "../collections.ts"
+import { savedTestsHandoff } from "../collection-handoff.ts"
+import { InputError } from "../model.ts"
+import { auditEvidence } from "../work/artifacts.ts"
+import { forSignoff, work } from "../work/store.ts"
+import { receipt } from "../work/summary.ts"
+import { overall, totals, type Target, type Verification, type Verified } from "./run.ts"
+
+function weaken(item: Target, status: "review" | "inconclusive", reason: string) {
+  item.verdict = overall([item.verdict, status])
+  item.issues.push(reason)
+  item.next =
+    status === "review"
+      ? "Inspect the disputed proof before accepting this result."
+      : "Restore the original evidence or run a fresh verification."
+}
+
+// Re-read the evidence bound to a historical request, never a new revision
+// of the project or the latest browser run with a similar name. A subsequent
+// correction or lost proof can weaken a claim, never upgrade an old result.
+export function reopen(original: Verification): Verified {
+  const result = structuredClone(original)
+  const proofs: Verified["proofs"] = []
+  for (const [i, item] of result.items.entries()) {
+    if (!item.proof) continue
+    const { folder, verified } = item.proof
+    try {
+      if (folder !== "proof/" + String(i + 1).padStart(2, "0") + "/")
+        throw new InputError("Invalid proof link.")
+      if (item.kind === "project") {
+        const raw = work(item.work!)
+        const w = raw.request ? raw : forSignoff(raw)
+        const audit = auditEvidence(w)
+        if (
+          !audit.intact ||
+          audit.checked !== verified ||
+          w.plan.order.project !== item.id ||
+          w.plan.source.commit !== item.commit ||
+          w.plan.source.patch?.sha256 !== item.patch ||
+          w.plan.reference?.commit !== item.reference ||
+          w.plan.control ||
+          w.plan.isolation
+        )
+          throw new InputError("The original work or its evidence changed.")
+        if (w.concerns?.length) {
+          for (const c of w.concerns) {
+            const issue = c.check + " · " + c.reason
+            if (!item.issues.includes(issue)) weaken(item, "review", issue)
+          }
+          item.criteria = receipt(w).criteria
+        } else if (item.criteria?.some((c) => c.outcome === "review") && w.verdict === "pass") {
+          throw new InputError("The earlier review could not be replicated.")
+        }
+        if (item.verdict === "pass" && w.verdict !== "pass")
+          throw new InputError("The work is no longer an intact pass.")
+        proofs.push({ folder, work: w })
+      } else {
+        const group = getCollection(item.id)
+        const tests = item.rows.map((r) => r.id)
+        const runs = [...new Set(item.rows.flatMap((r) => (r.run ? [r.run] : [])))]
+        if (
+          !tests.every((name) => group.tests.includes(name)) ||
+          !runs.every((id) => group.runs.includes(id))
+        )
+          throw new InputError("The original collection no longer includes this evidence.")
+        const saved = savedTestsHandoff({ ...group, tests, runs })
+        if (
+          saved.missingSummaries ||
+          saved.results.length !== verified ||
+          saved.results.length !== runs.length
+        )
+          throw new InputError("Missing or unavailable browser evidence.")
+        for (const [index, t] of saved.tests.entries()) {
+          const row = item.rows[index]!
+          if ("run" in t) {
+            if (row.run !== t.run || row.status !== t.status)
+              throw new InputError("This test result changed.")
+            if (t.needsRecheck && !row.reason) {
+              row.reason = "Review the outstanding evidence for this test."
+              weaken(item, "review", t.name + " · " + row.reason)
+            }
+          } else if (row.run || row.status === "pass")
+            throw new InputError("An expectation changed or this result was withdrawn.")
+        }
+        if (!saved.ready && item.verdict === "pass")
+          throw new InputError("The original collection is no longer verified.")
+        proofs.push({ folder, saved })
+      }
+    } catch {
+      delete item.proof
+      const reason =
+        item.kind === "project"
+          ? "The original project proof is missing or changed. The recorded result is retained."
+          : "The original saved tests, collection membership or evidence changed. The recorded result is retained."
+      weaken(item, "inconclusive", reason)
+      // Preserve the observations as history. Never present an unsupported
+      // row or criterion as currently verified.
+      for (const row of item.rows)
+        if (row.status === "pass") {
+          row.recorded = "pass"
+          row.status = "inconclusive"
+          row.reason = "The original proof could not be verified."
+        }
+      for (const criterion of item.criteria ?? [])
+        if (criterion.outcome === "pass") criterion.outcome = "inconclusive"
+    }
+  }
+  Object.assign(result, totals(result.items))
+  return { result, proofs }
+}

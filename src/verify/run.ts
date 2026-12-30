@@ -5,7 +5,7 @@ import { getMarker } from "../marker.ts"
 import { savedTestsHandoff, savedTestsCode } from "../collection-handoff.ts"
 import { explain, InputError, type Batch, type Outcome } from "../model.ts"
 import { auditEvidence } from "../work/artifacts.ts"
-import { submit } from "../work/dispatch.ts"
+import { submit, wait } from "../work/dispatch.ts"
 import { prepareWork } from "../work/projects.ts"
 import { forSignoff, work } from "../work/store.ts"
 import { receipt } from "../work/summary.ts"
@@ -70,6 +70,27 @@ export type Verification = {
 }
 type Proof = { folder: string; work: Work } | { folder: string; saved: Saved }
 export type Verified = { result: Verification; proofs: Proof[] }
+export type Progress = {
+  id: string
+  started: string
+  title: string
+  stamp: string
+  targets: {
+    kind: Subject["kind"]
+    id: string
+    title: string
+    phase: "pending" | "running" | "measured" | "blocked" | "cancelled"
+    work?: string
+    runs?: string[]
+    issue?: string
+  }[]
+}
+export type Options = {
+  expect?: string
+  change?: Change
+  signal?: AbortSignal
+  progress?: (p: Progress) => void
+}
 type Measured = {
   subject: Subject
   id?: string
@@ -215,7 +236,13 @@ function projectResult(
 function missingProof(row: Pick<Row, "id" | "title" | "simulated">, actual?: Batch["items"][number]): Row {
   const run = actual?.run
   const recorded = actual?.verdict
-  const withdrawn = run && getMarker(run)?.correction
+  let withdrawn = false
+  try {
+    withdrawn = !!(run && getMarker(run)?.correction)
+  } catch {
+    // This is the fallback for corrupt or missing evidence. A damaged
+    // marker must not discard observations from the rest of the batch.
+  }
   return {
     ...row,
     run,
@@ -328,15 +355,20 @@ async function collectionResult(
 // Work applications and raw browser results can be large. Keep only the IDs
 // while executing. Re-read all proof at the end so a file that disappeared
 // during another check cannot be reported as verified.
-export async function verify(
-  raw: unknown,
-  options: { expect?: string; change?: Change; signal?: AbortSignal } = {},
-): Promise<Verified> {
+export async function verify(raw: unknown, options: Options = {}): Promise<Verified> {
   const preview = await previewVerification(raw, options.change)
   if (options.expect !== undefined && preview.stamp !== options.expect)
     throw new InputError("The reviewed verification changed. Preview it again before submitting.")
   const id = randomUUID()
   const started = new Date().toISOString()
+  const progress: Progress = {
+    id,
+    started,
+    title: preview.title,
+    stamp: preview.stamp,
+    targets: preview.subjects.map(({ kind, id, title }) => ({ kind, id, title, phase: "pending" })),
+  }
+  options.progress?.(progress)
   const results: Measured[] = []
   let stopped = !!options.signal?.aborted
   let stop: (() => void) | undefined
@@ -350,40 +382,53 @@ export async function verify(
     if (stopped) stop()
   }
   try {
-    for (const subject of preview.subjects) {
+    for (const [i, subject] of preview.subjects.entries()) {
+      const state = progress.targets[i]!
       const measured: Measured = { subject }
       results.push(measured)
       if ("blocked" in subject) {
-        measured.error = subject.blocked
+        state.phase = "blocked"
+        state.issue = measured.error = subject.blocked
+        options.progress?.(progress)
         continue
       }
       if (stopped) {
         measured.cancelled = true
-        measured.error = "Stopped before this target started."
+        state.phase = "cancelled"
+        state.issue = measured.error = "Stopped before this target started."
+        options.progress?.(progress)
         continue
       }
+      state.phase = "running"
+      options.progress?.(progress)
       try {
         if (subject.kind === "project") {
-          const w = await submit(
+          const item = await submit(
             subject.plan.order,
             undefined,
-            true,
+            false,
             options.change,
             subject.plan.stamp,
             options.signal,
           )
-          measured.id = w.id
+          state.work = measured.id = item.id
+          options.progress?.(progress)
+          const w = item.ended ? item : await wait(item.id, { signal: options.signal })
           measured.observation = w.verdict
           if (w.verdict === "cancelled") stopped = true
         } else {
           measured.batch = await measureSuite(subject, onStop)
+          state.runs = measured.batch?.items.flatMap((r) => (r.run ? [r.run] : []))
           if (measured.batch?.cancelled) stopped = true
         }
+        state.phase = stopped ? "cancelled" : "measured"
       } catch (e) {
-        measured.error = explain(e)
+        state.issue = measured.error = explain(e)
+        state.phase = stopped ? "cancelled" : "blocked"
         measured.cancelled = stopped
       } finally {
         stop = undefined
+        options.progress?.(progress)
       }
     }
   } finally {

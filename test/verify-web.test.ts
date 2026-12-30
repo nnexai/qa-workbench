@@ -1,0 +1,119 @@
+import "./support.ts"
+import { linux } from "./work-fixture.ts"
+import { register, setup } from "./verify-fixture.ts"
+import { accessible, fits } from "./web-checks.ts"
+import assert from "node:assert/strict"
+import { readFileSync, rmSync } from "node:fs"
+import { test } from "node:test"
+import axe from "axe-core"
+import { launch } from "../src/browser.ts"
+import { storeTest } from "../src/collections.ts"
+import { plan, frozen } from "../src/plan.ts"
+import { serve } from "../src/server.ts"
+import { verifyPackage } from "../src/verify/bundle.ts"
+import { latestRecords } from "../src/verify/records.ts"
+import { evidenceDir } from "../src/work/artifacts.ts"
+import { recent, work } from "../src/work/store.ts"
+
+test(
+  "combined reports in Chrome run only after review, survive reload and recheck evidence for every export",
+  { ...linux, timeout: 60000 },
+  async (t) => {
+    const { commit } = register("ui", "yes", 900)
+    setup("browser")
+    const p = await plan({
+      target: "control",
+      goal: "Check title",
+      checks: ["render"],
+      widths: [320],
+      screenshots: true,
+    })
+    storeTest(["visible", frozen(p), p.revision], ["browser"])
+    const ui = await serve(0)
+    t.after(() => ui.close())
+    const browser = await launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 320, height: 844 } })
+    const errors: string[] = []
+    page.on("pageerror", (e) => errors.push(e.message))
+    page.setDefaultTimeout(10000)
+    const button = (name: string) => page.getByRole("button", { name, exact: true })
+    const link = (name: string) => page.getByRole("link", { name, exact: true })
+    async function checkLayout() {
+      await page.evaluate(axe.source)
+      await page.setViewportSize({ width: 320, height: 810 })
+      await accessible(page)
+      await fits(page)
+      await accessible(page)
+    }
+    await page.goto(ui.url + "/#projects")
+    await link("Combined reports").click()
+    await button("Review selection").waitFor()
+    await checkLayout()
+    const file = page.getByLabel("Request JSON file")
+    const load = async (text: string) =>
+      file.setInputFiles({ name: "scope.json", mimeType: "application/json", buffer: Buffer.from(text) })
+    await load("hi")
+    await page.getByText("Choose a qa.verify/v1 request saved as JSON.").waitFor()
+    await load(JSON.stringify({ format: "qa.verify/v1", projects: [{ project: "ui", checks: ["file"] }] }))
+    await page.getByText(/Review selection · scope.json/).waitFor()
+    await page.getByText("Inspect coverage").click()
+    await page.getByText("A file exists", { exact: false }).first().waitFor()
+    await button("Change selection").click()
+    await page.getByLabel(/Report name/).fill("Ship the reviewed changes")
+    await page.getByRole("checkbox", { name: /Review ui/ }).check()
+    await page.getByRole("checkbox", { name: /Release browser/ }).check()
+    await button("Review selection").click()
+    await button("Run verification").waitFor()
+    assert.equal(recent("ui").length, 0)
+    assert.equal(latestRecords().length, 0)
+    await checkLayout()
+    commit("no")
+    await button("Run verification").click()
+    await button("Refresh preview").waitFor()
+    assert.equal(recent("ui").length, 0)
+    commit("yes")
+    await button("Refresh preview").click()
+    await button("Refresh preview").waitFor({ state: "detached" })
+    await button("Run verification").click()
+    await button("Stop verification").waitFor()
+    const id = latestRecords()[0]!.id
+    assert.ok(page.url().endsWith("#projects/verify/" + id))
+    await page.reload()
+    await button("Download summary").waitFor({ timeout: 22000 })
+    await page.getByText("2 of 2 targets passed").waitFor()
+    await checkLayout()
+    const w = recent("ui")[0]!.id
+    assert.equal(await link("Inspect project work").getAttribute("href"), "#projects/" + w)
+    assert.equal(await link("Inspect collection").getAttribute("href"), "#collections/browser")
+    async function download(name: string) {
+      const event = page.waitForEvent("download")
+      await button(name).click()
+      const file = await event
+      const audit = verifyPackage(readFileSync(await file.path()))
+      assert.equal(audit.intact, true, JSON.stringify(audit))
+      assert.equal(audit.id, id)
+      return audit
+    }
+    assert.equal((await download("Include evidence")).ready, true)
+    rmSync(evidenceDir(w), { recursive: true })
+    assert.equal((await download("Download summary")).ready, false)
+    await button("Recheck evidence").click()
+    await page.getByText("1 of 2 targets passed").waitFor()
+    await page.getByText("Recorded outcome · pass").waitFor()
+    await button("Remove report").click()
+    const modal = page.getByRole("dialog")
+    await modal.getByRole("button", { name: "Remove report" }).click()
+    await button("Review selection").waitFor()
+    assert.equal(latestRecords().length, 0)
+    assert.equal(work(w).id, w)
+    await page.locator(".verification-back").click()
+    await button("Verify all projects").click()
+    await button("Download summary").waitFor({ timeout: 18000 })
+    assert.equal(latestRecords().length, 1)
+    assert.equal(latestRecords()[0]!.targets.length, 1)
+    assert.equal(latestRecords()[0]!.targets[0]!.id, "ui")
+    assert.equal(recent("ui").length, 2)
+    assert.deepEqual(errors, [])
+  },
+)

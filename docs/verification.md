@@ -2,6 +2,8 @@
 
 Run `qa verify` from anywhere inside a [registered project](projects.md). Workbench resolves its Git revision, runs the installed checks in private copies and repeats failed measurements. A combined request can include several projects and existing browser collections. The response names each measured revision, the included and omitted checks, outstanding criteria, proof links and the next step for any unsuccessful target.
 
+In the local app open **Projects → Combined reports**. Select projects and saved browser collections or load a JSON request up to 256 KiB. **Review selection** shows the pinned scope without starting work. Expand **Inspect coverage** to see assignments and omissions. **Run verification** starts a background request. **Verify all projects** on the project board starts the registered defaults directly.
+
 ## Choose a scope
 
 ```sh
@@ -55,6 +57,23 @@ Run `qa verify --file release.json --plan` for a read-only preview. To freeze th
 
 Workbench uses the same saved-plan readiness check as [collection preview](evaluating-tests.md). It executes only ready tests, in collection order, using the saved environment. A test may visit an authorized site and use its configured preparation and session. A submission, model-only plan, withdrawal, changed setup or missing test stays visible for separate attention. A simulated environment is labelled. This request never answers approval prompts on your behalf.
 
+## Leave a run unattended
+
+```sh
+qa verify --file examples/verify.json --background
+qa verify --list --last 10
+qa verify --result ID
+qa verify --result ID --wait --out reviewed.zip --include evidence
+qa verify --stop ID
+qa verify --remove ID
+```
+
+Save the returned ID. The CLI and web app share local reports. Closing the tab, server or calling terminal after background admission leaves the coordinator running. Use the ID to return to the same selection even if other requests start. `--result latest` picks the most recently admitted request when you ask. `--wait` follows that ID. A second identical active request is refused.
+
+The list shows recorded outcomes. Opening a report, choosing **Recheck evidence** or running `--result ID` verifies the original work and browser attempts again. None of these rerun a test. Missing files, withdrawn expectations or disputed browser evidence can invalidate a pass. A newer passing run cannot substitute for lost proof. Changes to a branch after completion do not extend the earlier result to the new commit.
+
+Stopping requests cancellation of the current attempt and skips later targets. If the coordinator itself disappears, the report is marked interrupted. Check the linked project queue and browser history before resubmitting. Removing a finished report leaves its project work, separate runs and previously exported files intact.
+
 ## Read and audit the result
 
 - `ready: true` requires a fresh pass for all selected targets. Inspect the chosen scope and omitted checks. An unrelated open request is outside that claim.
@@ -65,9 +84,9 @@ Workbench uses the same saved-plan readiness check as [collection preview](evalu
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | All selected targets passed, preview has no gaps or archive is intact |
+| 0 | All selected targets passed, preview has no gaps, a background request was accepted or an archive is intact |
 | 1 | At least one measured failure |
-| 2 | Incomplete, blocked, invalid input or failed export |
+| 2 | Still running, incomplete, blocked, invalid input or failed export |
 | 3 | Review required |
 | 130 | Cancelled |
 

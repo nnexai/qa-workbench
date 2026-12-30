@@ -2,6 +2,8 @@
 
 **Testing a Git project?** Run `qa verify` inside a registered checkout. Give it a revision, acceptance criteria or a proposed patch. It prepares isolated copies, runs the checks, repeats failures and keeps the evidence. [Combine several projects and saved browser tests](docs/verification.md) in one request, or see the [project guide](docs/projects.md) for the queue and built-in profiles.
 
+Use **Projects → Combined reports** in `qa ui` or run `qa verify --all --background`. Keep the ID and collect the checked result with `qa verify --result ID --wait --out review.zip`. The report stays local and links back to the original evidence.
+
 Give the workbench a requirement and a URL or test environment. It can inspect the starting page, plan acceptance checks, drive a real browser, write small scripts, check independent records, review its evidence and return to the page for a follow-up. Every result includes what was expected, what happened and which parts of the request remain unverified.
 
 The headless TypeScript runner powers both the local web app and the CLI. Use the app to create tests, inspect failures and compare runs. Use the CLI to run unattended tests, read live events or give structured results to another agent.

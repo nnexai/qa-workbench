@@ -1,5 +1,6 @@
 import { registerService } from "./live.ts"
 import { workGet, workPost } from "./work/http.ts"
+import { verificationGet, verificationPost } from "./verify/http.ts"
 import { supervise } from "./work/dispatch.ts"
 import { SkillSetupRequest } from "./skills.ts"
 import { catalog, setModels } from "./workspace.ts"
@@ -52,12 +53,12 @@ import {
   type ExportReport,
 } from "./collection-handoff.ts"
 
-async function body(req: IncomingMessage): Promise<unknown> {
+async function body(req: IncomingMessage, limit = 65536): Promise<unknown> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 65536) throw new InputError("Request too large.")
+    if (size > limit) throw new InputError("Request too large.")
     chunks.push(chunk)
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"))
@@ -123,7 +124,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
     ],
     "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
-    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake"]
+    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify"]
       .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }
@@ -192,6 +193,7 @@ export async function serve(port: number, signIn = new SignIn()) {
     if (!header && !(req.method === "GET" && req.headers["sec-fetch-site"] === "same-origin"))
       return json(res, { error: "Refresh the local app." }, 403)
     if (req.method === "GET") {
+      if (path === "/api/verify" || path.startsWith("/api/verify/")) return await verificationGet(path, res)
       if (path === "/api/work" || path.startsWith("/api/work/")) return workGet(path, res)
       if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))
       if (path === "/api/lab") {
@@ -324,7 +326,11 @@ export async function serve(port: number, signIn = new SignIn()) {
       !req.headers["content-type"]?.startsWith("application/json")
     )
       return json(res, { error: "Invalid local request." }, 403)
-    const raw = await body(req)
+    // A verification file can hold several briefs. Allow its 256 KiB and
+    // the small envelope that pins the reviewed selection.
+    const verificationInput = path === "/api/verify/plan" || path === "/api/verify/start"
+    const raw = await body(req, verificationInput ? 260 * 1024 : undefined)
+    if (path.startsWith("/api/verify/")) return json(res, await verificationPost(path, raw))
     if (path.startsWith("/api/work/")) {
       const request = new AbortController()
       res.once("close", () => {

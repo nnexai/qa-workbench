@@ -18,6 +18,8 @@ qa --skill
 
 For one verification across installed projects and saved tests, use [`qa verify`](verification.md). From a registered checkout, run `qa verify --out review.zip`. Pass a selection as JSON with `qa verify --file -`. Check `ready`, then report each failure, review or gap and keep the work and browser run IDs. `qa verify --audit review.zip` checks package integrity independently of the measured verdict.
 
+Add `--background` to leave the request running. `qa verify --list` shows recorded outcomes. Use `qa verify --result ID --wait` to collect the current result with a fresh evidence check. `qa verify --stop ID` requests cancellation. `qa verify --remove ID` removes only a finished combined report.
+
 Use `qa project list` to find a registered checkout and `qa work board` for current revision coverage. Submit an explicit work order with `qa work submit --file -`, save its ID and use `qa work wait ID --summary`. A project work ID belongs to the `qa work` commands. A browser run ID belongs to `qa status` and `qa export`.
 
 For plain text or Markdown, `qa work draft PROJECT --requirement -` returns proposed checks and an editable order. `qa work plan PROJECT --requirement -` previews the commit and coverage. Pass its `stamp` to `qa work submit PROJECT --requirement - --expect HASH` with the same input to detect a changed plan. Use `qa work list --open` for unresolved requests and `qa work revise ID --file assignments.json --summary` to verify updated mappings.

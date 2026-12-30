@@ -321,7 +321,7 @@ function App() {
   const [error, setError] = useState("")
   const [compose, setCompose] = useState<OpenTest>()
   const [hash, setHash] = useState(location.hash)
-  const [tab, selected] = hash.slice(1).split("/")
+  const [tab, selected, report] = hash.slice(1).split("/")
   const section = tab || "runs"
   const refresh = useCallback(async () => {
     try {
@@ -366,7 +366,7 @@ function App() {
           <nav aria-label="Workspace">
             {[
               ["runs", "Runs"],
-              ["projects", "Projects", "Work"],
+              ["projects", "Projects"],
               ["collections", "Collections"],
               ["saved", "Saved tests", "Saved"],
               ["environments", "Environments"],
@@ -443,7 +443,7 @@ function App() {
           ) : section === "collections" ? (
             <Collections {...shared} selected={selected} />
           ) : section === "projects" ? (
-            <Projects id={selected} />
+            <Projects id={selected} report={report} />
           ) : section === "saved" ? (
             <Saved {...shared} />
           ) : section === "environments" ? (
