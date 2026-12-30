@@ -29,8 +29,17 @@ export function ApkMove({ build, running, refresh, hold, report }: {
   const request = useRef<AbortController>()
   const area = useRef<HTMLDivElement>(null)
   const focus = useRef("")
+  // Another tab can move these journeys first. This form then leaves with its
+  // build, so the page explains where an open review or a refusal went.
+  const open = useRef(false)
+  open.current = busy !== "apply" && !!(plan || busy || error)
 
-  useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => () => {
+    request.current?.abort()
+    if (open.current)
+      report("The journeys on version " + build.version + " · APK " + short(build.sha256) +
+        " left that build before this move was confirmed, so it was closed. Check the current builds below before running them.")
+  }, [])
   useLayoutEffect(() => {
     if (!focus.current) return
     area.current?.querySelector<HTMLElement>(focus.current)?.focus()
@@ -87,7 +96,7 @@ export function ApkMove({ build, running, refresh, hold, report }: {
       hold(false)
       report(
         count(done.journeys.length, "journey") + " moved to version " + done.to.version + " · APK " + short(done.to.sha256) +
-          ". Nothing has run on it yet. Earlier results stay with the APK they tested." +
+          ". Nothing was run. Earlier results stay with the APK they tested." +
           ("cleanup" in done ? " " + done.cleanup : ""),
       )
       // Usually this form's build is gone after the refresh.

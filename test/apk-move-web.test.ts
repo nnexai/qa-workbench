@@ -10,7 +10,9 @@ import { beforeEach, test, type TestContext } from "node:test"
 import axe from "axe-core"
 import { launch } from "../src/browser.ts"
 import { serve } from "../src/server.ts"
-import { forget, latestRecords, startRecord } from "../src/verify/records.ts"
+import { makeBundle, verifyPackage } from "../src/verify/bundle.ts"
+import { reopen } from "../src/verify/reopen.ts"
+import { forget, latestRecords, record, startRecord } from "../src/verify/records.ts"
 import { hash } from "../src/work/projects.ts"
 
 beforeEach(() => {
@@ -150,7 +152,7 @@ test("journeys are reviewed and moved together in the browser and nothing runs",
   await button("Review move").click()
   await button("Move 2 journeys").click()
   const outcome = page.locator(".phone-moved")
-  await outcome.getByText(/2 journeys moved to version 2\.0 · APK \w{10}\. Nothing has run on it yet\. Earlier results stay/).waitFor()
+  await outcome.getByText(/2 journeys moved to version 2\.0 · APK \w{10}\. Nothing was run\. Earlier results stay/).waitFor()
   assert.match(await focused(), /2 journeys moved/)
   assert.deepEqual(versions(), { add: "2.0", beta: "0.9", edit: "2.0" })
   const moved = page.getByRole("region", { name: "Version 2.0" })
@@ -161,6 +163,57 @@ test("journeys are reviewed and moved together in the browser and nothing runs",
   await look("done")
   assert.deepEqual(latestRecords().map((r) => r.id), [report.id])
   assert(sent.every((path) => /^\/api\/android\/import\/move\/(review|apply)$/.test(path)), sent.join())
+  assert.deepEqual(errors, [])
+})
+
+test("a second tab learns that its move was overtaken and a move back keeps its results", { ...ready, timeout: 90_000 }, async (t) => {
+  for (const name of ["add", "edit"]) journey(name, "1.0")
+  const { id } = check({ add: true, edit: true })
+  const evidence = () => makeBundle(reopen(record(id).result!), "evidence")
+  const before = evidence()
+  assert(verifyPackage(before).intact)
+  const { page, errors, button, focused, look, open, expand, choose } = await start(t)
+  const outcome = page.locator(".phone-moved")
+  const review = async (version: string) => {
+    const file = join(temp, "tab-" + version + ".apk")
+    writeFileSync(file, bytes(version))
+    await expand()
+    await choose(file)
+    await button("Review move").click()
+    await page.getByRole("heading", { name: "Review this move" }).waitFor()
+  }
+  const overtaken = /journeys on version 1\.0 · APK \w{10} left that build before this move was confirmed, so it was closed/
+
+  // The other tab finishes first. The refusal must outlive the form it closes.
+  await open()
+  await review("3.0")
+  for (const name of ["add", "edit"]) journey(name, "2.0")
+  await button("Move 2 journeys").click()
+  await outcome.getByText(overtaken).waitFor()
+  assert.match(await focused(), overtaken)
+  assert.deepEqual(versions(), { add: "2.0", edit: "2.0" })
+  await page.getByRole("region", { name: "Version 2.0" }).getByText("Passed on 1.0").first().waitFor()
+  await look("overtaken")
+
+  // Returning to a tab with an open review closes it with the same reason.
+  for (const name of ["add", "edit"]) journey(name, "1.0")
+  await open()
+  await review("3.0")
+  for (const name of ["add", "edit"]) journey(name, "2.0")
+  await page.evaluate(() => dispatchEvent(new Event("focus")))
+  await outcome.getByText(overtaken).waitFor()
+  assert.equal(await page.locator(".apk-review").count(), 0)
+
+  // Moving back returns to results of that exact APK. It is not untested.
+  await open()
+  await review("1.0")
+  await button("Move 2 journeys").click()
+  await outcome.getByText(/2 journeys moved to version 1\.0/).waitFor()
+  assert.doesNotMatch(await outcome.innerText(), /has run|not tested/i)
+  const card = page.getByRole("region", { name: "Version 1.0" })
+  assert.equal(await card.locator("a[href*='" + id + "']").count(), 2)
+  assert.equal(await card.getByText("Not tested on this build").count(), 0)
+  assert.deepEqual(evidence(), before)
   assert.deepEqual(errors, [])
 })
 
