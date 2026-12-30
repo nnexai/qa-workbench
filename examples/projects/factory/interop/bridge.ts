@@ -1,9 +1,11 @@
 // A file-only example. Neither Factory nor Workbench is queried or started.
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs"
+import { isDeepStrictEqual } from "node:util"
 import { unzipSync } from "fflate"
 import { z } from "zod"
+import { localFile } from "../../../../src/cli-files.ts"
 import { key } from "../../../../src/keys.ts"
-import { bundleLimit, verifyBundle } from "../../../../src/work/export.ts"
+import { parseJson } from "../../../../src/request-json.ts"
+import { bundleLimit, portableText, verifyBundle } from "../../../../src/work/export.ts"
 import { hash } from "../../../../src/work/projects.ts"
 import type { receipt } from "../../../../src/work/summary.ts"
 import { links, orderSchema } from "../../../../src/work/types.ts"
@@ -58,6 +60,33 @@ function readItem(raw: unknown) {
   return data
 }
 
+// A saved Store.item() detail also contains messages, attempts and older
+// proof. Keep only the agreement, and never reduce a qualified agreement.
+export function extract(raw: unknown) {
+  const parsed = z
+    .object({
+      ...item.shape,
+      replay: z.literal(false),
+      trial: z.literal(false),
+      messages: z.array(z.object({ id: z.int().positive(), author: z.string() })),
+      specification: z.object({
+        current: item.shape.specification.shape.current,
+        edits: z.array(z.unknown()),
+      }),
+    })
+    .safeParse(raw)
+  if (!parsed.success)
+    throw Error("Choose a saved Test or Change item detail with a supported explicit agreement, outside a replay.")
+  const { replay, trial, messages, specification, ...selected } = parsed.data
+  const { followups, ...edit } = specification.current
+  if (
+    messages.findLast((m) => m.author === "human")?.id !== edit.message ||
+    !isDeepStrictEqual(specification.edits.at(-1), edit)
+  )
+    throw Error("The current agreement must match the latest human message and saved edit.")
+  return readItem({ ...selected, specification: { current: specification.current } })
+}
+
 export function template(raw: unknown) {
   const data = readItem(raw)
   const tests = data.specification.current.criteria.flatMap((c, i) =>
@@ -104,18 +133,24 @@ export function order(raw: unknown, assignments: unknown) {
 
 type Packet = ReturnType<typeof receipt> & { bundle: { orderHash: string } }
 const line = (s: string) => s.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim()
-export function note(raw: unknown, assignments: unknown, bytes: Buffer) {
-  const expected = order(raw, assignments)
+export function review(raw: unknown, assignments: unknown, bytes: Buffer) {
+  const selectedItem = readItem(raw)
+  const expected = order(selectedItem, assignments)
   const audit = verifyBundle(bytes)
   if (!audit.intact || audit.include !== "summary") throw Error("Choose the original, intact summary ZIP.")
   const files = unzipSync(bytes, { filter: (f) => f.name === "receipt.json" })
-  const r: Packet = JSON.parse(Buffer.from(files["receipt.json"]!).toString())
+  const r: Packet = parseJson(Buffer.from(files["receipt.json"]!).toString())
   const selected = [...r.checks.map((c) => c.id), ...r.unfinished].sort()
   if (
     "patch" in r.source ||
     r.reference ||
+    Object.hasOwn(r, "changes") ||
     r.integrity ||
+    r.calibration ||
+    r.isolation ||
     r.current ||
+    r.title !== expected.title ||
+    !/^[0-9a-f]{64}$/.test(r.profile) ||
     r.project !== expected.project ||
     r.source.commit !== expected.ref ||
     r.source.ref !== expected.ref ||
@@ -124,14 +159,19 @@ export function note(raw: unknown, assignments: unknown, bytes: Buffer) {
     r.criteria?.length !== expected.criteria!.length ||
     expected.criteria!.some(
       (c, i) =>
-        c.text !== r.criteria![i]?.text || (c.checks ?? []).join(",") !== r.criteria![i]!.checks.join(","),
+        portableText(c.text) !== r.criteria![i]?.text ||
+        (c.checks ?? []).join(",") !== r.criteria![i]!.checks.join(","),
     )
   )
     throw Error("The summary must measure the exact unpatched commit, agreement and mapped checks.")
+  const links = new Set(r.criteria!.flatMap((c) => c.checks))
   const lines = [
     expected.title!,
     "External local observations only. Factory review and acceptance remain separate.",
     "Project " + expected.project + " · commit " + expected.ref,
+    ...(selectedItem.kind === "change"
+      ? ["Measured the candidate only. Change base " + selectedItem.base + " was outside this run."]
+      : []),
     "Workbench " + r.id + " · " + line(r.ended!) + " · " + r.verdict,
     "Profile " + line(r.profile),
     "Order SHA-256 " + digest(expected),
@@ -153,9 +193,13 @@ export function note(raw: unknown, assignments: unknown, bytes: Buffer) {
       r.tests.skipped +
       " skipped tests",
     ...r.checks.flatMap((c) => [
-      line(c.id + " · " + c.outcome + " · " + c.reason),
+      line([c.id, c.outcome, c.confirmation, c.reason].filter(Boolean).join(" · ")),
+      ...(c.cases ?? [])
+        .filter((t) => links.has(c.id + "/" + t.id))
+        .map((t) => "  " + line([c.id + "/" + t.id, t.outcome, t.title, t.reason].filter(Boolean).join(" · "))),
       ...c.failures.map((name) => "  " + line(name)),
     ]),
+    ...(r.concerns ?? []).map((c) => line(c.check + " · " + c.reason)),
     ...r.unfinished.map((id) => line(id) + " · unfinished"),
     ...(r.error ? [line(r.error)] : []),
     "",
@@ -163,29 +207,33 @@ export function note(raw: unknown, assignments: unknown, bytes: Buffer) {
   const text = lines.join("\n")
   if (text.includes("\0") || Buffer.byteLength(text) > 4 * 1024 * 1024)
     throw Error("Note exceeds Factory's text attachment limits.")
-  return text
+  return { text, receipt: r }
 }
 
-function read(path: string, limit = 128 * 1024) {
-  const fd = openSync(path, constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_RDONLY)
-  try {
-    const s = fstatSync(fd)
-    if (!s.isFile() || s.size > limit) throw Error("Choose a small regular file.")
-    return readFileSync(fd)
-  } finally {
-    closeSync(fd)
-  }
+export function note(raw: unknown, assignments: unknown, bytes: Buffer) {
+  return review(raw, assignments, bytes).text
 }
+
+export function json(path: string, limit = 128 * 1024): unknown {
+  return parseJson(new TextDecoder("utf-8", { fatal: true }).decode(localFile(path, limit)))
+}
+
+export function agreement(path: string) {
+  const raw = json(path, 8 * 1024 * 1024)
+  return item.safeParse(raw).success ? readItem(raw) : extract(raw)
+}
+
 if (import.meta.main) {
   const [op, source, map, zip, ...extras] = process.argv.slice(2)
-  const json = (path: string) => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(read(path)))
   try {
-    if (source && op === "map" && !map) console.log(JSON.stringify(template(json(source)), null, 2))
+    if (source && op === "extract" && !map)
+      console.log(JSON.stringify(extract(json(source, 8 * 1024 * 1024)), null, 2))
+    else if (source && op === "map" && !map) console.log(JSON.stringify(template(agreement(source)), null, 2))
     else if (source && op === "order" && map && !zip)
-      console.log(JSON.stringify(order(json(source), json(map)), null, 2))
+      console.log(JSON.stringify(order(agreement(source), json(map)), null, 2))
     else if (source && op === "note" && map && zip && !extras.length)
-      process.stdout.write(note(json(source), json(map), read(zip, bundleLimit)))
-    else throw Error("Use map ITEM, order ITEM MAP, or note ITEM MAP SUMMARY.zip.")
+      process.stdout.write(note(agreement(source), json(map), localFile(zip, bundleLimit)))
+    else throw Error("Use extract DETAIL, map ITEM, order ITEM MAP, or note ITEM MAP SUMMARY.zip.")
   } catch (e) {
     console.error(
       e instanceof Error && e.constructor === Error
