@@ -270,6 +270,11 @@ function checkCollection(s: Subject, nested: Files, mode: Inclusion) {
   const expected = new Set(["brief.md", "findings.json", "findings.schema.json"])
   const ids = new Set<string>()
   for (const { folder, result } of saved.results) {
+    if (s.release) {
+      check(s.release.before.status === "match" && Date.parse(s.release.before.at) <= Date.parse(result.run.started))
+      if (s.release.after && result.run.ended)
+        check(Date.parse(s.release.after.at) >= Date.parse(result.run.ended))
+    }
     const id = result.run.id
     check(folder === "runs/" + id + "/" && !ids.has(id))
     ids.add(id)

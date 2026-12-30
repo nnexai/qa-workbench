@@ -118,6 +118,10 @@ export function Inspect({ s }: { s: Subject }) {
       )}
       {saved && (
         <>
+          {!failed && s.kind === "environment" && s.release && (
+            <p class="verify-next">Confirm {s.release.expected} at {s.release.source} {s.release.path} before and after testing.
+              {s.waitSeconds ? " Wait up to " + s.waitSeconds + " seconds for rollout." : ""}</p>
+          )}
           <p>
             {saved.tests.length - excluded.length} of {saved.tests.length} saved tests ready
           </p>

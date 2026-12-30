@@ -2,7 +2,7 @@ import { code, count, parts, sample, short, show } from "../brief-text.ts"
 import { changeGroups } from "../work/movement.ts"
 import type { Target, Verification } from "./result.ts"
 import { investigationLabel } from "./investigation-notes.ts"
-import { siteNotes } from "./site-notes.ts"
+import { releaseNotes, siteNotes, visibleScope } from "./site-notes.ts"
 import type { Followup } from "../work/followup.ts"
 
 type VerificationResult = Verification & {
@@ -161,7 +161,7 @@ function priority(status: string) {
 
 // This local handoff is independent of the longer Markdown report inside a ZIP.
 export function brief(v: VerificationResult) {
-  const tally = v.summary.passed + "/" + count(v.summary.targets, "target") + " passed"
+  const tally = visibleScope(v.items[0]) ?? v.summary.passed + "/" + count(v.summary.targets, "target") + " passed"
   const lines = [
     parts("# QA", v.verdict, tally),
     "",
@@ -199,6 +199,7 @@ export function brief(v: VerificationResult) {
     )
     const title = "**" + s.kind + " " + s.id + " · " + s.verdict + "**"
     lines.push("- " + parts(title, source, history, measure(s), proof))
+    if (s.release) for (const note of releaseNotes(s.release)) lines.push("  - " + short(note, 256))
     if (s.android) lines.push("  - " + parts(code(s.android.package), short(s.android.version), s.android.device, "APK " + code(s.android.sha256)))
     const later = v.followups?.find((f) => f.original === s.work)
     for (const item of details(s, later)) lines.push("  - " + item)

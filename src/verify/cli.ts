@@ -36,6 +36,10 @@ export async function verifyCommand(args: string[]) {
       "collection",
       "environment",
       "android",
+      "release",
+      "release-source",
+      "release-path",
+      "wait-seconds",
       "tests",
       "file",
       "title",
@@ -129,7 +133,7 @@ export async function verifyCommand(args: string[]) {
   let input: unknown
   let change: Change | undefined
   if (v.repeat !== undefined) {
-    only("repeat", "add-controls", ...reporting)
+    only("repeat", "add-controls", "release", ...reporting)
     if (p.length) throw new InputError("Use --repeat with a completed report ID and no other targets.")
   } else if (v.file !== undefined) {
     only("file", ...reporting)
@@ -140,11 +144,19 @@ export async function verifyCommand(args: string[]) {
     if (p.length) throw new InputError("Choose one Android journey without other targets.")
     input = { format: "qa.verify/v1", android: v.android, title: v.title }
   } else if (v.environment !== undefined) {
-    only("environment", "tests", "title", ...reporting)
+    only("environment", "tests", "title", "release", "release-source", "release-path", "wait-seconds", ...reporting)
     if (p.length) throw new InputError("Choose one deployment without other targets.")
+    if (v.release === undefined && (v["release-source"] !== undefined || v["release-path"] !== undefined || v["wait-seconds"] !== undefined))
+      throw new InputError("Use --release with the public build identifier to check.")
     input = {
       format: "qa.verify/v1",
       environment: v.environment,
+      release: v.release === undefined ? undefined : {
+        source: v["release-source"] ?? "entry",
+        path: v["release-path"] ?? "/version",
+        expected: v.release,
+      },
+      waitSeconds: v["wait-seconds"] === undefined ? undefined : count(v["wait-seconds"], 1, 600),
       tests: v.tests === undefined ? undefined : csv(v.tests),
       title: v.title,
     }
@@ -205,7 +217,7 @@ export async function verifyCommand(args: string[]) {
   }
   const job =
     v.repeat !== undefined
-      ? { repeat: v.repeat, expect: v.expect, addControls: v["add-controls"] }
+      ? { repeat: v.repeat, expect: v.expect, addControls: v["add-controls"], release: v.release }
       : { input, expect: v.expect, change }
   if (v.plan) {
     const preview = await prepareJob(job)

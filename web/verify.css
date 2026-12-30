@@ -123,3 +123,11 @@
 .phone-screen { display:block; width:fit-content; margin:9px 0; }
 .phone-screen img { display:block; border:1px solid var(--line); border-radius:7px; }
 .phone-screen:hover img { border-color:var(--purple); }
+
+.release-choice { border-block:1px solid var(--line); padding-block:4px; }
+.release-choice fieldset { display:grid; gap:11px; padding:0 0 12px; margin:0; border:0; min-width:0; }
+.release-choice select { width:100%; min-width:0; display:block; margin-top:5px; background:white; border:1px solid #bec5d4; border-radius:8px; padding:10px 12px; }
+.release-choice .verify-option { margin-block:0; }
+.release-choice .verify-option input { width:17px; padding:0; }
+.release-choice p.muted { margin-top:0; }
+.verify-result .verify-row p.verify-issue { margin-block:6px; }

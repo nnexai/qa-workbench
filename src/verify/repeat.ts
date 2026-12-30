@@ -34,7 +34,7 @@ export function capture(id: string, raw: unknown, p: Preview, history?: History)
     if ("blocked" in s)
       return { identity: earlier?.identity, controls: earlier?.controls, work: earlier?.work }
     if (s.kind === "android") return { identity: s.plan.identity }
-    if (s.kind !== "project") return { identity: savedIdentity(s.plan) }
+    if (s.kind !== "project") return { identity: savedIdentity(s.plan, s.kind === "environment" ? s.release : undefined) }
     const { plan } = s
     input.projects[i] = {
       ...input.projects[i]!,
@@ -75,8 +75,8 @@ export function repeatRequest(id: string, addControls = false) {
     previous: {
       id: result.id,
       verdict: result.verdict,
-      targets: result.items.map(({ kind, id, verdict, commit, android }) => ({
-        kind, id, verdict, commit, apk: android?.sha256,
+      targets: result.items.map(({ kind, id, verdict, commit, android, release }) => ({
+        kind, id, verdict, commit, apk: android?.sha256, release: release?.plan.expected,
       })),
     },
     links: [],

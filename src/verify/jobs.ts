@@ -14,12 +14,17 @@ import { verify, type Options, type Progress } from "./run.ts"
 
 export type Start =
   | { input: unknown; expect?: string; change?: Change }
-  | { repeat: string; expect?: string; addControls?: boolean }
+  | { repeat: string; expect?: string; addControls?: boolean; release?: string }
 
 function request(job: Start) {
-  return "repeat" in job
-    ? { ...repeatRequest(job.repeat, job.addControls), change: undefined }
-    : { input: job.input, change: job.change, history: undefined }
+  if ("input" in job) return { input: job.input, change: job.change, history: undefined }
+  const task = repeatRequest(job.repeat, job.addControls)
+  if (job.release !== undefined) {
+    if (!task.input.release)
+      throw new InputError("Only a deployment with a release check can be repeated against another release.")
+    task.input.release.expected = job.release
+  }
+  return { ...task, change: undefined }
 }
 export async function prepareJob(job: Start) {
   const { input, change, history } = request(job)

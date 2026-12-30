@@ -29,6 +29,8 @@ import {
 
 import { overall, totals, type Target, type Verification } from "./result.ts"
 import { summarizeSite } from "./site-summary.ts"
+import { awaitRelease, linkRelease } from "./release-check.ts"
+import { sampleRelease } from "./release-guard.ts"
 export type { Target, Verification } from "./result.ts"
 
 type Verdict = Verification["verdict"]
@@ -54,6 +56,7 @@ export type Progress = {
     runs?: string[]
     browser?: { test: string; run: string; position: number; total: number }
     phone?: string
+    rollout?: string
     issue?: string
   }[]
 }
@@ -72,6 +75,7 @@ type Measured = {
   observation?: Work["verdict"]
   batch?: Batch
   phone?: JourneyResult
+  release?: Target["release"]
   error?: string
   cancelled?: boolean
 }
@@ -482,6 +486,20 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
           }, options.signal)
           measured.cancelled = stopped
         } else {
+          if (subject.kind === "environment" && subject.release && readyTests(subject.plan).length) {
+            measured.release = await awaitRelease(subject.id, subject.release, subject.waitSeconds, (message) => {
+              state.rollout = message
+              options.progress?.(progress)
+            }, options.signal)
+            delete state.rollout
+            if (stopped || measured.release.before.status !== "match") {
+              state.phase = stopped ? "cancelled" : "blocked"
+              state.issue = measured.error = stopped ? "Stopped while checking the release." :
+                "Before testing · " + measured.release.before.reason
+              measured.cancelled = stopped
+              continue
+            }
+          }
           measured.batch = await measureSuite(subject, onStop, (batch) => {
             const index = batch.items.findIndex((t) => t.verdict === "running")
             const active = batch.items[index]
@@ -493,6 +511,13 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
           })
           state.runs = measured.batch?.items.flatMap((r) => (r.run ? [r.run] : []))
           if (measured.batch?.cancelled) stopped = true
+          if (measured.release && !stopped) {
+            state.rollout = "Checking the release after testing"
+            options.progress?.(progress)
+            measured.release.after = await sampleRelease(subject.id, measured.release.plan, options.signal)
+            delete state.rollout
+          }
+          measured.cancelled = stopped
         }
         state.phase = stopped ? "cancelled" : "measured"
       } catch (e) {
@@ -511,10 +536,18 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
   const proofs: Proof[] = []
   for (const [
     i,
-    { subject, id: workId, observation, batch, phone, error, cancelled, challenge: trials, investigation },
+    { subject, id: workId, observation, batch, phone, release, error, cancelled, challenge: trials, investigation },
   ] of results.entries()) {
     if (error || "blocked" in subject) {
-      items.push(rest(subject, error ?? "Blocked.", cancelled))
+      const target = rest(subject, error ?? "Blocked.", cancelled)
+      if (release && subject.kind === "environment" && "plan" in subject) {
+        target.view = "#runs/deployment/" + subject.id
+        target.rows = subject.plan.tests.map(({ name }) => ({
+          id: name, title: name, status: cancelled ? "cancelled" : "inconclusive",
+          reason: "Not run. The release was not confirmed.",
+        }))
+      }
+      items.push(linkRelease(target, release, cancelled))
       continue
     }
     const folder = "proof/" + String(i + 1).padStart(2, "0") + "/"
@@ -528,7 +561,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
       items.push(
         subject.kind === "project"
           ? projectResult(subject, workId!, options.change, proofs, folder, i, trials, investigation)
-          : await browserResult(subject, batch, proofs, folder),
+          : linkRelease(await browserResult(subject, batch, proofs, folder), release, cancelled),
       )
     } catch (e) {
       const target = rest(subject, explain(e), cancelled)
@@ -539,7 +572,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
         if (batch.cancelled) target.verdict = "cancelled"
       }
       if (observation === "fail" || observation === "cancelled") target.verdict = observation
-      items.push(target)
+      items.push(linkRelease(target, release, cancelled))
     }
   }
   const result: Verification = {

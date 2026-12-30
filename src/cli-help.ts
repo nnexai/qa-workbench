@@ -101,6 +101,7 @@ Use --replace to test the same application at another build. Leave out
 ${confirm}`,
   verify: `  qa verify [PROJECT ... | --all] [--collection ID,...] [--title TEXT]
   qa verify --environment ENV [--tests NAME,...] [--title TEXT]
+  qa verify --environment ENV --release ID [--release-source NAME] [--release-path POINTER] [--wait-seconds N]
   qa verify --android NAME [--title TEXT]
   qa verify [PROJECT] [--checks ID,...] [--ref REF] [--against REF] [--budget SECONDS]
   qa verify [PROJECT] [--requirement FILE|-] [--tracked | --patch FILE]
@@ -123,6 +124,10 @@ is the one containing this directory. --all selects the registered projects only
 Use --environment for a deployed site including unassigned tests. --tests
 restricts the verdict to the named tests. Blocked tests cannot produce a pass.
 Use a registered website with real responses and approved saved plans.
+Use --release to check a public JSON release ID before and after the suite.
+The source defaults to entry and the pointer to /version. With --wait-seconds
+(1–600) only the initial rollout check may retry. Change the expected ID on a
+pinned repeat with --repeat ID --release NEW_VERSION.
 Use --plan before execution to see the scope and --expect STAMP to pin it.
 Use --out NEW.zip [--include summary|evidence] for a verified offline report.
 Use --background to leave it running and --result ID --wait to collect it.

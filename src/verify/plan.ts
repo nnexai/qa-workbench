@@ -3,6 +3,7 @@ import { dirname, join } from "node:path"
 import { z } from "zod"
 import { previewBatch, previewDeployment, type Deployment } from "../batch.ts"
 import { previewAndroid, type AndroidPlan } from "../android/registry.ts"
+import { prepareRelease, releaseSchema, type ReleasePlan } from "./release-guard.ts"
 import { getCollection } from "../collections.ts"
 import { explain, InputError, key } from "../model.ts"
 import { draft } from "../work/intake.ts"
@@ -39,10 +40,16 @@ export const verificationSchema = z
     collections: z.array(key).max(40).default([]),
     environment: key.optional(),
     android: key.optional(),
+    release: releaseSchema.optional(),
+    waitSeconds: z.int().min(1).max(600).optional(),
     tests: z.array(key).min(1).max(1000).optional(),
   })
   .superRefine((request, ctx) => {
     const { projects, collections, environment, tests, android } = request
+    if (request.release && !environment)
+      ctx.addIssue({ code: "custom", message: "A release check needs a website environment." })
+    if (request.waitSeconds && !request.release)
+      ctx.addIssue({ code: "custom", message: "Specify a release before waiting for a deployment." })
     if (android) {
       if (projects.length || collections.length || environment || tests)
         ctx.addIssue({ code: "custom", message: "Verify one Android journey separately from other targets." })
@@ -97,7 +104,7 @@ export type Subject =
       investigation?: InvestigationPlan
     }
   | { kind: "collection"; id: string; title: string; plan: Awaited<ReturnType<typeof previewBatch>> }
-  | { kind: "environment"; id: string; title: string; plan: Deployment }
+  | { kind: "environment"; id: string; title: string; plan: Deployment; release?: ReleasePlan; waitSeconds?: number }
   | { kind: "android"; id: string; title: string; plan: AndroidPlan }
   | { kind: "project" | "collection" | "environment" | "android"; id: string; title: string; blocked: string }
 export type Preview = {
@@ -109,9 +116,10 @@ export type Preview = {
   excludedTrials?: { project: string; work: string; commit: string }[]
 }
 type BrowserPlan = Awaited<ReturnType<typeof previewBatch>> | Deployment
-export function savedIdentity(plan: BrowserPlan) {
+export function savedIdentity(plan: BrowserPlan, release?: ReleasePlan) {
   if ("environment" in plan)
-    return hash(JSON.stringify([plan.host, plan.tests.map((t) => [t.name, t.updated, t.identity])]))
+    return hash(JSON.stringify([plan.host, plan.tests.map((t) => [t.name, t.updated, t.identity]),
+      ...(release ? [release.binding] : [])]))
   return hash(JSON.stringify(plan.tests.map((t) => [t.name, t.updated])))
 }
 export function readyTests(plan: BrowserPlan) {
@@ -178,11 +186,12 @@ export async function previewVerification(
     const id = input.environment
     try {
       const plan = await previewDeployment(id, input.tests)
+      const release = input.release && prepareRelease(id, input.release)
       const link = history?.links[0]
-      if (link?.identity && link.identity !== savedIdentity(plan))
+      if (link?.identity && link.identity !== savedIdentity(plan, release))
         throw new InputError("The host or saved journeys changed. Review a new deployment check.")
       const scope = input.tests ? " · " + input.tests.length + " of " + plan.available + " selected" : ""
-      subjects.push({ kind: "environment", id, title: id + " · " + plan.host + scope, plan })
+      subjects.push({ kind: "environment", id, title: id + " · " + plan.host + scope, plan, release, waitSeconds: input.waitSeconds })
     } catch (e) {
       subjects.push({ kind: "environment", id, title: id, blocked: explain(e) })
     }

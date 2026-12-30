@@ -13,6 +13,13 @@ Use `qa` from PATH, or `node /path/to/qa-workbench/src/cli.ts`. Work from the us
 - Check `qa env show ENV`, `qa case list --target ENV` and `qa collection list`. Reuse the intended environment, accounts, data and collections. A URL alone works for an authorized one-off check. Use `qa env add NAME URL` to keep a site. Enable models only where permitted.
 - Use `qa COMMAND --help` or `qa help COMMAND --json` for syntax. `qa plan --schema` describes formal request JSON. `qa export --schema` describes the result for other agents.
 
+## Verify a deployment
+
+- For a registered website or API preview `qa verify --environment ENV --plan`. Use `--tests NAME,...` only for an intentional subset. A full environment includes unassigned tests. The preview explains blocked, stale and simulated checks.
+- When a public build endpoint exists, add `--release BUILD --release-source NAME --release-path /version`. Optionally wait for rollout with `--wait-seconds 120`. This checks the build before and after the suite. Never put credentials in the expected ID.
+- For an Android build run `qa android doctor` and `qa android list`. Register a trusted APK with `qa android add NAME --apk APP.apk --journey STEPS.json` or preview an existing journey with `qa verify --android NAME --plan`. Compare the SHA-256 with the intended APK. Use synthetic input on the disposable phone.
+- Keep the same selection and replace `--plan` with `--expect STAMP --background` to run it. Collect `qa verify --result ID --wait --brief` and inspect the evidence. Report the exact scope, any incomplete checks, and the link under Runs. Use `qa verify --repeat ID --plan` after a fix. An intact ZIP can describe a failed test.
+
 ## Verify local project work
 
 To find a regression on committed work, add `--investigate` to `qa verify`. Specify `--against REF` or review the automatic choice with `--plan`. A named regression can trigger up to six intermediate commits per project, each tested twice. Report only the observed interval. A missed probe or changed suite leaves the original failure visible without a verified boundary.

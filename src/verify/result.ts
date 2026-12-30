@@ -3,6 +3,7 @@ import { z } from "zod"
 import { InputError, key } from "../model.ts"
 import { packageSchema } from "../android/spec.ts"
 import { siteSummary } from "./site-summary.ts"
+import { releasePlanSchema, releaseSampleSchema, releaseSchema } from "./release-guard.ts"
 import { changeSummary, testChangesSchema } from "../work/change-types.ts"
 import { challengeSchema, challengeVerdict, validChallenge } from "./challenge-types.ts"
 import { investigationSchema, validInvestigation } from "./investigation-types.ts"
@@ -24,6 +25,12 @@ const subject = z.strictObject({
   verdict,
   work: z.uuidv4().optional(),
   view: label.optional(),
+  release: z.strictObject({
+    plan: releasePlanSchema,
+    before: releaseSampleSchema,
+    attempts: z.int().positive().max(61),
+    after: releaseSampleSchema.optional(),
+  }).optional(),
   android: z.strictObject({
     package: packageSchema,
     version: z.string().min(1).max(128),
@@ -77,7 +84,9 @@ const previous = z.strictObject({
   id: z.uuidv4(),
   verdict,
   targets: z
-    .array(subject.pick({ kind: true, id: true, verdict: true, commit: true }).extend({ apk: digest.optional() }))
+    .array(subject.pick({ kind: true, id: true, verdict: true, commit: true }).extend({
+      apk: digest.optional(), release: releaseSchema.shape.expected.optional(),
+    }))
     .min(1)
     .max(40),
 })
@@ -150,6 +159,17 @@ export function checkedResult(input: unknown) {
     const id = s.kind + "/" + s.id
     if (subjects.has(id) || new Set(s.rows.map((r) => r.id)).size !== s.rows.length) mismatch()
     subjects.add(id)
+    if (s.release) {
+      const { before, after } = s.release
+      if (s.kind !== "environment" ||
+          (before.status !== "match" && (after || s.rows.some((r) => r.run))) ||
+          (before.status === "match" && before.http !== 200) ||
+          (after?.status === "match" && after.http !== 200) ||
+          (s.verdict === "pass" && (before.status !== "match" || after?.status !== "match")) ||
+          Date.parse(before.at) < Date.parse(v.started) || Date.parse(before.at) > Date.parse(v.ended) ||
+          (after && (Date.parse(after.at) < Date.parse(before.at) || Date.parse(after.at) > Date.parse(v.ended))))
+        mismatch()
+    }
     if (s.kind !== "android" && (s.android || s.rows.some((r) => r.screen))) mismatch()
     if ((s.kind === "environment" || s.kind === "android") && v.items.length !== 1) mismatch()
     if (s.investigation && !validInvestigation(s, i)) mismatch()

@@ -69,6 +69,11 @@ type Review = { payload: string; scope: Scope; stamp: string }
 
 function Site({ data, site, open }: Props & { site: Environment }) {
   const [title, setTitle] = useState("")
+  const [pin, setPin] = useState(false)
+  const [source, setSource] = useState("entry")
+  const [path, setPath] = useState("/version")
+  const [expected, setExpected] = useState("")
+  const [wait, setWait] = useState(0)
   const [selected, setSelected] = useState<string[]>()
   const [review, setReview] = useState<Review>()
   const [all, setAll] = useState<Scope>()
@@ -78,6 +83,8 @@ function Site({ data, site, open }: Props & { site: Environment }) {
   const saved = new Map(data.cases.filter((t) => t.request.target === site.name).map((t) => [t.name, t]))
   const payload = JSON.stringify({
     format: "qa.verify/v1", environment: site.name, tests: selected, title: title.trim() || undefined,
+    release: pin ? { source, path, expected } : undefined,
+    waitSeconds: pin && wait ? wait : undefined,
   })
   // Hold the preview until a deliberate change. A background catalog refresh
   // must not silently approve a new host, account or saved test revision.
@@ -86,6 +93,7 @@ function Site({ data, site, open }: Props & { site: Environment }) {
     setError("")
     setReview(undefined)
     if (!selected?.length && selected) return
+    if (pin && (!path || !expected)) return
     const timer = setTimeout(async () => {
       try {
         const plan = await api<Preview>("verify/plan", JSON.parse(payload), request.signal)
@@ -98,7 +106,7 @@ function Site({ data, site, open }: Props & { site: Environment }) {
       } catch (e) {
         if (!request.signal.aborted) setError(message(e))
       }
-    }, title ? 230 : 0)
+    }, title || pin ? 230 : 0)
     return () => {
       request.abort()
       clearTimeout(timer)
@@ -186,7 +194,7 @@ function Site({ data, site, open }: Props & { site: Environment }) {
                 {reason && <p class="verify-issue">{reason}</p>}
                 <div class="row spread wrap">
                   {current?.latest && <a class="link small" href={"#runs/" + current.latest.id}>Last run · {statuses[current.latest.verdict]}</a>}
-                  {current && <button class="link small" aria-label={"Review " + t.name} onClick={() => open({ saved: t.name })}>Review test</button>}
+                  {current && <button class="link small" aria-label={"Review test " + t.name} onClick={() => open({ saved: t.name })}>Review test</button>}
                 </div>
               </div>
             )
@@ -198,6 +206,39 @@ function Site({ data, site, open }: Props & { site: Environment }) {
             <input maxLength={240} value={title} disabled={busy}
               onInput={(e) => setTitle(e.currentTarget.value)} placeholder="Release or build name" />
           </label>
+          <div class="release-choice">
+            <label class="verify-option">
+              <input type="checkbox" checked={pin} onChange={(e) => setPin(e.currentTarget.checked)} disabled={busy} />
+              <span>Check the release ID</span>
+            </label>
+            {pin && (
+              <fieldset disabled={busy}>
+                <p class="muted small">Read a public JSON field before and after the tests. A different ID at either check prevents a pass.</p>
+                <label>Release endpoint
+                  <select value={source} onChange={(e) => setSource(e.currentTarget.value)}>
+                    {(site.sources ?? []).filter((s) => s.kind === "http" && (!s.format || s.format === "json")).map((s) =>
+                      <option key={s.name} value={s.name}>{s.name} · {s.title}</option>)}
+                  </select>
+                </label>
+                <label>JSON pointer
+                  <input value={path} maxLength={350} onInput={(e) => setPath(e.currentTarget.value)} />
+                </label>
+                <label>Expected release ID
+                  <input value={expected} placeholder="For example, 2.4.0" maxLength={128}
+                    autoComplete="off" onInput={(e) => setExpected(e.currentTarget.value)} />
+                </label>
+                <p class="muted small">Use a public version or commit. This value appears in reports.</p>
+                <label>Wait for rollout
+                  <select value={String(wait)} onChange={(e) => setWait(Number(e.currentTarget.value))}>
+                    <option value="0">Check immediately</option>
+                    <option value="30">Up to 30 seconds</option>
+                    <option value="120">Up to 2 minutes</option>
+                    <option value="600">Up to 10 minutes</option>
+                  </select>
+                </label>
+              </fieldset>
+            )}
+          </div>
           {scope && (
             <div role="status">
               <strong>{ready} of {scope.tests.length} ready</strong>

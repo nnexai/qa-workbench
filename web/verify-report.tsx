@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { ChangedFiles, ChangedTests } from "./changes.tsx"
 import { FaultResults } from "./verify-challenge.tsx"
 import { investigationLabel } from "../src/verify/investigation-notes.ts"
-import { siteNotes } from "../src/verify/site-notes.ts"
+import { releaseNotes, siteNotes, visibleScope } from "../src/verify/site-notes.ts"
 import type { Followup } from "../src/work/followup.ts"
 import { LaterWork } from "./work-followup.tsx"
 import type { Preview } from "../src/verify/plan.ts"
@@ -57,6 +57,7 @@ function Live({ progress: p }: { progress: Listing }) {
           </div>
           {t.issue && <p class="verify-issue">{t.issue}</p>}
           {t.phone && !p.error && <p role="status">{t.phone}</p>}
+          {t.rollout && !p.error && <p role="status">{t.rollout}</p>}
           {t.browser && !p.error && (
             <p>
               Test {t.browser.position} of {t.browser.total} ·{" "}
@@ -134,6 +135,12 @@ function TargetCard({
           <small>{s.android.device}</small>
           <small>APK SHA-256 · {s.android.sha256}</small>
           {prior?.apk && <small>{prior.apk === s.android.sha256 ? "Same APK as before" : "Previous APK · " + prior.apk}</small>}
+        </div>
+      )}
+      {s.release && (
+        <div class="phone-build">
+          {releaseNotes(s.release).map((text, i) => i ? <small>{text}</small> : <b>{text}</b>)}
+          {prior?.release && prior.release !== s.release.plan.expected && <small>Earlier release · {prior.release}</small>}
         </div>
       )}
       {prior && (
@@ -410,7 +417,7 @@ export function Report({ id }: { id: string }) {
           <>
             <Badge value={v.verdict} />
             <strong>
-              {v.summary.passed} of {count(v.summary.targets, "target")} passed
+              {visibleScope(v.items[0]) ?? v.summary.passed + " of " + count(v.summary.targets, "target") + " passed"}
             </strong>
           </>
         )}

@@ -1,5 +1,5 @@
 import { md } from "../handoff.ts"
-import { siteNotes } from "./site-notes.ts"
+import { releaseNotes, siteNotes } from "./site-notes.ts"
 import { changeLabel, changeNotes } from "../work/change-notes.ts"
 import { changeGroups } from "../work/movement.ts"
 import { challengeLabel, uncovered } from "./challenge-notes.ts"
@@ -81,6 +81,7 @@ export function brief(v: Verification) {
     lines.push("Previous report · " + v.previous.id + " · " + label(v.previous.verdict) + " as recorded", "")
   for (const [i, s] of v.items.entries()) {
     lines.push("## " + md(s.title), "", "**" + label(s.verdict) + "** · " + md(detail(s)), "")
+    if (s.release) lines.push(...releaseNotes(s.release).map((line) => "- " + md(line)), "")
     if (v.previous) lines.push(earlier(v, i), "")
     if (s.commit) lines.push("Commit · " + s.commit, "")
     if (boundary(s)) lines.push(md(boundary(s)), "")
@@ -214,6 +215,7 @@ function card(s: Target, i: number, v: Verification, images: boolean) {
   return `<section id="target-${i + 1}">
     <div class="line"><h2>${e(s.title)}</h2>${badge(s.verdict)}</div>
     <p class="meta">${e(detail(s))}</p>
+    ${s.release ? releaseNotes(s.release).map((note) => `<p class="meta">${e(note)}</p>`).join("") : ""}
     ${v.previous ? `<p class="meta">${e(earlier(v, i))}</p>` : ""}
     ${boundary(s) ? `<p class="${s.trackedChanges || s.patch ? "issue" : "meta"}">${e(boundary(s))}</p>` : ""}
     ${s.changes ? [changeLabel(s.changes), ...changeNotes(s.changes)].map((t) => `<p class="${s.changes?.review ? "issue" : "meta"}">${e(t)}</p>`).join("") : ""}

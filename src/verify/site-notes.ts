@@ -18,3 +18,19 @@ export function siteNotes(summary: SiteSummary) {
     ].filter(Boolean).join(" · ")),
   ]
 }
+
+export function releaseNotes(release: NonNullable<import("./result.ts").Target["release"]>) {
+  const { plan, before, after, attempts } = release
+  return [
+    "Expected release " + plan.expected + " · " + plan.source + " " + plan.path,
+    "Before · " + before.reason + (attempts > 1 ? " (" + attempts + " attempts)" : ""),
+    "After · " + (after?.reason ?? "No final reading."),
+  ]
+}
+
+export function visibleScope(item: import("./result.ts").Target | undefined) {
+  if (!item || !item.rows.length || (item.kind !== "environment" && item.kind !== "android")) return
+  const n = item.rows.length
+  const unit = item.kind === "android" ? "step" : "saved test"
+  return item.rows.filter((r) => r.status === "pass").length + " of " + n + " " + unit + (n === 1 ? "" : "s") + " passed"
+}
