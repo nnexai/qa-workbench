@@ -22,6 +22,7 @@ const binding = z.strictObject({
   // The Runs index compares these. A repeat relies on the identity above.
   tests: plannedSchema.optional(),
 })
+const mismatched = "The saved selection no longer matches the original verification."
 const stored = z.strictObject({
   input: verificationSchema,
   bindings: z.array(binding).min(1).max(40),
@@ -70,6 +71,13 @@ export function capture(id: string, raw: unknown, p: Preview, history?: History)
   return seal(id, p.stamp, json)
 }
 
+export function savedSelection(id: string, stamp: string, selection?: string) {
+  if (!selection) throw new InputError("No reusable selection was saved. Start a new verification.")
+  const json = unseal(id, stamp, selection)
+  if (json === undefined) throw new InputError(mismatched)
+  return stored.parse(parseJson(json))
+}
+
 export function repeatRequest(id: string, addControls = false) {
   const { result, selection, progress } = record(id)
   if (!result) throw new InputError("Choose a completed verification to repeat.")
@@ -78,13 +86,10 @@ export function repeatRequest(id: string, addControls = false) {
     throw new InputError(
       "This was a private change. Replay the exact patch with qa work retry " + trial.work + ".",
     )
-  if (!selection) throw new InputError("No reusable selection was saved. Start a new verification.")
+  const { input, bindings } = savedSelection(result.id, result.stamp, selection)
   const mismatch = () => {
-    throw new InputError("The saved selection no longer matches the original verification.")
+    throw new InputError(mismatched)
   }
-  const json = unseal(result.id, result.stamp, selection)
-  if (json === undefined) return mismatch()
-  const { input, bindings } = stored.parse(parseJson(json))
   const deployed = selections(input)
   if (
     input.projects.length + input.collections.length + deployed.length !== result.items.length ||

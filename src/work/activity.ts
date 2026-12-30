@@ -1,6 +1,6 @@
 import { needsAttention } from "../history-view.ts"
 import { getMarker } from "../marker.ts"
-import { latestRecords, recordedOutcomes, type Listing, type Recorded } from "../verify/records.ts"
+import { latestRecords, recordedOutcomes, seriesOf, type Listing, type Recorded, type SeriesPlace } from "../verify/records.ts"
 import { recordedWork, workScopes, type WorkScope } from "./store.ts"
 import type { Summary } from "./types.ts"
 
@@ -145,7 +145,7 @@ const tally = (statuses: string[]) => ({
   total: statuses.length,
 })
 
-function fromReport(r: Listing, recorded: Recorded = { intact: false }, scopes: Map<string, WorkScope>) {
+function fromReport(r: Listing, recorded: Recorded = { intact: false }, scopes: Map<string, WorkScope>, series?: SeriesPlace) {
   const { items, intact } = recorded
   const status: Status = r.recorded ?? r.phase
   const { open, answers } = reportParts(r, recorded, scopes)
@@ -159,6 +159,7 @@ function fromReport(r: Listing, recorded: Recorded = { intact: false }, scopes: 
     targets: r.targets.map(({ kind, id, title }, i) => ({ kind, id, title, status: items?.[i]!.verdict })),
     checks: items && tally(items.flatMap((t) => t.rows.map((row) => row.status))),
     progress: r.ended ? undefined : progress(r),
+    series,
   }
   // Deployments can overlap, and an earlier start does not date a check. Wait
   // for the end of a report. Projects run in the order they were submitted, and
@@ -212,8 +213,9 @@ export function activity(limit = activityLimit) {
   const works = recordedWork(linked, limit)
   const scopes = workScopes([...linked, ...works.map((w) => w.id)])
   const outcomes = recordedOutcomes(records.filter((r) => r.ended).map((r) => r.id))
+  const series = seriesOf(records.map((r) => r.id))
   const entries = [
-    ...records.map((r) => fromReport(r, outcomes.get(r.id), scopes)),
+    ...records.map((r) => fromReport(r, outcomes.get(r.id), scopes, series.get(r.id))),
     ...works.map((w) => fromWork(w, scopes)),
   ]
   const active = (status: Status) => Number(pending(status))

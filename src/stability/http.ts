@@ -49,8 +49,8 @@ type Current = Selection & {
 }
 
 // The app measures one series at a time in its own process, like a collection
-// batch. Nothing about the series is stored. Every measurement is an ordinary
-// report, and the address of the results page names those reports.
+// batch. Every measurement is an ordinary report, stored with its place in the
+// series. The address of the results page names those reports.
 export function stabilityApi() {
   let current: Current | undefined
   const running = () => (current && !current.ended ? current : undefined)

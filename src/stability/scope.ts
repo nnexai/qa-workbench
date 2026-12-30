@@ -1,10 +1,11 @@
 import { InputError } from "../model.ts"
 import { previewVerification, savedIdentity, type Input, type Subject } from "../verify/plan.ts"
 import type { Release } from "../verify/release-guard.ts"
-import { repeatRequest } from "../verify/repeat.ts"
+import { record } from "../verify/records.ts"
+import { repeatRequest, savedSelection } from "../verify/repeat.ts"
 import { hash } from "../work/projects.ts"
 
-export const runLimit = { min: 2, max: 5 }
+export { runLimit } from "./types.ts"
 const executionLimit = 100
 
 export type Request = { environment: string; tests?: string[]; title?: string; release?: Release }
@@ -79,11 +80,21 @@ export async function planSeries(request: Request, runs: number) {
 }
 export { verification as verificationInput }
 
-/** Read the scope of a finished report. The saved selection is checked against its digest. */
-export function reportScope(id: string) {
-  const { input, history } = repeatRequest(id)
-  const identity = history.links[0]?.identity
+function savedScope(input: Input, identity?: string) {
   if (!input.environment || !identity)
     throw new InputError("Choose reports of a website environment whose tests were ready to run.")
   return { input: input as Input & { environment: string }, key: scopeKey(input.environment, identity, input.release) }
+}
+
+/** Read the scope of a finished report. The saved selection is checked against its digest. */
+export function reportScope(id: string) {
+  const { input, history } = repeatRequest(id)
+  return savedScope(input, history.links[0]?.identity)
+}
+
+/** Read what a report set out to measure, even if it never finished. */
+export function startedScope(id: string) {
+  const { progress, selection } = record(id)
+  const { input, bindings } = savedSelection(id, progress.stamp, selection)
+  return savedScope(input, bindings[0]?.identity)
 }

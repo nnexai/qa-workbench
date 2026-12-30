@@ -1,6 +1,8 @@
 import type { Verification } from "../verify/result.ts"
 import type { Release, ReleaseSample } from "../verify/release-guard.ts"
 
+export const runLimit = { min: 2, max: 5 }
+
 export type Verdict = Verification["verdict"]
 export type Status = "pass" | "fail" | "review" | "inconclusive" | "cancelled" | "missing"
 export type Finding = "stable" | "failing" | "review" | "unstable" | "unconfirmed"

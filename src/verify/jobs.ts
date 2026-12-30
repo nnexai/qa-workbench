@@ -7,7 +7,7 @@ import { workerEnvironment } from "../work/dispatch.ts"
 import { followup } from "../work/followup.ts"
 import { work } from "../work/store.ts"
 import { previewVerification, type Change } from "./plan.ts"
-import { finishRecord, startRecord, record, reportAvailable, updateRecord, wasStopped } from "./records.ts"
+import { finishRecord, startRecord, record, reportAvailable, updateRecord, wasStopped, type Place } from "./records.ts"
 import { capture, repeatRequest } from "./repeat.ts"
 import { reopen } from "./reopen.ts"
 import { verify, type Options, type Progress } from "./run.ts"
@@ -47,7 +47,8 @@ export async function prepareJob(job: Start) {
 
 export async function execute(
   job: Start,
-  options: Pick<Options, "signal"> & { admitted?: (p: Progress) => void } = {},
+  // Only the code that runs a series can name one. A job never carries it.
+  options: Pick<Options, "signal"> & { admitted?: (p: Progress) => void; series?: Place } = {},
 ) {
   init()
   const controller = new AbortController()
@@ -72,7 +73,7 @@ export async function execute(
       signal,
       progress: (p, preview) => {
         if (!id) {
-          startRecord(p, change ? undefined : capture(p.id, input, preview!, history))
+          startRecord(p, change ? undefined : capture(p.id, input, preview!, history), options.series)
           id = p.id
           timer = setInterval(check, 200)
           options.admitted?.(p)

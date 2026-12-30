@@ -10,6 +10,7 @@ import type { RunReport } from "../src/verify/records.ts"
 import { isDeployment } from "../src/verify/site-notes.ts"
 import type { Activity, activityLimit, olderLimit } from "../src/work/activity.ts"
 import { applies } from "./collections.tsx"
+import { resultsLink } from "./stability-links.ts"
 import { api, displayDate, duration, Icon, Mark, message, Notice, statuses, targetLabel, type Open } from "./ui.tsx"
 import { count, runReport } from "./verify-shared.tsx"
 
@@ -290,6 +291,7 @@ function Row({ entry: e, hits, partial, open }: { entry: Entry; hits?: Listing[]
   const runs = "report" in e ? e.runs : []
   const shown = all ? runs : (hits ?? [])
   const next = "report" in e ? again(e) : undefined
+  const series = "report" in e && "series" in e.report ? e.report.series : undefined
   const repeat = "run" in e && e.run.ended && !e.run.mark?.correction
   const toggle = () => {
     if (all) expanded.delete(e.id)
@@ -325,6 +327,17 @@ function Row({ entry: e, hits, partial, open }: { entry: Entry; hits?: Listing[]
           {finished ? when(at) : "Started " + when(at).replace("Just", "just")}
         </time>
       </a>
+      {series && (
+        <a
+          class="link result-series"
+          href={resultsLink(series.reports, series.runs)}
+          title={"Run " + series.number + " of " + series.runs + " in one series. Compare them."}
+          aria-label={"Stability · " + series.number + " of " + series.runs + " · " + e.title}
+          onClick={() => (left = e.id)}
+        >
+          Stability · {series.number} of {series.runs}
+        </a>
+      )}
       {(!!runs.length || next || repeat) && (
         <div class="result-actions">
           {!!runs.length && (all || hits?.length !== runs.length) && (

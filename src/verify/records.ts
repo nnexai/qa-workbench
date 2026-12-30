@@ -5,6 +5,7 @@ import { z } from "zod"
 import { InputError, key } from "../model.ts"
 import { identity, live } from "../process-owner.ts"
 import { parseJson } from "../request-json.ts"
+import { runLimit } from "../stability/types.ts"
 import { workDir } from "../work/artifacts.ts"
 import { hash } from "../work/projects.ts"
 import { selections } from "./deployments.ts"
@@ -41,6 +42,12 @@ function db() {
   database.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS one_verification ON verification(stamp) WHERE ended IS NULL",
   )
+  // Which reports one stability series started, in order. A row outlives its
+  // report, so a removed attempt stays a known gap in the comparison.
+  database.exec(
+    "CREATE TABLE IF NOT EXISTS series_report (report TEXT PRIMARY KEY, series TEXT NOT NULL, " +
+      "number INTEGER NOT NULL, runs INTEGER NOT NULL, UNIQUE(series,number))",
+  )
   connection = database
   return database
 }
@@ -75,13 +82,27 @@ function recover() {
   }
 }
 
-export function startRecord(p: Progress, selection?: string) {
+export type Place = { series: string; number: number; runs: number }
+export function startRecord(p: Progress, selection?: string, place?: Place) {
   recover()
-  const created = db()
-    .prepare("INSERT OR IGNORE INTO verification(id,stamp,owner,progress,selection) VALUES(?,?,?,?,?)")
-    .run(p.id, p.stamp, owner(), JSON.stringify(p), selection ?? null)
-  if (!created.changes)
-    throw new InputError("This verification is already running. Open the existing request.")
+  const store = db()
+  // A report of a series is never stored without its place in it.
+  store.exec("BEGIN IMMEDIATE")
+  try {
+    const created = store
+      .prepare("INSERT OR IGNORE INTO verification(id,stamp,owner,progress,selection) VALUES(?,?,?,?,?)")
+      .run(p.id, p.stamp, owner(), JSON.stringify(p), selection ?? null)
+    if (!created.changes)
+      throw new InputError("This verification is already running. Open the existing request.")
+    if (place)
+      store
+        .prepare("INSERT INTO series_report(report,series,number,runs) VALUES(?,?,?,?)")
+        .run(p.id, place.series, place.number, place.runs)
+    store.exec("COMMIT")
+  } catch (e) {
+    store.exec("ROLLBACK")
+    throw e
+  }
 }
 export function updateRecord(p: Progress) {
   if (
@@ -321,6 +342,34 @@ export function runReports(): RunReport[] {
       status: r.recorded ?? r.phase,
       targets: r.targets.flatMap(({ kind, id, runs }) => (runs?.length ? [{ kind, id, runs }] : [])),
     }))
+}
+// The stability series each of these reports was started in, with every report
+// that series started so far. Numbers are given out in order, so a series that
+// skips one or disagrees with itself was damaged and is not offered at all.
+// "reports" can name removed ones.
+export type SeriesPlace = { number: number; runs: number; reports: string[] }
+const seriesRows = z.array(z.object({
+  report: idSchema, series: z.string(), number: z.int(), runs: z.int().min(runLimit.min).max(runLimit.max),
+}))
+export function seriesOf(ids: string[]) {
+  const places = new Map<string, SeriesPlace>()
+  if (!existsSync(file)) return places
+  const rows = db()
+    .prepare(
+      "SELECT report,series,number,runs FROM series_report WHERE series IN " +
+        "(SELECT series FROM series_report WHERE report IN (SELECT value FROM json_each(?))) ORDER BY series,number",
+    )
+    .all(JSON.stringify(ids))
+  const groups = new Map<unknown, unknown[]>()
+  for (const row of rows) groups.set(row.series, [...(groups.get(row.series) ?? []), row])
+  for (const group of groups.values()) {
+    const { data } = seriesRows.safeParse(group)
+    const runs = data?.[0]?.runs
+    if (!data || !runs || data.length > runs || data.some((r, i) => r.number !== i + 1 || r.runs !== runs)) continue
+    const reports = data.map((r) => r.report)
+    for (const { report, number } of data) places.set(report, { number, runs, reports })
+  }
+  return places
 }
 type Stored = Record<string, SQLOutputValue>
 // The result must be the one this request finished with. Evidence files are
