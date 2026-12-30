@@ -365,6 +365,8 @@ test("a reviewed import verifies the selected operations and catches a regressio
   assert.match(text, /Every item in items must have price of type number\./)
   assert.match(text, /Not selected\n {2}GET \/v1\/other/)
   const preview = JSON.parse(await run([...chosen, "--json"]))
+  assert.deepEqual(JSON.parse(await run([...chosen, "--plan", "--json"])), preview)
+  await run([...chosen, "--plan", "--expect", preview.stamp], 2)
   assert(text.includes(preview.save))
   const saved = JSON.parse(await run([...chosen, "--expect", preview.stamp, "--json"]))
   assert.deepEqual(saved.tests.map((s: { test: string }) => s.test), ["shop-v1-products", "shop-v1-health"])

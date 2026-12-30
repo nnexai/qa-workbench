@@ -15,7 +15,7 @@ You need an OpenAPI 3.0 or 3.1 document as JSON and a website from `qa env list`
 2. Preview the paths you want. The preview shows each test name, every check, what is not checked and why other operations were skipped. `--all` selects the whole list.
 
    ```sh
-   qa openapi staging --file api.json --paths /api/products,/api/health
+   qa openapi staging --file api.json --paths /api/products,/api/health --plan
    ```
 
 3. Run the printed command with `--expect STAMP` to save exactly that selection. The stamp stops the import if the document, the website or an affected test changed.

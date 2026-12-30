@@ -13,6 +13,7 @@ tests for one registered website. Each test checks the documented status, media
 type and required response fields. Nothing here contacts the website.
 
 --paths /a,/b        Exact paths from the list
+--plan               Explicit preview. Also the default without --expect
 --all                Every path in the list
 --base-path /api/v1  Put a prefix before each path. Servers in the document are ignored.
 --prefix NAME        Start test names with NAME instead of the environment name
@@ -38,10 +39,11 @@ function verifyCommands({ environment, selected = [] }: ImportPreview) {
 }
 
 export async function openapiCommand(args: string[]) {
-  const { v, p } = cliArgs(args, ["file", "paths", "base-path", "prefix", "expect"], ["all"])
+  const { v, p } = cliArgs(args, ["file", "paths", "base-path", "prefix", "expect"], ["all", "plan"])
   const [target] = p
   if (!target || p.length !== 1 || !v.file) throw new InputError("Use qa openapi ENV --file API.json. See --help.")
   if (v.all && v.paths !== undefined) throw new InputError("Choose --paths or --all.")
+  if (v.plan && v.expect !== undefined) throw new InputError("Preview the import with --plan or save it with --expect.")
   if (v.expect !== undefined && !v.all && v.paths === undefined)
     throw new InputError("Repeat the reviewed --paths or --all together with --expect.")
   const options: ImportOptions = {
