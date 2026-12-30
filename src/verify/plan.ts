@@ -87,6 +87,7 @@ export type Preview = {
   stamp: string
   subjects: Subject[]
   previous?: Previous
+  excludedTrials?: { project: string; work: string; commit: string }[]
 }
 export function savedIdentity(plan: Awaited<ReturnType<typeof previewBatch>>) {
   return hash(JSON.stringify(plan.tests.map((t) => [t.name, t.updated])))

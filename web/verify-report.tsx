@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { ChangedFiles, ChangedTests } from "./changes.tsx"
 import { FaultResults } from "./verify-challenge.tsx"
 import { investigationLabel } from "../src/verify/investigation-notes.ts"
+import type { Followup } from "../src/work/followup.ts"
+import { LaterWork } from "./work-followup.tsx"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
@@ -88,7 +90,15 @@ function Live({ progress: p }: { progress: Listing }) {
   )
 }
 
-function TargetCard({ item: s, previous }: { item: Target; previous?: Verification["previous"] }) {
+function TargetCard({
+  item: s,
+  previous,
+  later,
+}: {
+  item: Target
+  previous?: Verification["previous"]
+  later?: Followup
+}) {
   const prior = previous?.targets.find((t) => t.kind === s.kind && t.id === s.id)
   const rows = [...s.rows].sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
   const summary = s.tests
@@ -150,7 +160,7 @@ function TargetCard({ item: s, previous }: { item: Target; previous?: Verificati
       {s.issues.map((issue) => (
         <p class="verify-issue">{issue}</p>
       ))}
-      {s.next && <p class="verify-next">{s.next}</p>}
+      {later ? <LaterWork item={later} /> : s.next && <p class="verify-next">{s.next}</p>}
       {!!s.criteria?.length && (
         <div class="verify-criteria">
           <h3>Acceptance criteria</h3>
@@ -219,7 +229,12 @@ function TargetCard({ item: s, previous }: { item: Target; previous?: Verificati
   )
 }
 
-type Detail = { progress: Listing; result?: Verification; previousAvailable?: boolean }
+type Detail = {
+  progress: Listing
+  result?: Verification
+  previousAvailable?: boolean
+  followups?: Followup[]
+}
 export function Report({ id }: { id: string }) {
   const [detail, setDetail] = useState<Detail>()
   const [error, setError] = useState("")
@@ -391,7 +406,12 @@ export function Report({ id }: { id: string }) {
         <div class="verify-columns">
           <div class="verify-results">
             {sorted.map((s) => (
-              <TargetCard item={s} previous={v.previous} key={s.kind + "/" + s.id} />
+              <TargetCard
+                item={s}
+                previous={v.previous}
+                later={detail.followups?.find((f) => f.original === s.work)}
+                key={s.kind + "/" + s.id}
+              />
             ))}
           </div>
           <aside class="work-surface verify-download">
@@ -433,6 +453,15 @@ export function Report({ id }: { id: string }) {
               Run a fresh check of the original selection. Branches follow their current commits. Linked
               requests keep the latest check assignments.
             </p>
+            {repeat.excludedTrials?.map((t) => (
+              <p key={t.work}>
+                {t.project} · This repeat excludes the{" "}
+                <a class="link" href={projectLink(t.work)}>
+                  private patch tested on {t.commit.slice(0, 10)}
+                </a>
+                .
+              </p>
+            ))}
             {repeat.subjects.map((s) => (
               <Inspect s={s} key={s.kind + "/" + s.id} />
             ))}

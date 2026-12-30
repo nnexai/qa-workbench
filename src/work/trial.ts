@@ -1,10 +1,11 @@
 import { InputError } from "../model.ts"
 import { type PatchInput } from "./git.ts"
 import { fingerprint, hash, prepareWork, project } from "./projects.ts"
-import { latestLinked, work } from "./store.ts"
+import { latestLinked, patchFor, work } from "./store.ts"
+import { openRequests } from "./requests.ts"
 import { expectation } from "./trial-proof.ts"
 
-export type Edit = PatchInput | "tracked"
+export type Edit = PatchInput | "tracked" | { fromTrial: string }
 
 export function prepareTrial(id: string, change: Edit, budget?: number, replayStamp?: string) {
   const prior = work(id)
@@ -33,6 +34,16 @@ export function prepareTrial(id: string, change: Edit, budget?: number, replaySt
       "The installed project profile changed. Review the current checks and start a fresh request.",
     )
   if (fingerprint(p) !== before.profile) throw changed()
+  // Reuse only the reviewed bytes from the same unresolved request.
+  // Treat those bytes like a supplied patch and measure the new base afresh.
+  if (typeof change === "object" && "fromTrial" in change) {
+    const earlier = openRequests(p.id).find((r) => r.id === prior.id)?.earlierCandidate
+    if (!earlier || earlier.work !== change.fromTrial)
+      throw new InputError("Choose the latest intact earlier trial of this request.")
+    const saved = work(earlier.work)
+    if (saved.plan.source.patch?.sha256 !== earlier.sha256) throw changed()
+    change = { origin: "file", bytes: patchFor(saved).bytes }
+  }
   const { plan, input } = prepareWork(
     {
       ...before.order,

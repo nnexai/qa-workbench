@@ -12,6 +12,7 @@ import { planWork, prepareWork } from "./projects.ts"
 import { revise } from "./requests.ts"
 import { deleteWork, patchFor, stopWork, work } from "./store.ts"
 import { sweep } from "./sweep.ts"
+import { followup } from "./followup.ts"
 import { calibrate } from "./calibrate.ts"
 import { isolate, latestIsolation } from "./isolate.ts"
 import { orderSchema, refName, summary } from "./types.ts"
@@ -33,8 +34,8 @@ export function workGet(path: string, res: ServerResponse) {
   if (!match) throw new InputError("Unknown work resource.")
   const [, id, asset, check, kind, index] = match
   const w = work(id!)
-  if (!asset) return json(w)
-  if (asset === "verify") return json({ ...auditEvidence(w), work: w })
+  if (!asset) return json({ ...w, followup: followup(w) })
+  if (asset === "verify") return json({ ...auditEvidence(w), work: { ...w, followup: followup(w) } })
   if (asset === "change.patch") {
     if (!w.ended || w.plan.control || !w.plan.source.patch)
       throw new InputError("Choose a completed private patch trial.")
@@ -78,6 +79,7 @@ export async function workPost(path: string, raw: unknown, signal?: AbortSignal)
         id: z.uuidv4(),
         change: z.union([
           z.literal("tracked"),
+          z.strictObject({ fromTrial: z.uuidv4() }),
           z.strictObject({
             patch: z
               .base64()
@@ -92,7 +94,9 @@ export async function workPost(path: string, raw: unknown, signal?: AbortSignal)
       })
       .parse(raw)
     const edit =
-      change === "tracked" ? change : { origin: "file" as const, bytes: Buffer.from(change.patch, "base64") }
+      change === "tracked" || "fromTrial" in change
+        ? change
+        : { origin: "file" as const, bytes: Buffer.from(change.patch, "base64") }
     if (!stamp) return prepareTrial(id, edit).plan
     return summary(await submitTrial(id, edit, { expect: stamp, background: true }))
   }

@@ -3,9 +3,9 @@ import { InputError } from "../model.ts"
 import { assessed } from "./artifacts.ts"
 import { pinnedBase } from "./change-types.ts"
 import { assignmentHold, qualification } from "./qualification.ts"
-import { requests, work, reviewed, reviewContext } from "./store.ts"
+import { requests, work, reviewed, reviewContext, latestLinked, redelivery } from "./store.ts"
 import { acceptance } from "./summary.ts"
-import { proposal } from "./proposal.ts"
+import { suggestions } from "./proposal.ts"
 import { repairedRequest } from "./repairs.ts"
 import { criterion, orderSchema, refName, type Work } from "./types.ts"
 
@@ -41,6 +41,11 @@ export function revise(id: string, raw: unknown) {
     criteria: input.criteria,
     key: input.key,
   })
+  if (prior.request && prior.verdict !== "cancelled" && !redelivery(order, prior.id)) {
+    const latest = latestLinked(prior.id)
+    if (latest.id !== prior.id)
+      throw new InputError("A newer follow-up exists. Revise " + latest.id + " instead.")
+  }
   return { order, previous: prior.id }
 }
 
@@ -91,8 +96,7 @@ function inspect(group: Work[], read: (w: Work) => Work, context: ReturnType<typ
     submitted: w.submitted,
     verdict: conflict || (challenge && w.verdict === "pass") ? ("review" as const) : w.verdict,
     action,
-    candidate:
-      action === "fix" && !challenge ? proposal(w, context.history(w.plan.order.project)) : undefined,
+    ...(action === "fix" && !challenge ? suggestions(w, group, context.history(w.plan.order.project)) : {}),
     reason,
     total: criteria.length,
     passed: criteria.length - open.length,

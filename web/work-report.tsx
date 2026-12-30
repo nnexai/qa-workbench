@@ -4,6 +4,8 @@ import type { auditEvidence } from "../src/work/artifacts.ts"
 import type { Board } from "../src/work/insights.ts"
 import { ProjectForm } from "./work-form.tsx"
 import { TrialDialog } from "./work-trial.tsx"
+import type { Followup } from "../src/work/followup.ts"
+import { LaterWork } from "./work-followup.tsx"
 import { controlResult } from "../src/work/control-result.ts"
 import { FaultState } from "./calibration.tsx"
 import { FindChange } from "./isolate.tsx"
@@ -462,7 +464,7 @@ function ExportDialog({ w, close }: { w: Work; close: () => void }) {
 }
 
 export function WorkReport({ id }: { id: string }) {
-  const [w, setWork] = useState<Work>()
+  const [w, setWork] = useState<Work & { followup?: Followup }>()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState("")
   const [action, setAction] = useState("")
@@ -515,6 +517,7 @@ export function WorkReport({ id }: { id: string }) {
     }
   }
   const { plan, verdict, results } = w
+  const superseded = w.followup && w.followup.work !== w.id
   const control = controlResult(w)
   const total = testCounts(w)
   const focus = location.hash.split("/")[2]
@@ -553,33 +556,41 @@ export function WorkReport({ id }: { id: string }) {
                 <Icon name="export" />
                 Export
               </button>
-              {!control && !plan.isolation && !w.trialRemoved && (
-                <button class="btn" disabled={!!busy} onClick={() => change("retry")}>
-                  <Icon name="refresh" />
-                  {plan.source.patch ? "Repeat trial" : "Run again"}
-                </button>
-              )}
-              {!plan.source.patch &&
-                !plan.isolation &&
-                !w.error &&
-                !w.stopped &&
-                !w.integrity &&
-                w.verdict !== "cancelled" && (
-                  <button class="btn" disabled={!!busy} onClick={() => setAction("trial")}>
-                    Test a private fix
-                  </button>
-                )}
-              {assign ? (
-                <button class="btn primary" disabled={!!busy} onClick={() => setAction("revise")}>
-                  <Icon name="edit" /> Assign missing checks
-                </button>
+              {superseded ? (
+                <a class="btn primary" href={w.followup!.view}>
+                  Open latest request
+                </a>
               ) : (
-                !plan.source.patch &&
-                !plan.isolation && (
-                  <button class="btn primary" disabled={!!busy} onClick={compare}>
-                    Check a fix
-                  </button>
-                )
+                <>
+                  {!control && !plan.isolation && !w.trialRemoved && (
+                    <button class="btn" disabled={!!busy} onClick={() => change("retry")}>
+                      <Icon name="refresh" />
+                      {plan.source.patch ? "Repeat trial" : "Run again"}
+                    </button>
+                  )}
+                  {!plan.source.patch &&
+                    !plan.isolation &&
+                    !w.error &&
+                    !w.stopped &&
+                    !w.integrity &&
+                    w.verdict !== "cancelled" && (
+                      <button class="btn" disabled={!!busy} onClick={() => setAction("trial")}>
+                        Test a private fix
+                      </button>
+                    )}
+                  {assign ? (
+                    <button class="btn primary" disabled={!!busy} onClick={() => setAction("revise")}>
+                      <Icon name="edit" /> Assign missing checks
+                    </button>
+                  ) : (
+                    !plan.source.patch &&
+                    !plan.isolation && (
+                      <button class="btn primary" disabled={!!busy} onClick={compare}>
+                        Check a fix
+                      </button>
+                    )
+                  )}
+                </>
               )}
             </>
           )}
@@ -738,11 +749,12 @@ export function WorkReport({ id }: { id: string }) {
         {plan.source.checkout !== plan.source.commit && (
           <Notice>Tested a different commit from the checkout at {plan.source.checkout.slice(0, 10)}.</Notice>
         )}
+        {w.followup && <LaterWork item={w.followup} onTrial={() => setAction("retry-patch")} />}
         {criteria && (
           <div class="work-criteria">
             <div class="row spread wrap">
               <h3>Acceptance criteria</h3>
-              {w.ended && !plan.source.patch && (
+              {w.ended && !superseded && !plan.source.patch && (
                 <button class="btn small" onClick={() => setAction("revise")}>
                   <Icon name="edit" size={15} /> Update coverage
                 </button>
@@ -839,7 +851,14 @@ export function WorkReport({ id }: { id: string }) {
           close={() => setAction("")}
         />
       )}
-      {action === "trial" && <TrialDialog work={w} close={() => setAction("")} />}
+      {(action === "trial" || action === "retry-patch") && (
+        <TrialDialog
+          work={w}
+          earlier={w.followup?.earlierCandidate}
+          recheck={action === "retry-patch"}
+          close={() => setAction("")}
+        />
+      )}
       {action === "revise" && <ProjectForm prior={w} close={() => setAction("")} />}
       {(action === "remove" || action === "compare") && (
         <Modal

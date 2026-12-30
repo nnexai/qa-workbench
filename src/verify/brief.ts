@@ -3,9 +3,11 @@ import { portableText } from "../work/export.ts"
 import { changeGroups } from "../work/movement.ts"
 import type { Target, Verification } from "./result.ts"
 import { investigationLabel } from "./investigation-notes.ts"
+import type { Followup } from "../work/followup.ts"
 
 type VerificationResult = Verification & {
   bundle?: { intact: boolean; sha256?: string; include?: string }
+  followups?: Followup[]
 }
 
 const parts = (...values: (string | false | undefined)[]) => values.filter(Boolean).join(" · ")
@@ -63,7 +65,7 @@ function next(s: Target) {
   return s.next && short(s.next)
 }
 
-function details(s: Target) {
+function details(s: Target, later?: Followup) {
   const lines: string[] = []
   const rows = s.rows
     .filter((r) => r.status !== "pass" || r.movement || r.simulated || (s.kind === "collection" && r.reason))
@@ -127,8 +129,33 @@ function details(s: Target) {
     if (problems.length > 2) lines.push(count(problems.length - 2, "more unresolved fault") + ".")
   }
   if (s.omitted?.length) lines.push("Checks outside scope · " + sample(s.omitted))
-  const action = next(s)
-  if (action) lines.push(action)
+  if (later) {
+    if (later.work !== later.original)
+      lines.push(parts("Latest linked request", later.verdict, later.commit.slice(0, 12), show(later.work)))
+    const prior = later.earlierCandidate
+    if (prior) {
+      lines.push(
+        parts("Earlier patch at " + prior.commit.slice(0, 12), "needs a new trial", show(prior.work)),
+      )
+      lines.push("Preview against the latest request · " + code(prior.recheck))
+    }
+    const fix = later.candidate
+    if (fix) {
+      lines.push(
+        parts(
+          "Private patch tested on " + fix.commit.slice(0, 12),
+          count(fix.recovered, "failure") + " cleared",
+          fix.passed + " passed",
+          "commit unverified",
+          show(fix.work),
+        ),
+      )
+      lines.push("Retrieve the tested patch · " + code(fix.retrieve))
+    }
+  } else {
+    const action = next(s)
+    if (action) lines.push(action)
+  }
   return lines
 }
 
@@ -178,7 +205,8 @@ export function brief(v: VerificationResult) {
     )
     const title = "**" + s.kind + " " + s.id + " · " + s.verdict + "**"
     lines.push("- " + parts(title, source, history, measure(s), proof))
-    for (const item of details(s)) lines.push("  - " + item)
+    const later = v.followups?.find((f) => f.original === s.work)
+    for (const item of details(s, later)) lines.push("  - " + item)
     if (s.work && (!pass || !v.bundle?.intact)) lines.push("  - " + show(s.work))
   }
   const rest = indexed.slice(8)
@@ -187,6 +215,11 @@ export function brief(v: VerificationResult) {
     const action = open === 1 ? "1 needs action." : open + " need action."
     lines.push("", parts(count(rest.length, "more target") + " in the full report", action))
   }
+  if (v.followups?.length)
+    lines.push(
+      "",
+      "Follow-ups show later local work. The original verdict and ZIP cover only this verification.",
+    )
   if (!v.ready && !v.items.some((s) => s.patch))
     lines.push("", "Preview a repeat with " + code("qa verify --repeat " + v.id + " --plan") + ".")
   if (v.bundle?.intact && v.bundle.sha256) {

@@ -143,7 +143,7 @@ isolation and selected bindings without running project commands or installing d
   qa work plan|run|submit --file ORDER.json|-
   qa work plan|run|submit PROJECT --requirement FILE|-
   qa work run PROJECT [--patch FILE.patch | --tracked] [--checks ID,...]
-  qa work trial ID --patch FILE.patch | --tracked
+  qa work trial ID --patch FILE.patch | --tracked | --from-trial TRIAL_ID
                    [--budget SECONDS] [--plan | --background | --summary] [--expect HASH]
   qa work plan|run|submit PROJECT [--affected | --since REF]
   qa work patch ID --out FILE.patch

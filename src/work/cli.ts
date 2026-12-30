@@ -28,6 +28,7 @@ import { sweep } from "./sweep.ts"
 import { calibrate } from "./calibrate.ts"
 import { isolate } from "./isolate.ts"
 import { prepareTrial } from "./trial.ts"
+import { followup } from "./followup.ts"
 import { orderSchema, refName, summary, type Work } from "./types.ts"
 
 export function projectCommand(args: string[]) {
@@ -129,6 +130,7 @@ export async function workCommand(args: string[]) {
       "mode",
       "include",
       "patch",
+      "from-trial",
       "requirement",
       "expect",
       "controls",
@@ -278,11 +280,15 @@ export async function workCommand(args: string[]) {
   }
   if (!id) throw new InputError("Choose a work ID. See qa work --help.")
   if (op === "trial") {
-    if (v.plan) only("patch", "tracked", "plan", "budget")
-    else if (v.background) only("patch", "tracked", "budget", "expect", "background")
-    else only("patch", "tracked", "budget", "expect", "summary")
-    const change = localChange(v.tracked, v.patch)
-    if (!change) throw new InputError("Choose a private fix with --tracked or --patch FILE.")
+    if (v.plan) only("patch", "tracked", "from-trial", "plan", "budget")
+    else if (v.background) only("patch", "tracked", "from-trial", "budget", "expect", "background")
+    else only("patch", "tracked", "from-trial", "budget", "expect", "summary")
+    const reuse = v["from-trial"]
+    if (reuse !== undefined && (v.tracked || v.patch !== undefined))
+      throw new InputError("Choose just one source for the private fix.")
+    const change =
+      reuse === undefined ? localChange(v.tracked, v.patch) : { fromTrial: z.uuidv4().parse(reuse) }
+    if (!change) throw new InputError("Choose a private fix with --tracked, --patch FILE or --from-trial ID.")
     const budget = v.budget === undefined ? undefined : count(v.budget, 1800, 14400)
     if (v.plan) return prepareTrial(id, change, budget).plan
     const item = await submitTrial(id, change, { budget, background: v.background, expect: v.expect })
@@ -316,7 +322,7 @@ export async function workCommand(args: string[]) {
   if (op === "show") {
     only("summary")
     const w = work(id)
-    return v.summary ? receipt(w) : w
+    return { ...(v.summary ? receipt(w) : w), followup: followup(w) }
   }
   if (op === "retry") {
     only("ref", "against", "summary")

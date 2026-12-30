@@ -10,6 +10,7 @@ import { patchLimit } from "../work/git.ts"
 import { projectList } from "../work/projects.ts"
 import { makeBundle, verifyPackage } from "./bundle.ts"
 import { brief } from "./brief.ts"
+import { followups } from "./followups.ts"
 import { currentProject, previewGaps, verificationSchema, type Change } from "./plan.ts"
 import { background, execute, open, prepareJob } from "./jobs.ts"
 import { latestRecords, forget, requestStop } from "./records.ts"
@@ -217,7 +218,7 @@ export async function verifyCommand(args: string[]) {
 
 const view = (id: string) => "#projects/verify/" + id
 function deliver(verified: Verified, mode: "summary" | "evidence", out?: string) {
-  const result = { ...verified.result, view: view(verified.result.id) }
+  const result = { ...verified.result, view: view(verified.result.id), followups: followups(verified) }
   process.exitCode = code(result.verdict)
   if (out === undefined) return result
   try {

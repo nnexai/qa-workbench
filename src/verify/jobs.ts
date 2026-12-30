@@ -4,6 +4,8 @@ import { setTimeout as delay } from "node:timers/promises"
 import { init, root } from "../local.ts"
 import { InputError, explain } from "../model.ts"
 import { workerEnvironment } from "../work/dispatch.ts"
+import { followup } from "../work/followup.ts"
+import { work } from "../work/store.ts"
 import { previewVerification, type Change } from "./plan.ts"
 import { finishRecord, startRecord, record, reportAvailable, updateRecord, wasStopped } from "./records.ts"
 import { capture, repeatRequest } from "./repeat.ts"
@@ -17,9 +19,20 @@ function request(job: Start) {
     ? { ...repeatRequest(job.repeat), change: undefined }
     : { input: job.input, change: job.change, history: undefined }
 }
-export function prepareJob(job: Start) {
+export async function prepareJob(job: Start) {
   const { input, change, history } = request(job)
-  return previewVerification(input, change, history)
+  const preview = await previewVerification(input, change, history)
+  if (history) {
+    // Informational only. The approval stamp binds what will actually run.
+    const excluded = preview.subjects.flatMap((s) => {
+      if (s.kind !== "project" || !("previous" in s) || !s.previous) return []
+      const current = followup(work(s.previous))
+      const patch = current?.candidate ?? current?.earlierCandidate
+      return patch ? [{ project: s.id, work: patch.work, commit: patch.commit }] : []
+    })
+    if (excluded.length) preview.excludedTrials = excluded
+  }
+  return preview
 }
 
 export async function execute(

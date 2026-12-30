@@ -1,9 +1,10 @@
-import { useRef, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
+import type { Followup } from "../src/work/followup.ts"
 import type { Summary, Work, WorkPlan } from "../src/work/types.ts"
 import { ChangedFiles } from "./changes.tsx"
 import { api, message, Modal, Notice } from "./ui.tsx"
 
-type Change = "tracked" | { patch: string }
+type Change = "tracked" | { patch: string } | { fromTrial: string }
 type Review = { plan: WorkPlan; change: Change; name: string }
 
 function readPatch(file: File): Promise<Change> {
@@ -19,26 +20,47 @@ function readPatch(file: File): Promise<Change> {
   })
 }
 
-export function TrialDialog({ work, close }: { work: Work; close: () => void }) {
+export function TrialDialog({
+  work,
+  earlier,
+  recheck,
+  close,
+}: {
+  work: Work
+  earlier?: Followup["earlierCandidate"]
+  recheck?: boolean
+  close: () => void
+}) {
   const file = useRef<HTMLInputElement>(null)
   const [preview, show] = useState<Review>()
   const [error, fail] = useState("")
   const [busy, setBusy] = useState<"preview" | "submit">()
   const id = work.id
-  async function review(input?: File) {
+  async function review(input?: File | "previous") {
     show(undefined)
     fail("")
     setBusy("preview")
     try {
-      const change = input ? await readPatch(input) : "tracked"
+      const change =
+        input === "previous" ? { fromTrial: earlier!.work } : input ? await readPatch(input) : "tracked"
       const plan = await api<WorkPlan>("work/trial", { id, change })
-      show({ plan, change, name: input?.name ?? "Tracked edits" })
+      show({
+        plan,
+        change,
+        name:
+          input === "previous"
+            ? "Earlier patch · " + earlier!.sha256.slice(0, 12)
+            : (input?.name ?? "Tracked edits"),
+      })
     } catch (e) {
       fail(message(e))
     } finally {
       setBusy(undefined)
     }
   }
+  useEffect(() => {
+    if (recheck && earlier) void review("previous")
+  }, [])
   async function submit({ plan, change }: Review) {
     fail("")
     setBusy("submit")
@@ -63,6 +85,11 @@ export function TrialDialog({ work, close }: { work: Work; close: () => void }) 
           original checks and any acceptance criteria. Your checkout stays untouched.
         </p>
         <div class="row wrap">
+          {earlier && (
+            <button class="btn" disabled={!!busy} onClick={() => review("previous")}>
+              Use earlier patch
+            </button>
+          )}
           <button class="btn" disabled={!!busy} onClick={() => review()}>
             Use tracked edits
           </button>

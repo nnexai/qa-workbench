@@ -36,6 +36,8 @@ Use `qa verify --challenge --plan` when test sensitivity matters. Review the ins
 
 For a text ticket, start with `qa work draft PROJECT --requirement -`. Review the suggested assignments and use its `order` in `--file`. A `check/case` link identifies an exact example. Text similarity alone is insufficient proof. Supply `--expect HASH` with the matching plan stamp to reject drift. Track outstanding criteria with `qa work list --open` and correct the original assignments with `qa work revise ID --file - --summary`. Include the same ordered `criteria` array with its original text and revised check IDs.
 
+For an older report, inspect `qa verify --result ID --brief` for linked follow-ups. A later pass covers its own revision only. A committed repeat excludes private patches. For a retained earlier patch, preview `qa work trial LATEST_ID --from-trial TRIAL_ID --plan` and use its stamp to test the same bytes again. Never report a private patch as a committed fix.
+
 After project revisions advance, use `qa work sweep --mode updates --plan` to preview intervening changes, open tickets and retained repairs. Check the baseline and selected tests. Use `--expect HASH` to run the reviewed selection. A recurring failure reopens its original ticket. Inspect `blocked`, `held`, project `status` and `remaining` before reporting completion. Use `--mode requests` for open requests alone.
 
 Use `qa work calibrate PROJECT --plan` to see registered faults and `qa work calibrate PROJECT` to check whether the tests catch them. Report `calibration.state` separately. A failure on a deliberately modified copy is expected. Review missed or inconclusive controls before relying on the affected tests.

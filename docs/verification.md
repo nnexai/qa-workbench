@@ -24,6 +24,10 @@ Without a project name, the current folder must belong to exactly one registered
 
 Use `qa verify --brief` or `qa verify --result ID --wait --brief` for a short Markdown handoff. **Markdown handoff** on the report downloads the same view. The handoff puts work that needs action first. It names measured revisions, failed examples, coverage gaps, checks outside scope and commands to inspect the proof. It shows up to eight targets and three detailed rows per target and calls out omissions. Omit `--brief` for the full JSON. Both forms use the same exit status. Combining `--brief` with `--out FILE.zip` includes the archive digest in the handoff. Review any private test names before sharing.
 
+When reopening an old result, check **Latest linked request** and **Review tested patch**. These local links also appear in the CLI’s `followups` and the Markdown handoff. A failed result keeps its original verdict even after a linked committed fix passes. Look at the follow-up’s work ID and commit for the newer result. The offline ZIP and its result JSON cover the original measurement only.
+
+Repeating a verification measures committed code. The preview lists relevant private patches in `excludedTrials`. If a repeat still fails, use [Recheck earlier patch](projects.md#compare-a-change) to compare a retained fix with that newer measurement.
+
 Use [changed-file selection](changes.md) with `--affected` or `--since REF`. The preview records additional checks and flags test files that would only run in part or remain outside the selected commands. Unscoped patch trials do this automatically when rules are installed.
 
 For a single project, use `--checks ID,...`, `--ref REF`, `--against REF`, `--budget SECONDS` or `--requirement FILE|-`. Untracked files stay out. `--tracked` includes staged and unstaged tracked edits. `--patch FILE` tests a proposed text patch in a disposable copy. Each compares the change with its unmodified base, retains the private patch locally and leaves the original checkout untouched. Inspect edits for secrets first.
