@@ -554,7 +554,7 @@ export function ResultsPage({ data, open, subject = "", show }: ResultsProps) {
           {page && <a class="link" href={page}>Open app</a>}
           {site && (saved || !env)
             ? <a class="link" href={historyLink("environment", site)}>Compare deployments</a>
-            : <a class="link" href="#runs/history">Deployment history</a>}
+            : !app && <a class="link" href="#runs/history">Deployment history</a>}
         </div>
       </div>
       {error && (
@@ -566,7 +566,9 @@ export function ResultsPage({ data, open, subject = "", show }: ResultsProps) {
       )}
       {results.loading ? <p class="muted" role="status">Loading results…</p> : !entries.length ? !error && <Empty data={data} open={open} /> : (
         <>
-          <p class="results-hint">A report covers every check you selected. A single run covers only its own check.</p>
+          <p class="results-hint">{subject
+            ? "Each suite shows its overall result and lists how this app did below the title."
+            : "A report covers every check you selected. A single run covers only its own check."}</p>
           {tools && (
             <div class="result-tools">
               <div class="result-filters" role="group" aria-label="Filter results">
@@ -596,6 +598,8 @@ export function ResultsPage({ data, open, subject = "", show }: ResultsProps) {
               </label>
               <select
                 ref={picker}
+                class={subject ? "result-subject" : undefined}
+                title={name || undefined}
                 aria-label="App, result type or collection"
                 value={subject || (known ? view.kind : "")}
                 onChange={(e) => {

@@ -187,6 +187,12 @@ test("Results for one Android app hold every report on its package and keep that
   assert.deepEqual(await listed(), mine)
   assert.equal(await picker.inputValue(), "app:" + timekeeper)
   await results.getByText("5 results.").waitFor()
+  // The global history starts at the last site or journey. A package can
+  // have several journeys, so that link would silently leave this app.
+  assert.equal(await results.locator('a[href="#runs/history"]').count(), 0)
+  await page.setViewportSize({ width: 390, height: 800 })
+  assert.equal(await picker.getAttribute("title"), timekeeper)
+  assert(await picker.evaluate((select) => select.clientWidth >= 240))
 
   // The suite keeps its own status. Each journey of this app has its own answer.
   assert.match(await row(suite).innerText(),
