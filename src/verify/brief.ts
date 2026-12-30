@@ -1,9 +1,11 @@
 import { code, count, parts, sample, short, show } from "../brief-text.ts"
+import { md } from "../handoff.ts"
 import { changeGroups } from "../work/movement.ts"
 import type { Target, Verification } from "./result.ts"
 import { investigationLabel } from "./investigation-notes.ts"
 import { isDeployment, releaseNotes, siteNotes, visibleScope } from "./site-notes.ts"
 import { windowNotes } from "./release-window-notes.ts"
+import { cleanupOutstanding, stagingIssue, stagingNext, stagingNotes } from "./staging-notes.ts"
 import type { Followup } from "../work/followup.ts"
 
 type VerificationResult = Verification & {
@@ -27,6 +29,11 @@ function measure(s: Target) {
 }
 
 function next(s: Target) {
+  const stage = s.android?.staging
+  if (stage) {
+    const action = stagingNext(s, stage)
+    return action && short(action)
+  }
   const failed = s.rows.filter((r) => r.status !== "pass")
   const confirmed =
     failed.length > 0 && failed.every((r) => r.status === "fail" && r.confirmation === "reproduced")
@@ -83,7 +90,9 @@ function details(s: Target, later?: Followup) {
     lines.push(
       count(rows.length - 3, "more row") + " in the report · " + sample(rows.slice(3).map((r) => r.id)),
     )
-  if (s.issues.length) lines.push(sample(s.issues))
+  const stage = s.android?.staging
+  const issues = stage ? s.issues.filter((issue) => !stagingIssue(stage, issue)) : s.issues
+  if (issues.length) lines.push(sample(issues))
   const gaps = (s.criteria ?? []).flatMap((c, i) => {
     if (c.checks.length && c.outcome === "pass") return []
     const state = c.checks.length ? c.outcome + " via " + c.checks.join(", ") : "unassigned"
@@ -154,6 +163,19 @@ function details(s: Target, later?: Followup) {
   return lines
 }
 
+// The local terminal shows only the endpoints that need attention.
+function staging(s: Target) {
+  const notes = stagingNotes(s)
+  if (!notes) return []
+  const open = notes.routes.filter((r) => !r.met)
+  const lines = notes.lines.map((n) => parts(n.label, "**" + n.state.toLowerCase() + "**", md(n.text)))
+  lines.splice(1, 0, ...open.slice(0, 3).map((r) => md(r.text)),
+    ...(open.length > 3 ? [count(open.length - 3, "more unmet endpoint") + " in the full report"] : []))
+  if (notes.recovery)
+    lines.push("Review the outstanding cleanup · " + code(notes.recovery.command), md(notes.recovery.text))
+  return [...lines, ...notes.limits.map(md)]
+}
+
 function priority(status: string) {
   if (status === "fail") return 0
   if (status === "inconclusive") return 1
@@ -206,9 +228,11 @@ export function brief(v: VerificationResult) {
       prior &&
       (prior.verdict !== s.verdict || prior.commit !== s.commit) &&
       "was " + prior.verdict + (prior.commit ? " at " + prior.commit.slice(0, 12) : "")
+    // A staged journey can leave out screenshots. Its receipt is still proof.
+    const proven = !!s.proof && (!!s.proof.verified || s.android?.staging?.policy.screenshots === false)
     const proof = parts(
-      !s.proof?.verified && "No current proof",
-      !!v.bundle?.intact && !!s.proof?.verified && code(s.proof.folder),
+      !proven && "No current proof",
+      !!v.bundle?.intact && proven && code(s.proof!.folder),
     )
     const title = "**" + s.kind + " " + s.id + " · " + s.verdict + "**"
     lines.push("- " + parts(title, source, history, measure(s), proof))
@@ -218,6 +242,7 @@ export function brief(v: VerificationResult) {
       const g = s.android.guest
       lines.push("  - " + parts("Guest GET", code(g.environment + "/" + g.source), g.delivered + "/" + g.requests + " delivered", g.bytes + " bytes"))
     }
+    for (const line of staging(s)) lines.push("  - " + line)
     const later = v.followups?.find((f) => f.original === s.work)
     for (const item of details(s, later)) lines.push("  - " + item)
     if (
@@ -249,7 +274,12 @@ export function brief(v: VerificationResult) {
         !v.followups?.some((f) => f.original === s.work && f.work !== s.work)),
   )
   if (!v.ready && !reviseFirst && !v.items.some((s) => s.patch))
-    lines.push("", "Preview a repeat with " + code("qa verify --repeat " + v.id + " --plan") + ".")
+    lines.push(
+      "",
+      (v.items.some((s) => s.android?.staging && cleanupOutstanding(s.android.staging))
+        ? "After the cleanup is confirmed, preview a repeat with " : "Preview a repeat with ") +
+        code("qa verify --repeat " + v.id + " --plan") + ".",
+    )
   if (v.bundle?.intact && v.bundle.sha256) {
     const mode =
       v.bundle.include === "evidence" ? "Evidence " : v.bundle.include === "summary" ? "Summary " : ""

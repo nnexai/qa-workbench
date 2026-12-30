@@ -29,7 +29,8 @@ export function planWindow(input: Input, subjects: Subject[]): ReleaseWindowPlan
       blocked: "blocked" in subject ? subject.blocked : undefined,
     })
   }
-  const read = subjects.flatMap((s) => s.kind === "android" && !("blocked" in s) && s.plan.guest ? [s.plan.guest.environment] : [])
+  const read = subjects.flatMap((s) => s.kind === "android" && "plan" in s ?
+    s.plan.guest?.environment ?? s.plan.staging?.environment ?? [] : [])
   const open = [...new Set(read)].filter((e) => !plan.checks.some((c) => c.environment === e))
   if (open.length) plan.phone = open.join(", ")
   return plan

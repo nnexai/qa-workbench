@@ -1,6 +1,7 @@
 import { md } from "../handoff.ts"
 import { releaseNotes, siteNotes } from "./site-notes.ts"
 import { windowNotes } from "./release-window-notes.ts"
+import { cleanupIssue, stagingNotes } from "./staging-notes.ts"
 import { changeLabel, changeNotes } from "../work/change-notes.ts"
 import { changeGroups } from "../work/movement.ts"
 import { challengeLabel, uncovered } from "./challenge-notes.ts"
@@ -65,6 +66,30 @@ const detail = (s: Target) =>
 const caution =
   "The report covers the listed checks and revisions. File hashes detect changes but cannot identify the author. Review private names and requirements before sharing."
 
+// The recovery command replaces the same command inside a sentence.
+const issues = (s: Target) => {
+  const stage = s.android?.staging
+  return stage ? s.issues.filter((text) => !cleanupIssue(stage, text)) : s.issues
+}
+const action = (s: Target) => {
+  const notes = stagingNotes(s)
+  return notes ? notes.next : s.next
+}
+function staging(s: Target) {
+  const notes = stagingNotes(s)
+  if (!notes) return []
+  const { lines, routes, limits, recovery } = notes
+  return [
+    "### Staging check", "",
+    ...lines.map((n) => "- **" + n.label + " · " + n.state + "** · " + md(n.text)),
+    ...(recovery ? ["", "Review the outstanding cleanup · `" + recovery.command + "`", "", md(recovery.text)] : []),
+    "", ...limits.flatMap((text) => [md(text), ""]),
+    "Reviewed requests", "",
+    ...routes.map((r) => "- " + (r.met ? "" : "**Not met** · ") + md(r.text)), "",
+    ...(issues(s).length ? ["Recorded issues", ""] : []),
+  ]
+}
+
 function earlier(v: Verification, i: number) {
   const prior = v.previous?.targets[i]
   return prior
@@ -93,6 +118,7 @@ export function brief(v: Verification) {
   for (const [i, s] of v.items.entries()) {
     lines.push("## " + md(s.title), "", "**" + label(s.verdict) + "** · " + md(detail(s)), "")
     if (s.release) lines.push(...releaseNotes(s.release).map((line) => "- " + md(line)), "")
+    lines.push(...staging(s))
     if (v.previous) lines.push(earlier(v, i), "")
     if (s.commit) lines.push("Commit · " + s.commit, "")
     if (boundary(s)) lines.push(md(boundary(s)), "")
@@ -101,8 +127,9 @@ export function brief(v: Verification) {
     if (s.work) lines.push("Work · " + s.work, "")
     if (s.changes)
       lines.push(md(changeLabel(s.changes)), ...changeNotes(s.changes).map((n) => "- " + md(n)), "")
-    for (const text of s.issues) lines.push("- " + md(text))
-    if (s.next) lines.push("", md(s.next), "")
+    for (const text of issues(s)) lines.push("- " + md(text))
+    const next = action(s)
+    if (next) lines.push("", md(next), "")
     if (s.investigation && s.reference && s.commit) {
       const d = s.investigation
       lines.push("### Regression search", "", md(investigationLabel(d, s.reference, s.commit)), "")
@@ -163,6 +190,21 @@ export function brief(v: Verification) {
 const e = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 const badge = (status: string) => `<span class="badge ${e(status)}">${e(label(status))}</span>`
+function stagingCard(s: Target) {
+  const notes = stagingNotes(s)
+  if (!notes) return ""
+  const { lines, routes, limits, recovery } = notes
+  const state = (tone: string, text: string) => `<span class="badge ${tone}">${e(text)}</span>`
+  return `
+    <h3>Staging check</h3>
+    <ul class="window">${lines.map((n) => `<li>${state(n.tone, n.state)}<div><b>${e(n.label)}</b><small>${e(n.text)}</small></div></li>`).join("")}</ul>
+    ${recovery ? `<div class="next"><b>Review the outstanding cleanup</b><div><code>${e(recovery.command)}</code></div>${e(recovery.text)}</div>` : ""}
+    ${limits.map((text) => `<p class="meta">${e(text)}</p>`).join("")}
+    <details${routes.every((r) => r.met) ? "" : " open"}><summary>Reviewed requests</summary><ul class="window">${routes.map((r) => `<li>${state(r.met ? "pass" : "inconclusive", r.met ? "Met" : "Not met")}<div>${e(r.text)}</div></li>`).join("")}</ul></details>`
+}
+const proofLabel = (s: Target) =>
+  s.android?.staging?.policy.screenshots === false ? "Receipt only · screenshots off by choice"
+    : s.proof!.verified + " " + (s.kind === "project" ? "files" : s.kind === "android" ? "screenshots" : "runs") + " verified"
 function card(s: Target, i: number, v: Verification, images: boolean) {
   const d = s.investigation
   const search =
@@ -223,21 +265,22 @@ function card(s: Target, i: number, v: Verification, images: boolean) {
     })
     .join("")
   const proof = s.proof ? `<a href="${proofPage(s)}">Supporting report ↗</a>` : ""
+  const next = action(s)
   return `<section id="target-${i + 1}">
     <div class="line"><h2>${e(s.title)}</h2>${badge(s.verdict)}</div>
-    <p class="meta">${e(detail(s))}</p>
+    <p class="meta">${e(detail(s))}</p>${stagingCard(s)}
     ${s.release ? releaseNotes(s.release).map((note) => `<p class="meta">${e(note)}</p>`).join("") : ""}
     ${v.previous ? `<p class="meta">${e(earlier(v, i))}</p>` : ""}
     ${boundary(s) ? `<p class="${s.trackedChanges || s.patch ? "issue" : "meta"}">${e(boundary(s))}</p>` : ""}
     ${s.changes ? [changeLabel(s.changes), ...changeNotes(s.changes)].map((t) => `<p class="${s.changes?.review ? "issue" : "meta"}">${e(t)}</p>`).join("") : ""}
-    ${s.issues.map((n) => `<p class="issue">${e(n)}</p>`).join("")}
-    ${s.next ? `<p class="next">${e(s.next)}</p>` : ""}
+    ${issues(s).map((n) => `<p class="issue">${e(n)}</p>`).join("")}
+    ${next ? `<p class="next">${e(next)}</p>` : ""}
     ${search}
     ${faults}
     ${facts ? `<h3>Acceptance criteria</h3><ul>${facts}</ul>` : ""}
     ${rows ? `<details${s.verdict === "pass" && s.kind !== "android" ? "" : " open"}><summary>${s.rows.length === 1 ? "One check" : s.rows.length + " checks"}</summary><ul>${rows}</ul></details>` : ""}
     ${s.omitted?.length ? `<p class="meta">Outside this scope · ${e(s.omitted.join(", "))}</p>` : ""}
-    ${proof ? `<div class="line tail">${proof}<small>${s.proof!.verified} ${s.kind === "project" ? "files" : s.kind === "android" ? "screenshots" : "runs"} verified</small></div>` : ""}
+    ${proof ? `<div class="line tail">${proof}<small>${proofLabel(s)}</small></div>` : ""}
   </section>`
 }
 

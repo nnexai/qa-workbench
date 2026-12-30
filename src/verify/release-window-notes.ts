@@ -75,7 +75,7 @@ export function windowNotes(v: Verification) {
     limits: [
       ...uncovered(
         v.items.filter((s) => s.kind === "environment" && !w.checks.some((c) => c.environment === s.id)).map((s) => s.id),
-        [...new Set(v.items.flatMap((s) => s.android?.guest?.environment ?? []))]
+        [...new Set(v.items.flatMap((s) => s.android?.guest?.environment ?? s.android?.staging?.environment ?? []))]
           .filter((e) => !w.checks.some((c) => c.environment === e)).join(", "),
       ),
       windowLimit,

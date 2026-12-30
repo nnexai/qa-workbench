@@ -10,9 +10,11 @@ import { challengeVerdict } from "./challenge-types.ts"
 import { investigationLabel } from "./investigation-notes.ts"
 import { checkedResult, type Target, type Verification } from "./result.ts"
 import type { Progress, Verified } from "./run.ts"
+import { cleanupOutstanding, stagingCounts, stagingIssue, stagingNext } from "./staging-notes.ts"
 
 type Verdict = Verification["verdict"]
 type Row = Target["rows"][number]
+type Stage = NonNullable<NonNullable<Target["android"]>["staging"]>
 type Case = {
   name: string
   verdict: Verdict
@@ -198,8 +200,74 @@ function rowCase(item: Target, row: Row, index: number, proofs: Verified["proofs
   return { ...problem(name, verdict, status, reason, lines), seconds: time }
 }
 
+// Step titles and reasons can name controls inside the APK. A staged journey
+// uses the stable step ID and fixed wording. The local report has the detail.
+function stagedSteps(item: Target): Target {
+  return {
+    ...item,
+    rows: item.rows.map((row) => ({
+      ...row,
+      title: row.id,
+      reason: row.status === "fail" ? "The expected app state was not observed." :
+        row.status === "cancelled" ? "Stopped before completing this step." : "The step could not be verified.",
+    })),
+  }
+}
+
+// One stable entry per question, so CI history can follow each of them. An
+// unanswered question is skipped only next to the entry that explains it.
+function stagingCases(item: Target, stage: Stage): Case[] {
+  const { policy, blocked, errors, verification, cleanup } = stage
+  const n = stagingCounts(item, stage)
+  const stopped = item.rows.some((r) => r.status !== "pass")
+  const pass = (name: string): Case =>
+    item.proof ? { name, verdict: "pass", type: "pass", message: "", lines: [] }
+      : problem(name, "inconclusive", "inconclusive", "The recorded pass has no current proof.")
+  const skip = (name: string, message: string): Case =>
+    ({ name, verdict: "cancelled", type: "not-run", message, lines: [], dependent: true })
+  const open = (name: string, verdict: Verdict, type: string, reason: string, lines: string[] = []): Case =>
+    ({ ...problem(name, verdict, verdict, reason, lines), type })
+
+  const cases: Case[] = []
+  const traffic = "Staging traffic"
+  if (n.complete) cases.push(pass(traffic))
+  else if (stopped && !blocked && !errors)
+    cases.push(skip(traffic, n.contacted ? "Incomplete because the journey stopped." : "No staging request was recorded."))
+  else
+    cases.push(open(traffic, "inconclusive", "staging-traffic",
+      blocked ? "The gateway refused a request." : errors ? "An approved request did not complete." : "A required request is missing.",
+      [
+        n.completed + " of " + plural(n.required, "required endpoint") + " completed",
+        n.received + " received · " + n.delivered + " delivered · " + blocked + " refused · " + errors + " failed",
+      ]))
+  if (policy.verify) {
+    const name = "Backend assertion"
+    cases.push(
+      verification === "matched" ? pass(name) :
+      verification === "mismatch" ? open(name, "fail", "staging-assertion", "The backend state differed from the expected state.") :
+      verification === "unavailable" ? open(name, "inconclusive", "staging-assertion", "The backend gave no usable answer.") :
+      skip(name, "Not run. The journey or its traffic did not finish cleanly."))
+  }
+  if (policy.cleanup) {
+    const name = "State cleanup"
+    cases.push(
+      cleanup === "verified" ? pass(name) :
+      cleanupOutstanding(stage) ? open(name, "inconclusive", "staging-cleanup", "Test data may remain on the backend.",
+        ["The local report has the command to review this cleanup."]) :
+      skip(name, "Not needed. No approved request was sent."))
+  }
+  return cases
+}
+
 function targetCases(item: Target, proofs: Verified["proofs"]) {
-  const cases = item.rows.map((row, i) => rowCase(item, row, i, proofs))
+  const stage = item.android?.staging
+  const visible = stage ? stagedSteps(item) : item
+  const cases = visible.rows.map((row, i) => rowCase(visible, row, i, proofs))
+  if (stage) {
+    if (!stagingCounts(item, stage).observed)
+      for (const c of cases) if (c.dependent) c.message = "Not run. No app step was confirmed."
+    cases.push(...stagingCases(item, stage))
+  }
   const open = new Set(item.rows.filter((_, i) => cases[i]!.verdict !== "pass").map((r) => r.id))
   const has = (test: (c: Case) => boolean) => cases.some((c) => !c.dependent && test(c))
 
@@ -239,7 +307,9 @@ function targetCases(item: Target, proofs: Verified["proofs"]) {
     (!item.proof &&
       /recorded result is retained|proof is missing/.test(issue) &&
       has((c) => c.verdict === "inconclusive"))
-  const remaining = item.issues.filter((issue) => !explained(issue))
+  const unexplained = item.issues.filter((issue) => !explained(issue) && !(stage && stagingIssue(stage, issue)))
+  const remaining = stage && unexplained.length
+    ? [plural(unexplained.length, "other recorded problem") + ". Open the local report for details."] : unexplained
   const changes = item.changes?.review
     ? changeNotes(item.changes, "review").filter((note) => !note.startsWith("Added "))
     : []
@@ -252,7 +322,8 @@ function targetCases(item: Target, proofs: Verified["proofs"]) {
   const main = cases.find((c) => c.verdict !== "pass" && !c.dependent)
   if (main) {
     if (item.work) main.lines.push("Inspect · qa work show " + item.work + " --summary")
-    const next = item.verdict === "cancelled" ? "Run the unfinished scope again." : item.next
+    const next = stage ? stagingNext(item, stage)
+      : item.verdict === "cancelled" ? "Run the unfinished scope again." : item.next
     if (next) main.lines.push("Next · " + text(next))
   }
   return cases
@@ -262,6 +333,8 @@ function targetSuite(item: Target, proofs: Verified["proofs"], window: Verificat
   const { android, tests, challenge, criteria } = item
   const reading = item.kind === "environment" ? window?.checks.find((c) => c.environment === item.id) : undefined
   const of = (n: number, all: number) => n + " of " + all
+  const stage = android?.staging
+  const n = stage && stagingCounts(item, stage)
   const ids = (values: string[] = []) => values.join(", ") || undefined
   return {
     kind: item.kind,
@@ -297,13 +370,23 @@ function targetSuite(item: Target, proofs: Verified["proofs"], window: Verificat
       ["release.suite.expected", reading && text(reading.release.expected)],
       ["release.suite.before", reading && (reading.before?.status ?? "not-read")],
       ["release.suite.after", reading && (reading.after?.status ?? "not-read")],
-      ["android.package", android?.package],
-      ["android.version", android && text(android.version, 128)],
+      ["android.package", stage ? undefined : android?.package],
+      ["android.version", android && !stage ? text(android.version, 128) : undefined],
       ["android.apk.sha256", android?.sha256],
       ["android.device", android?.device],
       ["android.guest.requests", android?.guest?.requests],
       ["android.guest.delivered", android?.guest?.delivered],
       ["android.guest.bytes", android?.guest?.bytes],
+      ["android.staging.app", n && (n.observed ? "observed" : "not-confirmed")],
+      ["android.staging.required", n?.required],
+      ["android.staging.completed", n?.completed],
+      ["android.staging.received", n?.received],
+      ["android.staging.delivered", n?.delivered],
+      ["android.staging.refused", stage?.blocked],
+      ["android.staging.failed", stage?.errors],
+      ["android.staging.assertion", stage?.verification.replaceAll(" ", "-")],
+      ["android.staging.cleanup", stage?.cleanup.replaceAll(" ", "-")],
+      ["android.staging.screenshots", stage && (stage.policy.screenshots ? "on" : "off")],
     ],
   }
 }
