@@ -99,3 +99,73 @@
     font-size: 16px;
   }
 }
+.api-test .api-request > div {
+  min-width: 0;
+}
+.api-test .api-request .btn {
+  margin-top: 9px;
+}
+.api-test #suggest-help {
+  padding-inline: 0;
+}
+.api-test .api-suggest > p:empty {
+  display: none;
+}
+.api-test .api-suggest > p {
+  padding-inline: 0;
+}
+.api-test .api-suggest > .notice {
+  margin-top: 12px;
+}
+.api-test .api-proposal {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 9px;
+  background: var(--pale);
+  overflow-wrap: anywhere;
+}
+.api-test .api-proposal .small {
+  padding-inline: 0;
+}
+.api-test .api-proposal legend {
+  font-size: 13px;
+}
+.api-test .api-proposal .checkbox {
+  display: flex;
+  padding: 8px 0;
+}
+.api-test .api-proposal .checkbox > span {
+  min-width: 0;
+}
+.api-test .api-proposal small {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  color: #535c71;
+}
+.api-test .api-proposal .muted {
+  color: #535c71;
+}
+.api-test .api-proposal h4 {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+.api-test .api-proposal ul.small {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.api-test .api-proposal .row {
+  gap: 9px;
+  margin-top: 14px;
+}
+@media (max-width: 540px) {
+  .api-test .api-proposal {
+    padding: 14px 12px;
+  }
+  .api-test .api-proposal input[type="checkbox"] {
+    min-height: 0;
+  }
+  .api-test .api-proposal .checkbox {
+    padding: 11px 0;
+  }
+}

@@ -18,6 +18,7 @@ import { build } from "esbuild"
 import { withSummary } from "./reporter.ts"
 import { removeEntry, saveData } from "./setup.ts"
 import { addSiteSource, removeSource } from "./source-setup.ts"
+import { contractBinding, observeContract } from "./contract.ts"
 import { labView, startReview, cancelReview, reviewPacket } from "./lab.ts"
 import { rateLab, resolveLab } from "./lab-store.ts"
 import { evaluationHint, labSummary } from "./lab-summary.ts"
@@ -492,6 +493,12 @@ export async function serve(port: number, signIn = new SignIn()) {
         plan: p,
         update: review?.name,
       })
+    }
+    if (path === "/api/contract/binding") return json(res, contractBinding(raw))
+    if (path === "/api/contract/suggest") {
+      const controller = new AbortController()
+      res.once("close", () => controller.abort())
+      return json(res, await observeContract(raw, controller.signal))
     }
     if (path === "/api/start" || path === "/api/save") {
       const {

@@ -3,6 +3,7 @@ import { setupKey } from "../src/data-selection.ts"
 import type { Reading } from "../src/evidence-spec.ts"
 import type { Catalog, Environment, Plan, Probe } from "../src/model.ts"
 import { condition, probes } from "../src/scopes.ts"
+import { useSuggestions } from "./contract-suggestions.tsx"
 import { NewSource } from "./setup-sources.tsx"
 import { api, Icon, message, Notice, type Refresh } from "./ui.tsx"
 
@@ -69,6 +70,27 @@ function probe(r: Rule, index: number, source: string): Probe {
   const field = r.mode ? r.itemPath || r.path : r.path
   const title = comparisons[op] + (field && !response(op) ? " · " + field : "")
   return { id: "check-" + (index + 1), title: title.slice(0, 240), read }
+}
+
+// Suggestions become ordinary form rows with the same validation and controls.
+function suggested(read: Omit<Reading, "source">): Omit<Rule, "key"> {
+  return {
+    op: read.op as Op,
+    path: read.path ?? "",
+    mode: read.items?.mode ?? "",
+    itemPath: read.items?.path ?? "",
+    as: "string",
+    value: String(read.value ?? ""),
+  }
+}
+function includes(rules: Rule[], read: Omit<Reading, "source">) {
+  const { op, path, mode, itemPath, value } = suggested(read)
+  return rules.some(
+    (r) =>
+      r.op === op &&
+      (presence(op) || r.value === value) &&
+      (response(op) || (r.path === path && r.mode === mode && (!mode || r.itemPath === itemPath))),
+  )
 }
 
 function Choice<T extends string>({
@@ -295,6 +317,21 @@ function Builder({ site, refresh }: { site: Environment; refresh?: Refresh }) {
     ])
     focusCheck(rules.length)
   }
+  const suggestions = useSuggestions({
+    target: site.name,
+    source,
+    binding,
+    status,
+    room: 39 - rules.length,
+    busy: !!busy,
+    setBusy: (on) => setBusy(on ? "suggest" : ""),
+    included: (read) => includes(rules, read),
+    add(reads) {
+      change([...rules, ...reads.map((read) => ({ ...suggested(read), key: next.current++ }))])
+      focusCheck(rules.length)
+    },
+    refresh,
+  })
   async function submit(action: "plan" | "save" | "start") {
     if (busy || !source) return
     setBusy(action)
@@ -377,25 +414,28 @@ function Builder({ site, refresh }: { site: Environment; refresh?: Refresh }) {
               </button>
             </div>
             <div class="api-fields api-request">
-              <label>
-                Endpoint
-                <select value={endpoint} onChange={(e) => choose(e.currentTarget.value)}>
-                  {!source && (
-                    <option value={endpoint} disabled>
-                      Unavailable endpoint
-                    </option>
-                  )}
-                  {sources.map((s) => (
-                    <option value={s.name} key={s.name}>
-                      {s.name === "entry"
-                        ? "Entry URL"
-                        : s.title.toLowerCase() === s.name
-                          ? s.title
-                          : s.title + " · " + s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div>
+                <label>
+                  Endpoint
+                  <select value={endpoint} onChange={(e) => choose(e.currentTarget.value)}>
+                    {!source && (
+                      <option value={endpoint} disabled>
+                        Unavailable endpoint
+                      </option>
+                    )}
+                    {sources.map((s) => (
+                      <option value={s.name} key={s.name}>
+                        {s.name === "entry"
+                          ? "Entry URL"
+                          : s.title.toLowerCase() === s.name
+                            ? s.title
+                            : s.title + " · " + s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {suggestions.trigger}
+              </div>
               <label>
                 Expected status
                 <input
@@ -408,6 +448,7 @@ function Builder({ site, refresh }: { site: Environment; refresh?: Refresh }) {
                 />
               </label>
             </div>
+            {suggestions.help}
             {endpoint !== "entry" && source?.note && <p class="muted small">{source.note}</p>}
             {!source && <Notice kind="error">Choose an available HTTP endpoint.</Notice>}
             {source?.showValues && (
@@ -435,6 +476,7 @@ function Builder({ site, refresh }: { site: Environment; refresh?: Refresh }) {
             <button type="button" class="btn api-add" disabled={rules.length >= 39} onClick={add}>
               <Icon name="plus" size={15} /> Add check
             </button>
+            {suggestions.panel}
           </section>
         </fieldset>
         <aside class="work-surface verify-pad api-review" ref={panel} tabIndex={-1}>
