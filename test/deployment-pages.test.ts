@@ -29,8 +29,8 @@ test("the overview separates its choices and finds one of many environments", { 
   register("first-launch", { id: "com.example.shop", title: "First launch" })
   register("basket", { id: "com.example.shop", title: "Check basket", bytes: "other build" })
   await go("runs/deployment")
-  for (const [name, href] of [["Test a URL", "#runs/test-url"], ["Build a release suite", "#runs/suite"]] as const)
-    assert.equal(await page.getByRole("link", { name }).getAttribute("href"), href)
+  await page.getByRole("form", { name: "Test a URL" }).waitFor()
+  assert.equal(await page.getByRole("link", { name: "Build a release suite" }).getAttribute("href"), "#runs/suite")
   const list = page.getByRole("region", { name: "Websites and APIs" })
   const rows = list.getByRole("listitem")
   assert.equal(await rows.count(), 9)
@@ -50,7 +50,7 @@ test("the overview separates its choices and finds one of many environments", { 
   assert.deepEqual(await rows.locator("b").allInnerTexts(), ["storefront"])
 
   // The Android choice moves keyboard users to the list below.
-  await page.getByRole("button", { name: "Test an Android app" }).press("Enter")
+  await page.getByRole("button", { name: "Android apps" }).press("Enter")
   assert.equal(await page.evaluate(() => document.activeElement?.id), "android-apps")
   await page.keyboard.press("Tab")
   assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "New Android journey")

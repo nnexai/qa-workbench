@@ -25,7 +25,7 @@ test("Results offers a first check before any report and refreshes with the cata
   await accessible(page)
   await fits(page)
   await page.getByRole("link", { name: "Choose an app" }).click()
-  await page.getByRole("link", { name: "Add a website environment" }).waitFor()
+  await page.getByRole("link", { name: /add a website environment/i }).waitFor()
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Results" }).click()
   await page.getByRole("button", { name: "Try the offline example" }).waitFor()
   saveConfig(configSchema.parse({ environments: { staging: { url: "https://stage.invalid" } } }))

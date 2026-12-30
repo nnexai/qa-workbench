@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import type { androidList } from "../src/android/registry.ts"
 import type { Catalog, Environment } from "../src/model.ts"
 import { DuplicateField, parseJson } from "../src/request-json.ts"
@@ -193,7 +193,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
   // Move to the review when it opens or changes, and back to the page title
   // when it closes. Skip the first render.
   const opened = useRef(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (review || opened.current) heading.current?.focus()
     opened.current = !!review
   }, [review])
@@ -345,7 +345,6 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
       <div class="row wrap spread">
         <h1 tabIndex={-1} ref={heading}>Release suite</h1>
         <div class="row wrap">
-          <a class="link" href="#runs/deployment">Test one deployment</a>
           <button class="btn" disabled={busy} onClick={() => file.current?.click()}><Icon name="file" />Load selection</button>
           <input type="file" accept=".json,application/json" hidden ref={file} aria-label="Selection JSON file"
             onChange={(e) => void load(e.currentTarget.files?.[0])} />

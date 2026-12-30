@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact"
-import { useLayoutEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import type { FirstReview, FirstSave } from "../src/first-check.ts"
 import { api, Icon, message, Notice, type Refresh } from "./ui.tsx"
 import { runReport } from "./verify-shared.tsx"
@@ -33,9 +33,11 @@ function Option({ name, checked, choose, title, children }: {
   )
 }
 
-export function FirstCheck({ refresh }: { refresh?: Refresh }) {
-  const [url, setUrl] = useState("")
-  const [kind, setKind] = useState<"page" | "json">("page")
+export type FirstAddress = { url: string; kind: "page" | "json" }
+
+export function FirstCheck({ refresh, initial }: { refresh?: Refresh; initial?: FirstAddress }) {
+  const [url, setUrl] = useState(initial?.url ?? "")
+  const [kind, setKind] = useState<FirstAddress["kind"]>(initial?.kind ?? "page")
   const [screens, setScreens] = useState<Screen[]>(["phone", "desktop"])
   const [screenshots, setScreenshots] = useState(true)
   const [hosts, setHosts] = useState("")
@@ -60,6 +62,12 @@ export function FirstCheck({ refresh }: { refresh?: Refresh }) {
   const first = useRef(true)
   const ready = 200 <= Number(status) && Number(status) < 300
   const reply = ready ? body : "none"
+
+  // The address form on Apps already requested a review. Only the local plan
+  // is read here. Running or saving still needs the user's explicit choice.
+  useEffect(() => {
+    if (initial) void preview()
+  }, [])
 
   useLayoutEffect(() => {
     if (first.current) {
@@ -218,8 +226,8 @@ export function FirstCheck({ refresh }: { refresh?: Refresh }) {
 
   return (
     <section class="page verification first-check">
-      <a class="link verification-back" href="#runs/deployment">
-        <Icon name="back" size={15} /> Back to deployments
+      <a class="link verification-back" href="#apps">
+        <Icon name="back" size={15} /> All apps
       </a>
       <h1>Test a URL</h1>
       <p class="lede">Check a page or JSON endpoint as a guest and keep the test for later releases.</p>

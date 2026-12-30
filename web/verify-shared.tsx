@@ -1,3 +1,4 @@
+import { place } from "./routes.ts"
 import { ChangedFiles } from "./changes.tsx"
 import { FaultPreview } from "./verify-challenge.tsx"
 import { investigationPlan } from "../src/verify/investigation-notes.ts"
@@ -36,13 +37,20 @@ export const status = (s: string) => {
 export const errorBox = (error: string) => error && <Notice kind="error">{error}</Notice>
 
 export function Layout({ children, detail = false }: { children: ComponentChildren; detail?: boolean }) {
-  const runs = location.hash.startsWith("#runs/")
+  const hash = location.hash
+  const apps = place(hash) === "apps"
+  const root = apps && (!hash.startsWith("#runs/") || hash === "#runs/deployment")
+  const runs = hash.startsWith("#runs/")
+  const [href, label] = apps ? ["#apps", "All apps"]
+    : runs ? ["#runs", "All results"]
+    : detail ? [home, "Combined reports"] : ["#projects", "Projects"]
   return (
     <section class="page verification">
-      <a class="link verification-back" href={runs ? "#runs" : detail ? home : "#projects"}>
-        <Icon name="back" size={15} />
-        {runs ? "All results" : detail ? "Combined reports" : "Projects"}
-      </a>
+      {!root && (
+        <a class="link verification-back" href={href}>
+          <Icon name="back" size={15} /> {label}
+        </a>
+      )}
       {children}
     </section>
   )

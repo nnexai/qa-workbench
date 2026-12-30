@@ -83,9 +83,12 @@ test("Apps is home for an empty workspace, for Git projects alone and once a sit
   const landing = async () => {
     await page.goto("about:blank")
     await page.goto(ui.url)
-    await page.getByRole("link", { name: "Test a URL" }).waitFor()
+    await page.getByRole("form", { name: "Test a URL" }).waitFor()
     await page.evaluate(axe.source)
     assert.deepEqual(await current(), ["Apps"])
+    assert.equal(await page.locator(".verification-back,.run-actions,.deploy-start").count(), 0)
+    assert.equal(await page.locator("form.address-bar button").count(), 1)
+    assert.equal(await page.getByRole("link", { name: "Test a URL" }).count(), 0)
     assert.equal(await page.title(), "Apps · QA Workbench")
     for (const width of [320, 390, 1280]) {
       await usable(page, width)
@@ -159,7 +162,7 @@ test("old addresses open their page and Back returns through them", { timeout: 6
   // The alias and the new address are the same page.
   const text = async (hash: string) => {
     await page.goto(ui.url + "/" + hash)
-    await page.getByRole("link", { name: "Test a URL" }).waitFor()
+    await page.getByRole("form", { name: "Test a URL" }).waitFor()
     return page.locator("main h1").innerText()
   }
   assert.equal(await text("#runs/deployment"), await text("#apps"))

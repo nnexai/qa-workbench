@@ -1,6 +1,6 @@
 import { matchesCase } from "../src/history-view.ts"
 import { render } from "preact"
-import { useCallback, useEffect, useLayoutEffect, useState } from "preact/hooks"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import type { Catalog, Models, Role } from "../src/model.ts"
 import { RecentUsage } from "./agent-work.tsx"
 import { ReviewStats } from "./evaluation.tsx"
@@ -19,7 +19,7 @@ import { Readiness } from "./readiness.tsx"
 import { PageApiTest } from "./page-api.tsx"
 import { ApiStrength } from "./api-strength.tsx"
 import { Android, AndroidApps } from "./android.tsx"
-import { FirstCheck, firstCheckRoute } from "./first-check.tsx"
+import { FirstCheck, firstCheckRoute, type FirstAddress } from "./first-check.tsx"
 import { PhoneEditor } from "./phone-editor.tsx"
 import { PhoneComparison } from "./phone-diff.tsx"
 import { JourneyBuilder } from "./journey.tsx"
@@ -347,6 +347,12 @@ function App() {
   const [error, setError] = useState("")
   const [compose, setCompose] = useState<OpenTest>()
   const [hash, setHash] = useState(location.hash)
+  // Never copy an address into browser history, including on an invalid paste.
+  const address = useRef<FirstAddress>()
+  function reviewAddress(input: FirstAddress) {
+    address.current = input
+    location.hash = firstCheckRoute
+  }
   const [tab, selected, report, detail] = hash.slice(1).split("/")
   const at = place(hash)
   const section = at === "apps" && tab !== "runs" ? "apps" : tab
@@ -361,6 +367,7 @@ function App() {
   }, [])
   useEffect(() => {
     const update = () => {
+      if (location.hash !== firstCheckRoute) address.current = undefined
       setHash(location.hash)
       window.scrollTo(0, 0)
       setCompose(undefined)
@@ -407,7 +414,7 @@ function App() {
         )}
         {shared ? (
           section === "apps" ? (
-            <Deployment {...shared} />
+            <Deployment {...shared} reviewAddress={reviewAddress} />
           ) : section === "planning" && selected ? (
             <Planning key={selected} id={selected} select={select} open={setCompose} refresh={refresh} />
           ) : section === "collections" ? (
@@ -415,7 +422,7 @@ function App() {
           ) : section === "projects" ? (
             <Projects id={selected} report={report} />
           ) : section === "runs" && selected === "deployment" ? (
-            <Deployment key={report + "/" + detail} {...shared} name={report} tests={detail} />
+            <Deployment key={report + "/" + detail} {...shared} reviewAddress={reviewAddress} name={report} tests={detail} />
           ) : section === "runs" && selected === "history" ? (
             <DeploymentHistory
               kind={report}
@@ -439,7 +446,7 @@ function App() {
               }}
             />
           ) : section === "runs" && selected === "test-url" ? (
-            <FirstCheck refresh={refresh} />
+            <FirstCheck refresh={refresh} initial={address.current} />
           ) : section === "runs" && selected === "api" && report ? (
             <ApiTest key={report} {...shared} name={report} />
           ) : section === "runs" && selected === "strength" && report ? (
