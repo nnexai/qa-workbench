@@ -72,7 +72,10 @@ export async function discoverOnStaging(
   if (reason || !path) {
     return { ...result, status: signal.aborted ? "cancelled" : "inconclusive", reason: reason ?? "No route was confirmed.", saved: false }
   }
-  const candidate = journeySchema.parse({ ...journey, steps: [...path, goal] })
+  // Match Staged.read's 30-second screen budget. A valid but slow staging
+  // transition must not immediately fail replay's usual 12-second wait.
+  const steps = [...path, goal].map((step) => ({ ...step, timeoutMs: 30_000 }))
+  const candidate = journeySchema.parse({ ...journey, steps })
   if (!name) return { ...result, status: "proposed", journey: candidate, saved: false,
     note: "No test saved or verified. Review the proposed steps before registering a journey." }
   const next = definition.parse({ name, info, journey: candidate, staging })

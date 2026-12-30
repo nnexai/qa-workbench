@@ -48,7 +48,7 @@ For an existing staging build, use `qa android explore NAME --agent` with the sa
 
 - Supply 1–12 distinct, exact, single-line labels with up to 64 characters each. Use a single space between words. The command line separates labels with commas. Use the browser for labels containing commas.
 - Give permission only for actions you intend the sandbox app to take. **Each label may be tapped once, in any order**, including a sign-in or submission. The explorer can tap native controls and identifiable buttons with stable IDs on [approved WebView pages](android-webview.md). It cannot go Back, type, scroll, use other apps, approve system permissions or call a model on staging.
-- The final goal must be native. For a WebView-only result or exact intermediate checks, supply a [scripted journey](android-staging.md).
+- Discovery and replay each wait up to 30 seconds for a staging screen. The final goal must be native. For a WebView-only result or exact intermediate checks, supply a [scripted journey](android-staging.md).
 - A missing required request, backend mismatch or unconfirmed cleanup prevents a save. See [cleanup recovery](android-staging.md#read-the-result-and-recover-cleanup) if test data might remain. Each approval covers one search or one verification.
 
 ## Offline discovery

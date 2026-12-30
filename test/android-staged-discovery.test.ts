@@ -136,9 +136,9 @@ for index, step in enumerate`))
   assert.equal(route.staging.verification, "matched")
   assert.equal(route.staging.cleanup, "verified")
   assert.deepEqual(configured("saved").journey.steps, [
-    { action: "tap", label: "Browse" },
-    { action: "webTap", origin: 0, path: "/reserve", id: "reserve-button", label: "Reserve" },
-    { action: "visible", label: "Desk reserved" },
+    { action: "tap", label: "Browse", timeoutMs: 30_000 },
+    { action: "webTap", origin: 0, path: "/reserve", id: "reserve-button", label: "Reserve", timeoutMs: 30_000 },
+    { action: "visible", label: "Desk reserved", timeoutMs: 30_000 },
   ])
   const input = { format: "qa.verify/v1", android: "saved" }
   const replay = await prepareJob({ input })
