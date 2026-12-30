@@ -75,9 +75,20 @@ Reports · qa-reports
 
 | File | Content |
 | --- | --- |
-| `result.txt` | The text above. It names every target and each problem |
+| `result.txt` | The text above. It names every target, its release check and each problem |
 | `junit.xml` | One case per check, for your CI system |
 | `report.zip` | The offline report. Extract it and open `index.html` |
+
+A target with a release check also names the release it was meant to have.
+
+```text
+  pass · environment/storefront
+    Verified release rc-17 · matched before and after the tests
+  inconclusive · environment/orders-api
+    Expected release rc-18 · not verified · a different release before the tests
+```
+
+**Verified** covers the release ID only. The line above it has the test result. **Expected** means the ID was not proven, because a reading differed, was unusable or never happened, or because the script did not accept the result. The report never quotes the ID that a wrong site returned. The line is missing if a run stopped before it reached the target or left no readable result. [`releaseWindow`](release-suites.md#confirm-every-release-around-the-whole-suite) also names the targets that a stopped run never reached. A number of 13 to 19 digits appears as `[number]`, so use a shorter or lettered release ID.
 
 The original verification stays in the Workbench home. Open it with the ID, in the app or with `qa verify --result ID`.
 

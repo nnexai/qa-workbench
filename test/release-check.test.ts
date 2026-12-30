@@ -109,7 +109,7 @@ test("a selection downloaded from the app passes on a real page and API, with an
   const result = pass.text("result.txt")
   assert(pass.output.includes(result))
   assert.match(result, /^Result · pass · exit 0\nVerification \S+ · recorded as pass\n/)
-  assert.match(result, /  pass · environment\/page\n  pass · environment\/api\n/)
+  assert.match(result, /  pass · environment\/page\n  pass · environment\/api\n    Verified release rc-2 · matched before and after the tests\n/)
   const checked = audit(pass.reports)
   assert(checked.intact && checked.ready && checked.id === pass.id)
   assert(result.includes("SHA-256 " + checked.sha256))
@@ -153,6 +153,44 @@ test("failures, a wrong release and a missing app are red and quote no page or A
   assert.equal(release2.status, 2, release2.output)
   assert.match(release2.output, /Result · incomplete · exit 2/)
   assert.match(release2.text("junit.xml"), /tests="2" failures="0" errors="2"/)
+})
+
+test("two selections for different builds each name their release and only a proven one is verified", { timeout: 120000 }, async (t) => {
+  const { state, calls } = await sites(t, "shop", "api")
+  const wanted = (environment: string, expected: string) => ({ environment, release: { ...release, expected } })
+  const check = async (input: unknown, status: number, ...lines: string[]) => {
+    const done = await job(["--file", selection(input)])
+    assert.equal(done.status, status, done.output)
+    const result = done.text("result.txt")
+    assert(done.output.includes(result))
+    for (const line of lines) assert(result.includes("\n" + line + "\n"), line + "\n" + result)
+    assert.doesNotMatch(result, /Canary|127\.0\.0\.1/)
+    if (!lines.some((line) => line.includes("Verified release"))) assert.doesNotMatch(result, /Verified release/)
+  }
+  const verified = "    Verified release rc-2 · matched before and after the tests"
+  const missed = (id: string, reason: string) => "    Expected release " + id + " · not verified · " + reason
+
+  await check(suite(wanted("api", "rc-2")), 0, "  pass · environment/api\n" + verified)
+  await check(suite(wanted("api", "rc-3")), 2, "  inconclusive · environment/api\n" + missed("rc-3", "a different release before the tests"))
+
+  // A verified release says nothing about the tests, and one target nothing about another.
+  state.api!.healthy = false
+  await check(suite(wanted("api", "rc-2"), wanted("shop", "rc-3")), 1,
+    "  fail · environment/api\n" + verified, "  inconclusive · environment/shop\n" + missed("rc-3", "a different release before the tests"))
+  state.api!.healthy = true
+
+  // A suite-wide check holds back every target, even one whose own release matched.
+  calls.length = 0
+  await check({ ...suite(wanted("api", "rc-2"), wanted("shop", "rc-3")), releaseWindow: true }, 2,
+    missed("rc-2", "not read before the tests"), missed("rc-3", "a different release before the suite"))
+  assert(!calls.some((call) => call.endsWith("/health")))
+  await check({ ...suite(wanted("api", "rc-2")), releaseWindow: true }, 0, verified)
+
+  // The site changes during its tests, then stops naming a release at all.
+  state.api!.hold = (path) => { if (path === "/health") state.api!.build = "ObservedCanary" }
+  await check(suite(wanted("api", "rc-2")), 2, missed("rc-2", "a different release after the tests"))
+  state.api!.build = undefined!
+  await check(suite(wanted("api", "rc-2")), 2, missed("rc-2", "no usable reading before the tests"))
 })
 
 test("a check that needs review exits 3 with all reports", { ...linux, timeout: 60000 }, async () => {
@@ -326,10 +364,12 @@ test("a lost or altered report, result or audit after a pass never exits 0", { t
   writeFileSync(join(copy, "package.json"), '{"type":"module"}')
   cpSync(example, join(copy, "examples/release-check.ts"))
   writeFileSync(join(copy, "src/cli.ts"), faulty)
+  const file = selection(suite({ environment: "shop", release }))
   const run = (FAULT: string, RUN = "") =>
-    job(["--environment", "shop"], { script: join(copy, "examples/release-check.ts"), env: { FAULT, RUN, REAL_CLI: join(root, "src/cli.ts") } })
+    job(["--file", file], { script: join(copy, "examples/release-check.ts"), env: { FAULT, RUN, REAL_CLI: join(root, "src/cli.ts") } })
   const { status, id, output } = await run("none")
   assert.equal(status, 0, output)
+  assert.match(output, /Verified release rc-2/)
   assert.equal((await run("none", id)).status, 0)
   await Promise.all(Object.entries({
     zip: /saved ZIP failed its audit/, "no-zip": /saved ZIP failed its audit/, "no-junit": /No JUnit file/,
@@ -339,6 +379,8 @@ test("a lost or altered report, result or audit after a pass never exits 0", { t
     assert.equal(damaged.status, 2, fault + damaged.output)
     assert.match(damaged.text("result.txt"), /^Result · incomplete · exit 2\n/, fault)
     assert.match(damaged.text("result.txt"), message, fault)
+    assert.doesNotMatch(damaged.text("result.txt"), /Verified release/, fault)
+    if (fault !== "no-junit") assert.match(damaged.text("result.txt"), /Expected release rc-2 · not verified · it matched, but/, fault)
   }))
 })
 

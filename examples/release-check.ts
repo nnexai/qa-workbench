@@ -116,13 +116,33 @@ async function start() {
   return id
 }
 
+// Name the release a target was meant to have. Only matching readings around
+// the tests verify it. Workbench never records what a wrong site reported.
+function releaseLine(found: Map<string, string>, accepted: boolean) {
+  const expected = found.get("release.expected") ?? found.get("release.suite.expected")
+  if (!expected) return []
+  const readings = [["release.before", "before the tests"], ["release.after", "after the tests"]]
+  if (found.has("release.suite.expected")) {
+    readings.unshift(["release.suite.before", "before the suite"])
+    readings.push(["release.suite.after", "after the suite"])
+  }
+  const missed = readings.find(([name]) => found.get(name!) !== "match")
+  if (!missed && accepted) return ["    Verified release " + expected + " · matched before and after the tests"]
+  const states: Record<string, string> = { mismatch: "a different release ", unavailable: "no usable reading " }
+  const reason = missed
+    ? (states[found.get(missed[0]!) ?? ""] ?? "not read ") + missed[1]
+    : "it matched, but this result was not accepted"
+  return ["    Expected release " + expected + " · not verified · " + reason]
+}
+
 // The JUnit text already leaves out page values, responses and host paths.
 // Reuse it, so the job log shows nothing that the published report does not.
-function targets(verdicts: Map<string, string>) {
+function targets(verdicts: Map<string, string>, accepted: boolean) {
   if (!existsSync(xml)) return []
   const entities: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" }
   const decode = (s = "") => s.replace(/&(lt|gt|quot|apos|amp);/g, (_, name) => entities[name]!)
   const lines: string[] = []
+  const found = new Map<string, string>()
   let name = "", more = 0
   const rest = () => { if (more > 10) lines.push("    " + (more - 10) + " more in junit.xml") }
   for (const line of readFileSync(xml, "utf8").split("\n")) {
@@ -130,8 +150,11 @@ function targets(verdicts: Map<string, string>) {
     if (/^\s*<testsuite /.test(line)) {
       rest()
       more = 0
+      found.clear()
       lines.push("  " + (verdicts.get(title) ?? "not verified") + " · " + title)
-    } else if (/^\s*<testcase /.test(line)) name = title
+    } else if (/^\s*<property /.test(line)) found.set(title.replace(/^qa\./, ""), decode(/ value="([^"]*)"/.exec(line)?.[1]))
+    else if (/^\s*<\/properties>/.test(line)) lines.push(...releaseLine(found, accepted))
+    else if (/^\s*<testcase /.test(line)) name = title
     else if (/^\s*<(?:failure|error) /.test(line) && ++more <= 10)
       lines.push("    " + name + " · " + decode(/ message="([^"]*)"/.exec(line)?.[1]))
   }
@@ -182,7 +205,7 @@ async function collect(id: string) {
     "Verification " + id + (verdict ? " · recorded as " + verdict : ""),
     ...doubts.map((reason) => "Not accepted · " + reason.trim()),
     "",
-    ...targets(new Map(body?.items?.map((t: any) => [t.kind + "/" + t.id, t.verdict]))),
+    ...targets(new Map(body?.items?.map((t: any) => [t.kind + "/" + t.id, t.verdict])), !doubts.length),
     "",
     ...(checked ? [checked] : []),
     ...(body?.junit?.saved
