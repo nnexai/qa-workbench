@@ -7,6 +7,8 @@
 
 Search by name, address, note or ID. Filter by status, app, type or collection. The list shows results as recorded. Opening a report checks its evidence again, which can weaken a result if files were lost or changed.
 
+Search for a public release ID, an APK version or the first characters of an APK’s SHA-256 to find a build. **Release** means the release checks matched before and after the tests. **Expected release** means Workbench could not confirm the build. When a suite covers several apps, open one app’s results to see its build.
+
 On an app, choose **Results** to see its reports and individual runs together. A suite appears once. Its row shows the outcome for this app alongside the outcome for the whole suite. **Show all results** clears the app selection. Android results follow the recorded package even if a journey moves to another build. Older interrupted reports without an identifiable package stay in the full list.
 
 **Needs attention** keeps a result open until newer evidence answers every outstanding check. Several partial runs can cover those checks between them. [The exact rules](deployments.md#what-needs-attention) are in the deployment guide.

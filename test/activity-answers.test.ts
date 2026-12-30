@@ -92,6 +92,12 @@ test("a pass without a confirmed release is still an open check", async (t) => {
   assert.deepEqual([moved.verdict, moved.items[0]!.rows[0]!.status], ["inconclusive", "pass"])
   assert.deepEqual(state(failed.id), open)
   assert.deepEqual(entry(moved.id).checks, { passed: 1, total: 1 })
+  const releases = (id: string) => {
+    const r = entry(id)
+    assert("targets" in r)
+    return r.targets.map((t) => t.release)
+  }
+  assert.deepEqual(releases(moved.id), [{ expected: "rc-2", confirmed: false }])
 
   // It stays up for this site, then changes before the suite ends.
   shop.build = "rc-2"
@@ -103,6 +109,7 @@ test("a pass without a confirmed release is still an open check", async (t) => {
     [["inconclusive", "match", "pass"], ["pass", "match", "pass"]])
   assert.deepEqual(state(failed.id), open)
   assert.deepEqual(state(moved.id), open)
+  assert.deepEqual(releases(late.id), [{ expected: "rc-2", confirmed: false }, { expected: "rc-2", confirmed: true }])
 
   shop.build = "rc-2"
   site.api!.hold = undefined

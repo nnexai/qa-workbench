@@ -139,4 +139,12 @@ test("a phone-sized operator can pin the deployed release from Runs before start
   await accessible(page)
   await fits(page)
   assert.deepEqual(calls, ["/build","/health","/build"])
+  const report = new URL(page.url()).hash
+  await page.goto(ui.url + "/#runs/site/pinned")
+  const results = page.getByRole("region", { name: "Results" })
+  await results.locator('.result-link[href="' + report + '"]').getByText(/^Release rc-2 · /).waitFor()
+  await results.getByLabel("Search results").fill("rc-2")
+  assert.equal(await results.locator(".result-link").count(), 1)
+  await fits(page)
+  assert.equal(calls.length, 3)
 })

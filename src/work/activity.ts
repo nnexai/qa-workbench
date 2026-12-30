@@ -174,6 +174,8 @@ function fromReport(r: Listing, recorded: Recorded = { intact: false }, { scopes
     targets: r.targets.map(({ kind, id, title, package: app }, i) => ({
       kind, id, title,
       status: items?.[i]!.verdict,
+      ...(items?.[i]?.release && { release: items[i].release }),
+      ...(items?.[i]?.apk && { apk: items[i].apk }),
       package: kind === "android" ? items?.[i]!.package ?? app ?? apps.get(identities?.[i] ?? "") : undefined,
     })),
     checks: items && tally(items.flatMap((t) => t.rows.map((row) => row.status))),

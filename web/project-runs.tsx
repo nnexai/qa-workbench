@@ -67,6 +67,19 @@ const subjectsOf = (e: Entry) =>
   [...("run" in e ? [e.run] : e.runs).map(runSubject), ...targetsOf(e).flatMap((t) => targetSubject(t) ?? [])]
 const covers = (e: Entry, subject: string) => subjectsOf(e).includes(subject)
 
+// Name a build only where it applies to the whole selection in view.
+// A release that changed during a run is an expectation, never a match.
+function buildLabel(e: Entry, subject = "") {
+  const targets = subject ? ownTargets(e, subject) : targetsOf(e)
+  const [first, other] = targets
+  const release = first?.release
+  if (!other && release) return (release.confirmed ? "Release " : "Expected release ") + release.expected
+  const apk = first?.apk
+  if (apk && targets.every((t) => t.apk?.sha256 === apk.sha256))
+    return "APK " + apk.version + " (" + apk.sha256.slice(0, 10) + ")"
+  return ""
+}
+
 // The status of a wider report is not the answer for one site or app in it. An
 // app can have several journeys there, and each one has its own answer.
 function subjectScope(e: Entry, subject: string) {
@@ -188,7 +201,9 @@ function matcher(query: string) {
   const entry = (e: Entry) =>
     (prefix.length > 3 && e.id.startsWith(prefix)) ||
     words([e.title, scope(e), spoken(e), detail(e), ...types.filter(([, , test]) => test(e)).map(([, label]) => label),
-      ..."report" in e && "targets" in e.report ? e.report.targets.flatMap((t) => [kinds[t.kind], t.id, t.title, t.package]) : []]) ||
+      ..."report" in e && "targets" in e.report ? e.report.targets.flatMap((t) => [
+        kinds[t.kind], t.id, t.title, t.package, t.release?.expected, t.apk?.version, t.apk?.sha256,
+      ]) : []]) ||
     ("run" in e && run(e.run))
   return { run, entry }
 }
@@ -363,7 +378,7 @@ function Row({ entry: e, subject, hits, partial, open }: { entry: Entry; subject
   const at = resultTime(e)
   const finished = at === e.ended
   const note = detail(e)
-  const covered = rowScope(e, subject)
+  const covered = [buildLabel(e, subject), rowScope(e, subject)].filter(Boolean).join(" · ")
   const about = partial ? covered.replace("Single run", "Run") : covered
   const runs = "report" in e ? e.runs : []
   const shown = all ? runs : (hits ?? [])

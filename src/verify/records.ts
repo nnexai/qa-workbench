@@ -229,6 +229,8 @@ export type Recorded = {
     journey?: string
     package?: string
     build?: string
+    release?: { expected: string; confirmed: boolean }
+    apk?: { version: string; sha256: string }
     rows: { id: string; status: Status; answer: Status; definition?: string; run?: string }[]
   })[]
 }
@@ -268,6 +270,8 @@ function outcome(raw: Stored): Recorded {
       verdict: item.verdict,
       journey: item.android?.identity,
       package: item.android?.package,
+      release: item.release && { expected: item.release.plan.expected, confirmed: releaseConfirmed(result, item) },
+      apk: item.android && { version: item.android.version, sha256: item.android.sha256 },
       build: item.android
         ? item.android.package + "@" + item.android.sha256
         : siteBuild(item.id, item.release?.plan.expected),

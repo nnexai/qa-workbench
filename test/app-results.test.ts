@@ -201,6 +201,12 @@ test("Results for one Android app hold every report on its package and keep that
   assert.match(await row(pair).innerText(), /^Failed\s+when recorded[\s\S]*Suite report · timekeeper passed, timekeeper-cancel failed/)
   assert.doesNotMatch(await row(pair).innerText(), /also covers/)
   assert.match(await row(moved).innerText(), /^Passed\s+when recorded/)
+  assert.match(await row(moved).innerText(), /APK 0\.2\.0 \([0-9a-f]{10}\)/)
+  assert.doesNotMatch(await row(pair).innerText(), /APK 0\.2\.0/)
+  const searchBuild = results.getByLabel("Search results")
+  await searchBuild.fill("0.2.0")
+  assert.deepEqual(await listed(), [moved])
+  await searchBuild.fill("")
   assert.match(await row(live).innerText(), /^Running/)
   await look("scoped")
 
