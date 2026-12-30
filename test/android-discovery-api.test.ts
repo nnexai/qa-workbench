@@ -18,7 +18,7 @@ async function setup(t: TestContext, uploads = false) {
   if (uploads) process.env.QA_WORKBENCH_APK_IMPORT = "1"
   else delete process.env.QA_WORKBENCH_APK_IMPORT
   init()
-  simulatedPhone("POST /reserve")
+  simulatedPhone("POST /reserve", t)
   const file = join(temp, "sdk/emulator/phone.py")
   writeFileSync(file, readFileSync(file, "utf8").replace("for index, step in enumerate", String.raw`
 assert "explore" in plan and len(plan["steps"]) == 1

@@ -83,7 +83,7 @@ test("each way a web tap can stop has its own public reason, and only one admits
 test("an approved discovery makes one reservation, verifies cleanup and saves only an unverified route", { timeout: 90_000 }, async (t) => {
   const prev = process.exitCode
   t.after(() => { process.exitCode = prev })
-  simulatedPhone("POST /reserve")
+  simulatedPhone("POST /reserve", t)
   const script = join(temp, "sdk/emulator/phone.py")
   writeFileSync(script, readFileSync(script, "utf8").replace("for index, step in enumerate", String.raw`
 if plan.get("explore"):

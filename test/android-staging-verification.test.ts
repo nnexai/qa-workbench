@@ -16,7 +16,7 @@ import { execute, open, prepareJob } from "../src/verify/jobs.ts"
 import { verify } from "../src/verify/run.ts"
 
 test("the reviewed APK still owes cleanup after evidence loss, and a repeat needs a new grant", { timeout: 60000 }, async (t) => {
-  simulatedPhone("POST /reserve")
+  simulatedPhone("POST /reserve", t)
   let release = false, reserved = false
   const calls: string[] = []
   const backend = createServer((req, res) => {

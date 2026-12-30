@@ -20,7 +20,7 @@ import { addJourney, apk, simulatedPhone } from "./phone-suite-fixture.ts"
 for (const mode of ["ui", "explore", "verify"] as const) {
   test("a terminal hangup drains Android staging cleanup · " + mode, { timeout: 45_000 }, async (t) => {
     init()
-    simulatedPhone("POST /reserve")
+    const preload = simulatedPhone("POST /reserve", t)
     const script = join(temp, "sdk/emulator/phone.py")
     writeFileSync(script, readFileSync(script, "utf8").replace("for index, step in enumerate", String.raw`
 if plan.get("explore"):
@@ -63,7 +63,7 @@ for index, step in enumerate`))
       const plan = await prepareJob({ input: { format: "qa.verify/v1", android: app } })
       args.splice(0, args.length, "verify", "--android", app, "--expect", plan.stamp, "--allow-commit")
     }
-    const proc = spawn(process.execPath, [join(root, "src/cli.ts"), ...args, "--json"], { signal: t.signal })
+    const proc = spawn(process.execPath, [...preload, join(root, "src/cli.ts"), ...args, "--json"], { signal: t.signal })
     t.after(() => { if (proc.exitCode === null && !proc.signalCode) proc.kill("SIGTERM") })
     const ended = once(proc, "close")
     let stderr = ""

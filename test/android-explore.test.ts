@@ -74,7 +74,7 @@ test("offline exploration requires a goal and rejects incomplete staging or writ
 test("an offline proposal becomes a new saved test and an independently measured replay", { timeout: 60000 }, async (t) => {
   const prev = process.exitCode
   t.after(() => { process.exitCode = prev })
-  simulatedPhone()
+  simulatedPhone(undefined, t)
   const path = join(temp, "sdk/emulator/phone.py")
   // The simulated SDK answers the discovery prompt, then uses its normal
   // scripted checks on a second disposable phone. A replay can still fail.

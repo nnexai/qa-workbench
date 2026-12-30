@@ -2,6 +2,9 @@ import { temp } from "./support.ts"
 import { randomUUID } from "node:crypto"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import type { TestContext } from "node:test"
+import { pathToFileURL } from "node:url"
+import { macos } from "../src/android/emulator/macos.ts"
 import { phoneDir, phoneResult } from "../src/android/evidence.ts"
 import { androidList, registerAndroid, type AndroidPlan } from "../src/android/registry.ts"
 import { finishRecord, startRecord } from "../src/verify/records.ts"
@@ -44,16 +47,23 @@ export function phonesRun(journeys: Journey[], previous?: Verification, others: 
   return { result, proofs }
 }
 
-// Replace the supervisor in the isolated SDK path. The real namespace,
-// event protocol, APK checks and evidence validation still run.
+// Replace only the supervisor. Keep both host adapters, the event protocol,
+// APK checks, evidence validation and staging relay in the test.
 const phoneScript = (request: "GET /build" | "POST /reserve") => String.raw`
 import base64, hashlib, json, os, socket, struct, sys, time, zlib
-assert os.environ["QA_PHONE_NAMESPACE"] == "1"
-assert sys.argv[1:5] == ["/bench/inspect/emulator.py", "x86_64", "/bench/inspect/AndroidManifest.xml", "/bench"]
-plan = json.load(open("/bench/plan.json"))
-apk = open("/bench/app.apk").read()
-fresh = not os.path.exists("/tmp/home/used")
-open("/tmp/home/used", "w").close()
+_, script, abi, manifest, directory, stage = sys.argv
+if abi == "x86_64":
+    assert os.environ["QA_PHONE_NAMESPACE"] == "1"
+    assert [script, manifest, directory] == ["/bench/inspect/emulator.py", "/bench/inspect/AndroidManifest.xml", "/bench"]
+else:
+    assert abi == "arm64-v8a" and "QA_PHONE_NAMESPACE" not in os.environ
+    assert os.getcwd() == directory and os.environ["HOME"] == os.path.join(directory, "home")
+    assert script.endswith("/device/emulator.py") and manifest.endswith("/android/AndroidManifest.xml")
+plan = json.load(open(os.path.join(directory, "plan.json")))
+apk = open(os.path.join(directory, "app.apk")).read()
+used = os.path.join(os.environ["HOME"], "used")
+fresh = not os.path.exists(used)
+open(used, "w").close()
 def out(**event): print(json.dumps(event), flush=True)
 def png(name):
     color = hashlib.sha256(name.encode()).digest()[:3]
@@ -69,7 +79,7 @@ def read():
         out(guest="sent")
     elif plan.get("staging"):
         s = socket.socket(socket.AF_UNIX)
-        s.connect("/bench/stage/0")
+        s.connect(os.path.join(stage, "0"))
         s.sendall(b"${request} HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" % plan["staging"]["first"])
         while s.recv(65536): pass
 shown = not plan.get("staging") or plan["staging"]["screenshots"]
@@ -82,7 +92,7 @@ for index, step in enumerate(plan["steps"]):
     if status != "pass": break
 out(done=True)
 `
-export function simulatedPhone(request: "GET /build" | "POST /reserve" = "GET /build") {
+export function simulatedPhone(request: "GET /build" | "POST /reserve" = "GET /build", t?: TestContext) {
   const sdk = join(temp, "sdk")
   const java = join(temp, "jdk")
   const tool = (path: string, body: string) => {
@@ -90,25 +100,45 @@ export function simulatedPhone(request: "GET /build" | "POST /reserve" = "GET /b
     writeFileSync(path, body, { mode: 0o755 })
   }
   const sh = (path: string, body: string) => tool(path, "#!/bin/sh\n" + body + "\n")
+  const native = t && process.platform === "darwin"
+  const accelerator = native ? "Hypervisor.Framework OS X Version 15" : "KVM (version 12)"
+  const python = native ? macos.pythons()[0]! : "/usr/bin/python3"
+  const wrapper = join(sdk, "emulator/python3")
   // Readiness probes ask these three for features. Everything else fails.
   sh(join(sdk, "emulator/emulator"), String.raw`case "$*" in
--accel-check) printf 'accel:\n0\nKVM (version 12) is installed and usable.\naccel\n';;
+-accel-check) printf 'accel:\n0\n${accelerator} is installed and usable.\naccel\n';;
 -help-net-socket) echo '  <option> is one of fd=, listen=, or connect=.';;
 *) exit 1;;
 esac`)
-  sh(join(sdk, "emulator/python3"), 'test "$2" = -c && exec /usr/bin/python3 "$@"\nshift; exec /usr/bin/python3 -ISB /android/emulator/phone.py "$@"')
+  sh(wrapper, `test "$2" = -c && exec "${python}" "$@"\nshift; exec "${python}" -ISB "$ANDROID_HOME/emulator/phone.py" "$@"`)
   tool(join(sdk, "emulator/phone.py"), phoneScript(request))
   sh(join(sdk, "cmdline-tools/latest/bin/avdmanager"), "exit 1")
   sh(join(sdk, "platform-tools/adb"), 'test "$*" = help || exit 1\necho " --one-device SERIAL|USB"')
-  sh(join(sdk, "build-tools/35.0.0/aapt2"), 'if test "$1" = dump; then cat /app.apk; else : > base.apk; fi')
+  sh(join(sdk, "build-tools/35.0.0/aapt2"), 'if test "$1" = dump; then cat "$3"; else : > base.apk; fi')
   sh(join(sdk, "build-tools/35.0.0/d8"), ": > classes.dex")
   sh(join(sdk, "build-tools/35.0.0/apksigner"), 'test "$1" = verify || : > signed.apk')
   tool(join(sdk, "platforms/android-36/android.jar"), "jar")
-  tool(join(sdk, "system-images/android-36.1/google_apis_playstore/x86_64/system.img"), "image")
+  tool(join(sdk, "system-images/android-36.1/google_apis_playstore", native ? "arm64-v8a" : "x86_64", "system.img"), "image")
   tool(join(java, "release"), 'JAVA_VERSION="21.0.1"\n')
   for (const name of ["java", "javac", "jar", "keytool"]) sh(join(java, "bin", name), ":")
   process.env.ANDROID_HOME = sdk
   process.env.JAVA_HOME = java
+  if (!native) return []
+
+  // Python on macOS is outside the SDK. Point just this test and any CLI
+  // child at our stand-in. The real launcher accepts no Python override.
+  const before = process.env.QA_ANDROID_BACKEND
+  process.env.QA_ANDROID_BACKEND = "macos-hvf"
+  t.after(() => {
+    if (before === undefined) delete process.env.QA_ANDROID_BACKEND
+    else process.env.QA_ANDROID_BACKEND = before
+  })
+  t.mock.method(macos, "pythons", () => [wrapper])
+  tool(join(sdk, "cmdline-tools/latest/lib/avdmanager-classpath.jar"), "jar")
+  const adapter = import.meta.resolve("../src/android/emulator/macos.ts")
+  const preload = join(temp, "phone-standin.mjs")
+  writeFileSync(preload, `import { macos } from ${JSON.stringify(adapter)}; macos.pythons = () => [${JSON.stringify(wrapper)}]`)
+  return ["--import", pathToFileURL(preload).href]
 }
 
 // "breaks" names a label that this build no longer shows.
