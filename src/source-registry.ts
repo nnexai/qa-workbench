@@ -4,18 +4,24 @@ import { constants, closeSync, fstatSync, openSync, readSync } from "node:fs"
 import { join } from "node:path"
 import { parse as csv } from "csv-parse/sync"
 import { adapterDir } from "./local.ts"
-import type { Source, SourceInfo } from "./evidence-spec.ts"
+import { mediaType, type Source, type SourceInfo } from "./evidence-spec.ts"
 import { InputError, type Profile } from "./model.ts"
+import { DuplicateField, parseJson } from "./request-json.ts"
 
 export const maxBytes = 1_048_576
 const timeout = 8_000
 const limitMessage = "The source exceeded the 1 MiB evidence limit."
-type Payload = { bytes: Buffer; format: "json" | "text" | "csv"; status?: number }
-export type Snapshot = {
+// Fetch can return undecoded bytes for unknown codings. In particular,
+// Node 22's bundled Undici 6 passes zstd through even when zlib supports it.
+const decodedCodings = new Set(["br", "gzip", "x-gzip", "deflate"])
+if (Number.parseInt(process.versions.undici ?? "0", 10) >= 7) decodedCodings.add("zstd")
+type ResponseInfo = { status?: number; mediaType?: string; ms?: number }
+type Payload = ResponseInfo & { bytes: Buffer; format: "json" | "text" | "csv" }
+export type Snapshot = ResponseInfo & {
   format: Payload["format"]
   id: string
   at: string
-  status?: number
+  bytes?: number
   document: () => unknown
 }
 
@@ -100,6 +106,7 @@ async function http(
   if (url.origin !== base.origin) throw new InputError("The evidence address is outside the configured site.")
   // This is a new guest read. It gets neither Chrome cookies nor the account
   // storage, and never follows a redirect to another page or origin.
+  const start = performance.now()
   const response = await fetch(url, {
     method: "GET",
     credentials: "omit",
@@ -107,13 +114,21 @@ async function http(
     cache: "no-store",
     signal,
   })
-  const mime = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase()
-  const format = source.format ?? (mime === "text/csv" ? "csv" : /[+/]json$/.test(mime) ? "json" : "text")
+  const header = response.headers.get("content-type") ?? ""
+  // Fetch joins repeated header lines with a comma. A quoted parameter can
+  // also contain a comma, which is not an additional media type.
+  const multiple = header.replace(/"(?:\\.|[^"\\])*"/g, "").includes(",")
+  const mime = multiple ? undefined : mediaType(header.split(";", 1)[0]!)
+  const format =
+    source.format ?? (mime === "text/csv" ? "csv" : /[+/]json$/.test(mime ?? "") ? "json" : "text")
   const parts: Buffer[] = []
   let count = 0
   if (response.body) {
     const reader = response.body.getReader()
     try {
+      const coding = response.headers.get("content-encoding")?.trim().toLowerCase()
+      if (coding && coding !== "identity" && !coding.split(",").every((c) => decodedCodings.has(c.trim())))
+        throw new InputError("The response used an unsupported content encoding.")
       if (Number(response.headers.get("content-length")) > maxBytes) throw new InputError(limitMessage)
       while (true) {
         const { value, done } = await reader.read()
@@ -122,11 +137,15 @@ async function http(
         if (count > maxBytes) throw new InputError(limitMessage)
         parts.push(Buffer.from(value))
       }
-    } finally {
+    } catch (e) {
       await reader.cancel().catch(() => {})
+      throw e
     }
   }
-  return { bytes: Buffer.concat(parts), format, status: response.status }
+  // fetch resolves at headers. Count the decoded stream through its final byte,
+  // excluding UTF-8 conversion, document parsing and the individual comparisons.
+  const ms = Math.ceil(performance.now() - start)
+  return { bytes: Buffer.concat(parts, count), format, status: response.status, mediaType: mime, ms }
 }
 
 // A local adapter is trusted code installed by the workspace owner. It runs
@@ -185,7 +204,7 @@ export function decode({ bytes, format }: Payload): unknown {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
     if (format === "text") return text
-    if (format === "json") return JSON.parse(text)
+    if (format === "json") return parseJson(text)
     let header = false
     const rows = csv(text, {
       columns(names: string[]) {
@@ -208,7 +227,9 @@ export function decode({ bytes, format }: Payload): unknown {
     })
     if (!header) throw new Error()
     return rows
-  } catch {
+  } catch (e) {
+    if (e instanceof DuplicateField)
+      throw new InputError("The JSON source repeated a field name in one object.")
     throw new InputError(
       format === "csv"
         ? "Could not read the CSV. Use unique headers and consistent columns."
@@ -227,7 +248,7 @@ export async function readSource(
   const scope = AbortSignal.any([signal, deadline])
   scope.throwIfAborted()
   try {
-    const data =
+    const data: Payload =
       source.kind === "http"
         ? await http(source, profile, scope)
         : source.kind === "file"
@@ -240,6 +261,9 @@ export async function readSource(
       id: randomUUID(),
       at: new Date().toISOString(),
       status: data.status,
+      ms: data.ms,
+      bytes: data.status === undefined ? undefined : data.bytes.length,
+      mediaType: data.mediaType,
       format: data.format,
       document() {
         if (invalid) throw invalid

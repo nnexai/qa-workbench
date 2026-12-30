@@ -14,10 +14,13 @@ For explicit comparisons, save this request as a JSON file and run `node src/cli
 {
   "target": "https://example.invalid/feed.json",
   "responseOnly": true,
-  "goal": "The feed returns HTTP 200 and each entry in items has a title field.",
+  "goal": "The JSON feed must load within 1500 ms and 128 KiB. Each item must have a text title.",
   "probes": [
     { "id": "status", "title": "HTTP status", "read": { "source": "entry", "op": "status", "value": 200 } },
-    { "id": "titles", "title": "Title fields", "read": { "source": "entry", "path": "/items", "items": { "mode": "all", "path": "/title" }, "op": "exists" } }
+    { "id": "media", "title": "JSON response", "read": { "source": "entry", "op": "content-type", "value": "application/json" } },
+    { "id": "time", "title": "Time budget", "read": { "source": "entry", "op": "max-ms", "value": 1500 } },
+    { "id": "size", "title": "Payload budget", "read": { "source": "entry", "op": "max-bytes", "value": 131072 } },
+    { "id": "titles", "title": "Text titles", "read": { "source": "entry", "path": "/items", "items": { "mode": "all", "path": "/title" }, "op": "type", "value": "string" } }
   ]
 }
 ```
@@ -77,13 +80,26 @@ Each independent check has an ID, a human-readable title and one `read` object. 
 | --- | --- |
 | `source` | Registered name, e.g. `stored`. |
 | `path` | Optional JSON Pointer. `/items/0/name` picks a JSON field. `/0/Heading` picks the first CSV data row and the named column. Escape a literal slash with `~1` and a tilde with `~0`. Omit for the whole document. |
-| `op` | `equals` compares typed scalars. `contains` looks for a nonempty string. `exists` and `missing` check field presence. `count` counts array elements. `at-least` and `at-most` require numbers. `status` compares an HTTP status. |
+| `op` | `equals` compares typed scalars. `type` checks the value's type. `contains` looks for a nonempty string. `exists` and `missing` check field presence. `count` counts array elements. `at-least` and `at-most` require numbers. The table below lists HTTP comparisons. |
 | `items` | Optional whole-list comparison. Choose `mode` of `all`, `any` or `none` and optionally a `path` within each item. |
 | `value` | Public comparison operand. CSV cells are strings. Presence checks take no value. |
 | `from` | Saved or one-run data field in place of `value` for text equality or containment. The measured value stays hidden. |
 | `after` | Optional browser checkpoint ID. Only read this source for this comparison if the named checkpoint passed at every selected width. |
 
 Browser work finishes first. Each selected source is sampled once per run. Several checks against the same source share a snapshot ID. A blocked prerequisite leaves its comparison unverified, while unrelated evidence can still be collected. To verify server state separately for every viewport, run each width in its own test. Submission runs must stand alone.
+
+For `type`, supply one of the strings `"string"`, `"number"`, `"integer"`, `"boolean"`, `"object"`, `"array"` or `"null"`. Integers also satisfy `"number"`. A quoted number is a string. Arrays and null have distinct types from objects. You can check the whole document, one field, or every value in a list. A type mismatch identifies the observed type without printing the value.
+
+HTTP comparisons apply to the entire response. Omit `path`, `items` and `from`.
+
+| `op` | What it checks |
+| --- | --- |
+| `status` | Exact numeric HTTP status, including a redirect or error if requested. |
+| `content-type` | Exact media type, ignoring case and parameters such as the charset. `application/problem+json` differs from `application/json`. Omit parameters from the expected value. |
+| `max-ms` | Elapsed time from starting the GET through the last body byte, rounded up to whole milliseconds. This is one measurement from the runner. |
+| `max-bytes` | Body bytes after HTTP decompression, before UTF-8 conversion. This can exceed the compressed transfer size. |
+
+Both limits are inclusive non-negative integers. Each completed HTTP read records `proof.status`, `proof.ms` and `proof.bytes` on its observations. An interrupted or oversized transfer cannot prove a budget. A malformed JSON response or repeated field name leaves document comparisons inconclusive even when the status and transfer size were measured.
 
 The runner limits a test to 12 sources, a document to 1 MiB and a network or adapter read to eight seconds. An unavailable source, invalid document or failed prerequisite is inconclusive. A valid document with a measured contradiction fails. A non-success HTTP response can be checked explicitly with `status`. It cannot stand in for the expected document.
 

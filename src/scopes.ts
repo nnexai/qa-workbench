@@ -103,6 +103,8 @@ export function condition(read: Reading) {
     const item = group + (read.items.mode === "none" ? " may " : " must ")
     const relation = field ? "have " + field + " " : ""
     switch (read.op) {
+      case "type":
+        return item + (field ? relation : "be ") + "of type " + read.value + "."
       case "equals":
         return item + relation + "equal " + (field ? "to " : "") + expected + "."
       case "contains":
@@ -138,6 +140,14 @@ export function condition(read: Reading) {
       return name + " includes " + expected + "."
     case "status":
       return "The server returns HTTP " + expected + "."
+    case "content-type":
+      return "The server declares media type " + read.value + "."
+    case "max-ms":
+      return "The complete response takes at most " + expected + " ms."
+    case "max-bytes":
+      return "The decoded response contains at most " + expected + (read.value === 1 ? " byte." : " bytes.")
+    case "type":
+      return name + " has type " + read.value + "."
     case "count":
       return name + " has " + expected + (read.value === 1 ? " item." : " items.")
     case "exists":

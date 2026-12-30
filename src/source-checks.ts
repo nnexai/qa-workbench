@@ -1,5 +1,12 @@
 import { compareDocument } from "./document-checks.ts"
-import type { Reading, Source, SourceInfo, SourceProof } from "./evidence-spec.ts"
+import {
+  httpComparison,
+  mediaType,
+  type Reading,
+  type Source,
+  type SourceInfo,
+  type SourceProof,
+} from "./evidence-spec.ts"
 import type { RecordSpan } from "./metrics.ts"
 import { InputError, type Check, type Probe, type Row, type Profile, type Plan } from "./model.ts"
 import { adapterVersion, describeSources, readSource, sources, type Snapshot } from "./source-registry.ts"
@@ -29,8 +36,8 @@ export function checkSources(
       throw new InputError("Choose a planned browser checkpoint as the prerequisite.")
     if (r.from && !fields.has(r.from))
       throw new InputError("The check needs an available data field named “" + r.from + "”.")
-    if (r.op === "status" && source.kind !== "http")
-      throw new InputError("Only HTTP sources have a status code.")
+    if (httpComparison(r.op) && source.kind !== "http")
+      throw new InputError("Choose an HTTP source for a response comparison.")
     if ((r.path || r.items) && source.kind !== "adapter" && source.format === "text")
       throw new InputError("A plain text source has no fields. Compare the whole document.")
     used.add(r.source)
@@ -67,13 +74,39 @@ type Context = {
 function measure(snapshot: Snapshot, read: Reading, source: Source, proof: SourceProof, ctx: Context) {
   proof.snapshot = snapshot.id
   proof.readAt = snapshot.at
-  if (snapshot.status !== undefined) proof.status = snapshot.status
+  if (snapshot.status !== undefined) {
+    proof.status = snapshot.status
+    proof.ms = snapshot.ms
+    proof.bytes = snapshot.bytes
+  }
   if (read.op === "status")
     return { ok: snapshot.status === read.value, actual: "The server returned HTTP " + snapshot.status + "." }
   if (snapshot.status !== undefined && (snapshot.status < 200 || snapshot.status >= 300)) {
     throw new InputError(
       "The server returned HTTP " + snapshot.status + ". The requested document was not verified.",
     )
+  }
+  if (read.op === "max-ms" || read.op === "max-bytes") {
+    const time = read.op === "max-ms"
+    const measured = time ? snapshot.ms : snapshot.bytes
+    if (measured === undefined || typeof read.value !== "number")
+      throw new InputError("The complete response could not be measured.")
+    return {
+      ok: measured <= read.value,
+      actual: time
+        ? "The complete response took " + measured + " ms."
+        : "The decoded response contained " + measured + (measured === 1 ? " byte." : " bytes."),
+    }
+  }
+  if (read.op === "content-type") {
+    if (!snapshot.mediaType)
+      return { ok: false, actual: "The response did not declare a single valid media type." }
+    const ok = snapshot.mediaType === mediaType(String(read.value))
+    if (!ok && !source.showValues) {
+      proof.hidden = true
+      return { ok, actual: "The response declared a different media type. Its value is hidden." }
+    }
+    return { ok, actual: "The response declared " + ctx.clean(snapshot.mediaType) + "." }
   }
   const result = compareDocument(snapshot.document(), read, {
     clean: ctx.clean,

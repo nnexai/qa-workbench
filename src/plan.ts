@@ -106,6 +106,7 @@ const planningInstructions = [
 ].join(" ")
 
 const sourceInstructions = [
+  "For a JSON type check use op type with a value of string, number, integer, boolean, object, array or null (as a type name). HTTP content-type, max-ms and max-bytes apply to the whole response with no path or items. Use only explicitly requested limits.",
   "The host can independently measure named evidenceSources. Use a checkpoint with read only if a listed source directly answers part of the requirement. Otherwise omit read to make a browser checkpoint.",
   "An HTTP source is one separate guest GET without browser cookies or redirects. The entry source is the exact supplied URL, never another endpoint or the rendered page.",
   "A document is JSON, CSV (array of records with text cells), or plain text. Name the source by its exact id in name. Use JSON Pointer syntax such as /items/0/name or /0/Heading. Omit path for the whole root.",
@@ -1013,7 +1014,7 @@ export async function plan(
             const r = c.read
             if (!evidenceSources?.some((s) => s.name === r.source)) issue("Choose a listed evidence source.")
             if (r.after && !ids.includes(r.after)) issue("Set after to a browser checkpoint ID or omit it.")
-            if (typeof r.value === "string" && !request.goal.includes(r.value))
+            if (typeof r.value === "string" && r.op !== "type" && r.op !== "content-type" && !request.goal.includes(r.value))
               issue("Use literal expected text from the request, or refer to a field by name with from.")
           }
         }),

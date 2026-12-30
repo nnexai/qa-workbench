@@ -2,14 +2,17 @@ import "./support.ts"
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
 import { once } from "node:events"
-import { createServer } from "node:http"
+import { createServer, type RequestListener } from "node:http"
 import { join } from "node:path"
+import { gzipSync } from "node:zlib"
 import { readFileSync, symlinkSync, writeFileSync, rmSync } from "node:fs"
 import { config, init, adapterDir, configDir, runPath, saveConfig } from "../src/local.ts"
 import { configSchema, type Run } from "../src/model.ts"
 import { frozen, plan, resolve } from "../src/plan.ts"
 import { readSource } from "../src/source-registry.ts"
-import { active, start, replay, promote } from "../src/run.ts"
+import { compareDocument } from "../src/document-checks.ts"
+import { downloadSchema, readSchema } from "../src/evidence-spec.ts"
+import { active, start, replay, promote, cancel } from "../src/run.ts"
 import { changeSummary } from "../src/insights.ts"
 import { handoff, markdown } from "../src/handoff.ts"
 import { saveData } from "../src/setup.ts"
@@ -162,6 +165,9 @@ test("bad input cannot manufacture a pass or disclose local file contents", asyn
     { source: "known", op: "equals" },
     { source: "large", op: "exists", path: "/field" },
     { source: "known", op: "status", value: 200 },
+    { source: "known", op: "content-type", value: "application/json" },
+    { source: "known", op: "max-ms", value: 200 },
+    { source: "known", op: "max-bytes", value: 500 },
     { source: "known", op: "equals", path: "/constructor", value: 1 },
     { source: "known", op: "contains", value: "" },
     { source: "known", op: "equals", path: "id", value: true },
@@ -267,12 +273,25 @@ test("installed tools return bounded data, receive no prompt or inherited secret
   assert.equal(active(), undefined)
 })
 
+async function listen(t: TestContext, handle: RequestListener) {
+  const site = createServer(handle)
+  site.listen(0, "127.0.0.1")
+  await once(site, "listening")
+  t.after(() => {
+    site.closeAllConnections()
+    site.close()
+  })
+  const loc = site.address()
+  assert(loc && typeof loc !== "string")
+  return "http://127.0.0.1:" + loc.port
+}
+
 async function host(t: TestContext) {
   const calls: string[] = []
   const cookies: string[] = []
   let enabled = true
   let stored = "List"
-  const site = createServer((req, res) => {
+  const url = await listen(t, (req, res) => {
     const url = req.url!
     calls.push(url)
     res.setHeader("Cache-Control", "no-store")
@@ -296,15 +315,6 @@ async function host(t: TestContext) {
     res.setHeader("content-type", "application/json")
     res.end(JSON.stringify({ view: stored, hidden: "UnusedMarkerCanary" }))
   })
-  site.listen(0, "127.0.0.1")
-  await once(site, "listening")
-  t.after(() => {
-    site.closeAllConnections()
-    site.close()
-  })
-  const loc = site.address()
-  assert(loc && typeof loc !== "string")
-  const url = "http://127.0.0.1:" + loc.port
   set({
     url,
     widths: [320, 1280],
@@ -480,6 +490,209 @@ test("a response-only request uses one exact guest GET, including replay, with n
   ])
     await assert.rejects(plan({ ...req, ...incompatible }), /guest GET/)
   assert.equal(h.calls.length, 3)
+})
+
+test("type checks distinguish null, arrays and numeric strings, including masked witnesses in lists", () => {
+  const ctx = { clean: (s: string) => s, resolveField: () => undefined }
+  const samples: [unknown, string, string][] = [
+    ["12", "string", "number"],
+    [5.5, "number", "integer"],
+    [0, "integer", "boolean"],
+    [false, "boolean", "string"],
+    [null, "null", "object"],
+    [{}, "object", "array"],
+    [[], "array", "object"],
+  ]
+  for (const [data, correct, wrong] of samples) {
+    const type = (value: string) => compareDocument({ data }, { path: "/data", op: "type", value }, ctx)
+    assert.equal(type(correct).ok, true)
+    assert.equal(type(wrong).ok, false)
+  }
+  const items = [{ id: 1 }, {}, { id: "ValueCanary" }]
+  const check = (mode: "all" | "any" | "none", value: string) =>
+    compareDocument({ items }, { path: "/items", items: { mode, path: "/id" }, op: "type", value }, ctx)
+  const wrong = check("all", "number")
+  assert.equal(wrong.ok, false)
+  assert.equal(wrong.items?.matched, 1)
+  assert.equal(wrong.items?.example, 3)
+  assert.equal(wrong.items?.firstUnreadable, 2)
+  assert.equal(wrong.hidden, true)
+  assert.match(wrong.actual, /Item 3 had type string/)
+  assert.doesNotMatch(JSON.stringify(wrong), /ValueCanary/)
+  assert.equal(check("any", "integer").ok, true)
+  assert.equal(check("none", "string").ok, false)
+  assert.equal(check("none", "null").ok, undefined)
+})
+
+test("HTTP assertions take exact media types and whole response budgets only", () => {
+  const valid = (read: object) => readSchema.safeParse({ source: "entry", ...read }).success
+  for (const value of ["float", "String", null, 2]) assert(!valid({ op: "type", value }))
+  for (const value of ["text", "application/*", "*/json", "text/plain; charset=UTF-8", "a/b/c"])
+    assert(!valid({ op: "content-type", value }))
+  for (const op of ["max-ms", "max-bytes"]) {
+    for (const value of [1.5, -1, "300", Number.MAX_SAFE_INTEGER + 1]) assert(!valid({ op, value }))
+  }
+  for (const op of ["content-type", "max-ms", "max-bytes"]) {
+    const read = { op, value: op === "content-type" ? "application/json" : 10 }
+    assert(valid(read))
+    assert(!valid({ ...read, path: "/data" }))
+    assert(!valid({ ...read, items: { mode: "all" } }))
+    assert(!downloadSchema.safeParse({ ...read, format: "json" }).success)
+  }
+})
+
+test("one guest GET measures the final byte, decoded size, media type and nested response contract", async (t) => {
+  const body = JSON.stringify({ items: [{ id: 1 }, { id: 2 }], note: "BodyCanary" + "é".repeat(500) })
+  const bytes = Buffer.byteLength(body)
+  const zipped = gzipSync(body)
+  const requests: (string | undefined)[][] = []
+  const url = await listen(t, (req, res) => {
+    requests.push([req.method, req.url, req.headers.cookie, req.headers.authorization])
+    res.writeHead(200, {
+      "Content-Type": 'Application/Problem+JSON; charset=utf-8; profile="HeaderCanary,other"',
+      "Content-Encoding": "gzip",
+      "Content-Length": zipped.length,
+    })
+    res.write(zipped.subarray(0, 10))
+    setTimeout(() => res.end(zipped.subarray(10)), 100)
+  })
+  const probe = (id: string, op: string, value: string | number) => ({
+    id,
+    title: id,
+    read: { source: "entry", op, value },
+  })
+  const request = {
+    target: url + "/feed",
+    goal: "Verify the public feed",
+    responseOnly: true,
+    usePi: false,
+    probes: [
+      probe("status", "status", 200),
+      probe("media", "content-type", "application/problem+json"),
+      probe("time", "max-ms", 8000),
+      probe("size", "max-bytes", bytes),
+      probe("root", "type", "object"),
+      {
+        id: "ids",
+        title: "Numeric identifiers",
+        read: {
+          source: "entry",
+          path: "/items",
+          items: { mode: "all", path: "/id" },
+          op: "type",
+          value: "integer",
+        },
+      },
+    ],
+  }
+  const p = await plan(request)
+  assert.deepEqual(requests, [])
+  const run = await start(p).done
+  assert.equal(run.verdict, "pass", JSON.stringify(run.rows))
+  assert.equal(run.browser, undefined)
+  assert.deepEqual(requests, [["GET", "/feed", undefined, undefined]])
+  const proof = run.rows[0]!.proof!
+  assert(proof.snapshot && proof.ms! >= 90)
+  assert.equal(proof.bytes, bytes)
+  assert.equal(run.rows.at(-1)?.proof?.items?.matched, 2)
+  for (const { observations } of handoff(run).passed) {
+    const read = observations[0]!.proof!
+    assert.equal(read.status, 200)
+    assert.equal(read.snapshot, proof.snapshot)
+    assert.equal(read.ms, proof.ms)
+    assert.equal(read.bytes, bytes)
+  }
+  const controls = [
+    probe("wrong-media", "content-type", "application/json"),
+    probe("too-slow", "max-ms", 20),
+    probe("too-large", "max-bytes", bytes - 1),
+    probe("wrong-type", "type", "array"),
+  ]
+  const failed = await start(await plan({ ...request, probes: controls })).done
+  assert.equal(failed.verdict, "fail")
+  assert.deepEqual(
+    failed.rows.map((r) => r.status),
+    ["fail", "fail", "fail", "fail"],
+  )
+  assert.equal(requests.length, 2)
+  assert.equal(failed.rows[0]?.proof?.hidden, true)
+  assert.doesNotMatch(runFiles(run) + runFiles(failed), /BodyCanary|HeaderCanary/)
+})
+
+test("ambiguous JSON and incomplete transfers cannot prove a contract or a size budget", async (t) => {
+  const calls: string[] = []
+  const url = await listen(t, (req, res) => {
+    calls.push(req.url!)
+    res.setHeader("Content-Type", "application/json")
+    if (req.url === "/cut") {
+      res.write('{"value":"PartialCanary')
+      setImmediate(() => res.destroy())
+    } else if (req.url === "/unknown")
+      res.writeHead(200, { "Content-Encoding": "unknown" }).end("PrivateCanary")
+    else if (req.url === "/empty") res.writeHead(204).end()
+    else if (req.url === "/duplicate") res.end('{"value":"DuplicateCanary","v\\u0061lue":2}')
+    else res.end('{"value":2')
+  })
+  const names = ["duplicate", "malformed", "cut", "unknown", "empty"]
+  set({
+    url,
+    sources: Object.fromEntries(names.map((name) => [name, { kind: "http", path: "/" + name, title: name }])),
+  })
+  const p = await plan({
+    target,
+    goal: "Measure complete responses",
+    probes: [
+      ...names.slice(0, 2).map((source) => ({
+        id: source,
+        title: source,
+        read: { source, path: "/value", op: "type", value: "integer" },
+      })),
+      { id: "received", title: "Received", read: { source: "duplicate", op: "status", value: 200 } },
+      { id: "partial", title: "Partial size", read: { source: "cut", op: "max-bytes", value: 200 } },
+      { id: "elapsed", title: "Partial time", read: { source: "cut", op: "max-ms", value: 8000 } },
+      { id: "unknown", title: "Encoded", read: { source: "unknown", op: "max-bytes", value: 1024 } },
+      { id: "empty", title: "Empty", read: { source: "empty", op: "max-bytes", value: 0 } },
+    ],
+  })
+  const run = await start(p).done
+  assert.equal(run.verdict, "inconclusive")
+  assert.equal(run.coverage.reached, 2)
+  assert.equal(run.rows[2]?.status, "pass")
+  assert.match(run.rows[0]!.actual, /repeated a field/)
+  assert.equal(run.rows.at(-1)?.proof?.bytes, 0)
+  for (const row of run.rows.slice(3, -1)) {
+    assert.equal(row.status, "inconclusive")
+    assert.equal(row.proof?.snapshot, undefined)
+    assert.equal(row.proof?.bytes, undefined)
+    assert.equal(row.proof?.ms, undefined)
+  }
+  assert.deepEqual(
+    calls,
+    names.map((name) => "/" + name),
+  )
+  assert.doesNotMatch(runFiles(run), /PartialCanary|DuplicateCanary|PrivateCanary/)
+})
+
+test("stopping a streamed HTTP read leaves no partial evidence or retry", { timeout: 15000 }, async (t) => {
+  let calls = 0
+  const url = await listen(t, (_, res) => {
+    calls++
+    res.write("PartialCanary")
+    cancel(task.id)
+  })
+  const task = start(
+    await plan({
+      target: url,
+      goal: "Check response size",
+      probes: [{ id: "size", title: "Size", read: { source: "entry", op: "max-bytes", value: 1024 } }],
+    }),
+  )
+  const run = await task.done
+  assert.equal(run.verdict, "cancelled")
+  assert.equal(run.coverage.reached, 0)
+  assert.equal(active(), undefined)
+  assert.equal(calls, 1)
+  assert.doesNotMatch(runFiles(run), /PartialCanary/)
 })
 
 test("completed source-only agent cases become fast deterministic regressions, incomplete data never qualifies", async () => {

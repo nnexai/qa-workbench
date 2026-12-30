@@ -22,6 +22,7 @@ function lookup(root: unknown, tokens: string[]) {
     if (!Object.hasOwn(value, field)) return index === tokens.length - 1 ? absent : invalid
     value = (value as Record<string, unknown>)[field]
   }
+  if (typeof value === "number" && !Number.isFinite(value)) return invalid
   return value
 }
 export function documentLabels(document: unknown, path?: string, itemPath?: string) {
@@ -32,9 +33,16 @@ export function documentLabels(document: unknown, path?: string, itemPath?: stri
   return normalizedLabels(values.map((entry) => lookup(entry, field)))
 }
 
+function valueType(value: unknown) {
+  if (value === null) return "null"
+  if (Array.isArray(value)) return "array"
+  if (typeof value === "number" && Number.isInteger(value)) return "integer"
+  return typeof value
+}
 function match(value: unknown, op: Reading["op"], operand: unknown) {
   switch (op) {
-    case "status":
+    case "type":
+      return operand === "number" ? typeof value === "number" : valueType(value) === operand
     case "equals":
       return value === operand
     case "contains":
@@ -78,6 +86,7 @@ function comparable(value: unknown, op: Reading["op"], expected: unknown) {
   if (value === invalid) return false
   if (op === "exists" || op === "missing") return true
   if (value === absent) return false
+  if (op === "type") return true
   if (op === "count") return Array.isArray(value)
   if (op === "equals" && expected === null) return true
   return value !== null && typeof value === typeof expected
@@ -161,6 +170,7 @@ function compareItems(
   if (example) {
     const who = first + example
     if (presence) text.push(who + (witness === absent ? " lacked the field." : " included the field."))
+    else if (read.op === "type") text.push(who + " had type " + valueType(witness) + ".")
     else if (masked)
       text.push(who + (mode === "all" ? " did not match." : " matched.") + " Its value is hidden.")
     else text.push(who + (mode === "all" ? " did not match. " : " matched. ") + description(witness, clean))
@@ -198,7 +208,10 @@ export function compareDocument(
   else if (value === absent || (read.op === "count" && Array.isArray(value)))
     actual = description(value, ctx.clean)
   else if (read.op === "exists" || read.op === "missing") actual = "The requested field was present."
-  else if (hidden) {
+  else if (read.op === "type") {
+    if (hidden) masked = true
+    actual = "The measured type was " + valueType(value) + "."
+  } else if (hidden) {
     masked = true
     actual = ok
       ? "The source matched the expectation. Its value is hidden."

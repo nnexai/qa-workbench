@@ -84,6 +84,8 @@ const groupSchema = z.strictObject({
             path: text.optional(),
             items: itemProofSchema.optional(),
             status: count.optional(),
+            ms: count.optional(),
+            bytes: count.optional(),
             snapshot: z.uuid().optional(),
             readAt: z.iso.datetime().optional(),
             hidden: z.literal(true).optional(),

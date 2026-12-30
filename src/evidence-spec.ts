@@ -53,16 +53,18 @@ export type SourceInfo = {
   showValues: boolean
 }
 
-export const comparator = z.enum([
-  "equals",
-  "contains",
-  "exists",
-  "missing",
-  "count",
-  "at-least",
-  "at-most",
-  "status",
-])
+const documentOps = ["equals", "contains", "exists", "missing", "count", "at-least", "at-most"] as const
+const httpOps = ["status", "content-type", "max-ms", "max-bytes"] as const
+export const comparator = z.enum([...documentOps, "type", ...httpOps])
+const types = ["string", "number", "integer", "boolean", "object", "array", "null"]
+export function httpComparison(op: string) {
+  return httpOps.some((name) => op === name)
+}
+// Only the two media type tokens participate. Never copy header parameters into evidence.
+export function mediaType(value: string) {
+  const type = value.trim().toLowerCase()
+  if (/^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/.test(type)) return type
+}
 const scalar = z.union([z.string().max(500), z.number().finite(), z.boolean(), z.null()])
 const pointer = z
   .string()
@@ -105,13 +107,18 @@ const comparison = z.strictObject({
     .optional()
     .describe("Apply this comparison to every member of the list selected by path, using all, any or none."),
   op: comparator,
-  value: scalar.optional().describe("Expected JSON scalar. COUNT and HTTP status use numbers."),
+  value: scalar
+    .optional()
+    .describe(
+      "Expected JSON scalar. For type use string, number, integer, boolean, object, array or null as a name. For content-type use a media type without parameters. Count, status, max-ms and max-bytes use integers.",
+    ),
   from: key.optional().describe("Saved or temporary text field for equals or contains instead of value."),
 })
 const validate = (r: z.infer<typeof comparison>, ctx: z.RefinementCtx) => {
   const err = (message: string) => ctx.addIssue({ code: "custom", message })
   const has = r.value !== undefined
-  if (r.items && r.op === "status") err("An HTTP status applies to the whole response.")
+  if (httpComparison(r.op) && (r.items || r.path))
+    err("HTTP comparisons apply to the whole response. Omit path and items.")
   if (r.items && (r.op === "exists" || r.op === "missing") && !r.items.path)
     err("Choose a field within each item for a presence check.")
   if (r.op === "exists" || r.op === "missing") {
@@ -123,6 +130,15 @@ const validate = (r: z.infer<typeof comparison>, ctx: z.RefinementCtx) => {
   if (r.from && r.op !== "equals" && r.op !== "contains") err("Only text checks accept a saved field.")
   if (r.op === "contains" && !r.from && (typeof r.value !== "string" || !r.value.length))
     err("Provide non-empty text to look for.")
+  if (r.op === "type" && (typeof r.value !== "string" || !types.includes(r.value)))
+    err("Choose a type name from " + types.join(", ") + ".")
+  if (r.op === "content-type" && (typeof r.value !== "string" || !mediaType(r.value)))
+    err("Choose an exact media type such as application/json without parameters.")
+  if (
+    (r.op === "max-ms" || r.op === "max-bytes") &&
+    (typeof r.value !== "number" || !Number.isSafeInteger(r.value) || r.value < 0)
+  )
+    err("Choose a non-negative whole number of milliseconds or bytes.")
   if (
     r.op === "status" &&
     (r.path || typeof r.value !== "number" || !Number.isInteger(r.value) || r.value < 100 || r.value > 599)
@@ -141,7 +157,7 @@ export const readSchema = comparison
       .describe("Only if dependent on a browser checkpoint passing at every width, its exact id."),
   })
   .superRefine(validate)
-const downloadOp = z.enum([...comparator.options, "same-list"])
+const downloadOp = z.enum([...documentOps, "status", "same-list"])
 export const downloadSchema = comparison
   .extend({
     op: downloadOp,
@@ -203,6 +219,8 @@ export type SourceProof = {
   path?: string
   items?: z.infer<typeof itemProofSchema>
   status?: number
+  ms?: number
+  bytes?: number
   /** One source snapshot can support several assertions. */
   snapshot?: string
   readAt?: string
