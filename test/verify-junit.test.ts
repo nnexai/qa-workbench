@@ -427,19 +427,14 @@ test(
 )
 
 test(
-  "the script in the CI guide reports a pass, a rejected scope and a job stopped by a signal",
+  "the release check example reports a project with a pass, a rejected scope and a job stopped by a signal",
   { ...linux, timeout: 90000 },
   async () => {
-    const guide = readFileSync(join(root, "docs/ci.md"), "utf8")
-    const script = /<!-- release-check -->\n```bash\n([\s\S]+?)\n```/.exec(guide)?.[1]
-    assert(script)
-    const file = join(temp, "release-check.sh")
-    writeFileSync(file, script + "\n")
     async function run(name: string, args: string[], started?: (id: string, stop: () => void) => void) {
       const reports = join(temp, name)
-      const child = spawn("bash", [file, ...args], {
+      const child = spawn(process.execPath, [join(root, "examples/release-check.ts"), ...args], {
         cwd: temp,
-        env: { ...process.env, QA_ROOT: root, QA_REPORTS: reports },
+        env: { ...process.env, QA_REPORTS: reports },
       })
       let output = ""
       const collect = (chunk: Buffer) => {
@@ -459,7 +454,7 @@ test(
     const pass = await run("ci-pass", ["scripted"])
     assert.equal(pass.status, 0, pass.output)
     assert.equal(parse(readFileSync(join(pass.reports, "junit.xml"))).errors, 0)
-    assert.match(pass.output, /# QA · pass/)
+    assert.match(pass.output, /Result · pass · exit 0/)
     assert(existsSync(join(pass.reports, "report.zip")))
     assert.equal((await run("ci-pass", ["scripted"])).status, 2)
     const rejected = await run("ci-rejected", ["scripted", "--checks", "persist,persist"])
