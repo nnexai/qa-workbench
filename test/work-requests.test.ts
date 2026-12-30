@@ -475,11 +475,13 @@ test(
   },
 )
 
-test(
-  "an independent contrary observation disqualifies a matching request and its learned mapping",
-  linux,
-  async () => {
-    for (const later of [false, true]) {
+for (const later of [false, true]) {
+  test(
+    "an independent failure " +
+      (later ? "after" : "before") +
+      " a pass disqualifies the request and its learned mapping",
+    linux,
+    async () => {
       const id = later ? "conflict-after" : "conflict-before"
       const { order, resolved, commit } = checkout(id, false)
       const input = { ...order, ...resolved }
@@ -529,9 +531,9 @@ test(
       const clean = await retry(dropped.id, "HEAD", undefined, true)
       assert.equal(clean.verdict, "pass")
       assert.deepEqual(openRequests(id), [])
-    }
-  },
-)
+    },
+  )
+}
 
 test(
   "support must follow the failure and lead to the current revision, including after a branch change",

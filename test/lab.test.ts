@@ -23,6 +23,7 @@ init()
 const target = "calendar"
 const file = join(temp, "personal-input.json")
 const wire = join(temp, "model-input")
+const callStarted = join(temp, "slow-call-started")
 process.env.PATH = temp + ":" + process.env.PATH
 // A deterministic Pi transport exercises the real model boundary, including
 // the tool list, stdin, process cancellation, receipts and invalid replies.
@@ -36,7 +37,9 @@ if(tools.length!==1||tools[0].name!=="qa_finish"||!process.argv.includes("--no-b
 const packet=fs.readFileSync(0,"utf8")
 const model=process.argv[process.argv.indexOf("--model")+1]
 fs.appendFileSync(${JSON.stringify(wire)},packet+"\\n")
-process.send({kind:"call-start",at:Date.now()})
+process.send({kind:"call-start",at:Date.now()},err=>{
+  if(!err&&model==="test/slow")fs.writeFileSync(${JSON.stringify(callStarted)},"started")
+})
 if(model==="test/slow")setTimeout(()=>process.exit(2),15000)
 else {
   process.send({kind:"usage",at:Date.now(),ms:30,firstTokenMs:4,stop:"toolUse",usage:{input:120,output:12,cost:{total:0.012,totalFromProvider:true}}})
@@ -224,9 +227,13 @@ test("blind reviews use identical evidence, keep private notes out of the model,
 test("cancellation, tampered packets and deletion during review never fabricate a decision or resurrect a run", async () => {
   const id = await example()
   const a = startReview(request(id, "reporter"))
-  await delay(200)
+  // Cancel an in-flight call. Starting the child can itself take hundreds
+  // of milliseconds on a busy machine or inside the project runner.
+  const deadline = Date.now() + 5000
+  while (!existsSync(callStarted) && Date.now() < deadline) await delay(10)
   cancelReview({ id, review: a.review })
   const stopped = await a.done
+  assert.ok(existsSync(callStarted), "The slow model did not start its call before cancellation.")
   assert.equal(stopped.status, "cancelled")
   assert.equal(stopped.answer, undefined)
   assert.equal(stopped.usage.calls, 1)
