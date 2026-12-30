@@ -415,13 +415,23 @@ export function recordedWork(linked: string[], limit: number): Summary[] {
     .all(JSON.stringify(linked), limit)
     .map((row) => JSON.parse(String(row.summary)))
 }
-// What each delivery set out to check. A plan never changes once it is queued.
+// What each delivery set out to check. A plan never changes once it is queued,
+// so read each one once and keep only those the last request asked for. Removed
+// work has no scope, whichever process removed it.
 export type WorkScope = { id: string; project: string; ref: string; trial: boolean; checks: string[] }
-const scopes = new Map<string, WorkScope>()
+let scopes = new Map<string, WorkScope>()
 export function workScopes(ids: string[]) {
-  const unread = ids.filter((id) => !scopes.has(id))
-  if (unread.length && existsSync(file)) {
-    const rows = store()
+  const found: typeof scopes = new Map()
+  if (ids.length && existsSync(file)) {
+    const unread: string[] = []
+    const present = store().prepare("SELECT id FROM work WHERE id IN (SELECT value FROM json_each(?))")
+    for (const row of present.all(JSON.stringify(ids))) {
+      const id = String(row.id)
+      const known = scopes.get(id)
+      if (known) found.set(id, known)
+      else unread.push(id)
+    }
+    const rows = !unread.length ? [] : store()
       .prepare(
         "SELECT id,project,json_extract(detail,'$.plan.source.ref') AS ref,json_type(detail,'$.plan.source.patch') AS patch," +
           "(SELECT json_group_array(json_extract(value,'$.id')) FROM json_each(detail,'$.plan.checks')) AS checks " +
@@ -429,7 +439,7 @@ export function workScopes(ids: string[]) {
       )
       .all(JSON.stringify(unread))
     for (const { id, project, ref, patch, checks } of rows)
-      scopes.set(String(id), {
+      found.set(String(id), {
         id: String(id),
         project: String(project),
         ref: String(ref),
@@ -437,7 +447,8 @@ export function workScopes(ids: string[]) {
         checks: JSON.parse(String(checks)),
       })
   }
-  return scopes
+  scopes = found
+  return found
 }
 export function pending(): Summary[] {
   if (!existsSync(file)) return []

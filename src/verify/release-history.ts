@@ -10,7 +10,7 @@ import { recordedHistory } from "../run.ts"
 import { portableText } from "../work/export.ts"
 import { reopenPhone } from "./phone-diff.ts"
 import { deploymentRecords, record, type Listing } from "./records.ts"
-import { matched } from "./release-window-types.ts"
+import { releaseConfirmed } from "./release-window-types.ts"
 import type { Target, Verification } from "./result.ts"
 import { summarizeSite } from "./site-summary.ts"
 
@@ -129,8 +129,7 @@ function webResult(listing: Listing, item: Target, row: Row, result: Verificatio
   const held = row.status === "pass" && run.verdict === "review"
   if (run.verdict !== row.status && !held) return gap("The run no longer matches the result in this report.", identity)
   // Keep the measurements, but never use a pass on an unconfirmed build as a baseline.
-  const check = result.releaseWindow?.checks.find((c) => c.environment === item.id)
-  if (row.status === "pass" && ((item.release && !matched(item.release.after)) || (check && !matched(check.after))))
+  if (row.status === "pass" && !releaseConfirmed(result, item))
     return gap("The deployed release was not confirmed after testing.", identity)
   if (held || proof.needsRecheck || row.status === "review")
     return { ...base, outcome: "review", reason: "Review the outstanding evidence for this test.", identity, listing: run }

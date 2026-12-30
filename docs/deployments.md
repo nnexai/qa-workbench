@@ -14,6 +14,23 @@ To check several sites and Android journeys in one report, build a [release suit
 
 To cover a second website with the same guest checks, choose [Reuse on another site](reuse.md).
 
+## What needs attention
+
+**Runs → Needs attention** lists recent reports that failed, need review, were interrupted or have no conclusive result. A report leaves the list once one newer report repeats every check that did not pass, whether the new result is a pass, a failure or a review. If it did not pass, the newer report is on the list instead.
+
+A newer result counts only if it answers the same question.
+
+- **Same target and definition.** An edited test or Android journey does not settle a failure of the earlier version, even under the same name. Saving a test again without a change is fine for a deployment check. In a collection, any new save starts over. A new APK or release is the change being tested, so it can settle a failure.
+- **Confirmed release.** If a release check has no matching reading after the tests or at the end of the suite, its passes and reviews do not count. The checks in that report stay open too. A measured failure still counts.
+- **Later measurement.** The newer report must start after the older one ended. A stopped report settles nothing. An interrupted report can be settled by any report that started after it.
+- **Unchanged record.** A saved report that no longer matches its digest or its request settles nothing. It is listed itself, even if it was recorded as a pass, until you remove it with `qa verify --remove ID`.
+
+An interrupted report waits for every test it was going to run. If a target was blocked before its tests could be listed, any later result for that target settles it, unless you had named the tests. Reports saved by earlier versions do not include test definitions, so their website and collection tests are matched by name. Android reports always include the journey.
+
+Projects are matched by check ID on the same branch. A private patch trial cannot settle a failure of committed code.
+
+The list shows what was recorded. It checks each saved record but opens no screenshots, runs or project files. Opening a report checks that evidence again and can weaken the result. For a comparison based on evidence, use [Deployment history](release-history.md). If you retire a test or replace it on purpose, remove the old report to clear it.
+
 ## Repair a stale ready selector
 
 An environment can name a [ready selector](configuration.md). Browser tests start only after its first match is visible. If a redesign removes that element, every browser test is held even though the site works.

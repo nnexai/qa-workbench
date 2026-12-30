@@ -18,6 +18,11 @@ export const releaseWindowSchema = z.strictObject({
 export type ReleaseWindow = z.infer<typeof releaseWindowSchema>
 
 export const matched = (sample?: ReleaseSample) => sample?.status === "match"
+/** False if a release check for this site has no matching reading after its tests or after the suite. */
+export function releaseConfirmed(v: Verification, item: Verification["items"][number]) {
+  const check = item.kind === "environment" && v.releaseWindow?.checks.find((c) => c.environment === item.id)
+  return (!item.release || matched(item.release.after)) && (!check || matched(check.after))
+}
 /** Targets may start only if this is true. */
 export const opened = (w: ReleaseWindow) => w.checks.every((c) => matched(c.before))
 

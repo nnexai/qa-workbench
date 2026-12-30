@@ -1,12 +1,13 @@
 import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs"
 import { join } from "node:path"
-import { DatabaseSync } from "node:sqlite"
+import { DatabaseSync, type SQLOutputValue } from "node:sqlite"
 import { z } from "zod"
-import { InputError } from "../model.ts"
+import { InputError, key } from "../model.ts"
 import { identity, live } from "../process-owner.ts"
 import { parseJson } from "../request-json.ts"
 import { workDir } from "../work/artifacts.ts"
 import { hash } from "../work/projects.ts"
+import { releaseConfirmed } from "./release-window-types.ts"
 import { checkedResult, type Verification } from "./result.ts"
 import type { Progress } from "./run.ts"
 
@@ -43,6 +44,17 @@ function db() {
   return database
 }
 const idSchema = z.uuidv4()
+
+// The tests a target set out to run, in the private selection of its record.
+export const plannedSchema = z.array(
+  z.strictObject({ id: key, definition: z.string().regex(/^[0-9a-f]{64}$/).optional() }),
+)
+export type Planned = z.infer<typeof plannedSchema>
+export const seal = (id: string, stamp: string, json: string) => hash(id + "/" + stamp + "/" + json) + ":" + json
+export function unseal(id: string, stamp: string, selection: string) {
+  const json = selection.slice(65)
+  return seal(id, stamp, json) === selection ? json : undefined
+}
 
 // The coordinator owns only the selection. A separate project worker may
 // still be alive after it exits. Do not retry or take over those deliveries.
@@ -158,30 +170,80 @@ export function latestRecords(limit = 50) {
     .all(limit)
     .map(listing)
 }
-// Only what each report recorded, for an index that never judges evidence.
-// A result that cannot be read adds no detail. Opening it explains why.
-export type Recorded = Pick<Verification["items"][number], "verdict" | "work"> & {
-  rows: Pick<Verification["items"][number]["rows"][number], "id" | "status">[]
+// What each report recorded, for an index that never judges evidence files.
+// "answer" is the most a row can say about its check. A pass without proof or
+// a confirmed release says nothing.
+type Item = Verification["items"][number]
+type Status = Item["rows"][number]["status"]
+export type Recorded = {
+  // False if the report or its saved selection changed since it was written.
+  intact: boolean
+  planned?: (Planned | undefined)[]
+  items?: (Pick<Item, "verdict"> & {
+    journey?: string
+    rows: { id: string; status: Status; answer: Status; definition?: string }[]
+  })[]
 }
-export function recordedOutcomes(ids: string[]) {
-  const found = new Map<string, Recorded[]>()
-  if (!existsSync(file)) return found
-  const rows = db()
-    .prepare("SELECT id,result FROM verification WHERE result IS NOT NULL AND id IN (SELECT value FROM json_each(?))")
-    .all(JSON.stringify(ids))
-  for (const { id, result } of rows) {
+function answer(v: Verification, item: Item, row: Item["rows"][number]): Status {
+  if (row.status !== "pass" && row.status !== "review") return row.status
+  if (!releaseConfirmed(v, item)) return "inconclusive"
+  if (row.status === "review") return "review"
+  const browser = item.kind === "environment" || item.kind === "collection"
+  if (!item.proof || (browser && !row.run)) return "inconclusive"
+  return browser && row.reason ? "review" : "pass"
+}
+function outcome(raw: Stored): Recorded {
+  let result: Verification | undefined
+  try {
+    result = checked(raw).result
+  } catch {
+    return { intact: false }
+  }
+  let planned: Recorded["planned"]
+  let intact = true
+  if (typeof raw.selection === "string")
     try {
-      const { items } = JSON.parse(String(result)) as Verification
-      found.set(String(id), items.map(({ verdict, work, rows }) => ({
-        verdict,
-        work,
-        rows: rows.map(({ id, status }) => ({ id, status })),
-      })))
+      const { bindings } = JSON.parse(unseal(String(raw.id), String(raw.stamp), raw.selection) ?? "")
+      planned = z.array(z.object({ tests: plannedSchema.optional() })).parse(bindings).map((b) => b.tests)
     } catch {
-      continue
+      intact = false
+    }
+  const items = result?.items.map((item, i) => {
+    const definitions = new Map(planned?.[i]?.map((t) => [t.id, t.definition]))
+    return {
+      verdict: item.verdict,
+      journey: item.android?.identity,
+      rows: item.rows.map((row) => ({
+        id: row.id,
+        status: row.status,
+        answer: answer(result, item, row),
+        definition: definitions.get(row.id),
+      })),
+    }
+  })
+  return { intact, planned, items }
+}
+// The index is polled. Hash each ended record every time, but validate it only
+// when its contents are new. Keep nothing beyond the reports just requested.
+let outcomes = new Map<string, { key: string; value: Recorded }>()
+export function recordedOutcomes(ids: string[]) {
+  const latest: typeof outcomes = new Map()
+  if (existsSync(file)) {
+    const rows = db()
+      .prepare(
+        "SELECT id,stamp,progress,stopped,ended,verdict,error,result,selection FROM verification " +
+          "WHERE ended IS NOT NULL AND id IN (SELECT value FROM json_each(?))",
+      )
+      .all(JSON.stringify(ids))
+    for (const row of rows) {
+      const id = String(row.id)
+      const key = hash(Object.values(row).join("\n"))
+      const known = outcomes.get(id)
+      latest.set(id, known?.key === key ? known : { key, value: outcome(row) })
     }
   }
-  return found
+  outcomes = latest
+  return new Map([...latest].map(([id, { value }]) => [id, value]))
 }
 
 // A suite covers several deployments, so match the subject at any position.
@@ -203,14 +265,10 @@ export function deploymentRecords(subject?: { kind: string; id: string }, limit 
     .all(...(subject ? [subject.kind, subject.id] : []), limit)
     .map(listing)
 }
-export function record(id: string) {
-  if (!existsSync(file)) throw new InputError("Verification not found.")
-  recover()
-  const raw =
-    id === "latest"
-      ? db().prepare("SELECT * FROM verification ORDER BY rowid DESC LIMIT 1").get()
-      : db().prepare("SELECT * FROM verification WHERE id=?").get(idSchema.parse(id))
-  if (!raw) throw new InputError("Verification not found.")
+type Stored = Record<string, SQLOutputValue>
+// The result must be the one this request finished with. Evidence files are
+// not read here.
+function checked(raw: Stored) {
   const progress = listing({ ...raw, repeatable: Number(!!(raw.selection && raw.result)) })
   const contents = raw.result && String(raw.result)
   const digest = parseJson(String(raw.progress)).digest
@@ -226,6 +284,17 @@ export function record(id: string) {
       (!matches(progress, result) || result.ended !== progress.ended || result.verdict !== progress.recorded))
   )
     throw new InputError("The verification record could not be matched to its request.")
+  return { progress, result }
+}
+export function record(id: string) {
+  if (!existsSync(file)) throw new InputError("Verification not found.")
+  recover()
+  const raw =
+    id === "latest"
+      ? db().prepare("SELECT * FROM verification ORDER BY rowid DESC LIMIT 1").get()
+      : db().prepare("SELECT * FROM verification WHERE id=?").get(idSchema.parse(id))
+  if (!raw) throw new InputError("Verification not found.")
+  const { progress, result } = checked(raw)
   return { progress, result, selection: typeof raw.selection === "string" ? raw.selection : undefined }
 }
 

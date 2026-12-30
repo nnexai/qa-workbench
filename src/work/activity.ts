@@ -5,11 +5,13 @@ import type { Summary } from "./types.ts"
 
 export const activityLimit = 300
 
-// One target of a report. Open checks still need a pass. Answers are the
-// checks that returned a usable result, with that result.
+// One target of a report. Open checks still need an answer, each with the
+// definition that was planned. Without a list, nothing was measured and any
+// result for the target will do. Answers are the checks that returned a usable
+// result. Older reports have no definitions, so only their names can match.
 type Part = { subject: string; trial: boolean }
-type Open = Part & { checks: string[] }
-type Answer = Part & { checks: Map<string, string> }
+type Open = Part & { checks?: Map<string, string | undefined> }
+type Answer = Part & { checks: Map<string, { status: string; definition?: string }> }
 type Status = NonNullable<Listing["recorded"]> | "running" | "queued" | "stopping" | "interrupted" | "finished"
 
 const pending = (status: Status) => status === "running" || status === "queued" || status === "stopping"
@@ -21,37 +23,52 @@ const usable = (status: string) => status === "pass" || status === "fail" || sta
 const projectSubject = (scope: WorkScope | undefined, id: string) =>
   scope ? "project/" + scope.project + "@" + scope.ref : "work/" + id
 
-function reportParts(r: Listing, outcomes: Recorded[] | undefined, scopes: Map<string, WorkScope>) {
+function reportParts(r: Listing, { items, planned }: Recorded, scopes: Map<string, WorkScope>) {
   const parts = r.targets.map((t, i) => {
     const scope = t.work ? scopes.get(t.work) : undefined
     const subject = t.kind === "project" ? projectSubject(scope, t.work ?? r.id) : t.kind + "/" + t.id
     const part = { subject, trial: !!scope?.trial }
-    const verdict = outcomes?.[i]?.verdict
+    const item = items?.[i]
     // A phone journey stops at its first failure, so it counts as one check.
-    const rows = outcomes?.[i]?.rows ?? []
-    const checks = t.kind === "android" && rows.length ? [{ id: "journey", status: verdict! }] : rows
-    const failed = checks.filter((row) => row.status !== "pass")
+    const checks =
+      t.kind === "android"
+        ? [{ id: "journey", answer: item?.verdict ?? "inconclusive", definition: item?.journey ?? planned?.[i]?.[0]?.definition }]
+        : (item?.rows ?? [])
+    const failed = checks.filter((row) => row.answer !== "pass")
+    const open = failed.length ? failed : checks.length ? checks : planned?.[i]
     return {
-      passed: verdict === "pass",
-      open: { ...part, checks: (failed.length ? failed : checks).map((row) => row.id) },
-      answer: { ...part, checks: new Map(checks.filter((row) => usable(row.status)).map((row) => [row.id, row.status])) },
+      passed: item?.verdict === "pass",
+      open: { ...part, checks: open?.length ? new Map(open.map((row) => [row.id, row.definition])) : undefined },
+      answer: {
+        ...part,
+        checks: new Map(
+          checks.filter((row) => usable(row.answer)).map((row) => [row.id, { status: row.answer, definition: row.definition }]),
+        ),
+      },
     }
   })
   return { open: parts.filter((p) => !p.passed).map((p) => p.open), answers: parts.map((p) => p.answer) }
 }
 
 // A newer report settles an older one only by repeating every check that
-// did not pass. Return how those checks went, not the newer report's verdict,
-// which can cover other sites. A private patch trial cannot answer for the
-// committed project.
+// did not pass, as it was defined then. Return how those checks went, not the
+// newer report's verdict, which can cover other sites. A private patch trial
+// cannot answer for the committed project.
 function repeated(newer: Answer[], older: Open[]) {
   const results: string[] = []
+  let changed = false
   for (const o of older) {
     const n = newer.find((n) => n.subject === o.subject && (o.trial || !n.trial))
-    if (!n?.checks.size || !o.checks.every((id) => n.checks.has(id))) return
-    results.push(...(o.checks.length ? o.checks.map((id) => n.checks.get(id)!) : n.checks.values()))
+    if (!n?.checks.size) return
+    for (const [id, definition] of o.checks ?? [...n.checks.keys()].map((id) => [id, undefined] as const)) {
+      const found = n.checks.get(id)
+      if (!found) return
+      if (definition && found.definition && found.definition !== definition) changed = true
+      results.push(found.status)
+    }
   }
   if (!results.length) return
+  if (changed) return "changed"
   return results.includes("fail") ? "fail" : results.includes("review") ? "review" : "pass"
 }
 
@@ -67,21 +84,32 @@ const tally = (statuses: string[]) => ({
   total: statuses.length,
 })
 
-function fromReport(r: Listing, outcomes: Recorded[] | undefined, scopes: Map<string, WorkScope>) {
-  const known = outcomes?.length === r.targets.length ? outcomes : undefined
+function fromReport(r: Listing, recorded: Recorded = { intact: false }, scopes: Map<string, WorkScope>) {
+  const { items, intact } = recorded
   const status: Status = r.recorded ?? r.phase
-  const { open, answers } = reportParts(r, known, scopes)
+  const { open, answers } = reportParts(r, recorded, scopes)
   const item = {
     id: r.id,
     title: r.title,
     started: r.started,
     ended: r.ended,
     status,
-    targets: r.targets.map(({ kind, id, title }, i) => ({ kind, id, title, status: known?.[i]!.verdict })),
-    checks: known && tally(known.flatMap((t) => t.rows.map((row) => row.status))),
+    targets: r.targets.map(({ kind, id, title }, i) => ({ kind, id, title, status: items?.[i]!.verdict })),
+    checks: items && tally(items.flatMap((t) => t.rows.map((row) => row.status))),
     progress: r.ended ? undefined : progress(r),
   }
-  return { item, open, answers: known && r.recorded !== "cancelled" ? answers : undefined }
+  // Deployments can overlap, and an earlier start does not date a check. Wait
+  // for the end of a report. Projects run in the order they were submitted, and
+  // an interrupted report can be closed long after it stopped.
+  const deployed = r.recorded && r.ended && r.targets.some((t) => t.kind !== "project")
+  return {
+    item,
+    // It ended, but its record changed or cannot be read. Opening it says why.
+    unreadable: r.phase === "finished" && !items,
+    after: deployed ? r.ended! : r.started,
+    open: intact ? open : [],
+    answers: intact && items && r.recorded !== "cancelled" ? answers : undefined,
+  }
 }
 
 function fromWork(w: Summary, scopes: Map<string, WorkScope>) {
@@ -106,19 +134,20 @@ function fromWork(w: Summary, scopes: Map<string, WorkScope>) {
   const failed = w.failures.length && w.passed + w.failures.length === w.total ? w.failures : checks
   // A complete run with neither a pass nor a failure left that check to review.
   const result = (id: string) => (w.failures.includes(id) ? "fail" : w.passed + w.failures.length === w.total ? "pass" : "review")
-  const answer = { ...part, checks: new Map(checks.map((id) => [id, result(id)])) }
-  return { item, open: [{ ...part, checks: failed }], answers: finished ? [answer] : undefined }
+  const answer = { ...part, checks: new Map(checks.map((id) => [id, { status: result(id) }])) }
+  const open = { ...part, checks: new Map(failed.map((id) => [id, undefined])) }
+  return { item, unreadable: false, after: w.submitted, open: [open], answers: finished ? [answer] : undefined }
 }
 
 // Active work leads. Everything else follows in the order it finished, so a
-// report keeps its place when it ends. These are recorded results. Opening
-// a report checks its evidence.
+// report keeps its place when it ends. These are recorded results from records
+// that still match their digest. Opening a report checks its evidence.
 export function activity(limit = activityLimit) {
   const records = latestRecords(limit)
   const linked = records.flatMap((r) => r.targets.flatMap((t) => (t.work ? [t.work] : [])))
   const works = recordedWork(linked, limit)
   const scopes = workScopes([...linked, ...works.map((w) => w.id)])
-  const outcomes = recordedOutcomes(records.filter((r) => r.recorded).map((r) => r.id))
+  const outcomes = recordedOutcomes(records.filter((r) => r.ended).map((r) => r.id))
   const entries = [
     ...records.map((r) => fromReport(r, outcomes.get(r.id), scopes)),
     ...works.map((w) => fromWork(w, scopes)),
@@ -129,14 +158,17 @@ export function activity(limit = activityLimit) {
       active(b.status) - active(a.status) || (b.ended ?? b.started).localeCompare(a.ended ?? a.started),
   )
   const latest = entries.filter((e) => e.answers).sort((a, b) => b.item.started.localeCompare(a.item.started))
-  return entries.slice(0, limit).map(({ item, open }) => {
-    const attention = unresolved(item.status)
+  return entries.slice(0, limit).map(({ item, unreadable, open, after }) => {
+    const attention = unreadable || unresolved(item.status)
     let newer: { id: string; status: "pass" | "fail" | "review" } | undefined
+    // The latest report that ran these checks after one of them was edited.
+    let changed: string | undefined
     if (attention)
       for (const e of latest) {
-        if (e.item.started <= item.started) break
+        if (e.item.started <= after) break
         const status = repeated(e.answers!, open)
-        if (status) {
+        if (status === "changed") changed ??= e.item.id
+        else if (status) {
           newer = { id: e.item.id, status }
           break
         }
@@ -145,6 +177,8 @@ export function activity(limit = activityLimit) {
       ...item,
       attention: attention && !newer,
       newer,
+      changed: newer ? undefined : changed,
+      unreadable: unreadable || undefined,
     }
   })
 }

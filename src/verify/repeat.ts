@@ -6,8 +6,8 @@ import { controlIdentity } from "./challenge.ts"
 import { selections } from "./deployments.ts"
 import { pinnedBase } from "../work/change-types.ts"
 import { latestLinked } from "../work/store.ts"
-import { savedIdentity, verificationSchema, type History, type Preview } from "./plan.ts"
-import { record } from "./records.ts"
+import { readyTests, savedIdentity, verificationSchema, type History, type Preview, type Subject } from "./plan.ts"
+import { plannedSchema, record, seal, unseal, type Planned } from "./records.ts"
 
 const binding = z.strictObject({
   controls: z
@@ -19,23 +19,38 @@ const binding = z.strictObject({
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
   work: z.uuidv4().optional(),
+  // The Runs index compares these. A repeat relies on the identity above.
+  tests: plannedSchema.optional(),
 })
 const stored = z.strictObject({
   input: verificationSchema,
   bindings: z.array(binding).min(1).max(40),
 })
 
+// Name what this target will run and how each test is defined now. A test that
+// cannot run as saved is left out, because its definition is never measured.
+function planned(s: Subject, named?: string[]): Planned | undefined {
+  if (s.kind === "android") return [{ id: "journey", definition: "blocked" in s ? undefined : s.plan.identity }]
+  if ("blocked" in s) return named?.map((id) => ({ id }))
+  if (s.kind === "project") return
+  if (s.kind === "collection") return readyTests(s.plan).map((t) => ({ id: t.name, definition: hash(t.updated) }))
+  return s.plan.tests.flatMap((t) => (t.status === "ready" ? [{ id: t.name, definition: t.identity }] : []))
+}
+
 // Keep the actual checks, including any inferred assignments. Resolve the
 // candidate ref afresh next time, but keep the exact reference commit. A
 // blocked repeat must not forget a previously verified scope or predecessor.
 export function capture(id: string, raw: unknown, p: Preview, history?: History) {
   const input = verificationSchema.parse(raw)
+  const deployed = selections(input)
   const bindings = p.subjects.map((s, i) => {
     const earlier = history?.links[i]
+    const site = deployed[i]
+    const tests = planned(s, site && "tests" in site ? site.tests : undefined)
     if ("blocked" in s)
-      return { identity: earlier?.identity, controls: earlier?.controls, work: earlier?.work }
-    if (s.kind === "android") return { identity: s.plan.identity }
-    if (s.kind !== "project") return { identity: savedIdentity(s.plan, s.kind === "environment" ? s.release : undefined) }
+      return { identity: earlier?.identity, controls: earlier?.controls, work: earlier?.work, tests }
+    if (s.kind === "android") return { identity: s.plan.identity, tests }
+    if (s.kind !== "project") return { identity: savedIdentity(s.plan, s.kind === "environment" ? s.release : undefined), tests }
     const { plan } = s
     input.projects[i] = {
       ...input.projects[i]!,
@@ -49,7 +64,7 @@ export function capture(id: string, raw: unknown, p: Preview, history?: History)
     return { identity: plan.profile, controls: s.challenge?.identity, work: s.previous }
   })
   const json = JSON.stringify(stored.parse({ input, bindings }))
-  return hash(id + "/" + p.stamp + "/" + json) + ":" + json
+  return seal(id, p.stamp, json)
 }
 
 export function repeatRequest(id: string, addControls = false) {
@@ -61,11 +76,11 @@ export function repeatRequest(id: string, addControls = false) {
       "This was a private change. Replay the exact patch with qa work retry " + trial.work + ".",
     )
   if (!selection) throw new InputError("No reusable selection was saved. Start a new verification.")
-  const json = selection.slice(65)
   const mismatch = () => {
     throw new InputError("The saved selection no longer matches the original verification.")
   }
-  if (hash(result.id + "/" + result.stamp + "/" + json) + ":" !== selection.slice(0, 65)) mismatch()
+  const json = unseal(result.id, result.stamp, selection)
+  if (json === undefined) return mismatch()
   const { input, bindings } = stored.parse(parseJson(json))
   const deployed = selections(input)
   if (
@@ -85,7 +100,7 @@ export function repeatRequest(id: string, addControls = false) {
   }
   let additions = 0
   for (const [i, target] of progress.targets.entries()) {
-    const link: History["links"][number] = { ...bindings[i] }
+    const { tests: _, ...link }: History["links"][number] & { tests?: Planned } = { ...bindings[i] }
     history.links.push(link)
     const request = input.projects[i]
     if (!request) {
