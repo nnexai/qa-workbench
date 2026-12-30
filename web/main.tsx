@@ -14,6 +14,7 @@ import { DeploymentHistory } from "./deployment-history.tsx"
 import { ApiTest } from "./api-test.tsx"
 import { Android } from "./android.tsx"
 import { PhoneEditor } from "./phone-editor.tsx"
+import { PhoneComparison } from "./phone-diff.tsx"
 import { Report } from "./verify-report.tsx"
 import { Requirement, Runs } from "./run-view.tsx"
 import {
@@ -472,6 +473,8 @@ function App() {
             <Android key={report} name={report} />
           ) : section === "runs" && selected === "android-journey" ? (
             <PhoneEditor key={report} name={report} />
+          ) : section === "runs" && selected === "phone-diff" && report ? (
+            <PhoneComparison key={report} id={report} />
           ) : section === "runs" && selected === "report" && report ? (
             <Report key={report} id={report} />
           ) : section === "saved" ? (

@@ -205,6 +205,16 @@ export function record(id: string) {
 export function reportAvailable(id: string) {
   return !!db().prepare("SELECT 1 FROM verification WHERE id=? AND result IS NOT NULL").get(id)
 }
+// Completed reports that were started as a repeat of this exact report.
+export function repeatsOf(id: string, limit = 10) {
+  return db()
+    .prepare(
+      "SELECT progress,stopped,ended,verdict,error FROM verification WHERE CASE WHEN json_valid(result) THEN json_extract(result,'$.previous.id') END=? ORDER BY rowid DESC LIMIT ?",
+    )
+    .all(id, limit)
+    .map(listing)
+    .map(({ id, started, recorded }) => ({ id, started, recorded }))
+}
 export function requestStop(id: string) {
   const { progress } = record(idSchema.parse(id))
   if (

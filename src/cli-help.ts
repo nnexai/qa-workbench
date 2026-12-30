@@ -92,6 +92,7 @@ const manual: Record<string, string> = {
   qa android add NAME --apk FILE.apk --replace [--journey FILE.json|-] [--environment ENV --source NAME | --offline]
   qa android remove NAME [--confirm REVISION]
   qa verify --android NAME [--plan | --expect STAMP] [--background]
+  qa android compare REPORT_ID|latest
 
 Import a private copy of a standalone APK and a journey. Use synthetic data.
 The package must match the application ID. Finish with a visible check.
@@ -100,6 +101,9 @@ read one approved JSON endpoint via http://10.0.2.2:18765/qa-data, specify
 --environment and --source together. Use --offline to remove this binding.
 Use --replace to test the same application at another build. Leave out
 --journey to keep its steps. Removing a journey retains earlier reports.
+Compare a report made with qa verify --repeat to the report it repeated.
+It reads the saved evidence without starting a phone. The exit code follows
+the later report, or is 2 if the two cannot be compared.
 ${confirm}`,
   verify: `  qa verify [PROJECT ... | --all] [--collection ID,...] [--title TEXT]
   qa verify --environment ENV [--tests NAME,...] [--title TEXT]

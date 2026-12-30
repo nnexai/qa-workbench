@@ -15,7 +15,7 @@ The [Timekeeper journey](../examples/android/timekeeper.json) creates a syntheti
 
 After registration, open **Runs → Test a deployment → Android apps** to inspect the APK, follow a live journey, stop it, or review the captured images. For an unattended job use `qa verify --android timer --background` and collect its ID with `qa verify --result ID --wait --out phone.zip --include evidence`. The ZIP contains the APK identity, steps and screenshots. It excludes the APK and the input file. Screen images can still contain everything the app displayed.
 
-Use `qa verify --repeat ID --plan` after replacing the APK to preview the new digest for the same journey. A changed journey needs a new review. Earlier reports retain their original evidence after replacement. To remove an app, run `qa android remove timer` and confirm with its revision. Remove a specific report and its private phone screenshots with `qa verify --remove ID`.
+Use `qa verify --repeat ID --plan` after replacing the APK to preview the new digest for the same journey. Then [compare the two runs](android-comparison.md) to find the first changed step. A changed journey needs a new review. Earlier reports retain their original evidence after replacement. To remove an app, run `qa android remove timer` and confirm with its revision. Remove a specific report and its private phone screenshots with `qa verify --remove ID`.
 
 ```json
 {

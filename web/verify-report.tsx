@@ -10,6 +10,7 @@ import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
 import { api, Badge, displayDate, duration, Icon, message, Modal, Notice } from "./ui.tsx"
+import { PhoneCompareLinks } from "./phone-diff.tsx"
 import { home, link, runReport, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 
 const projectLink = (id: string) => "#projects/" + id
@@ -279,6 +280,7 @@ type Detail = {
   progress: Listing
   result?: Verification
   previousAvailable?: boolean
+  phoneRepeats?: { id: string; started: string }[]
   followups?: Followup[]
 }
 export function Report({ id }: { id: string }) {
@@ -454,6 +456,9 @@ export function Report({ id }: { id: string }) {
           )}
           {status(v.previous.verdict)} <span>As recorded at the time</span>
         </div>
+      )}
+      {v?.items[0]?.android && (
+        <PhoneCompareLinks id={id} previous={!!detail.previousAvailable} later={detail.phoneRepeats} />
       )}
       {notice && (
         <p role="status" class="verify-update">

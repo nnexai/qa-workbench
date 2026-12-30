@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { cliArgs, objectInput } from "../cli-input.ts"
 import { InputError } from "../model.ts"
+import { code } from "../results.ts"
+import { phonePixels } from "../verify/phone-pixels.ts"
 import { doctor } from "./driver.ts"
 import { androidList, previewAndroid, registerAndroid, removeAndroid } from "./registry.ts"
 import { journeySchema } from "./spec.ts"
@@ -35,10 +37,17 @@ export async function androidCommand(args: string[]) {
       only()
       return previewAndroid(name)
     }
+    if (op === "compare") {
+      only()
+      const { diff, screens } = await phonePixels(name)
+      // Follow the later report. A comparison can never upgrade its result.
+      process.exitCode = diff.state === "compared" ? code(diff.after.verdict) : 2
+      return { ...diff, screens, view: "#runs/phone-diff/" + diff.after.id }
+    }
     if (op === "remove") {
       only("confirm")
       return removeAndroid(name, v.confirm)
     }
   }
-  throw new InputError("Use qa android doctor, list, add, show or remove. See qa android --help.")
+  throw new InputError("Use qa android doctor, list, add, show, compare or remove. See qa android --help.")
 }

@@ -11,7 +11,9 @@ import { background, open, prepareJob } from "./jobs.ts"
 import { junit } from "./junit.ts"
 import { previewVerification } from "./plan.ts"
 import { historySubjects, releaseHistory, subjectSchema } from "./release-history.ts"
-import { forget, latestRecords, record, requestStop } from "./records.ts"
+import { comparePhones } from "./phone-diff.ts"
+import { phoneMask, phonePixels } from "./phone-pixels.ts"
+import { forget, latestRecords, record, repeatsOf, requestStop } from "./records.ts"
 
 function index() {
   const { projects, unavailable } = projectList()
@@ -52,6 +54,17 @@ export async function verificationGet(path: string, res: ServerResponse) {
     res.setHeader("Content-Type", "image/png")
     return res.end(data)
   }
+  const compare = /^\/api\/verify\/([0-9a-f-]+)\/phone-diff(?:\/(screens|\d\d\.png))?$/.exec(path)
+  if (compare) {
+    const id = z.uuidv4().parse(compare[1])
+    if (!compare[2]) return json(comparePhones(id).diff)
+    const controller = new AbortController()
+    res.once("close", () => controller.abort())
+    if (compare[2] === "screens") return json((await phonePixels(id, controller.signal)).screens)
+    const mask = await phoneMask(id, compare[2], controller.signal)
+    res.setHeader("Content-Type", "image/png")
+    return res.end(mask)
+  }
   const match =
     /^\/api\/verify\/([0-9a-f-]+)(?:\/(result\.json|brief\.md|junit\.xml|summary\.zip|evidence\.zip))?$/.exec(path)
   if (!match) throw new InputError("Unknown verification resource.")
@@ -63,6 +76,7 @@ export async function verificationGet(path: string, res: ServerResponse) {
       progress,
       result: verified?.result,
       previousAvailable,
+      phoneRepeats: verified?.result.items[0]?.android ? repeatsOf(id) : undefined,
       followups: verified && followups(verified),
     })
   if (!verified) throw new InputError("A completed report is required for export.")
