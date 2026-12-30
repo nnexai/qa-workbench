@@ -201,6 +201,236 @@
       "requires": [
         "test/plan.test.ts"
       ]
+    },
+    {
+      "check": "workers",
+      "tests": [
+        "test/work-android-tools.test.ts",
+        "test/work-calibrate.test.ts",
+        "test/work-cases.test.ts",
+        "test/work-changes.test.ts",
+        "test/work-drift.test.ts",
+        "test/work-home.test.ts",
+        "test/work-hooks.test.ts",
+        "test/work-insights.test.ts",
+        "test/work-intake-web.test.ts",
+        "test/work-intake.test.ts",
+        "test/work-isolate.test.ts",
+        "test/work-isolation.test.ts",
+        "test/work-management.test.ts",
+        "test/work-numpy.test.ts",
+        "test/work-queue.test.ts",
+        "test/work-web.test.ts"
+      ],
+      "when": [
+        "src/work/runner.ts",
+        "src/work/worker.ts",
+        "src/work/dispatch.ts",
+        "src/work/store.ts",
+        "src/work/launch.py",
+        "src/work/sandbox.ts",
+        "src/work/doctor.ts",
+        "src/work/artifacts.ts",
+        "src/work/cleanup.ts",
+        "src/work/android*.ts",
+        "src/work/android/**",
+        "src/work/isolation-proof.ts",
+        "src/work/calibrate.ts",
+        "src/work/reports.ts",
+        "src/work/consistency.ts",
+        "src/work/projects.ts",
+        "src/work/recipe-drift.ts",
+        "src/work/git.ts",
+        "src/work/types.ts",
+        "src/work/http.ts",
+        "web/projects.tsx",
+        "web/work-form.tsx",
+        "web/calibration.tsx",
+        "web/isolate.tsx"
+      ],
+      "requires": [
+        "test/work-intake-web.test.ts",
+        "test/work-web.test.ts",
+        "test/work-isolation.test.ts",
+        "test/work-changes.test.ts",
+        "test/work-drift.test.ts",
+        "test/work-android-tools.test.ts",
+        "test/work-hooks.test.ts",
+        "test/work-numpy.test.ts"
+      ]
+    },
+    {
+      "check": "jobs",
+      "tests": [
+        "test/verify-brief.test.ts",
+        "test/verify-challenge.test.ts",
+        "test/verify-followups.test.ts",
+        "test/verify-integrity.test.ts",
+        "test/verify-investigation.test.ts",
+        "test/verify-jobs.test.ts",
+        "test/verify-repeat.test.ts",
+        "test/verify-web.test.ts",
+        "test/verify.test.ts"
+      ],
+      "when": [
+        "src/verify/**",
+        "web/verify*.tsx",
+        "src/brief-text.ts",
+        "src/proof-zip.ts"
+      ],
+      "requires": [
+        "test/verify-brief.test.ts",
+        "test/verify-followups.test.ts",
+        "test/verify-integrity.test.ts",
+        "test/verify-investigation.test.ts",
+        "test/verify-repeat.test.ts",
+        "test/verify-web.test.ts",
+        "test/verify-jobs.test.ts",
+        "test/verify-challenge.test.ts"
+      ]
+    },
+    {
+      "check": "tickets",
+      "tests": [
+        "test/work-assign.test.ts",
+        "test/work-attention.test.ts",
+        "test/work-compare.test.ts",
+        "test/work-linked-trial.test.ts",
+        "test/work-movement.test.ts",
+        "test/work-repairs.test.ts",
+        "test/work-replay-onlink.test.ts",
+        "test/work-replay.test.ts",
+        "test/work-requests.test.ts",
+        "test/work-sweep-brief.test.ts",
+        "test/work-sweep.test.ts",
+        "test/work-trial-removal.test.ts",
+        "test/work-trials.test.ts",
+        "test/work-update-challenges.test.ts",
+        "test/work-updates.test.ts"
+      ],
+      "when": [
+        "src/work/batch-wait.ts",
+        "src/work/sweep*.ts",
+        "src/work/requests.ts",
+        "src/work/trial*.ts",
+        "src/work/repairs.ts",
+        "src/work/qualification.ts",
+        "src/work/followup.ts",
+        "src/work/proposal.ts",
+        "src/work/movement.ts",
+        "src/work/history.ts",
+        "src/work/insights.ts",
+        "src/work/updates.ts",
+        "src/work/replay*.ts",
+        "src/work/compare.ts",
+        "src/work/pairs.ts",
+        "src/work/json-delta.ts",
+        "src/work/cli.ts",
+        "web/work-report.tsx",
+        "web/work-trial.tsx",
+        "web/work-compare.tsx",
+        "examples/replay/onlink/*.mjs",
+        "examples/replay/onlink/project.json",
+        "src/brief-text.ts"
+      ],
+      "requires": [
+        "test/work-records.ts",
+        "test/work-replay-onlink.test.ts",
+        "test/work-assign.test.ts",
+        "test/work-sweep-brief.test.ts",
+        "test/work-update-challenges.test.ts",
+        "test/work-trial-removal.test.ts",
+        "test/work-linked-trial.test.ts",
+        "test/work-repairs.test.ts"
+      ]
+    },
+    {
+      "check": "journeys",
+      "tests": [
+        "test/account-session.test.ts",
+        "test/agent-browser.test.ts",
+        "test/agent-cli.test.ts",
+        "test/browser.test.ts",
+        "test/checkout.test.ts",
+        "test/cli.test.ts",
+        "test/controls.test.ts",
+        "test/credential-setup.test.ts",
+        "test/draft.test.ts",
+        "test/fresh-guest.test.ts",
+        "test/guest-tabs.test.ts",
+        "test/http-observations.test.ts",
+        "test/list-comparison.test.ts",
+        "test/live-values.test.ts",
+        "test/marker.test.ts",
+        "test/preparation.test.ts",
+        "test/prices.test.ts",
+        "test/quality.test.ts",
+        "test/replay-click.test.ts",
+        "test/response-order.test.ts",
+        "test/scratch.test.ts",
+        "test/setup.test.ts",
+        "test/skills.test.ts",
+        "test/source-setup.test.ts",
+        "test/sources.test.ts",
+        "test/timing.test.ts",
+        "test/watch-reload.test.ts"
+      ],
+      "when": [
+        "src/run.ts",
+        "src/browser.ts",
+        "src/cli.ts",
+        "src/agent*.ts",
+        "src/marker.ts",
+        "src/skills.ts",
+        "src/skill-runtime.ts",
+        "src/request.ts",
+        "src/source*.ts",
+        "src/accounts.ts",
+        "src/redirect.ts",
+        "src/http*.ts",
+        "src/scratch.ts",
+        "src/preparation.ts",
+        "src/watch.ts"
+      ],
+      "requires": [
+        "test/agent-cli.test.ts",
+        "test/agent-browser.test.ts",
+        "test/browser.test.ts",
+        "test/response-order.test.ts",
+        "test/preparation.test.ts",
+        "test/watch-reload.test.ts"
+      ]
+    },
+    {
+      "check": "interfaces",
+      "partial": [
+        "test/work-interop-reply.test.ts",
+        "test/web.test.ts"
+      ],
+      "when": [
+        "src/server.ts",
+        "web/app.tsx",
+        "examples/projects/factory/interop/*.ts"
+      ],
+      "requires": [
+        "test/work-interop-reply.test.ts",
+        "test/web.test.ts"
+      ]
+    },
+    {
+      "check": "discovery",
+      "tests": [
+        "test/work-python.test.ts"
+      ],
+      "when": [
+        "src/work/python.ts",
+        "src/work/recipe-drift.ts",
+        "src/work/projects.ts",
+        "src/work/reports.ts"
+      ],
+      "requires": [
+        "test/work-python.test.ts"
+      ]
     }
   ],
   "attention": [
@@ -216,20 +446,12 @@
     },
     {
       "when": [
-        "src/work/runner.ts",
-        "src/work/worker.ts",
-        "src/work/dispatch.ts",
-        "src/work/store.ts",
-        "src/work/launch.py",
-        "src/work/sandbox.ts",
-        "src/work/batch-wait.ts",
-        "src/work/sweep.ts",
-        "src/work/requests.ts",
-        "src/work/qualification.ts",
-        "test/work-web.test.ts",
-        "test/work-intake-web.test.ts"
+        "src/pi.ts",
+        "test/pi.test.ts",
+        "examples/projects/factory/interop/*.ts",
+        "test/work-interop-reply.test.ts"
       ],
-      "reason": "Run the affected worker tests separately on a supported Linux host and check for skips. This profile cannot exercise nested jobs."
+      "reason": "The Pi CLI and the cross-project Factory ledger check need a host run with the external tools."
     }
   ]
 }

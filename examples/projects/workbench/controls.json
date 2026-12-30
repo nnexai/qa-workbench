@@ -61,5 +61,14 @@
     "before": "attention.length || partial.length || outside.length",
     "after": "attention.length || outside.length",
     "failure": "missing prerequisites, filtered suites and native workflows keep honest review holds"
+  },
+  {
+    "id": "omit-test-directory",
+    "title": "Ignore nested tests when a root smoke test exists",
+    "check": "discovery",
+    "path": "src/work/python.ts",
+    "before": "starts.add(dir)",
+    "after": "if (!starts.has(\".\") || !dir.startsWith(\"tests/\")) starts.add(dir)",
+    "failure": "mixed unittest roots isolate same-named modules and a root smoke test cannot hide a failure"
   }
 ]

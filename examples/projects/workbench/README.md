@@ -62,9 +62,32 @@ node src/cli.ts verify --audit "$QA_WORKBENCH_HOME/offline.zip"
 | `decisions` | 4 | Inline acceptance items, unresolved failures, obsolete controls and renamed comparison tests |
 | `criteria` | 18 | Browser planning, fresh approval, unsupported requirements and incomplete outcomes without visiting pages |
 
-With `--affected`, changed source or test files can add these checks. A partial selection still needs review. Changes to worker execution can require host testing even when no test file changed. Inspect the selection with `verify qa-self --affected --plan`. A historical revision may lack a required file or named test. Use a matching profile before drawing conclusions about that revision.
+With `--affected`, changed source or test files can add these checks. A partial selection still needs review. Inspect the selection with `verify qa-self --affected --plan`. A historical revision may lack a required file or named test. Use a matching profile before drawing conclusions about that revision.
 
 The decision tests run tiny local Node fixtures and feed their TAP results to the history and comparison functions. They measure those decisions directly. They do not start a second work queue or produce real worker receipts.
+
+## Test the workers and browser journeys
+
+These six optional groups run with fresh local state. The first three create disposable Git repositories and execute registered commands in a second layer of isolated workers. They need a Linux host that permits nested bubblewrap and user namespaces. Allow time for the complete series. A timeout, a skip or a missing prerequisite leaves work to review.
+
+| Check | Minimum | Scope |
+| --- | ---: | --- |
+| `workers` | 97 | Registration, installed dependencies, work queues, isolation and evidence |
+| `jobs` | 51 | Combined reports, approvals, challenges, repeated runs and regression searches |
+| `tickets` | 75 | Assignment, private trials, linked repairs, replay and update sweeps |
+| `journeys` | 125 | Guest browser actions, local responses, screenshots and result handling |
+| `interfaces` | 9 | Selected web journeys and reviewed Factory replies with local fixtures |
+| `discovery` | 5 | Python unittest discovery across layouts, revisions and patches |
+
+For broad coverage with each test file in only one group, run
+
+```sh
+node src/cli.ts verify qa-self --budget 4200 --background \
+  --checks types,proof,evidence,saved,browser,batch,history,browser-extra,profiles,criteria,workers,jobs,tickets,journeys,interfaces,discovery
+node src/cli.ts verify --result ID --wait --brief
+```
+
+The longer groups include tests used by `intake`, `verify`, `planning`, `selection` and `decisions`. Include those five shorter groups as well to measure every default by ID or challenge every installed control. Counts then include repeated executions. To cover the Pi integration and the optional external Factory contract, run the [host suite](../../../docs/field-study.md#check-the-workbench) separately.
 
 ## Check that failures are caught
 
@@ -72,12 +95,12 @@ The decision tests run tiny local Node fixtures and feed their TAP results to th
 node src/cli.ts work calibrate qa-self
 ```
 
-The controls accept a failed command, pass interrupted work, sign off an empty saved collection, accept an interrupted fix, compare different test suites, pass an unsupported request or miss a review for partial coverage. Each must fail only its expected test on two modified copies and pass on the unchanged revision. Use `--again` to repeat previously caught controls.
+The eight controls accept a failed command, pass interrupted work, sign off an empty saved collection, accept an interrupted fix, compare different test suites, pass an unsupported request, miss a review for partial coverage or leave out a Python test directory. Each must fail only its expected test on two modified copies and pass on the unchanged revision. Use `--again` to repeat previously caught controls.
 
-For a fresh measurement of the four additional faults offline, run `node src/cli.ts verify qa-self --checks decisions,criteria,profiles --challenge`. This leaves registration, patch selection and actual worker execution outside the challenge.
+For a fresh measurement of every fault and its clean reference, run `node src/cli.ts verify qa-self --checks proof,intake,saved,decisions,criteria,profiles,discovery --challenge`.
 
 ## Limits
 
 `intake`, `verify`, `planning`, `selection` and `decisions` select specific tests from files that also launch isolated project workers. Each selected test must report its exact name once. A missing case or skipped test prevents a pass even if the minimum count is met. Review both the name filter and case list when adding or renaming a test in these files.
 
-This profile does not exercise nested worker execution, real accounts, external models or physical devices. Use the host test suite separately for end-to-end worker and isolation coverage, and review its skip count.
+The profile uses synthetic examples without real accounts, external models or physical devices. `interfaces` selects nine exact journeys from two files. Change-aware verification flags edits to either of those files as partial and flags new unassigned tests for review.

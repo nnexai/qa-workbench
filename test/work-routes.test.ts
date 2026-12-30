@@ -74,7 +74,13 @@ test("focused changes add checks once and leave unrelated default scopes alone",
     ["timekeeper", ["test/integration/export_test.dart", "test/unit/report_service_test.dart"], []],
     ["workbench", ["test/work-export.test.ts", "test/requirements.test.ts"], []],
     ["workbench", ["test/plan.test.ts", "src/results.ts"], ["criteria"]],
-    ["workbench", ["src/work/projects.ts", "src/work/recipe-drift.ts"], ["planning", "selection"]],
+    [
+      "workbench",
+      ["src/work/projects.ts", "src/work/recipe-drift.ts"],
+      ["planning", "selection", "workers", "discovery"],
+    ],
+    ["workbench", ["src/work/runner.ts"], ["workers"]],
+    ["workbench", ["src/work/sweep.ts", "src/verify/jobs.ts"], ["jobs", "tickets"]],
     [
       "workbench",
       ["test/regions.test.ts", "src/batch.ts", "test/feedback.test.ts"],
@@ -115,8 +121,14 @@ test("full native commands cover the test paths advertised by the Onlink recipe"
   for (const id of ["coast", "eastport", "lines", "network", "press"]) {
     const check = p.checks.find((c) => c.id === id)!
     const rule = p.changes!.suites.find((c) => c.check === id)!
-    assert.deepEqual(check.command.filter((arg) => arg.endsWith(".e2e.mjs")), rule.tests)
-    assert.equal(check.command.some((arg) => arg.startsWith("--test-name-pattern")), false)
+    assert.deepEqual(
+      check.command.filter((arg) => arg.endsWith(".e2e.mjs")),
+      rule.tests,
+    )
+    assert.equal(
+      check.command.some((arg) => arg.startsWith("--test-name-pattern")),
+      false,
+    )
     assert.equal(check.browser, true)
     assert.ok(!p.defaults!.includes(id))
   }
@@ -160,25 +172,39 @@ test("missing prerequisites, filtered suites and native workflows keep honest re
     "test/work-requests.test.ts",
     "test/verify.test.ts",
   ])
-  assert.deepEqual(self.tests.outside.examples, ["test/work-intake-web.test.ts"])
-  assert.deepEqual(self.tests.partial.examples, ["test/work-requests.test.ts", "test/verify.test.ts"])
-  assert.deepEqual(self.added.map((s) => s.check), ["decisions"])
-  assert.equal(self.review, true)
-  assert.equal(route("workbench", ["test/work-requests.test.ts"]).review, true)
+  assert.equal(self.tests.outside.count, 0)
+  assert.equal(self.tests.partial.count, 0)
+  assert.equal(self.tests.selected.count, 3)
+  assert.deepEqual(
+    self.added.map((s) => s.check),
+    ["decisions", "workers", "jobs", "tickets"],
+  )
+  assert.equal(self.review, false)
+  const filtered = route("workbench", ["test/web.test.ts"])
+  assert.deepEqual(filtered.tests.partial.examples, ["test/web.test.ts"])
+  assert.equal(filtered.attention.length, 0)
+  assert.equal(filtered.review, true)
   const older = route("workbench", ["test/work-requests.test.ts"], ["test/work-records.ts"])
   assert.equal(older.tests.outside.count, 1)
   assert.equal(older.added.length, 0)
-  assert.equal(route("workbench", ["src/work/runner.ts"]).review, true)
+  assert.equal(route("workbench", ["test/work-interop-reply.test.ts"]).review, true)
+  assert.equal(route("workbench", ["test/pi.test.ts"]).review, true)
   assert.equal(route("md-search", ["src/embedding/local.test.ts"]).review, true)
   assert.deepEqual(route("md-search", ["src/unmapped.test.ts"]).tests.outside.examples, [
     "src/unmapped.test.ts",
   ])
   assert.equal(route("pointtake", ["tests/workflow.py"]).review, true)
   const item = route("factory", ["factory/web/ItemOutcome.test.tsx"], ["factory/web/ReviewTime.test.tsx"])
-  assert.deepEqual(item.added.map((s) => s.check), ["item"])
+  assert.deepEqual(
+    item.added.map((s) => s.check),
+    ["item"],
+  )
   assert.equal(item.review, false)
   const registry = route("factory", ["factory/test_registry.py", "factory/registry.py"])
-  assert.deepEqual(registry.added.map((s) => s.check), ["registry"])
+  assert.deepEqual(
+    registry.added.map((s) => s.check),
+    ["registry"],
+  )
   assert.deepEqual(registry.tests.partial.examples, ["factory/test_registry.py"])
   assert.equal(registry.tests.selected.count, 0)
   assert.equal(registry.review, true)
@@ -195,4 +221,22 @@ test("missing prerequisites, filtered suites and native workflows keep honest re
     )
     assert.equal(native.review, true, path)
   }
+})
+
+test("each Workbench route names the actual test files and distinguishes a filtered command from a full run", () => {
+  const p = profile("workbench")
+  for (const c of p.checks) {
+    const files = c.command.filter((arg) => arg.endsWith(".test.ts"))
+    const rule = p.changes!.suites.find((s) => s.check === c.id)
+    if (!files.length) {
+      assert.equal(c.id, "types")
+      continue
+    }
+    const partial = c.command.some((arg) => arg.startsWith("--test-name-pattern="))
+    assert.deepEqual(rule?.[partial ? "partial" : "tests"], files, c.id)
+    assert.equal(rule?.[partial ? "tests" : "partial"], undefined, c.id)
+  }
+  const touched = route("workbench", ["test/future-test.test.ts"])
+  assert.equal(touched.review, true)
+  assert.deepEqual(touched.tests.outside.examples, ["test/future-test.test.ts"])
 })

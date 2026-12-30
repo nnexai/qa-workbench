@@ -1,7 +1,7 @@
 {
   "format": "qa.project/v1",
   "name": "QA Workbench",
-  "description": "Check a committed workbench with local fixtures. The defaults cover test reports, intake, interrupted work, saved browser proof and verification. Host-only worker scenarios need a separate run.",
+  "description": "Check a committed workbench with local fixtures. The defaults cover test reports, intake, interrupted work, saved browser proof and verification. Optional checks exercise full pipelines inside nested Linux namespaces.",
   "defaults": ["types", "proof", "intake", "evidence", "saved", "verify", "browser"],
   "checks": [
     {
@@ -489,6 +489,148 @@
           "title": "A submission needs fresh approval",
           "test": "a submitting recipe cannot fan out, silently run or inherit approval"
         }
+      ]
+    },
+    {
+      "id": "workers",
+      "title": "Project registration, execution, isolation and evidence in real workers",
+      "modules": ["."],
+      "browser": true,
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/work-android-tools.test.ts",
+        "test/work-calibrate.test.ts",
+        "test/work-cases.test.ts",
+        "test/work-changes.test.ts",
+        "test/work-drift.test.ts",
+        "test/work-home.test.ts",
+        "test/work-hooks.test.ts",
+        "test/work-insights.test.ts",
+        "test/work-intake-web.test.ts",
+        "test/work-intake.test.ts",
+        "test/work-isolate.test.ts",
+        "test/work-isolation.test.ts",
+        "test/work-management.test.ts",
+        "test/work-numpy.test.ts",
+        "test/work-queue.test.ts",
+        "test/work-web.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 97,
+      "timeout": 1200
+    },
+    {
+      "id": "jobs",
+      "title": "Combined requests, comparisons, decisions and recovery in real workers",
+      "modules": ["."],
+      "browser": true,
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/verify-brief.test.ts",
+        "test/verify-challenge.test.ts",
+        "test/verify-followups.test.ts",
+        "test/verify-integrity.test.ts",
+        "test/verify-investigation.test.ts",
+        "test/verify-jobs.test.ts",
+        "test/verify-repeat.test.ts",
+        "test/verify-web.test.ts",
+        "test/verify.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 51,
+      "timeout": 900
+    },
+    {
+      "id": "tickets",
+      "title": "Open requests, private trials, linked fixes, replay and update sweeps",
+      "modules": ["."],
+      "browser": true,
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/work-assign.test.ts",
+        "test/work-attention.test.ts",
+        "test/work-compare.test.ts",
+        "test/work-linked-trial.test.ts",
+        "test/work-movement.test.ts",
+        "test/work-repairs.test.ts",
+        "test/work-replay-onlink.test.ts",
+        "test/work-replay.test.ts",
+        "test/work-requests.test.ts",
+        "test/work-sweep-brief.test.ts",
+        "test/work-sweep.test.ts",
+        "test/work-trial-removal.test.ts",
+        "test/work-trials.test.ts",
+        "test/work-update-challenges.test.ts",
+        "test/work-updates.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 75,
+      "timeout": 1500
+    },
+    {
+      "id": "journeys",
+      "title": "Guest browser and response journeys with local fixtures",
+      "modules": ["."],
+      "browser": true,
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/account-session.test.ts",
+        "test/agent-browser.test.ts",
+        "test/agent-cli.test.ts",
+        "test/browser.test.ts",
+        "test/checkout.test.ts",
+        "test/cli.test.ts",
+        "test/controls.test.ts",
+        "test/credential-setup.test.ts",
+        "test/draft.test.ts",
+        "test/fresh-guest.test.ts",
+        "test/guest-tabs.test.ts",
+        "test/http-observations.test.ts",
+        "test/list-comparison.test.ts",
+        "test/live-values.test.ts",
+        "test/marker.test.ts",
+        "test/preparation.test.ts",
+        "test/prices.test.ts",
+        "test/quality.test.ts",
+        "test/replay-click.test.ts",
+        "test/response-order.test.ts",
+        "test/scratch.test.ts",
+        "test/setup.test.ts",
+        "test/skills.test.ts",
+        "test/source-setup.test.ts",
+        "test/sources.test.ts",
+        "test/timing.test.ts",
+        "test/watch-reload.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 125,
+      "timeout": 1200
+    },
+    {
+      "id": "interfaces",
+      "title": "Local web journeys and reviewed Factory replies",
+      "report": "tap",
+      "minimum": 9,
+      "timeout": 480,
+      "browser": true,
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "--test-name-pattern=^(?:extract selects one current agreement|prepare needs no workspace|a reviewed reply pins the project|local API accepts only same-origin actions|a submitting plan must be approved per run|web journey from a description|reviewing an old run restores|old screenshots group by adjacent content|an incomplete run leads with a readable summary)",
+        "test/work-interop-reply.test.ts",
+        "test/web.test.ts"
+      ]
+    },
+    {
+      "id": "discovery",
+      "title": "Python unittest discovery across roots, revisions and patches",
+      "report": "tap",
+      "minimum": 5,
+      "timeout": 180,
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/work-python.test.ts"
       ]
     }
   ]
