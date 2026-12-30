@@ -1,5 +1,6 @@
 import { temp } from "./support.ts"
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import {
   mkdirSync,
   mkdtempSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs"
 import { dirname, join } from "node:path"
 import { test, type TestContext } from "node:test"
+import { root } from "../src/local.ts"
 import { InputError } from "../src/model.ts"
 import { androidBuildBindings, androidToolsSchema, locateAndroid } from "../src/work/android-tools.ts"
 import { needsPhone, notificationCheck, requirePhone } from "../src/work/android-device.ts"
@@ -212,3 +214,52 @@ test(
     assert.throws(() => androidBuildBindings(tools, tree, [], {}), /wrapper/)
   },
 )
+
+test("Android separates guest restarts from product failures and keeps crash logs out of proofs", linux, () => {
+  const script = String.raw`
+import json, runpy, subprocess, tempfile, unittest
+from pathlib import Path
+driver = runpy.run_path("src/work/android/check.py")
+why = driver["restart_reason"]
+state = why.__globals__
+signal = "Fatal signal 6 (SIGABRT), code -1 in tid 14 (TaskSnapshotPer), pid 756 (system_server)"
+trace = "private guest log\nassertion hasReadColorBufferDma\nGoldfishMapper::readFromHost"
+crash = signal + "\n" + trace
+generic = "Android system services restarted during the check."
+original = ["756", "757"]
+state["shell"] = lambda *a, **kw: crash
+assert "thumbnail" in why(original)
+assert why(["100", "757"]) == generic
+for log in [signal, trace, signal + "\nFatal signal 11 " + trace,
+            crash.replace("hasReadColorBufferDma", ""), crash.replace("readFromHost", "")]:
+    state["shell"] = lambda *a, **kw: log
+    assert why(original) == generic
+def timeout(*args, **kwargs):
+    raise subprocess.TimeoutExpired("guest", 5)
+state["shell"] = timeout
+assert why(original) == generic
+with tempfile.TemporaryDirectory() as folder:
+    state["PROOFS"] = Path(folder)
+    state["shell"] = lambda command, *a, **kw: crash if command == "logcat" else "test image"
+    state["posted"] = lambda: True  # unexpected existing timer
+    state["snapshot"] = lambda name: None
+    for changed in [False, True]:
+        pids = iter([original, ["757", "912"] if changed else original])
+        state["services"] = lambda: next(pids)
+        result = unittest.TestResult()
+        driver["Android"]("test_notification_controls").run(result)
+        raw = (Path(folder) / "android.json").read_text()
+        assert "private guest log" not in raw
+        proof = json.loads(raw)
+        assert not proof["complete"] and not result.errors
+        if changed:
+            assert len(result.skipped) == 1 and not result.failures
+            assert "thumbnail" in proof["deviceError"]
+        else:
+            assert not result.skipped and len(result.failures) == 1
+            assert "Unexpected existing timer" in result.failures[0][1]
+            assert "deviceError" not in proof
+`
+  const p = spawnSync("python3", ["-B", "-c", script], { cwd: root, encoding: "utf8", timeout: 5000 })
+  assert.equal(p.status, 0, p.stderr)
+})

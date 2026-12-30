@@ -147,6 +147,21 @@ def services():
     return sorted(shell("pidof", "system_server", "surfaceflinger").split())
 
 
+def restart_reason(initial):
+    # Report only a recognized crash of this phone's original system_server.
+    # Do not keep raw Android logs in the receipt.
+    try:
+        log = shell("logcat", "-b", "crash", "-d", "-t", "500", timeout=5)
+        for crash in log.split("Fatal signal ")[1:]:
+            aborted = re.match(r"6 \(SIGABRT\).*\(TaskSnapshotPer\), pid (\d+) \(system_server\)", crash)
+            if (aborted and aborted.group(1) in initial and "hasReadColorBufferDma" in crash
+                    and "GoldfishMapper::readFromHost" in crash):
+                return "Android system_server aborted while saving a task thumbnail (emulator DMA readback)."
+    except (subprocess.SubprocessError, UnicodeError):
+        pass
+    return "Android system services restarted during the check."
+
+
 class Android(unittest.TestCase):
     def test_notification_controls(self):
         initial = services()
@@ -200,10 +215,23 @@ class Android(unittest.TestCase):
         except subprocess.SubprocessError as exc:
             self.skipTest("The private Android device did not respond (" + type(exc).__name__ + ").")
         finally:
+            problem = None
+            try:
+                snapshot("07-last-screen")
+            except subprocess.SubprocessError:
+                problem = "The virtual phone became unavailable during the final inspection."
+            except unittest.SkipTest as exc:
+                problem = str(exc)
+            try:
+                if len(initial) != 2 or initial != services():
+                    problem = restart_reason(initial)
+            except subprocess.SubprocessError:
+                problem = "The virtual phone became unavailable during the final inspection."
+            if problem:
+                observations.update(complete=False, deviceError=problem)
             (PROOFS / "android.json").write_text(json.dumps(observations, indent=2) + "\n")
-            snapshot("07-last-screen")
-            if len(initial) != 2 or initial != services():
-                self.skipTest("Android system services restarted during the check.")
+            if problem:
+                self.skipTest(problem)
 
 
 if __name__ == "__main__":
