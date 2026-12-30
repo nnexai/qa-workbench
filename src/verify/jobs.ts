@@ -20,6 +20,9 @@ function request(job: Start) {
   if ("input" in job) return { input: job.input, change: job.change, history: undefined }
   const task = repeatRequest(job.repeat, job.addControls)
   if (job.release !== undefined) {
+    // One value cannot stand in for several sites without guessing.
+    if (task.input.deployments)
+      throw new InputError("A suite repeat keeps each release ID. Update the selection file to check another release.")
     if (!task.input.release)
       throw new InputError("Only a deployment with a release check can be repeated against another release.")
     task.input.release.expected = job.release

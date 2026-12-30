@@ -6,6 +6,8 @@ All tests are selected initially. **Ready only** excludes tests that need attent
 
 Choose **Run checks** and leave the page if needed. The local worker runs fresh checks in order. **Runs** shows the report and the underlying browser and API attempts. A report links to its own evidence even when a newer test exists. Open [Deployment history](release-history.md) to see what regressed or recovered since earlier reports.
 
+To check several sites and an Android app in one report, build a [release suite](release-suites.md).
+
 ## Release job
 
 On a machine with the registered environment, preview the exact selection before starting. The preview does not open the target or invoke a model. Review the returned stamp and keep the returned job ID.

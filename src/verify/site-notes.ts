@@ -28,8 +28,13 @@ export function releaseNotes(release: NonNullable<import("./result.ts").Target["
   ]
 }
 
-export function visibleScope(item: import("./result.ts").Target | undefined) {
-  if (!item || !item.rows.length || (item.kind !== "environment" && item.kind !== "android")) return
+export const isDeployment = (item?: { kind: string }) => item?.kind === "environment" || item?.kind === "android"
+
+// Count tests only when one deployment is the whole report. A suite counts
+// targets, so a blocked or missing one stays in the total.
+export function visibleScope(items: import("./result.ts").Target[]) {
+  const [item] = items
+  if (items.length !== 1 || !item?.rows.length || !isDeployment(item)) return
   const n = item.rows.length
   const unit = item.kind === "android" ? "step" : "saved test"
   return item.rows.filter((r) => r.status === "pass").length + " of " + n + " " + unit + (n === 1 ? "" : "s") + " passed"

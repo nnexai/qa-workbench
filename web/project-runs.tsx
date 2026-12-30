@@ -2,16 +2,19 @@ import { useEffect, useState } from "preact/hooks"
 import type { Catalog } from "../src/model.ts"
 import type { Activity } from "../src/work/insights.ts"
 import { api, displayDate, Icon, message, statuses } from "./ui.tsx"
+import { isDeployment } from "../src/verify/site-notes.ts"
 import { link as reportLink } from "./verify-shared.tsx"
 
 const kinds = { project: "Project", collection: "Collection", environment: "Environment", android: "Android" }
 function reportPath(item: Activity[number]) {
   if (!("targets" in item)) return "#projects/" + item.id
-  return item.targets[0]?.kind === "environment" || item.targets[0]?.kind === "android"
+  return isDeployment(item.targets[0])
     ? "#runs/report/" + item.id : reportLink(item.id)
 }
 
 function scope(item: Activity[number]) {
+  if ("targets" in item && item.targets.length > 1 && isDeployment(item.targets[0]))
+    return "Release suite · " + item.targets.map((t) => t.id).join(", ")
   if ("targets" in item)
     return item.targets
       .map((t) => kinds[t.kind] + " · " + (t.title === item.title ? t.id : t.title))

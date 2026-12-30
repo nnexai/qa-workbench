@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { ChangedFiles, ChangedTests } from "./changes.tsx"
 import { FaultResults } from "./verify-challenge.tsx"
 import { investigationLabel } from "../src/verify/investigation-notes.ts"
-import { releaseNotes, siteNotes, visibleScope } from "../src/verify/site-notes.ts"
+import { isDeployment, releaseNotes, siteNotes, visibleScope } from "../src/verify/site-notes.ts"
 import type { Followup } from "../src/work/followup.ts"
 import { historyLink } from "./deployment-history.tsx"
 import { LaterWork } from "./work-followup.tsx"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
-import { api, Badge, displayDate, duration, Icon, message, Modal, Notice } from "./ui.tsx"
+import { api, Badge, displayDate, duration, Icon, jumpTo, message, Modal, Notice } from "./ui.tsx"
 import { PhoneCompareLinks } from "./phone-diff.tsx"
 import { home, link, runReport, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 
@@ -101,6 +101,26 @@ function Live({ progress: p }: { progress: Listing }) {
   )
 }
 
+const cardId = (s: Target) => "target-" + s.kind + "-" + s.id
+// Give a suite one short list of verdicts, so a blocked site cannot sit
+// unnoticed below a long passing one. The cards below hold the evidence.
+function Contents({ items }: { items: Target[] }) {
+  return (
+    <nav class="work-surface suite-contents" aria-label="Targets in this suite">
+      <h2>In this suite</h2>
+      <ul>
+        {items.map((s) => (
+          <li key={cardId(s)}>
+            <Badge value={s.verdict} />
+            <button class="link" onClick={() => jumpTo(cardId(s))}>{s.id}</button>
+            <span class="muted small">{s.kind === "android" ? "Android" : "Website or API"}</span>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
 function TargetCard({
   report,
   item: s,
@@ -123,7 +143,7 @@ function TargetCard({
         " passed"
       : "No recorded tests"
   return (
-    <article class="work-surface verify-result">
+    <article class="work-surface verify-result" id={cardId(s)} tabIndex={-1} aria-label={s.title}>
       <div class="row wrap spread">
         <h2>{s.title}</h2>
         <Badge value={s.verdict} />
@@ -427,7 +447,7 @@ export function Report({ id }: { id: string }) {
           <>
             <Badge value={v.verdict} />
             <strong>
-              {visibleScope(v.items[0]) ?? v.summary.passed + " of " + count(v.summary.targets, "target") + " passed"}
+              {visibleScope(v.items) ?? v.summary.passed + " of " + count(v.summary.targets, "target") + " passed"}
             </strong>
           </>
         )}
@@ -475,6 +495,7 @@ export function Report({ id }: { id: string }) {
       ) : (
         <div class="verify-columns">
           <div class="verify-results">
+            {v.items.length > 1 && isDeployment(v.items[0]) && <Contents items={v.items} />}
             {sorted.map((s) => (
               <TargetCard
                 report={p.id}

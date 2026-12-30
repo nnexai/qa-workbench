@@ -4,7 +4,8 @@ import type { Catalog, Environment } from "../src/model.ts"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Progress } from "../src/verify/run.ts"
 import { api, Icon, message, Notice, statuses, type Open } from "./ui.tsx"
-import { Layout, count, runReport } from "./verify-shared.tsx"
+import { newRelease, ReleaseFields, releaseInput } from "./release-fields.tsx"
+import { Layout, count, runReport, testFacts } from "./verify-shared.tsx"
 import { AndroidChoices } from "./android.tsx"
 import { historyLink } from "./deployment-history.tsx"
 
@@ -32,7 +33,10 @@ export function Deployment({ data, name, tests, open }: Props) {
         <Site key={site.name} site={site} data={data} tests={tests} open={open} />
       ) : (
         <>
-          <p class="lede">Choose a website, API or Android app to preview the checks before starting.</p>
+          <p class="lede">
+            Choose a website, API or Android app to preview the checks before starting. To cover several in one report,{" "}
+            <a class="link" href="#runs/suite">build a release suite</a>.
+          </p>
           <h2 class="deployment-heading">Websites and APIs</h2>
           <div class="deployment-sites">
             {sites.map((s) => {
@@ -74,10 +78,7 @@ type Review = { payload: string; scope: Scope; stamp: string }
 function Site({ data, site, tests, open }: Props & { site: Environment }) {
   const [title, setTitle] = useState("")
   const [pin, setPin] = useState(false)
-  const [source, setSource] = useState("entry")
-  const [path, setPath] = useState("/version")
-  const [expected, setExpected] = useState("")
-  const [wait, setWait] = useState(0)
+  const [release, setRelease] = useState(newRelease)
   const [selected, setSelected] = useState<string[]>()
   // A history link can suggest tests. Apply it once the full scope is known.
   const suggested = useRef(tests?.split(","))
@@ -90,8 +91,7 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
   const saved = new Map(data.cases.filter((t) => t.request.target === site.name).map((t) => [t.name, t]))
   const payload = JSON.stringify({
     format: "qa.verify/v1", environment: site.name, tests: selected, title: title.trim() || undefined,
-    release: pin ? { source, path, expected } : undefined,
-    waitSeconds: pin && wait ? wait : undefined,
+    ...(pin && releaseInput(release)),
   })
   // Hold the preview until a deliberate change. A background catalog refresh
   // must not silently approve a new host, account or saved test revision.
@@ -100,7 +100,7 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
     setError("")
     setReview(undefined)
     if (!selected?.length && selected) return
-    if (pin && (!path || !expected)) return
+    if (pin && (!release.path || !release.expected)) return
     const timer = setTimeout(async () => {
       try {
         const plan = await api<Preview>("verify/plan", JSON.parse(payload), request.signal)
@@ -203,12 +203,7 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
                   <span>
                     <b>{t.name}</b>
                     {current && current.updated === t.updated && <small>{current.request.goal}</small>}
-                    <small>
-                      {t.widths.length
-                        ? [t.widths.join(" / ") + " px", t.account ?? "Guest", t.effect === "inspect" ? "View only" : t.effect === "interact" ? "Interact" : "", t.screenshots && "Screenshots"].filter(Boolean).join(" · ")
-                        : "API · Guest GET"}
-                      {!!t.endpoints?.length && " · " + t.endpoints.join(", ")}
-                    </small>
+                    <small>{testFacts(t)}</small>
                   </span>
                 </label>
                 {reason && <p class="verify-issue">{reason}</p>}
@@ -232,31 +227,7 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
               <span>Check the release ID</span>
             </label>
             {pin && (
-              <fieldset disabled={busy}>
-                <p class="muted small">Read a public JSON field before and after the tests. A different ID at either check prevents a pass.</p>
-                <label>Release endpoint
-                  <select value={source} onChange={(e) => setSource(e.currentTarget.value)}>
-                    {(site.sources ?? []).filter((s) => s.kind === "http" && (!s.format || s.format === "json")).map((s) =>
-                      <option key={s.name} value={s.name}>{s.name} · {s.title}</option>)}
-                  </select>
-                </label>
-                <label>JSON pointer
-                  <input value={path} maxLength={350} onInput={(e) => setPath(e.currentTarget.value)} />
-                </label>
-                <label>Expected release ID
-                  <input value={expected} placeholder="For example, 2.4.0" maxLength={128}
-                    autoComplete="off" onInput={(e) => setExpected(e.currentTarget.value)} />
-                </label>
-                <p class="muted small">Use a public version or commit. This value appears in reports.</p>
-                <label>Wait for rollout
-                  <select value={String(wait)} onChange={(e) => setWait(Number(e.currentTarget.value))}>
-                    <option value="0">Check immediately</option>
-                    <option value="30">Up to 30 seconds</option>
-                    <option value="120">Up to 2 minutes</option>
-                    <option value="600">Up to 10 minutes</option>
-                  </select>
-                </label>
-              </fieldset>
+              <ReleaseFields sources={site.sources} value={release} disabled={busy} onChange={setRelease} />
             )}
           </div>
           {scope && (

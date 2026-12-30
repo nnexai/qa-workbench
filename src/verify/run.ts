@@ -540,11 +540,13 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
   ] of results.entries()) {
     if (error || "blocked" in subject) {
       const target = rest(subject, error ?? "Blocked.", cancelled)
-      if (release && subject.kind === "environment" && "plan" in subject) {
+      // Name each planned test that never started. Skip this if any run was
+      // recorded, since the target did not simply fail to start.
+      if (subject.kind === "environment" && "plan" in subject && !progress.targets[i]!.runs?.length) {
         target.view = "#runs/deployment/" + subject.id
         target.rows = subject.plan.tests.map(({ name }) => ({
           id: name, title: name, status: cancelled ? "cancelled" : "inconclusive",
-          reason: "Not run. The release was not confirmed.",
+          reason: "Not run. " + (release ? "The release was not confirmed." : error),
         }))
       }
       items.push(linkRelease(target, release, cancelled))

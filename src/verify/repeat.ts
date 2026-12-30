@@ -3,6 +3,7 @@ import { InputError, explain } from "../model.ts"
 import { parseJson } from "../request-json.ts"
 import { hash, project } from "../work/projects.ts"
 import { controlIdentity } from "./challenge.ts"
+import { selections } from "./deployments.ts"
 import { pinnedBase } from "../work/change-types.ts"
 import { latestLinked } from "../work/store.ts"
 import { savedIdentity, verificationSchema, type History, type Preview } from "./plan.ts"
@@ -66,8 +67,9 @@ export function repeatRequest(id: string, addControls = false) {
   }
   if (hash(result.id + "/" + result.stamp + "/" + json) + ":" !== selection.slice(0, 65)) mismatch()
   const { input, bindings } = stored.parse(parseJson(json))
+  const deployed = selections(input)
   if (
-    input.projects.length + input.collections.length + Number(!!input.environment || !!input.android) !== result.items.length ||
+    input.projects.length + input.collections.length + deployed.length !== result.items.length ||
     bindings.length !== result.items.length
   )
     mismatch()
@@ -87,12 +89,10 @@ export function repeatRequest(id: string, addControls = false) {
     history.links.push(link)
     const request = input.projects[i]
     if (!request) {
-      if (input.android) {
-        if (target.kind !== "android" || input.android !== target.id || link.work) mismatch()
-        continue
-      }
-      if (input.environment) {
-        if (target.kind !== "environment" || input.environment !== target.id || link.work) mismatch()
+      const selected = deployed[i]
+      if (selected) {
+        const [kind, name] = "android" in selected ? ["android", selected.android] : ["environment", selected.environment]
+        if (target.kind !== kind || target.id !== name || link.work) mismatch()
         continue
       }
       if (

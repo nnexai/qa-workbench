@@ -46,9 +46,9 @@ export async function verificationGet(path: string, res: ServerResponse) {
   const image = /^\/api\/verify\/([0-9a-f-]+)\/images\/(\d\d\.png)$/.exec(path)
   if (image) {
     const id = z.uuidv4().parse(image[1])
-    const item = record(id).result?.items[0]
+    const item = record(id).result?.items.find((t) => t.kind === "android")
     const screen = item?.rows.find((r) => r.screen?.file === image[2])?.screen
-    if (item?.kind !== "android" || !item.proof || !screen)
+    if (!item?.proof || !screen)
       throw new InputError("No matching Android screenshot.")
     const data = readScreen(id, screen)
     res.setHeader("Content-Type", "image/png")

@@ -1,0 +1,34 @@
+/* One selection across several deployed sites and an Android app. */
+.suite-choices { border:0; margin:0; min-width:0; padding:20px clamp(16px,2.4vw,25px); }
+.suite-choices + .suite-choices { border-top:1px solid var(--line); }
+/* A floated legend sits inside the padding like the other headings. */
+.suite-choices > legend { float:left; width:100%; padding:0; font-size:18px; font-weight:600; line-height:1.35; }
+.suite-choices > legend + * { clear:both; }
+.suite-choices > p { margin:4px 0 10px; }
+.suite-choices input[type="radio"] { flex:none; margin:2px 0 0; width:17px; height:17px; accent-color:var(--purple); }
+.suite-site + .suite-site { border-top:1px solid var(--line); }
+.suite-options { margin:0 0 14px 28px; min-width:0; }
+.suite-options > details { margin-top:4px; }
+.suite-options > details > summary { padding:5px 0; }
+.suite-options > p { margin:7px 0 10px; }
+.suite-options label:not(.verify-option) { font-size:14px; }
+.suite-options .release-choice input:not([type="checkbox"]) { display:block; margin-top:5px; width:100%; min-width:0; border-radius:8px; border:1px solid #bec5d4; padding:10px 12px; }
+.suite-options .release-choice { border-bottom:0; }
+.suite-note { margin:0 0 12px 28px; }
+.suite-order { margin:0; padding-left:22px; font-size:14px; }
+.suite-order li { padding:3px 2px; }
+.suite-plan { list-style:none; margin:0; padding:0; }
+.suite-plan > li { padding:18px clamp(16px,2.4vw,25px); }
+.suite-plan > li + li { border-top:1px solid var(--line); }
+.suite-plan .verify-inspect { border:0; padding:0; }
+.suite-plan .verify-inspect small { display:block; }
+.deploy-summary code { display:block; margin-top:8px; font-size:12px; padding:8px; border-radius:6px; background:var(--paper); }
+.verification h1:focus { outline:none; }
+.suite-contents { display:block; padding:16px clamp(16px,2.4vw,25px); margin-bottom:16px; }
+.suite-contents ul { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:8px; }
+.suite-contents li { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; }
+.verify-result { scroll-margin-top:16px; }
+.verify-result:focus { outline:none; }
+@media (max-width:570px) {
+  .suite-options, .suite-note { margin-left:0; }
+}

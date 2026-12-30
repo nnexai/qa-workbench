@@ -43,6 +43,12 @@ export function Layout({ children, detail = false }: { children: ComponentChildr
   )
 }
 
+type SavedTest = Extract<Subject, { kind: "environment"; plan: unknown }>["plan"]["tests"][number]
+export const testFacts = (t: SavedTest) =>
+  (t.widths.length
+    ? [t.widths.join(" / ") + " px", t.account ?? "Guest", t.effect === "inspect" ? "View only" : t.effect === "interact" ? "Interact" : "", t.screenshots && "Screenshots"].filter(Boolean).join(" · ")
+    : "API · Guest GET") + (t.endpoints?.length ? " · " + t.endpoints.join(", ") : "")
+
 export function Inspect({ s }: { s: Subject }) {
   const failed = "blocked" in s
   const p = !failed && s.kind === "project" ? s.plan : undefined
@@ -140,6 +146,7 @@ export function Inspect({ s }: { s: Subject }) {
                     (t.status === "separate"
                       ? "Run this submission separately."
                       : "Requires a separate model run."))}
+              {t.status === "ready" && "widths" in t && <small> {testFacts(t)}</small>}
             </p>
           ))}
         </>

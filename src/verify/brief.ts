@@ -2,7 +2,7 @@ import { code, count, parts, sample, short, show } from "../brief-text.ts"
 import { changeGroups } from "../work/movement.ts"
 import type { Target, Verification } from "./result.ts"
 import { investigationLabel } from "./investigation-notes.ts"
-import { releaseNotes, siteNotes, visibleScope } from "./site-notes.ts"
+import { isDeployment, releaseNotes, siteNotes, visibleScope } from "./site-notes.ts"
 import type { Followup } from "../work/followup.ts"
 
 type VerificationResult = Verification & {
@@ -161,7 +161,7 @@ function priority(status: string) {
 
 // This local handoff is independent of the longer Markdown report inside a ZIP.
 export function brief(v: VerificationResult) {
-  const tally = visibleScope(v.items[0]) ?? v.summary.passed + "/" + count(v.summary.targets, "target") + " passed"
+  const tally = visibleScope(v.items) ?? v.summary.passed + "/" + count(v.summary.targets, "target") + " passed"
   const lines = [
     parts("# QA", v.verdict, tally),
     "",
@@ -176,7 +176,9 @@ export function brief(v: VerificationResult) {
   // Keep the original index for comparisons and proof folders when prioritizing action.
   const indexed = v.items.map((s, i) => ({ s, prior: v.previous?.targets[i] }))
   indexed.sort((a, b) => priority(a.s.verdict) - priority(b.s.verdict))
-  for (const [i, { s, prior }] of indexed.slice(0, 8).entries()) {
+  // Show every target of a release suite. Its size is already limited.
+  const shown = isDeployment(v.items[0]) ? indexed.length : 8
+  for (const [i, { s, prior }] of indexed.slice(0, shown).entries()) {
     const pass = s.verdict === "pass"
     if (i === 0 || (pass && indexed[i - 1]!.s.verdict !== "pass"))
       lines.push("", pass ? "## Passed in scope" : "## Needs action", "")
@@ -218,7 +220,7 @@ export function brief(v: VerificationResult) {
       )
     if (s.work && (!pass || !v.bundle?.intact)) lines.push("  - " + show(s.work))
   }
-  const rest = indexed.slice(8)
+  const rest = indexed.slice(shown)
   if (rest.length) {
     const open = rest.filter(({ s }) => s.verdict !== "pass").length
     const action = open === 1 ? "1 needs action." : open + " need action."

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path"
 import { z } from "zod"
 import { previewBatch, previewDeployment, type Deployment } from "../batch.ts"
 import { previewAndroid, type AndroidPlan } from "../android/registry.ts"
+import { deploymentsSchema, selections, testNames, waitSeconds, type DeploymentEntry } from "./deployments.ts"
 import { prepareRelease, releaseSchema, type ReleasePlan } from "./release-guard.ts"
 import { getCollection } from "../collections.ts"
 import { explain, InputError, key } from "../model.ts"
@@ -41,11 +42,20 @@ export const verificationSchema = z
     environment: key.optional(),
     android: key.optional(),
     release: releaseSchema.optional(),
-    waitSeconds: z.int().min(1).max(600).optional(),
-    tests: z.array(key).min(1).max(1000).optional(),
+    waitSeconds: waitSeconds.optional(),
+    tests: testNames.optional(),
+    deployments: deploymentsSchema.optional(),
   })
   .superRefine((request, ctx) => {
     const { projects, collections, environment, tests, android } = request
+    if (request.deployments) {
+      if (projects.length || collections.length || environment || android || tests || request.release || request.waitSeconds)
+        ctx.addIssue({
+          code: "custom",
+          message: "List every target, test and release inside deployments. Verify projects and collections separately.",
+        })
+      return
+    }
     if (request.release && !environment)
       ctx.addIssue({ code: "custom", message: "A release check needs a website environment." })
     if (request.waitSeconds && !request.release)
@@ -159,6 +169,31 @@ function projectPlan(request: Input["projects"][number], change?: Change) {
   return { plan, investigation: base?.plan }
 }
 
+type Link = History["links"][number] | undefined
+function phoneSubject(id: string, link: Link): Subject {
+  try {
+    const plan = previewAndroid(id)
+    if (link?.identity && link.identity !== plan.identity)
+      throw new InputError("The Android journey changed. Review it in a new selection.")
+    return { kind: "android", id, title: plan.title, plan }
+  } catch (e) {
+    return { kind: "android", id, title: id, blocked: explain(e) }
+  }
+}
+async function siteSubject(s: Extract<DeploymentEntry, { environment: string }>, link: Link): Promise<Subject> {
+  const id = s.environment
+  try {
+    const plan = await previewDeployment(id, s.tests)
+    const release = s.release && prepareRelease(id, s.release)
+    if (link?.identity && link.identity !== savedIdentity(plan, release))
+      throw new InputError("The host or saved journeys changed. Review a new deployment check.")
+    const scope = s.tests ? " · " + s.tests.length + " of " + plan.available + " selected" : ""
+    return { kind: "environment", id, title: id + " · " + plan.host + scope, plan, release, waitSeconds: s.waitSeconds }
+  } catch (e) {
+    return { kind: "environment", id, title: id, blocked: explain(e) }
+  }
+}
+
 // All mutable choices are identified here, before any work runs. Only
 // registered projects and previously saved tests may be named by a brief.
 export async function previewVerification(
@@ -170,31 +205,9 @@ export async function previewVerification(
   if (change && (input.projects.length !== 1 || input.collections.length))
     throw new InputError("Test tracked edits or a supplied patch on a single project.")
   const subjects: Subject[] = []
-  if (input.android) {
-    const id = input.android
-    try {
-      const plan = previewAndroid(id)
-      const link = history?.links[0]
-      if (link?.identity && link.identity !== plan.identity)
-        throw new InputError("The Android journey changed. Review it in a new selection.")
-      subjects.push({ kind: "android", id, title: plan.title, plan })
-    } catch (e) {
-      subjects.push({ kind: "android", id, title: id, blocked: explain(e) })
-    }
-  }
-  if (input.environment) {
-    const id = input.environment
-    try {
-      const plan = await previewDeployment(id, input.tests)
-      const release = input.release && prepareRelease(id, input.release)
-      const link = history?.links[0]
-      if (link?.identity && link.identity !== savedIdentity(plan, release))
-        throw new InputError("The host or saved journeys changed. Review a new deployment check.")
-      const scope = input.tests ? " · " + input.tests.length + " of " + plan.available + " selected" : ""
-      subjects.push({ kind: "environment", id, title: id + " · " + plan.host + scope, plan, release, waitSeconds: input.waitSeconds })
-    } catch (e) {
-      subjects.push({ kind: "environment", id, title: id, blocked: explain(e) })
-    }
+  for (const s of selections(input)) {
+    const link = history?.links[subjects.length]
+    subjects.push("android" in s ? phoneSubject(s.android, link) : await siteSubject(s, link))
   }
   for (const request of input.projects) {
     const id = request.project
@@ -246,7 +259,11 @@ export async function previewVerification(
     )
   const title =
     input.title ??
-    (subjects.length === 1 ? subjects[0]!.title : "Verification across " + subjects.length + " targets")
+    (subjects.length === 1
+      ? subjects[0]!.title
+      : input.deployments
+        ? "Release suite · " + subjects.length + " targets"
+        : "Verification across " + subjects.length + " targets")
   const binding = subjects.map((s) =>
     "blocked" in s || s.kind !== "project"
       ? s

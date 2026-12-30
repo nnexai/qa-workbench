@@ -11,6 +11,7 @@ import { Collections, Organize, CollectionFilter, applies, UnavailableTests } fr
 import { Projects } from "./projects.tsx"
 import { Deployment } from "./deployment.tsx"
 import { DeploymentHistory } from "./deployment-history.tsx"
+import { Suite } from "./suite.tsx"
 import { ApiTest } from "./api-test.tsx"
 import { Android } from "./android.tsx"
 import { PhoneEditor } from "./phone-editor.tsx"
@@ -467,6 +468,8 @@ function App() {
                 setHash(next)
               }}
             />
+          ) : section === "runs" && selected === "suite" ? (
+            <Suite data={catalog} />
           ) : section === "runs" && selected === "api" && report ? (
             <ApiTest key={report} {...shared} name={report} />
           ) : section === "runs" && selected === "android" && report ? (

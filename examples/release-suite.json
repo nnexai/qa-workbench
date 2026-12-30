@@ -1,0 +1,14 @@
+{
+  "format": "qa.verify/v1",
+  "title": "Release candidate 17",
+  "deployments": [
+    { "android": "timer" },
+    {
+      "environment": "storefront",
+      "tests": ["sign-in-page", "checkout-page"],
+      "release": { "source": "build", "path": "/build/id", "expected": "rc-17" },
+      "waitSeconds": 120
+    },
+    { "environment": "orders-api" }
+  ]
+}

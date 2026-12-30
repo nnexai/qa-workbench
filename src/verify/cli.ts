@@ -11,6 +11,7 @@ import { projectList } from "../work/projects.ts"
 import { makeBundle, verifyPackage } from "./bundle.ts"
 import { brief } from "./brief.ts"
 import { followups } from "./followups.ts"
+import { isDeployment } from "./site-notes.ts"
 import { currentProject, previewGaps, verificationSchema, type Change } from "./plan.ts"
 import { background, execute, open, prepareJob } from "./jobs.ts"
 import { junit, unfinishedJunit, type Junit } from "./junit.ts"
@@ -280,7 +281,7 @@ export async function verifyCommand(args: string[]) {
 }
 
 const view = (id: string, targets: { kind: string }[]) =>
-  (targets[0]?.kind === "environment" || targets[0]?.kind === "android" ? "#runs/report/" : "#projects/verify/") + id
+  (isDeployment(targets[0]) ? "#runs/report/" : "#projects/verify/") + id
 // A CI job still needs a red report when a known record was changed. An
 // unknown ID is a mistake in the command and leaves no file.
 function listed(id: string) {

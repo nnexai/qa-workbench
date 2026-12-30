@@ -4,6 +4,7 @@ import { InputError, key } from "../model.ts"
 import { packageSchema } from "../android/spec.ts"
 import { guestBinding } from "../android/backend.ts"
 import { siteSummary } from "./site-summary.ts"
+import { maxSites } from "./deployments.ts"
 import { releasePlanSchema, releaseSampleSchema, releaseSchema } from "./release-guard.ts"
 import { changeSummary, testChangesSchema } from "../work/change-types.ts"
 import { challengeSchema, challengeVerdict, validChallenge } from "./challenge-types.ts"
@@ -159,6 +160,23 @@ export function checkedResult(input: unknown) {
   const mismatch = () => {
     throw new InputError("The reported target does not match its rows and proof.")
   }
+  // A suite holds deployments only. No browser run or release reading can
+  // count for two sites, and the phone keeps the first place.
+  const sites = v.items.filter((s) => s.kind === "environment")
+  const phones = v.items.filter((s) => s.kind === "android").length
+  if (sites.length || phones) {
+    const runs = sites.flatMap((s) => s.rows.flatMap((r) => (r.run ? [r.run] : [])))
+    const bindings = sites.flatMap((s) => (s.release ? [s.release.plan.binding] : []))
+    if (
+      sites.length + phones !== v.items.length ||
+      sites.length > maxSites ||
+      phones > 1 ||
+      (phones && v.items[0]!.kind !== "android") ||
+      new Set(runs).size !== runs.length ||
+      new Set(bindings).size !== bindings.length
+    )
+      mismatch()
+  }
   for (const [i, s] of v.items.entries()) {
     const id = s.kind + "/" + s.id
     if (subjects.has(id) || new Set(s.rows.map((r) => r.id)).size !== s.rows.length) mismatch()
@@ -175,7 +193,6 @@ export function checkedResult(input: unknown) {
         mismatch()
     }
     if (s.kind !== "android" && (s.android || s.rows.some((r) => r.screen))) mismatch()
-    if ((s.kind === "environment" || s.kind === "android") && v.items.length !== 1) mismatch()
     if (s.investigation && !validInvestigation(s, i)) mismatch()
     if (s.proof && s.proof.folder !== "proof/" + String(i + 1).padStart(2, "0") + "/") mismatch()
     for (const row of s.rows) {
