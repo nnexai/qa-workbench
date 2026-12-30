@@ -70,6 +70,8 @@ type Context = {
   record: (row: Row) => void
   span: RecordSpan
   event: (text: string) => void
+  /** Supplies a response already in memory in place of a new read. */
+  read?: typeof readSource
 }
 function measure(snapshot: Snapshot, read: Reading, source: Source, proof: SourceProof, ctx: Context) {
   proof.snapshot = snapshot.id
@@ -127,7 +129,7 @@ export async function executeSources(check: Check, ctx: Context) {
     const start = Date.now()
     ctx.event("Reading " + info.title + " once for this test.")
     try {
-      const result = await readSource(profile, source, signal, check.adapters?.[info.name])
+      const result = await (ctx.read ?? readSource)(profile, source, signal, check.adapters?.[info.name])
       ctx.span({ kind: "check", at: start, ms: Date.now() - start, ok: true, name: "source/" + info.name })
       return result
     } catch (error) {

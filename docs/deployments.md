@@ -67,6 +67,10 @@ The final command that collects the result exits 0 for pass, 1 for a measured fa
 
 If a check passes and fails on the same deployment, [measure it a fixed number of times](stability.md) with **Measure stability** or `qa stability` instead of repeating it until it passes.
 
+## Check that an API test can fail
+
+A passing API test may still miss a removed field or an error message sent with HTTP 200. Choose **Check reliability** beside the test, or use [`qa api-strength`](api-strength.md).
+
 ## Check the deployed release
 
 If the site publishes a stable public build identifier, select **Check the release ID** and choose its registered endpoint, JSON pointer and expected value. In a release job these same settings look like this.

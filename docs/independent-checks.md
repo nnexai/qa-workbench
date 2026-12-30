@@ -11,7 +11,7 @@ A test can use a browser, read independent evidence or do both. A requirement li
 3. Set the expected HTTP status. Use **Add check** for a response budget, a media type or a field comparison. To check every product ID, choose **JSON type** and **Every item**, enter `/items` for the list and `/id` for the item, then select `integer`. Use public expected values because reports include them.
 4. Choose **Preview test** and review the endpoint and conditions. **Save test** adds the definition to the deployment and returns to its list. **Run once** makes a single guest GET without saving the definition.
 
-For a JSON endpoint, [Suggest checks](suggested-checks.md) can propose field types and list structure from one response. You choose which rules to add. To create several tests at once, [import an OpenAPI document](openapi.md).
+For a JSON endpoint, [Suggest checks](suggested-checks.md) can propose field types and list structure from one response. You choose which rules to add. To create several tests at once, [import an OpenAPI document](openapi.md). After saving, [check whether the test would notice a changed response](api-strength.md).
 
 Previewing and saving do not contact the site. At execution, all checks use the same response, without sign-in, redirect following, a browser or model calls. Only the status comparison can verify a response outside the 200–299 range.
 

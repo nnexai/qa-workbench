@@ -11,6 +11,7 @@ import { historyLink } from "./deployment-history.tsx"
 import { EditJourney } from "./journey.tsx"
 import { FirstCheckEntry } from "./first-check.tsx"
 import { planLink } from "./stability-links.ts"
+import { StrengthLink } from "./api-strength.tsx"
 
 type Props = { data: Catalog; name?: string; tests?: string; open: Open }
 const route = (id: string) => "#runs/deployment/" + id
@@ -232,6 +233,7 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
                   {current?.latest && <a class="link small" href={"#runs/" + current.latest.id}>Last run · {statuses[current.latest.verdict]}</a>}
                   {current && <button class="link small" aria-label={"Review test " + t.name} onClick={() => open({ saved: t.name })}>Review test</button>}
                   {current && <EditJourney test={current} />}
+                  <StrengthLink test={t} />
                 </div>
               </div>
             )

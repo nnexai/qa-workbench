@@ -16,6 +16,7 @@ import { Stability } from "./stability.tsx"
 import { ApiTest } from "./api-test.tsx"
 import { Readiness } from "./readiness.tsx"
 import { PageApiTest } from "./page-api.tsx"
+import { ApiStrength } from "./api-strength.tsx"
 import { Android } from "./android.tsx"
 import { FirstCheck, firstCheckRoute } from "./first-check.tsx"
 import { PhoneEditor } from "./phone-editor.tsx"
@@ -488,6 +489,8 @@ function App() {
             <FirstCheck refresh={refresh} />
           ) : section === "runs" && selected === "api" && report ? (
             <ApiTest key={report} {...shared} name={report} />
+          ) : section === "runs" && selected === "strength" && report ? (
+            <ApiStrength key={report} {...shared} name={report} />
           ) : section === "runs" && selected === "journey" && report ? (
             <JourneyBuilder key={report + "/" + detail} {...shared} name={report} test={detail} />
           ) : section === "runs" && selected === "ready" && report ? (

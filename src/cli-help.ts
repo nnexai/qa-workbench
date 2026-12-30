@@ -7,7 +7,7 @@ import { sourceUsage } from "./source-cli.ts"
 import { usage as labUsage } from "./lab-cli.ts"
 
 const topics = {
-  Projects: ["verify", "stability", "project", "work"],
+  Projects: ["verify", "stability", "api-strength", "project", "work"],
   Inspect: ["state", "status", "history", "list", "show", "events", "wait", "doctor"],
   "Set up": ["env", "android", "account", "data", "skill", "source", "openapi", "journey", "models", "login"],
   Test: ["run", "plan", "smoke", "replay", "test", "demo"],
@@ -23,6 +23,7 @@ const intro = `QA Workbench
   qa verify --environment ENV                   Run saved browser journeys and API checks
   qa stability --environment ENV --plan         Measure an unstable deployed test several times
   qa openapi ENV --file API.json                Create API tests from an OpenAPI document
+  qa api-strength NAME --plan                   Would a passing API test notice a changed response?
   qa verify --android NAME                      Test an installed build on a fresh emulator
   qa verify --file SELECTION.json --out QA.zip  Verify projects and saved tests together
   qa work run PROJECT --summary                  Verify a commit in a disposable copy
@@ -193,6 +194,26 @@ are printed to stderr as they start.
 
 Exit codes are 0 only if every test passed every time, 1 for any failure, 2 for
 gaps, 3 for review and 130 for cancellation. See docs/stability.md.`,
+  "api-strength": `  qa api-strength NAME --plan
+  qa api-strength NAME --expect STAMP [--brief] [--out REQUEST.json]
+
+Measure whether a saved API test would notice a changed response. --plan shows
+the exact endpoint and the changes without contacting the site. --expect sends
+one guest GET, then changes that response in memory only. The site never
+receives a change. The saved test, its results and the site stay as they are.
+If the current response does not pass the test, no changes are tried.
+
+Each change is caught (the test fails), inconclusive (it cannot confirm a pass)
+or missed (it still passes). Suggested checks pass on the current response and
+stop at least one missed change. They are listed with the most useful first.
+--out writes a new request with the suggested checks added, except those that
+need a decision. Review it with qa plan --file and save it under a new name.
+The test must be a guest test of one JSON endpoint without models or saved data.
+Response values are never printed. Names that look private are hidden.
+
+Exit codes are 0 if no change was missed, 3 for gaps to review, 1 if the test
+fails on the current response and 2 if it is inconclusive or cannot be measured.
+See docs/api-strength.md.`,
   project: `  qa project inspect PATH [--file PROFILE.json] [--ref REF] [--id ID] [--controls FILE]
   qa project add PATH [--file PROFILE.json] [--fixtures DIR] [--ref REF] [--id ID] [--controls FILE] [--replace]
   qa project add PATH --android                 Enable the isolated Timekeeper virtual phone

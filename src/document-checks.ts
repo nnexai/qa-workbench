@@ -4,7 +4,7 @@ import { InputError } from "./model.ts"
 
 const absent = Symbol("absent")
 const invalid = Symbol("invalid")
-function parts(path = "") {
+export function parts(path = "") {
   return path
     .split("/")
     .slice(1)

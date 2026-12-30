@@ -95,6 +95,10 @@ export function adapterVersion(source: Source) {
   if (source.kind === "adapter") return createHash("sha256").update(installedModule(source)).digest("hex")
 }
 
+export function responseFormat(format: Payload["format"] | undefined, mime?: string): Payload["format"] {
+  return format ?? (mime === "text/csv" ? "csv" : /[+/]json$/.test(mime ?? "") ? "json" : "text")
+}
+
 async function http(
   source: Extract<Source, { kind: "http" }>,
   profile: Profile,
@@ -119,8 +123,7 @@ async function http(
   // also contain a comma, which is not an additional media type.
   const multiple = header.replace(/"(?:\\.|[^"\\])*"/g, "").includes(",")
   const mime = multiple ? undefined : mediaType(header.split(";", 1)[0]!)
-  const format =
-    source.format ?? (mime === "text/csv" ? "csv" : /[+/]json$/.test(mime ?? "") ? "json" : "text")
+  const format = responseFormat(source.format, mime)
   const parts: Buffer[] = []
   let count = 0
   if (response.body) {

@@ -22,6 +22,7 @@ import { withSummary } from "./reporter.ts"
 import { removeEntry, saveData } from "./setup.ts"
 import { addSiteSource, removeSource } from "./source-setup.ts"
 import { contractBinding, observeContract } from "./contract.ts"
+import { measureStrength, planStrength } from "./api-strength.ts"
 import { labView, startReview, cancelReview, reviewPacket } from "./lab.ts"
 import { rateLab, resolveLab } from "./lab-store.ts"
 import { evaluationHint, labSummary } from "./lab-summary.ts"
@@ -140,7 +141,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
     ],
     "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
-    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey", "first-check", "readiness", "page-api", "stability"]
+    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey", "first-check", "readiness", "page-api", "stability", "api-strength"]
       .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }
@@ -534,6 +535,12 @@ export async function serve(port: number, signIn = new SignIn()) {
       const controller = new AbortController()
       res.once("close", () => controller.abort())
       return json(res, await observeContract(raw, controller.signal))
+    }
+    if (path === "/api/api-strength/plan") return json(res, await planStrength(raw))
+    if (path === "/api/api-strength/measure") {
+      const controller = new AbortController()
+      res.once("close", () => controller.abort())
+      return json(res, await measureStrength(raw, controller.signal))
     }
     if (path === "/api/start" || path === "/api/save") {
       const {

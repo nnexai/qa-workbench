@@ -76,6 +76,12 @@ async function cli() {
     if (typeof result === "string") return process.stdout.write(result)
     return print(result)
   }
+  if (name === "api-strength") {
+    const { apiStrengthCommand } = await import("./api-strength-cli.ts")
+    const result = await apiStrengthCommand(tail)
+    if (typeof result === "string") return process.stdout.write(result)
+    return print(result)
+  }
   if (name === "project" || name === "work") {
     const { projectCommand, workCommand } = await import("./work/cli.ts")
     const result = name === "project" ? projectCommand(tail) : await workCommand(tail)

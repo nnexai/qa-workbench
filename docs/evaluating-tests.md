@@ -11,6 +11,8 @@ Open a completed run and choose **Evaluate**. The original measurements and verd
 
 The Checks tab surfaces the reason when a reviewer disputes the verdict or finds missing evidence. Evaluate opens with the opinions and their evidence links. If you mark an opinion too strict, unsupported or missing an issue, its objection stays in the review history and stops prompting a replan. A fresh opinion from that model setting replaces its previous advice.
 
+To find out whether a saved API test can fail when it should, [try changes to its response](api-strength.md). This uses the test’s own checks and no model.
+
 ## Follow up on unreliable evidence
 
 Rate a test **Missing evidence**, **Misleading result** or **Blocked by setup** to open a private follow-up. For example, a test may pass by counting two bookings without checking that both were confirmed. The measured count remains a pass, and the evidence still needs review. Model opinions alone do not open or resolve feedback.
