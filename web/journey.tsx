@@ -274,8 +274,16 @@ function Builder({
       store(key, JSON.stringify({ base: base?.updated, journey, run: lastRun.current } satisfies Draft))
     else if (!outdated) store(key)
   }, [text, key, outdated])
+  // Move focus with the edit. Waiting for a later animation frame can steal
+  // the next keystroke from a control the user has already moved to.
+  const afterEdit = useRef<() => void>()
+  useLayoutEffect(() => {
+    const focus = afterEdit.current
+    afterEdit.current = undefined
+    focus?.()
+  })
   // The link promised this step. Show it once, before anything is edited.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const at = evidence?.chosen ? [...past.keys()].sort((a, b) => a - b)[0] : undefined
     if (at !== undefined) showStep(at)
   }, [])
@@ -300,25 +308,23 @@ function Builder({
     setRows(value)
   }
   function focusStep(index: number, field = "do") {
-    requestAnimationFrame(() => {
+    afterEdit.current = () => {
       const box = editor.current?.querySelector<HTMLElement>(`[data-step="${index}"]`)
       const control =
         box?.querySelector<HTMLElement>(`[data-field="${field}"]`) ??
         editor.current?.querySelector<HTMLElement>(".journey-add")
       control?.focus()
-    })
+    }
   }
   function showStep(index: number) {
-    requestAnimationFrame(() => {
-      const box = editor.current?.querySelector<HTMLElement>(`[data-step="${index}"]`)
-      box?.focus({ preventScroll: true })
-      box?.scrollIntoView({ block: "start" })
-    })
+    const box = editor.current?.querySelector<HTMLElement>(`[data-step="${index}"]`)
+    box?.focus({ preventScroll: true })
+    box?.scrollIntoView({ block: "start" })
   }
   function use(index: number, step: Step) {
     setSteps(rows.map((r, i) => (i === index ? { ...r, step } : r)))
     setStatus("Changed step " + (index + 1) + ". " + sentence(step) + ".")
-    showStep(index)
+    afterEdit.current = () => showStep(index)
   }
   function insert(index: number, step: Step) {
     setSteps([...rows.slice(0, index), ...rowsFor([step]), ...rows.slice(index)])
@@ -340,12 +346,12 @@ function Builder({
     setSteps(list)
     setStatus("Moved to step " + (index + by + 1) + ".")
     // Follow the step, so that a keyboard user can keep moving it.
-    requestAnimationFrame(() => {
+    afterEdit.current = () => {
       const box = editor.current?.querySelector(`[data-step="${index + by}"]`)
       const buttons = Array.from(box?.querySelectorAll<HTMLButtonElement>(".journey-tools button") ?? [])
       const same = buttons[by < 0 ? 0 : 1]
       ;(same?.disabled ? buttons[by < 0 ? 1 : 0] : same)?.focus()
-    })
+    }
   }
   function remove(index: number) {
     setSteps(rows.filter((_, i) => i !== index))
@@ -367,12 +373,17 @@ function Builder({
     if (!p) return false
     if (p.step !== undefined) focusStep(p.step, p.field)
     else
-      requestAnimationFrame(() => {
+      afterEdit.current = () => {
         const control = p.field
           ? editor.current?.querySelector<HTMLElement>(`[name="${p.field}"]`)
           : editor.current?.querySelector<HTMLElement>(".journey-problem.general")
         control?.focus()
-      })
+      }
+    // A second preview of the same invalid draft need not render again.
+    if (tried) {
+      afterEdit.current?.()
+      afterEdit.current = undefined
+    }
     return true
   }
   async function read() {

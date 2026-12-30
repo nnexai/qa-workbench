@@ -359,6 +359,7 @@ test("the page list builds steps by keyboard and a stale edit cannot overwrite",
   assert.equal(await page.getByText("Worked").count(), 0, "An edit clears results that no longer apply")
   await step(1).getByLabel("Name on the page").fill("Menu")
   await button("Remove step 3").press("Enter")
+  assert.equal(await page.evaluate(() => document.activeElement?.closest("[data-step]")?.getAttribute("data-step")), "1")
   await button("Preview journey").press("Enter")
   await button("Save test").waitFor()
   assert.equal(await page.getByLabel("Test name").inputValue(), "visitors-can-open-the-menu")

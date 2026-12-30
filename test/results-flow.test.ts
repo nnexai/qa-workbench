@@ -73,7 +73,7 @@ test("a tester follows a failure from the list to its proof, back to its report 
   await page.getByRole("button", { name: "Run again" }).waitFor()
   assert.equal(await dialog.count(), 0)
   await page.getByRole("button", { name: "Run again" }).click()
-  await dialog.getByRole("button", { name: "Run again" }).click()
+  await dialog.getByRole("button", { name: "Start run" }).click()
   await page.getByText("2 of 2 targets passed").waitFor({ timeout: 20000 })
   await page.getByRole("link", { name: "All results" }).click()
   await results.getByText("Passed in a newer report").waitFor()

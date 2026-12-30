@@ -718,7 +718,7 @@ export function Report({ id, target }: { id: string; target?: string }) {
                   disabled={!!busy || !runnable(repeat)}
                   onClick={() => repeatRequest(repeat.stamp)}
                 >
-                  <Icon name="play" /> Run again
+                  <Icon name="play" /> Start run
                 </button>
               </div>
             </div>

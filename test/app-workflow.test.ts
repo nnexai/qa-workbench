@@ -67,7 +67,7 @@ test("saved checks run from Apps, lead to their evidence and repeat with the sam
   await accessible(page)
   await fits(page)
   assert.equal(calls.length, 2)
-  await dialog.getByRole("button", { name: "Run again" }).click()
+  await dialog.getByRole("button", { name: "Start run" }).click()
   const second = await report(first.id)
   assert.equal(second.result.verdict, "pass")
   assert.deepEqual(second.result.items[0]!.rows.map((r) => r.id), rows.map((r) => r.id))
