@@ -2,11 +2,22 @@
 
 Give a runner one selection file and get back a result you can gate a release on. [`examples/release-check.ts`](../examples/release-check.ts) starts the run, waits for it, saves the reports, audits the saved ZIP and exits with the result. Copy nothing. It runs from the Workbench folder and uses only `qa verify`.
 
-## Try it on a deployed site
+## Use a selection from the desktop app
+
+If you normally open Workbench without setting `QA_WORKBENCH_HOME`, your sites and tests already live in the default workspace. Choose **Apps → Build a release suite → Review suite → Download selection**. From the Workbench checkout on that same computer, preview the file and run the selection.
+
+```sh
+node src/cli.ts verify --file ~/Downloads/qa-suite.json --plan
+node examples/release-check.ts --default-workspace --file ~/Downloads/qa-suite.json --expect STAMP
+```
+
+Replace `STAMP` with the stamp printed by the preview. The report appears in **Results** and the script writes an audited ZIP, JUnit XML and `result.txt` under `qa-reports`. Use a new `QA_REPORTS` folder for the next run. The script refuses conflicting workspaces. A runner with a missing home will never fall back to this workspace automatically.
+
+## Try it on a dedicated runner
 
 You need Node 22.18 or later, Chrome, a site you may test and at least one saved test for it. [Test a URL](test-a-url.md) creates both.
 
-1. Point the app and the script at the same Workbench home. Sites added without `QA_WORKBENCH_HOME` live in `~/.config/qa-workbench` and are not visible here.
+1. Point the app and the script at the same Workbench home. This example uses a dedicated workspace for the runner.
 
    ```sh
    export QA_ROOT=/opt/qa-workbench

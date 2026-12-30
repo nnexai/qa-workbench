@@ -163,6 +163,32 @@ test("a check that needs review exits 3 with all reports", { ...linux, timeout: 
   assert.deepEqual(review.files, all)
 })
 
+test("a local release check uses the desktop workspace only when explicitly selected", { timeout: 60000 }, async (t) => {
+  const { calls } = await sites(t, "desktop")
+  const file = selection(suite({ environment: "desktop" }))
+  const env = {
+    QA_WORKBENCH_HOME: "",
+    XDG_CONFIG_HOME: join(temp, "desktop-config"),
+    XDG_DATA_HOME: join(temp, "desktop-data"),
+  }
+  const args = ["--default-workspace", "--file", file]
+  const missing = await job(args, { env })
+  assert.equal(missing.status, 2)
+  assert.match(missing.output, /default Workbench workspace is missing/)
+  cpSync(join(temp, "config"), join(env.XDG_CONFIG_HOME, "qa-workbench"), { recursive: true })
+  const ambiguous = await job(args, { env: { ...env, QA_WORKBENCH_HOME: temp } })
+  assert.equal(ambiguous.status, 2)
+  assert.match(ambiguous.output, /either --default-workspace or QA_WORKBENCH_HOME/)
+  assert.equal((await job(["--file", file], { env })).status, 2)
+  assert.deepEqual(calls, [])
+  const pass = await job(args, { env })
+  assert.equal(pass.status, 0, pass.output)
+  assert.deepEqual(calls, ["desktop /health"])
+  assert.equal(audit(pass.reports).intact, true)
+  assert(existsSync(join(env.XDG_DATA_HOME, "qa-workbench", "work", "verifications.sqlite")))
+  assert(!latestRecords(-1).some((r) => r.id === pass.id))
+})
+
 test("a mistake in the setup starts nothing and leaves no report that looks finished", { timeout: 60000 }, async (t) => {
   const { calls } = await sites(t, "shop")
   const count = latestRecords(-1).length

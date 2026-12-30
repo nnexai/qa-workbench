@@ -12,6 +12,8 @@ test-results/
 playwright-report/
 runs/
 reports/
+qa-reports/
+qa-reports-*/
 artifacts/
 storage-state*.json
 *.trace

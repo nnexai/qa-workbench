@@ -6,6 +6,7 @@
 // and QA_INCLUDE=evidence adds screenshots to the ZIP. See docs/ci.md.
 import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 
@@ -68,8 +69,17 @@ function refuse(reason: string): never {
 
 function prepare() {
   const home = process.env.QA_WORKBENCH_HOME
-  if (!home) refuse("Set QA_WORKBENCH_HOME to the Workbench home that holds your sites and tests.")
-  if (!existsSync(join(home, "config"))) refuse("QA_WORKBENCH_HOME has no Workbench data. Check the path.")
+  if (scope[0] === "--default-workspace") {
+    // Let a local operator use the same sites as the desktop UI. Never
+    // silently fall back to them when the runner's home was misconfigured.
+    if (home) refuse("Choose either --default-workspace or QA_WORKBENCH_HOME.")
+    const config = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
+    if (!existsSync(join(config, "qa-workbench"))) refuse("The default Workbench workspace is missing.")
+    scope.shift()
+  } else {
+    if (!home) refuse("Set QA_WORKBENCH_HOME to the Workbench home that holds your sites and tests.")
+    if (!existsSync(join(home, "config"))) refuse("QA_WORKBENCH_HOME has no Workbench data. Check the path.")
+  }
   if (!scope.length) refuse("Name what to check, for example --file release.json.")
   const own = scope.map((arg) => arg.split("=")[0]!).find((arg) =>
     ["--plan", "--background", "--wait", "--brief", "--out", "--junit", "--include"].includes(arg))
