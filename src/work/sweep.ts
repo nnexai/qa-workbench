@@ -3,7 +3,7 @@ import { explain, InputError, key } from "../model.ts"
 import { finishBatch } from "./batch-wait.ts"
 import { wake } from "./dispatch.ts"
 import { advances } from "./git.ts"
-import { board } from "./insights.ts"
+import { board, projectStatus } from "./insights.ts"
 import { hash, planWork, project } from "./projects.ts"
 import { revise } from "./requests.ts"
 import { enqueue, work } from "./store.ts"
@@ -84,12 +84,7 @@ export async function sweep(input: unknown, background: boolean) {
       }
       continue
     }
-    const checks =
-      mode === "missing"
-        ? p.missing
-        : mode === "attention"
-          ? p.checks.filter((c) => c.required && c.outcome !== "pass").map((c) => c.id)
-          : p.defaults
+    const checks = mode === "missing" ? p.missing : mode === "attention" ? p.attention : p.defaults
     if (!checks.length) {
       skipped.push({ id, reason: "No matching checks on this commit." })
       continue
@@ -133,15 +128,7 @@ export async function sweep(input: unknown, background: boolean) {
   // An empty selection or a green subset cannot sign off a project whose
   // defaults are still failing. Re-read refs to catch movement while queued.
   const final = preview || background ? undefined : board()
-  const status = final?.projects
-    .filter((p) => ids.has(p.id))
-    .map(({ id, current, verdict, missing, active }) => ({
-      id,
-      commit: current?.commit,
-      verdict,
-      missing,
-      active,
-    }))
+  const status = final?.projects.filter((p) => ids.has(p.id)).map(projectStatus)
   const remaining = tickets
     ? final?.requests
         .filter((r) => ids.has(r.project))

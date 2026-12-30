@@ -139,7 +139,9 @@ qa work sweep --mode requests
 qa work sweep --background
 ```
 
-The default sweep runs all defaults in each registered project. `missing` selects defaults with no current measurement. `attention` includes other unresolved default checks as well. A broken or already busy project is reported separately so the others can continue. Foreground results include final project status, even on a no-op sweep. Background results acknowledge the queued items. Each project runs in the same FIFO queue. A project test needs no live browser QA session.
+The default sweep runs all defaults in each registered project. `missing` selects defaults with no current measurement. `attention` also rechecks unresolved defaults and optional checks with a known problem. It leaves untouched optional checks alone. Preview the scope with `--plan`. A broken or already busy project is reported separately so the others can continue. Foreground results include final project status, even on a no-op sweep. Background results acknowledge the queued items. Each project runs in the same FIFO queue. A project test needs no live browser QA session.
+
+The board and `qa state` show `defaultVerdict` for the default set and `verdict` for the project, including problems seen in optional checks. A default-only run can pass while the project still needs work. After a new commit, an earlier optional issue remains flagged for a recheck. The `attention` list gives the check IDs. A foreground project sweep reflects outstanding project issues in its exit status. Individual work and verification receipts measure only their requested scope.
 
 Use **Review new commits** in Open requests or `--mode requests` to follow tickets across projects. Workbench queues each eligible ticket once against a newer local descendant of its tested commit. It keeps all assignments, optional checks, the reference commit and the budget. A shared default check passing cannot resolve an unrelated ticket. Each new receipt links to the original request.
 

@@ -198,15 +198,17 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
   const scope = checks.filter((c) => c.required)
   const passed = scope.filter((c) => c.outcome === "pass").length
   const missing = scope.filter((c) => !c.outcome).map((c) => c.id)
-  const verdict: Outcome | "untested" = scope.some((c) => c.outcome === "fail")
-    ? "fail"
-    : problem || scope.some((c) => c.outcome === "inconclusive")
-      ? "inconclusive"
-      : missing.length
-        ? "untested"
-        : scope.some((c) => c.outcome === "review")
-          ? "review"
-          : "pass"
+  // An untouched optional check does not block a project. Once it shows a
+  // problem, keep it visible through default-only runs and the next commit.
+  const attention = checks
+    .filter((c) => (c.outcome ? c.outcome !== "pass" : c.required || c.lesson?.kind === "stale"))
+    .map((c) => c.id)
+  function status(selection: typeof checks): Outcome | "untested" {
+    if (selection.some((c) => c.outcome === "fail")) return "fail"
+    if (problem || selection.some((c) => c.outcome === "inconclusive")) return "inconclusive"
+    if (missing.length) return "untested"
+    return selection.some((c) => c.outcome === "review" || c.lesson?.kind === "stale") ? "review" : "pass"
+  }
   return {
     ...entry,
     current,
@@ -215,7 +217,9 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
     checks,
     defaults,
     passed,
-    verdict,
+    defaultVerdict: status(scope),
+    verdict: status(checks),
+    attention,
     missing,
     active: active.filter((w) => w.project === entry.id).map((w) => w.id),
     controls,
@@ -224,7 +228,7 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
   }
 }
 
-export function board() {
+export function board(limit = 60) {
   const active = pending()
   const found = projectList()
   const verified = new Map<string, Work>()
@@ -233,7 +237,7 @@ export function board() {
     return verified.get(w.id)!
   }
   const context = reviewContext(read)
-  const history = recent(undefined, 60, read, false, context)
+  const history = recent(undefined, limit, read, false, context)
   const projects = found.projects.map((p) => inspect(p, active, read, context))
   return {
     format: "qa.projects/v1" as const,
@@ -246,3 +250,8 @@ export function board() {
 }
 export type Board = ReturnType<typeof board>
 export type ProjectStatus = Board["projects"][number]
+
+export function projectStatus(p: ProjectStatus) {
+  const { id, current, verdict, defaultVerdict, attention, missing, active } = p
+  return { id, commit: current?.commit, verdict, defaultVerdict, attention, missing, active }
+}

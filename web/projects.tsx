@@ -296,6 +296,31 @@ function Details({ project: p }: { project: ProjectStatus }) {
   )
 }
 
+function OptionalIssues({ project, expand }: { project: ProjectStatus; expand: () => void }) {
+  const issues = project.checks.filter((c) => !c.required && project.attention.includes(c.id))
+  const c = issues[0]
+  if (!c) return null
+  if (issues.length > 1)
+    return (
+      <button class="link small" onClick={expand}>
+        {issues.length} optional checks need attention
+      </button>
+    )
+  const label =
+    c.outcome === "fail"
+      ? "failed"
+      : c.outcome === "inconclusive"
+        ? "inconclusive"
+        : c.outcome === "review"
+          ? "needs review"
+          : "needs a recheck"
+  return (
+    <a class="link small" href={workLink(c.work ?? c.earlier!.id) + "/" + c.id}>
+      Optional · {c.id} {label}
+    </a>
+  )
+}
+
 function ProjectBoard({ controls = false }: { controls?: boolean }) {
   const [data, setData] = useState<Board>()
   const [choose, setChoose] = useState<ProjectStatus | "new">()
@@ -364,10 +389,7 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
   const projects = data?.projects ?? []
   if (controls) return <Reliability data={data} refresh={load} error={error} />
   const missing = projects.filter((p) => p.missing.length && !p.active.length).length
-  const issues = projects.some(
-    (p) =>
-      !p.active.length && !p.problem && p.checks.some((c) => c.required && c.outcome && c.outcome !== "pass"),
-  )
+  const issues = projects.some((p) => !p.active.length && !p.problem && p.attention.length > p.missing.length)
   return (
     <section class="page work-board">
       <div class="row wrap spread">
@@ -482,6 +504,7 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
                       {p.current?.trackedChanges && " · Local edits excluded"}
                     </span>
                     {p.problem && <small>{p.problem}</small>}
+                    <OptionalIssues project={p} expand={() => setDetail(p.id)} />
                   </div>
                   <div class="work-titles">
                     {p.active.length ? (
@@ -492,7 +515,7 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
                       <State value={p.verdict} />
                     )}
                     <small>
-                      {p.passed} of {p.defaults.length} passed
+                      {p.passed} of {p.defaults.length} defaults passed
                     </small>
                   </div>
                   <div class="project-actions row">

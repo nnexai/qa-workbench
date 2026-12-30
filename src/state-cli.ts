@@ -29,14 +29,14 @@ function approval(id?: string) {
 }
 
 async function workspace(port?: string, full = false, last?: string) {
-  const { projectList } = await import("./work/projects.ts")
-  const { pending, recent } = await import("./work/store.ts")
-  const { openRequests } = await import("./work/requests.ts")
-  const projects = projectList()
-  const projectWork = full ? (await import("./work/insights.ts")).board() : {
+  const { board, projectStatus } = await import("./work/insights.ts")
+  const limit = count(last, 5, 500)
+  const projects = board(full ? 60 : limit)
+  const projectWork = full ? projects : {
     view: "#projects", registered: projects.projects.map((p) => p.id), unavailable: projects.unavailable,
-    active: pending(), recent: recent(undefined, count(last, 5, 500), undefined, false),
-    requests: openRequests().slice(0, count(last, 5, 500)),
+    active: projects.active, recent: projects.history,
+    requests: projects.requests.slice(0, limit),
+    status: projects.projects.map(projectStatus),
   }
   const server = await connect(port, true)
   const { catalog: c, ...transient } = server
