@@ -25,6 +25,7 @@ import { checkBunInstall } from "./bun.ts"
 import { androidBuildBindings } from "./android-tools.ts"
 import { needsPhone, phoneBindings, requirePhone } from "./android-device.ts"
 import { cleanDirectory } from "./cleanup.ts"
+import { numpyBindings } from "./pointtake-numpy.ts"
 import type { CheckSpec, Project } from "./types.ts"
 
 const bwrap = "/usr/bin/bwrap"
@@ -220,6 +221,7 @@ function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string, 
     QA_ARTIFACTS: "/proofs",
     npm_config_offline: "true",
   }
+  if (p.recipe === "pointtake" && check.id === "fast" && p.numpy) numpyBindings(p.numpy, args, env)
   if (p.node) {
     args.push("--ro-bind", executable(p.node, "Node"), "/tools/node")
   } else if (p.profile.nodeMajor)

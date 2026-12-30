@@ -110,6 +110,7 @@ when the recorded checks failed. See docs/verification.md.`,
   project: `  qa project inspect PATH [--file PROFILE.json] [--ref REF] [--id ID]
   qa project add PATH [--file PROFILE.json] [--fixtures DIR] [--ref REF] [--id ID] [--replace]
   qa project add PATH --android                 Enable the isolated Timekeeper virtual phone
+  qa project add PATH --numpy VENV              Bind NumPy for the Pointtake audio tests
   qa project list
   qa project doctor [ID]
   qa project show ID

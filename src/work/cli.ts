@@ -32,7 +32,7 @@ import { orderSchema, summary, type Work } from "./types.ts"
 export function projectCommand(args: string[]) {
   const { p, v, only } = cliArgs(
     args,
-    ["id", "file", "ref", "node", "bun", "flutter", "pub", "fixtures"],
+    ["id", "file", "ref", "node", "bun", "flutter", "pub", "fixtures", "numpy"],
     ["replace", "schema", "android"],
   )
   if (!p.length && v.schema) {
@@ -69,6 +69,7 @@ export function projectCommand(args: string[]) {
         "flutter",
         "pub",
         "fixtures",
+        "numpy",
         "android",
         ...(op === "add" ? ["replace" as const] : []),
       )
@@ -80,6 +81,7 @@ export function projectCommand(args: string[]) {
         flutter: v.flutter,
         pub: v.pub,
         fixtures: v.fixtures,
+        numpy: v.numpy,
         android: v.android,
         profile: v.file === undefined ? undefined : objectInput(v.file),
       })

@@ -8,6 +8,7 @@ import { InputError, key } from "../model.ts"
 import { androidRegistration, notificationCheck, ignoredPause } from "./android-device.ts"
 import { checkAssignments } from "./clauses.ts"
 import { repository, source, trackedFile, trackedPatch, withPatch, type PatchInput } from "./git.ts"
+import { registerNumpy } from "./pointtake-numpy.ts"
 import { checkRecipe, detectedScripts } from "./recipe-drift.ts"
 import {
   orderSchema,
@@ -183,6 +184,7 @@ export function inspectProject(
     bun?: string
     flutter?: string
     pub?: string
+    numpy?: string
     fixtures?: string
     android?: boolean
   } = {},
@@ -194,6 +196,9 @@ export function inspectProject(
     options.profile === undefined
       ? detect(root, snapshot.commit)
       : { profile: profileSchema.parse(options.profile), recipe: undefined, detectedScripts: undefined }
+  if (options.numpy !== undefined && recipe !== "pointtake")
+    throw new InputError("--numpy is only available for the built-in Pointtake recipe.")
+  const numpy = options.numpy === undefined ? undefined : registerNumpy(options.numpy, profile)
   if (options.android) {
     if (recipe !== "timekeeper")
       throw new InputError("The Android phone is available only for the built-in Timekeeper recipe.")
@@ -223,6 +228,7 @@ export function inspectProject(
       ref,
       profile,
       recipe,
+      numpy,
       detectedScripts: scripts,
       fixtures,
       android: options.android ? androidRegistration(root, snapshot.commit) : undefined,

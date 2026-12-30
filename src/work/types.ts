@@ -151,6 +151,14 @@ export const projectSchema = z.strictObject({
   bun: arg.optional(),
   flutter: arg.optional(),
   pub: arg.optional(),
+  numpy: z
+    .strictObject({
+      venv: arg,
+      python: z.string().regex(/^3\.12\.\d+$/),
+      version: z.literal("2.5.5"),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    })
+    .optional(),
   recipe: key.optional(),
   detectedScripts: z
     .strictObject({ pretest: scriptHash.optional(), test: scriptHash, posttest: scriptHash.optional() })

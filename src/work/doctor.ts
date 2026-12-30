@@ -23,7 +23,10 @@ function inspect(id: string) {
         return { id: check.id, available: false, issue: explain(e) }
       }
     })
-    const note = recipeNote(p)
+    const note =
+      p.recipe === "pointtake" && !p.numpy
+        ? "Without NumPy, fast skips the audio chunking test. For an existing Parakeet venv, use qa project inspect REPO --numpy PATH, then qa project add REPO --numpy PATH --replace."
+        : recipeNote(p)
     return {
       id,
       available: checks.every((c) => c.available),
