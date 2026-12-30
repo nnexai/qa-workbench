@@ -1,0 +1,17 @@
+{
+  "title": "Reserve a desk through the web view and confirm it in the app",
+  "package": "org.qa.hybrid",
+  "steps": [
+    { "action": "visible", "label": "Find a quiet place" },
+    { "action": "tap", "id": "browse" },
+    { "action": "webVisible", "id": "space-name", "path": "/catalog", "label": "Window desk" },
+    { "action": "webTap", "id": "sign-in", "path": "/catalog", "label": "Sign in to reserve" },
+    { "action": "webVisible", "id": "consent-title", "path": "/authorize", "label": "Sign in to the sandbox" },
+    { "action": "webTap", "id": "allow", "path": "/authorize", "label": "Allow and continue" },
+    { "action": "visible", "label": "Signed in as Sam Sample" },
+    { "action": "webVisible", "id": "status", "path": "/catalog", "label": "Ready to reserve" },
+    { "action": "webTap", "id": "reserve", "path": "/catalog", "label": "Reserve this desk" },
+    { "action": "visible", "id": "confirmed_time" },
+    { "action": "visible", "label": "Reservation confirmed" }
+  ]
+}

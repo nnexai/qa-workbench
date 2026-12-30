@@ -1,0 +1,22 @@
+:root { --ink: #1c2b26; --soft: #5b6a63; --green: #1f4d3f; --cream: #f6f3ec; --line: #e2dccd }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; padding: 4px 20px 28px; background: var(--cream); color: var(--ink); font: 16px/1.45 system-ui, sans-serif }
+h1 { margin: 0 0 6px; font-size: 24px; line-height: 1.2; letter-spacing: -.01em }
+h2 { margin: 24px 0 8px; font-size: 14px; color: var(--soft); font-weight: 600 }
+p { margin: 0 }
+.card { overflow: hidden; background: #fff; border: 1px solid var(--line); border-radius: 20px }
+.card > div { padding: 18px }
+.view { display: block; width: 100%; height: 128px; background: #cfe0d6 }
+.soft { color: var(--soft) }
+.action { min-height: 92px; margin-top: 16px }
+.action p { margin-top: 10px; text-align: center; font-size: 14px }
+button { display: block; width: 100%; min-height: 52px; border: 0; border-radius: 14px; background: var(--green); color: #fff; font: 600 16px system-ui, sans-serif }
+button:disabled { opacity: .55 }
+button:focus-visible { outline: 3px solid #d99a4e; outline-offset: 2px }
+button.plain { margin-top: 8px; background: transparent; color: var(--green) }
+ul { margin: 0; padding: 0; list-style: none }
+.others li { display: flex; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line) }
+.grants { margin: 16px 0 20px }
+.grants li { padding: 10px 0; border-top: 1px solid var(--line) }
+.note { margin-top: 16px; font-size: 14px; color: var(--soft) }

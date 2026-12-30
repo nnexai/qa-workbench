@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<link rel="icon" href="data:,">
+<title>Sandbox sign-in</title>
+<style>{{style}}</style>
+</head>
+<body>
+<main class="card">
+  <div>
+    <h1 id="consent-title">Sign in to the sandbox</h1>
+    <p class="soft">Quiet Hours asks to use the sample account of Sam Sample.</p>
+    <ul class="grants">
+      <li>See the sample name</li>
+      <li>Reserve one desk for this test</li>
+    </ul>
+    <form method="post" action="/authorize">
+      <button id="allow" name="decision" value="allow">Allow and continue</button>
+      <button id="deny" name="decision" value="deny" class="plain">Not now</button>
+    </form>
+    <p class="note">Sam is not a real person. There is no password, and the account ends with the test.</p>
+  </div>
+</main>
+</body>
+</html>

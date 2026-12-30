@@ -1,0 +1,8 @@
+<resources>
+  <item name="browse" type="id"/>
+  <item name="notice" type="id"/>
+  <item name="account" type="id"/>
+  <item name="confirmed_space" type="id"/>
+  <item name="confirmed_time" type="id"/>
+  <item name="done" type="id"/>
+</resources>

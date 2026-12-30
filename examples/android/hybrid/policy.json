@@ -1,0 +1,22 @@
+{
+  "format": "qa.android.staging/v1",
+  "routes": [
+    { "method": "GET", "path": "/catalog", "limit": 2 },
+    {
+      "method": "GET", "path": "/authorize",
+      "query": ["response_type", "client_id", "redirect_uri", "scope", "state", "nonce", "code_challenge", "code_challenge_method"]
+    },
+    { "method": "POST", "path": "/authorize", "body": "form", "fields": ["decision"] },
+    { "method": "GET", "path": "/callback", "query": ["code", "state", "error"] },
+    {
+      "method": "POST", "path": "/token", "body": "form",
+      "fields": ["grant_type", "client_id", "redirect_uri", "code", "code_verifier"]
+    },
+    { "method": "GET", "path": "/jwks" },
+    { "method": "POST", "path": "/reserve", "body": "json", "fields": ["item"], "bearer": true },
+    { "method": "GET", "path": "/reservation", "bearer": true }
+  ],
+  "verify": { "path": "/state", "pointer": "/reservations", "equals": 1 },
+  "cleanup": { "path": "/release", "verify": { "path": "/state", "pointer": "/clean", "equals": true } },
+  "screenshots": true
+}
