@@ -257,7 +257,7 @@ test("changed endpoints, failed reads and leaving the page never add checks", { 
   assert(await button("Preview test").isDisabled())
   assert(await endpoint.isDisabled())
   while (calls.length < 5) await new Promise((r) => setTimeout(r, 10))
-  await page.getByRole("link", { name: "Back to deployment" }).click()
+  await page.getByRole("link", { name: "Back to app" }).click()
   await page.getByRole("link", { name: "New API test" }).waitFor()
   release()
   assert.equal(calls.length, 5)

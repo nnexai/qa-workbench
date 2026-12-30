@@ -1379,7 +1379,7 @@ function BrowserRuns({ data, selected: id, select, open, refresh }: RunsProps & 
         }}
       >
         <Icon name="back" size={15} />
-        {list ? resultLabel : "Browser history"}
+        {list ? resultLabel : "Recent runs"}
       </button>
       <RunHistory
         runs={data.runs}

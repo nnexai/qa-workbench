@@ -373,7 +373,7 @@ export function PhoneComparison({ id, target }: { id: string; target?: string })
               </p>
             )}
             <p class="muted">
-              Open a report and choose Repeat verification to create a pair. Only a report and its direct repeat
+              Open a report and choose Run again to create a pair. Only a report and its direct repeat
               can be compared.
             </p>
           </section>

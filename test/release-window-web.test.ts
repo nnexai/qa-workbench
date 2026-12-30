@@ -70,7 +70,7 @@ test("a phone-sized operator turns on the suite-wide check, reviews its limits a
   await result.getByText("api · Confirmed").waitFor()
   await page.getByText("2 of 3 targets passed").waitFor()
   await layout()
-  await button("Repeat verification").click()
+  await button("Run again").click()
   const dialog = page.getByRole("dialog")
   await dialog.getByText(/must match before any target starts/).waitFor()
   await layout()

@@ -165,8 +165,8 @@ test(
     await fits(page)
     await page.evaluate(axe.source)
     await accessible(page)
-    await button("Repeat verification").click()
-    const repeatDialog = page.getByRole("dialog", { name: "Repeat verification" })
+    await button("Run again").click()
+    const repeatDialog = page.getByRole("dialog", { name: "Review selection" })
     assert.equal(
       await repeatDialog.getByRole("link", { name: /private patch tested on/ }).getAttribute("href"),
       "#projects/" + trial.id,

@@ -557,9 +557,9 @@ export function Report({ id, target }: { id: string; target?: string }) {
         {p.ended ? (
           <div class="row wrap">
             {p.repeatable && (
-              <button class={"btn" + (lead ? "" : " primary")} disabled={!!busy} onClick={() => repeatRequest()}>
+              <button class={"btn" + (lead ? "" : " primary")} aria-haspopup="dialog" disabled={!!busy} onClick={() => repeatRequest()}>
                 <Icon name="play" />
-                Repeat verification
+                Run again
               </button>
             )}
             {v && (
@@ -675,13 +675,13 @@ export function Report({ id, target }: { id: string; target?: string }) {
       )}
       {repeat && (
         <Modal
-          title={repeat.addControls ? "Repeat with new controls" : "Repeat verification"}
+          title={repeat.addControls ? "Repeat with new controls" : "Review selection"}
           onClose={() => setRepeat(undefined)}
         >
           <div class="verification verify-repeat">
             <p>
-              Run a fresh check of the original selection. Branches follow their current commits. Linked
-              requests keep the latest check assignments.
+              Run a fresh check of the original selection.
+              {repeat.subjects.some((s) => s.kind === "project") && " Branches follow their current commits. Linked requests keep the latest check assignments."}
             </p>
             {repeat.addControls && (
               <p>

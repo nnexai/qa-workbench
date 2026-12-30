@@ -275,7 +275,7 @@ test("new runs do not move the page being read and small screens return to the o
     await page.setViewportSize({ width, height: 760 })
     await page.goto(url + "/#runs/" + ids[90])
     await page.reload()
-    await page.getByRole("button", { name: "Browser history" }).click()
+    await page.getByRole("button", { name: "Recent runs" }).click()
     await active.waitFor()
     await page.waitForFunction(() => {
       const { top, bottom } = document.querySelector(".run-items .active")!.getBoundingClientRect()

@@ -175,13 +175,16 @@ function App() {
   const [tab, selected, report, detail] = hash.slice(1).split("/")
   const at = place(hash)
   const section = at === "apps" && tab !== "runs" ? "apps" : tab
+  const latest = useRef(0)
   const refresh = useCallback(async () => {
+    const request = ++latest.current
     try {
       const data = await api<Catalog>("catalog")
+      if (request !== latest.current) return
       setCatalog(data)
       setError("")
     } catch (e) {
-      setError(message(e))
+      if (request === latest.current) setError(message(e))
     }
   }, [])
   useEffect(() => {
@@ -190,6 +193,8 @@ function App() {
       setHash(location.hash)
       window.scrollTo(0, 0)
       setCompose(undefined)
+      // A check may have finished since the last poll. Never show it as not run.
+      void refresh()
     }
     addEventListener("hashchange", update)
     if (location.hash !== hash) update()

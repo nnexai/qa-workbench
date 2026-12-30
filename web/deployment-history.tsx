@@ -472,7 +472,7 @@ export function DeploymentHistory({ kind, id, select }: { kind?: string; id?: st
             <h2>No deployment reports yet</h2>
             <p>Run the same checks after two deployments to see what changed. Removed reports are not included.</p>
             <a class="btn primary" href={requested && history?.configured ? previewLink(requested) : "#runs/deployment"}>
-              Test a deployment
+              Choose an app
             </a>
           </div>
         ) : (

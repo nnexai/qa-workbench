@@ -163,7 +163,7 @@ test(
     assert.equal(latestRecords()[0]!.targets[0]!.id, "ui")
     assert.equal(recent("ui").length, 3)
     const earlier = latestRecords()[0]!.id
-    await button("Repeat verification").click()
+    await button("Run again").click()
     await modal.getByText("Run again").waitFor()
     assert.equal(recent("ui").length, 3)
     await checkLayout()

@@ -68,7 +68,7 @@ export function ApiStrength({ data, name, open }: { data: Catalog; name: string;
     <Layout>
       <div class="row wrap spread">
         <h1>API test reliability</h1>
-        {site && <a class="link" href={"#runs/deployment/" + site}>Back to deployment</a>}
+        {site && <a class="link" href={"#runs/deployment/" + site}>Back to app</a>}
       </div>
       <p class="lede">
         <b>{name}</b> · Would this test notice if the response changed?

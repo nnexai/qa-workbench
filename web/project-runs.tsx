@@ -99,7 +99,7 @@ function again({ report: item }: ReportEntry) {
   if (item.repeatable) return { label: "Run again", href: runReport(item.id) + "/repeat" }
   const [only, other] = item.targets
   if (other || !only || !isDeployment(only)) return
-  return { label: "Test again", href: "#runs/" + (only.kind === "android" ? "android/" : "deployment/") + only.id }
+  return { label: "Choose checks", href: "#runs/" + (only.kind === "android" ? "android/" : "deployment/") + only.id }
 }
 
 function when(date: string) {

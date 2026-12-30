@@ -287,7 +287,7 @@ test(
     await page.setViewportSize({ width: 320, height: 825 })
 
     // Leaving and returning keeps the draft, never the approval.
-    await page.getByRole("link", { name: "Back to deployment" }).click()
+    await page.getByRole("link", { name: "Back to app" }).click()
     await page.getByRole("link", { name: "Build a journey" }).click()
     await page.getByText("Your unsaved draft is back.").waitFor()
     assert.equal(await button("Save test").count(), 0)

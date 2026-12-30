@@ -129,14 +129,14 @@ export function RunHistory({
   return (
     <aside class="run-history" aria-labelledby="run-history-title" ref={sidebar}>
       <div class="row spread">
-        <h2 id="run-history-title">Browser history</h2>
+        <h2 id="run-history-title">Recent runs</h2>
         <span class="count">{list.length}</span>
       </div>
       <label class="search">
         <Icon name="find" size={16} />
         <input
-          aria-label="Search runs in browser history"
-          placeholder="Search browser runs"
+          aria-label="Search runs"
+          placeholder="Search runs"
           value={query}
           onInput={(e) => refine({ query: e.currentTarget.value })}
         />
@@ -160,7 +160,7 @@ export function RunHistory({
         ))}
       </div>
       {pages.length > 1 && (
-        <div class="pair-picker history-pages" role="group" aria-label="Browser history pages">
+        <div class="pair-picker history-pages" role="group" aria-label="Recent runs pages">
           <button class="btn icon" aria-label="Previous page" disabled={!page} onClick={() => go(page - 1)}>
             <Icon name="back" />
           </button>

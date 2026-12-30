@@ -248,7 +248,7 @@ export function ApiTest({ data, name, refresh }: Props) {
   return (
     <section class="page verification api-test">
       <a class="link verification-back" href={"#runs/deployment" + (site ? "/" + name : "")}>
-        <Icon name="back" size={15} /> Back to deployment
+        <Icon name="back" size={15} /> Back to app
       </a>
       <h1>New API test</h1>
       {site ? (

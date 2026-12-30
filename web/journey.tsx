@@ -117,7 +117,7 @@ export function JourneyBuilder({ data, name, test, refresh }: Props) {
   return (
     <section class="page verification journey">
       <a class="link verification-back" href={"#runs/deployment" + (site ? "/" + name : "")}>
-        <Icon name="back" size={15} /> Back to deployment
+        <Icon name="back" size={15} /> Back to app
       </a>
       <h1>{test ? "Edit journey" : "Build a journey"}</h1>
       {!site ? (

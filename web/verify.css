@@ -3,9 +3,10 @@
 .verify-earlier .badge { font-size:12px; }
 .verify-later { display:grid; justify-items:start; gap:4px; background:#f5f4fb; padding:12px 14px; margin:14px 0; border-radius:8px; font-size:14px; }
 .verify-later small { color:var(--muted); font-size:13px; }
+.verify-repeat { padding:20px clamp(16px,3vw,24px) 0; }
 .verify-repeat > p { margin-bottom:16px; }
 .verify-repeat .verify-inspect, .verify-repeat .verify-actions { padding-inline:0; }
-.verify-repeat .verify-actions { position:sticky; padding-bottom:0; box-shadow:none; }
+.verify-repeat .verify-actions { position:sticky; padding-bottom:18px; box-shadow:none; }
 .verification { overflow-wrap: anywhere; }
 .verification input[hidden] { display:none; }
 .verification .small:not(.link, .btn) { padding:0; min-height:0; }

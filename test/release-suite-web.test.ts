@@ -154,7 +154,7 @@ test("a loaded file keeps its unknown targets, blocks a pass and never drops a g
   await contents.getByRole("button", { name: "shop" }).click()
   assert.equal(await page.evaluate(() => document.activeElement?.id), "target-environment-shop")
   await layout()
-  await button("Repeat verification").click()
+  await button("Run again").click()
   const dialog = page.getByRole("dialog")
   await dialog.getByText(/Register an Android journey/).waitFor()
   await dialog.getByText(/shop-health/).waitFor()

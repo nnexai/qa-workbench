@@ -19,7 +19,7 @@ export function Readiness({ data, name, open, refresh }: Props) {
   return (
     <section class="page verification readiness">
       <a class="link verification-back" href={"#runs/deployment" + (site ? "/" + name : "")}>
-        <Icon name="back" size={15} /> Back to deployment
+        <Icon name="back" size={15} /> Back to app
       </a>
       <h1>Check page readiness</h1>
       {site ? (
