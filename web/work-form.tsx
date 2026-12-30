@@ -28,6 +28,21 @@ function EvidenceOptions({ choices, used }: { choices: Evidence[]; used?: string
   )
 }
 
+function HoldWarning({ hold }: { hold?: Match["challenge"] }) {
+  if (!hold) return null
+  return (
+    <p class="intake-scope">
+      {hold.reason}{" "}
+      {hold.view && (
+        <a class="link" href={hold.view} target="_blank" rel="noreferrer">
+          {hold.control ? "Review calibration" : "Review challenge"}
+        </a>
+      )}
+      {hold.repeat && <><br /><code>{hold.repeat}</code></>}
+    </p>
+  )
+}
+
 function SharedEvidence({
   choices,
   criteria,
@@ -69,6 +84,7 @@ function SharedEvidence({
         </select>
       </label>
       {choice && <p class="intake-scope">{choice.title}</p>}
+      <HoldWarning hold={draft?.holds?.[link.split("/")[0]!]} />
       <div class="row wrap spread">
         <span>Choose only the criteria this verifies.</span>
         {!!open.length && (
@@ -108,6 +124,7 @@ function Mapping({
   index,
   choices,
   hint,
+  holds,
   originalLinks,
   change,
   remove,
@@ -116,11 +133,13 @@ function Mapping({
   index: number
   choices: Evidence[]
   hint?: Match
+  holds?: Draft["holds"]
   originalLinks?: string[]
   change: (item: Criterion) => void
   remove?: () => void
 }) {
   const links = item.checks ?? []
+  const hold = links.map((link) => holds?.[link.split("/")[0]!]).find(Boolean) ?? hint?.challenge
   // During a revision the previous links are visible before the draft
   // arrives. Keep them intact if a changed profile can no longer read it.
   const pinned = hint ? hint.explicit : originalLinks
@@ -186,16 +205,7 @@ function Mapping({
           )}
         </div>
       )}
-      {hint?.challenge && (
-        <p class="intake-scope">
-          {hint.challenge.reason}{" "}
-          {hint.challenge.view && (
-            <a class="link" href={hint.challenge.view}>
-              Review challenge
-            </a>
-          )}
-        </p>
-      )}
+      <HoldWarning hold={hold} />
       <div class="project-links">
         <label>
           Evidence
@@ -316,14 +326,33 @@ function Editor({
   const [title, setTitle] = useState(original?.title ?? "")
   const [confirm, setConfirm] = useState(original?.order.confirm ?? true)
   const [criteria, setCriteria] = useState<Criterion[]>(original?.order.criteria ?? [])
-  const [draft, setDraft] = useState<Draft>()
-  const [draftError, setDraftError] = useState("")
+  const edits = useRef(new Map<number, Map<string, boolean>>())
+  const [match, setMatch] = useState<{ input: string; draft?: Draft; error?: string }>()
   const [preview, setPreview] = useState<{ input: string; plan?: WorkPlan; error?: string }>()
   const [version, refresh] = useState(0)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const delivery = useRef(crypto.randomUUID())
-  const preparing = !!story && !prior && draft?.order.brief !== story
+  const revision = tracked ? "HEAD" : ref.trim()
+  const input = story && revision ? JSON.stringify([story, revision, version]) : ""
+  const draft = match?.input === input ? match.draft : undefined
+  const draftError = match?.input === input ? match.error : undefined
+  const preparing = !!input && !draft && !draftError
+  // Preserve deliberate additions and removals across revision changes.
+  // Refresh only automatic links. Never carry an old match onto a held check.
+  function assign(next: Criterion[]) {
+    if (story && !prior) {
+      next.forEach((c, i) => {
+        const before = criteria[i]?.checks ?? []
+        const after = c.checks ?? []
+        const changed = edits.current.get(i) ?? new Map<string, boolean>()
+        for (const id of before) if (!after.includes(id)) changed.set(id, false)
+        for (const id of after) if (!before.includes(id)) changed.set(id, true)
+        if (changed.size) edits.current.set(i, changed)
+      })
+    }
+    setCriteria(next)
+  }
   const fixed = !!original || !!story
   const evidence = p.checks.flatMap((c) => [
     { link: c.id, title: c.title },
@@ -346,7 +375,7 @@ function Editor({
       project: p.id,
       title: title.trim() || draft?.order.title || undefined,
       brief: story || undefined,
-      ref: tracked ? "HEAD" : ref.trim(),
+      ref: revision,
       against: tracked ? undefined : against.trim() || undefined,
       checks: selected.map((c) => c.id),
       confirm,
@@ -362,31 +391,40 @@ function Editor({
   const valid =
     !sharing &&
     !preparing &&
+    (!draftError || !!prior) &&
     !!selected.length &&
     !!controls.order.ref &&
     !criteria.some((c) => !c.text.trim())
   const signature = valid ? JSON.stringify(controls) : ""
   const plan = signature && preview?.input === signature ? preview.plan : undefined
   useEffect(() => {
-    setDraftError("")
     setSharing(false)
-    if (!story) return
+    if (!input) return
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const data = await api<Draft>("work/draft", { project: p.id, brief: story }, controller.signal)
+        const request = { project: p.id, brief: story, ref: revision }
+        const data = await api<Draft>("work/draft", request, controller.signal)
         if (controller.signal.aborted) return
-        setDraft(data)
-        if (!prior) setCriteria(data.order.criteria ?? [])
+        setMatch({ input, draft: data })
+        if (!prior) {
+          setCriteria((data.order.criteria ?? []).map((c, i) => {
+            const changed = edits.current.get(i)
+            if (!changed) return c
+            const checks = new Set(c.checks)
+            for (const [id, on] of changed) on ? checks.add(id) : checks.delete(id)
+            return { ...c, checks: [...checks] }
+          }))
+        }
       } catch (e) {
-        if (!controller.signal.aborted && !prior) setDraftError(message(e))
+        if (!controller.signal.aborted) setMatch({ input, error: message(e) })
       }
     }, 220)
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [p.id, story, prior?.id])
+  }, [p.id, input, prior?.id])
   useEffect(() => {
     if (!signature) return
     const controller = new AbortController()
@@ -433,10 +471,11 @@ function Editor({
           brief={brief}
           write={(next) => {
             write(next)
-            if (!next.trim()) {
-              setDraft(undefined)
-              setCriteria([])
+            if (next.trim() !== story) {
+              edits.current.clear()
+              setMatch(undefined)
             }
+            if (!next.trim()) setCriteria([])
           }}
         />
       )}
@@ -455,9 +494,9 @@ function Editor({
           />
         </label>
       )}
-      {draftError ? (
+      {draftError && !prior ? (
         <Notice kind="error">{draftError}</Notice>
-      ) : preparing ? (
+      ) : preparing && !prior ? (
         <small>Matching installed checks…</small>
       ) : (
         <>
@@ -485,7 +524,7 @@ function Editor({
                   criteria={criteria}
                   draft={draft}
                   assign={(link, rows) => {
-                    setCriteria(
+                    assign(
                       criteria.map((c, i) =>
                         rows.includes(i) ? { ...c, checks: [...(c.checks ?? []), link] } : c,
                       ),
@@ -508,8 +547,9 @@ function Editor({
                       index={i}
                       choices={evidence}
                       hint={draft?.mappings[i]?.text === c.text ? draft.mappings[i] : undefined}
+                      holds={draft?.holds}
                       originalLinks={original?.order.brief ? original.order.criteria?.[i]?.checks : undefined}
-                      change={(item) => setCriteria((current) => current.map((v, n) => (n === i ? item : v)))}
+                      change={(item) => assign(criteria.map((v, n) => (n === i ? item : v)))}
                       remove={fixed ? undefined : () => setCriteria(criteria.filter((_, n) => n !== i))}
                     />
                   ))}

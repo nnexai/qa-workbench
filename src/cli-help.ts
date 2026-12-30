@@ -136,7 +136,7 @@ Inspect the commands before registering trusted local code. Add and inspect also
 accept --node EXECUTABLE, --bun EXECUTABLE, --flutter SDK and --pub CACHE. Registration and removal
 leave the checkout and existing work receipts alone. Doctor checks Git snapshots,
 isolation and selected bindings without running project commands or installing dependencies.`,
-  work: `  qa work draft PROJECT --requirement FILE|-
+  work: `  qa work draft PROJECT --requirement FILE|- [--ref REF]
   qa work plan PROJECT [--checks ID,...] [--ref REF] [--against REF]
   qa work run PROJECT [--title TEXT] [--checks ID,...] [--ref REF] [--against REF] [--summary]
   qa work submit PROJECT [--key DELIVERY] [--budget SECONDS] [--no-confirm]

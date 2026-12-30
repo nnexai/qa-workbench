@@ -103,7 +103,9 @@ function projectPlan(request: Input["projects"][number], change?: Change) {
   if (change && investigate) throw new InputError("Use a committed revision to investigate a regression.")
   const base = investigate ? investigationBase(p, request) : undefined
   const inferred =
-    request.brief && !request.criteria ? draft({ project: p.id, brief: request.brief }).order : undefined
+    request.brief && !request.criteria
+      ? draft({ project: p.id, brief: request.brief }, request.ref).order
+      : undefined
   const { plan } = prepareWork(
     {
       ...inferred,

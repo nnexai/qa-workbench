@@ -7,6 +7,7 @@ import { InputError } from "../model.ts"
 import { identity, live } from "../process-owner.ts"
 import { assessed, evidenceDir, workDir } from "./artifacts.ts"
 import { cleanDirectory } from "./cleanup.ts"
+import { controlResult } from "./control-result.ts"
 import { selection } from "./summary.ts"
 import { ancestry, unresolved } from "./history.ts"
 import { advances } from "./git.ts"
@@ -276,6 +277,7 @@ export function reviewContext(read = assessed) {
           history(id).filter(
             (w) =>
               (w.removed || w.verdict === "fail") &&
+              !w.withdrawnControl &&
               !w.plan.source.patch &&
               !w.plan.isolation &&
               !w.plan.control,
@@ -482,8 +484,13 @@ export function deleteWork(id: string) {
     // Keep only identifiers for failed or challenged checks while measurements
     // still depend on them, never the order, text, ref, logs or patch.
     const project = w.plan.order.project
-    const failed = w.results.filter((r) => r.outcome === "fail")
-    if ((failed.length || w.challenge) && !w.plan.source.patch && !w.plan.isolation && w.verdict !== "cancelled") {
+    const state = controlResult(w)?.state
+    const fault = state === "missed" || state === "different" ? w.plan.control : undefined
+    const failed = fault ? [] : w.results.filter((r) => r.outcome === "fail")
+    if (
+      fault ||
+      ((failed.length || w.challenge) && !w.plan.source.patch && !w.plan.isolation && w.verdict !== "cancelled")
+    ) {
       const marker: Work = {
         format: w.format,
         id,
@@ -503,6 +510,7 @@ export function deleteWork(id: string) {
           omitted: [],
         },
         results: failed.map((r) => ({ id: r.id, title: "", outcome: "fail", reason: "", attempts: [] })),
+        withdrawnControl: fault && { id: fault.id, check: fault.check, fingerprint: fault.fingerprint },
         withdrawn: failed.map((r) => ({ check: r.id, signature: selection(w, r) })),
       }
       db.prepare("INSERT INTO withdrawn SELECT rowid,id,project,? FROM work WHERE id=?").run(
@@ -511,8 +519,9 @@ export function deleteWork(id: string) {
       )
     }
     db.prepare("DELETE FROM work WHERE id=?").run(id)
+    // A title can be assigned even before the first product measurement.
     db.prepare(
-      "DELETE FROM withdrawn WHERE project=? AND NOT EXISTS (" +
+      "DELETE FROM withdrawn WHERE project=? AND json_type(detail,'$.withdrawnControl') IS NULL AND NOT EXISTS (" +
         "SELECT 1 FROM work w WHERE w.project=withdrawn.project AND verdict!='cancelled' " +
         "AND json_type(w.detail,'$.plan.source.patch') IS NULL AND json_type(w.detail,'$.plan.isolation') IS NULL " +
         "AND (w.rowid > withdrawn.pos OR json_type(withdrawn.detail,'$.challenge')='object' " +

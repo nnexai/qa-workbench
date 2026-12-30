@@ -4,7 +4,7 @@ export { readBrief } from "./clauses.ts"
 import { key } from "../model.ts"
 import { assessed } from "./artifacts.ts"
 import { fingerprint, project } from "./projects.ts"
-import { assignmentHold, qualification } from "./qualification.ts"
+import { assignmentHold, assignmentQualifications } from "./qualification.ts"
 import { projectHistory, reviewed } from "./store.ts"
 import { briefText, orderSchema, type Order, type Work } from "./types.ts"
 
@@ -23,7 +23,7 @@ function precedent(history: Work[], profile: string, brief: string, clauses: Cri
   return { id: latest.id, criteria: prior }
 }
 
-export function draft(raw: unknown) {
+export function draft(raw: unknown, ref?: string) {
   const input = draftInput.parse(raw)
   const p = project(input.project)
   const { brief, title, clauses } = readBrief(input.brief)
@@ -32,7 +32,7 @@ export function draft(raw: unknown) {
   const history = projectHistory(p.id, true)
   const profile = fingerprint(p)
   const previous = precedent(history, profile, brief, first)
-  const held = qualification(history, profile)
+  const held = assignmentQualifications(history, profile, p, ref)
   const defaults = p.profile.defaults ?? p.profile.checks.map((c) => c.id)
   const selected = new Set<string>()
   const mappings = first.map((c, i) => {
@@ -66,11 +66,13 @@ export function draft(raw: unknown) {
   })
   const order = orderSchema.parse({
     project: p.id,
+    ref,
     title,
     brief,
     checks: selected.size ? [...selected] : defaults,
     criteria: mappings.map(({ text, checks }) => ({ text, checks })),
   })
-  return { format: "qa.work.draft/v1" as const, order, mappings }
+  const holds = held.size ? Object.fromEntries(held) : undefined
+  return { format: "qa.work.draft/v1" as const, order, mappings, holds }
 }
 export type Draft = ReturnType<typeof draft>

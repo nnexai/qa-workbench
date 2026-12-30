@@ -310,6 +310,8 @@ export type Work = {
   /** A stripped failure marker, only available to comparison history. */
   removed?: true
   withdrawn?: { check: string; signature?: string }[]
+  /** Identifiers only. Removing a failed control must not teach an automatic assignment. */
+  withdrawnControl?: Pick<ControlPlan, "id" | "check" | "fingerprint">
   previousRemoved?: true
   trialRemoved?: true
   /** Local replay input, checked separately from the measured artifacts. */

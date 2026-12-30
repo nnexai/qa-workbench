@@ -7,7 +7,7 @@ import { patchLimit } from "./git.ts"
 import { prepareTrial } from "./trial.ts"
 import { exportBundle } from "./export.ts"
 import { board } from "./insights.ts"
-import { draft } from "./intake.ts"
+import { draft, draftInput } from "./intake.ts"
 import { planWork, prepareWork } from "./projects.ts"
 import { revise } from "./requests.ts"
 import { deleteWork, stopWork, work } from "./store.ts"
@@ -58,7 +58,10 @@ export function workGet(path: string, res: ServerResponse) {
 }
 
 export async function workPost(path: string, raw: unknown, signal?: AbortSignal) {
-  if (path === "/api/work/draft") return draft(raw)
+  if (path === "/api/work/draft") {
+    const { ref, ...input } = draftInput.extend({ ref: refName.optional() }).parse(raw)
+    return draft(input, ref)
+  }
   if (path === "/api/work/trial") {
     const { id, change, stamp } = z
       .strictObject({

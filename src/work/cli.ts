@@ -28,7 +28,7 @@ import { sweep } from "./sweep.ts"
 import { calibrate } from "./calibrate.ts"
 import { isolate } from "./isolate.ts"
 import { prepareTrial } from "./trial.ts"
-import { orderSchema, summary, type Work } from "./types.ts"
+import { orderSchema, refName, summary, type Work } from "./types.ts"
 
 export function projectCommand(args: string[]) {
   const { p, v, only } = cliArgs(
@@ -215,9 +215,9 @@ export async function workCommand(args: string[]) {
     return pending()
   }
   if (op === "draft" && id) {
-    only("requirement")
+    only("requirement", "ref")
     if (!v.requirement) throw new InputError("Supply the request with --requirement FILE or --requirement -.")
-    return draft({ project: id, brief: readText(v.requirement) })
+    return draft({ project: id, brief: readText(v.requirement) }, refName.optional().parse(v.ref))
   }
   if (op === "run" || op === "submit" || op === "plan") {
     const flags = [
@@ -245,7 +245,9 @@ export async function workCommand(args: string[]) {
         ...flags,
       )
       const story =
-        v.requirement === undefined ? undefined : draft({ project: id, brief: readText(v.requirement) }).order
+        v.requirement === undefined
+          ? undefined
+          : draft({ project: id, brief: readText(v.requirement) }, v.ref).order
       input = {
         ...story,
         project: id,

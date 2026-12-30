@@ -9,6 +9,7 @@ import type { Page } from "playwright-core"
 import { launch } from "../src/browser.ts"
 import { init } from "../src/local.ts"
 import { serve } from "../src/server.ts"
+import { calibrate } from "../src/work/calibrate.ts"
 import { inspectProject, installProject, recipes } from "../src/work/projects.ts"
 import { recent, work } from "../src/work/store.ts"
 
@@ -199,4 +200,87 @@ test("explicit links stay fixed on assignment, reuse and revision after a profil
   assert.equal(await button("Remove file from criterion 1").count(), 0)
   assert(await button("Verify assignments").isDisabled())
   assert.equal(recent("release").length, 1)
+})
+
+test("changing revision refreshes automatic links and keeps deliberate choices on a held check", {
+  ...linux,
+  timeout: 45_000,
+}, async (t) => {
+  init()
+  const project = "review-revisions"
+  const dir = checkout(project, {
+    format: "qa.project/v1",
+    name: "Release revisions",
+    checks: [
+      { id: "mobile", title: "Mobile changes are listed", report: "tap", command: ["node", "--test", "--test-reporter=tap"] },
+      { id: "file", title: "The file exists", report: "exit", command: ["test", "-s", "README.md"] },
+    ],
+    controls: [{
+      id: "omit-mobile", check: "mobile", title: "Remove mobile changes", path: "README.md",
+      before: "Mobile changes", after: "Tablet changes", failure: "mobile",
+    }],
+  })
+  const check = (scope: string) => {
+    writeFileSync(join(dir, "mobile.test.mjs"), [
+      'import {test} from "node:test"',
+      'import assert from "node:assert/strict"',
+      'import {readFileSync} from "node:fs"',
+      'test("mobile",()=>assert(readFileSync("README.md","utf8").includes("' + scope + ' changes")))',
+    ].join("\n"))
+    git(dir, "add", ".")
+    git(dir, "commit", "-qm", scope)
+  }
+  check("Desktop")
+  const weak = (await calibrate({ project })).items[0]!
+  assert.equal(weak.calibration.state, "missed")
+  check("Mobile")
+  assert.equal((await calibrate({ project })).caught, 1)
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 785 } })
+  page.setDefaultTimeout(7500)
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  const dialog = page.getByRole("dialog")
+  const clause = (i: number) => dialog.locator(".project-clause").nth(i - 1)
+  const revision = dialog.getByLabel("Revision", { exact: true })
+  await page.goto(ui.url + "/#projects")
+  await button("Choose checks for Release revisions").click()
+  await dialog.getByLabel("What should we verify?").fill(
+    "- Mobile changes are listed\n- The file exists\n- [mobile] Explicitly require the mobile check",
+  )
+  await dialog.getByText("3 of 3 assigned").waitFor()
+  await clause(1).getByLabel("Evidence").selectOption("file")
+  await button("Remove file from criterion 2").click()
+  await dialog.getByText("Planned revision").waitFor()
+  await revision.fill(weak.commit)
+  assert(await button("Queue 2 checks").isDisabled())
+  const review = clause(3).getByRole("link", { name: "Review calibration" })
+  await review.waitFor()
+  assert.equal(await review.getAttribute("href"), "#projects/" + weak.id)
+  await clause(3).getByText(/Required by ticket/).waitFor()
+  assert.equal(await button("Remove mobile from criterion 1").count(), 0)
+  assert.equal(await button("Remove mobile from criterion 3").count(), 0)
+  assert(await button("Remove file from criterion 1").isVisible())
+  assert.equal(await clause(2).locator(".selected").count(), 0)
+  await clause(2).getByLabel("Evidence").selectOption("mobile")
+  await clause(2).getByRole("link", { name: "Review calibration" }).waitFor()
+  await page.evaluate(axe.source)
+  await layout(page)
+
+  await revision.fill("HEAD")
+  await button("Remove mobile from criterion 1").waitFor()
+  assert(await button("Remove mobile from criterion 2").isVisible())
+  assert(await button("Remove file from criterion 1").isVisible())
+  assert.equal(await button("Remove file from criterion 2").count(), 0)
+  assert.equal(await dialog.getByRole("link", { name: "Review calibration" }).count(), 0)
+  await dialog.getByText("Planned revision").waitFor()
+  git(dir, "checkout", "-q", "--detach", weak.commit)
+  await revision.fill(weak.commit)
+  await review.waitFor()
+  await revision.fill("HEAD")
+  await clause(3).getByText("qa work calibrate review-revisions --controls omit-mobile --again").waitFor()
+  await layout(page)
+  assert.equal(recent(project, 5, undefined, false).length, 0)
 })

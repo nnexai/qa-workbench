@@ -14,9 +14,11 @@ import { controlResult, demonstratedFault } from "../src/work/control-result.ts"
 import { retry, submit } from "../src/work/dispatch.ts"
 import { exportBundle, verifyBundle } from "../src/work/export.ts"
 import { board } from "../src/work/insights.ts"
-import { inspectProject, installProject, planWork } from "../src/work/projects.ts"
+import { draft } from "../src/work/intake.ts"
+import { inspectProject, installProject, planWork, project as registration } from "../src/work/projects.ts"
+import { openRequests } from "../src/work/requests.ts"
 import { receipt } from "../src/work/summary.ts"
-import { deleteWork, enqueue, recent, stopWork, work } from "../src/work/store.ts"
+import { deleteWork, enqueue, projectHistory, recent, stopWork, work } from "../src/work/store.ts"
 import type { Control } from "../src/work/types.ts"
 
 const wrong: Control = {
@@ -333,4 +335,144 @@ test("calibration only uses registered faults and never borrows a broken referen
   assert.equal(report.items[0]!.calibration.state, "inconclusive")
   assert.match(report.items[0]!.calibration.reason, /unchanged/)
   assert.equal(report.caught, 0)
+})
+
+test("a missed calibration holds title and learned links without reopening an ordinary request", linux, async () => {
+  const project = "independent-control"
+  const miss = controls[1]!
+  checkout(project, [miss, wrong])
+  const p = registration(project)
+  p.profile.checks[0]!.cases = [{ id: "amount", title: "Invoice amount", test: "correct amount" }]
+  p.profile.checks.push({
+    id: "file", report: "exit", timeout: 10, title: "Source present", command: ["test", "-f", "values.mjs"],
+  })
+  installProject(p, true)
+  const brief = "# Invoice\n- Check line items\n- Keep the source"
+  const hints = (text: string) => draft({ project, brief: text }).mappings
+  const pass = await submit({
+    project, brief,
+    criteria: [
+      { text: "Check line items", checks: ["balances/amount"] },
+      { text: "Keep the source", checks: ["file"] },
+    ],
+  }, undefined, true)
+  assert.equal(pass.verdict, "pass")
+  assert.equal(hints("Invoice amount")[0]!.basis, "title")
+  assert.deepEqual(hints(brief).map((m) => m.basis), ["previous", "previous"])
+
+  const trial = (await calibrate({ project, controls: [miss.id] })).items[0]!
+  assert.equal(trial.calibration.state, "missed")
+  assert.equal(work(pass.id).verdict, "pass")
+  assert.deepEqual(openRequests(project), [])
+  assert.deepEqual(hints(brief).map((m) => m.basis), ["unmapped", "previous"])
+  assert.equal(hints("Correct invoice")[0]!.basis, "unmapped")
+  assert.equal(hints("Source present")[0]!.basis, "title")
+  assert.equal(hints("Invoice amount")[0]!.checks, undefined)
+  const explicit = hints("[balances/amount] Require this case")[0]!
+  assert.equal(explicit.basis, "explicit")
+  assert.deepEqual(explicit.checks, ["balances/amount"])
+  assert.equal(explicit.challenge?.view, "#projects/" + trial.id)
+  assert.equal(explicit.challenge?.control, miss.id)
+  assert.equal(explicit.challenge?.repeat, "qa work calibrate independent-control --controls miss --again")
+  assert.match(explicit.challenge!.reason, /missed a deliberate fault/)
+  // A catch of a different control on this same check is not sufficient.
+  assert.equal((await calibrate({ project, controls: [wrong.id] })).caught, 1)
+  assert.equal(hints("Correct invoice")[0]!.basis, "unmapped")
+  const inferred = draft({ project, brief: "Correct invoice" })
+  assert.equal((await submit(inferred.order, undefined, true)).verdict, "inconclusive")
+})
+
+test("calibration recovery requires retained proof between the miss and the requested ref", {
+  ...linux, timeout: 60_000,
+}, async () => {
+  const project = "control-path"
+  const { dir, status } = checkout(project)
+  const path = join(dir, "balances.test.mjs")
+  const strong = readFileSync(path, "utf8")
+  const base = git(dir, "rev-parse", "HEAD")
+  const review = (ref?: string) => draft({ project, brief: "Correct invoice" }, ref).mappings[0]!
+  const trial = async (state: string) => {
+    const item = (await calibrate({ project, again: true })).items[0]!
+    assert.equal(item.calibration.state, state)
+    return item
+  }
+  writeFileSync(path, strong.replace("equal(amount,10)", "equal(tax,2)"))
+  git(dir, "commit", "-qam", "Losing the original assertion")
+  const missed = await trial("missed")
+  git(dir, "checkout", "-q", "--detach", base)
+  await trial("caught")
+  assert.equal(review().basis, "unmapped")
+  git(dir, "checkout", "-qb", "sibling")
+  git(dir, "commit", "--allow-empty", "-qm", "Another branch")
+  const sibling = await trial("caught")
+  assert.equal(review().basis, "unmapped")
+  assert.equal(review().challenge?.repeat, undefined)
+  assert.match(review().challenge!.reason, /revision containing/)
+  git(dir, "checkout", "-q", "--detach", missed.commit)
+  writeFileSync(path, strong)
+  git(dir, "commit", "-qam", "Restore the assertion")
+  const fixed = await trial("caught")
+  git(dir, "commit", "--allow-empty", "-qm", "A later revision")
+  assert.equal(review().basis, "title")
+  assert.equal(review(missed.commit).basis, "unmapped")
+  assert.equal(draft({ project, brief: "Correct invoice" }, missed.commit).order.ref, missed.commit)
+  assert.equal(review(sibling.commit).basis, "unmapped")
+
+  rmSync(evidenceDir(fixed.id), { recursive: true })
+  assert.equal(review().basis, "unmapped")
+  const second = await trial("caught")
+  assert.equal(review().basis, "title")
+  deleteWork(second.id)
+  assert.equal(review().basis, "unmapped")
+  deleteWork(missed.id)
+  const marker = projectHistory(project, true).find((w) => w.id === missed.id)!
+  assert.equal(marker.withdrawnControl?.id, wrong.id)
+  assert.deepEqual(marker.results, [])
+  assert.doesNotMatch(JSON.stringify(marker), /values\.mjs|amount=11|correct amount|Increase the first amount/)
+  deleteWork(fixed.id)
+  assert.equal(review().challenge?.view, undefined)
+  assert.match(review().challenge!.reason, /removed/)
+  assert.equal(status().problem, undefined)
+  assert.deepEqual(openRequests(project), [])
+  await trial("caught")
+  assert.equal(review().basis, "title")
+})
+
+test("a changed control cannot borrow a different catch or erase a prior calibration warning", linux, async () => {
+  const project = "changed-fault"
+  const miss = controls[1]!
+  const { install } = checkout(project, [miss])
+  const title = () => draft({ project, brief: "Correct invoice" }).mappings[0]!
+  const old = (await calibrate({ project })).items[0]!
+  assert.equal(old.calibration.state, "missed")
+  rmSync(evidenceDir(old.id), { recursive: true })
+  assert.equal(title().basis, "unmapped")
+  install([wrong], true)
+  assert.equal((await calibrate({ project })).caught, 1)
+  assert.equal(title().basis, "unmapped")
+  assert.equal(title().challenge?.repeat, undefined)
+  const replacement = { ...wrong, id: miss.id }
+  install([replacement], true)
+  assert.equal(title().basis, "unmapped")
+  assert.equal((await calibrate({ project })).caught, 1)
+  assert.equal(title().basis, "title")
+  install([{ ...replacement, after: "amount=12" }], true)
+  assert.equal(title().basis, "unmapped")
+  assert.equal((await calibrate({ project })).caught, 1)
+  assert.equal(title().basis, "title")
+})
+
+
+test("an inconclusive control creates no hold but a repeatably different failure does", linux, async () => {
+  const project = "wrong-detection"
+  const another = controls[2]!
+  const retired = controls[5]!
+  checkout(project, [another, retired])
+  const title = () => draft({ project, brief: "Correct invoice" }).mappings[0]!
+  const run = async (id: string) => (await calibrate({ project, controls: [id] })).items[0]!.calibration.state
+  assert.equal(await run(retired.id), "inconclusive")
+  assert.equal(title().basis, "title")
+  assert.equal(await run(another.id), "different")
+  assert.equal(title().basis, "unmapped")
+  assert.match(title().challenge!.reason, /expected failure/)
 })
