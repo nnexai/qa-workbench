@@ -7,6 +7,7 @@ import { hasProjects } from "./work/projects.ts"
 import { verificationGet, verificationPost } from "./verify/http.ts"
 import { stabilityApi } from "./stability/http.ts"
 import { editorGet, editorPost } from "./android/editor.ts"
+import { discoveryApi } from "./android/discovery-api.ts"
 import { apkImporter } from "./android/apk-import.ts"
 import { cleanupGet, cleanupPost } from "./android/cleanup-http.ts"
 import { firstCheckPost } from "./first-check.ts"
@@ -178,6 +179,7 @@ export async function serve(port: number, signIn = new SignIn()) {
   const bundles = new Map<string, Buffer>()
   const previews = new Map<string, Pending>()
   const stability = stabilityApi()
+  const discovery = discoveryApi()
   // Off unless the owner of this installation opts in when starting it.
   const importer = process.env.QA_WORKBENCH_APK_IMPORT === "1" ? apkImporter() : undefined
   let url = ""
@@ -439,12 +441,13 @@ export async function serve(port: number, signIn = new SignIn()) {
     }
     // Closing the page does not stop a cleanup that was already submitted.
     if (path === "/api/android/cleanup") return json(res, await cleanupPost(raw))
-    if (path.startsWith("/api/android/editor/")) {
+    if (path.startsWith("/api/android/editor/") || path.startsWith("/api/android/discovery/")) {
       const request = new AbortController()
       res.once("close", () => {
         if (!res.writableEnded) request.abort()
       })
-      return json(res, await editorPost(path, raw, request.signal))
+      const post = path.startsWith("/api/android/discovery/") ? discovery.post : editorPost
+      return json(res, await post(path, raw, request.signal))
     }
     if (path.startsWith("/api/readiness/")) {
       const request = new AbortController()
@@ -771,6 +774,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       await signIn.close()
       await preparations.close()
       await stability.close()
+      await discovery.close()
       await importer?.close()
       if (group) {
         group.stop()

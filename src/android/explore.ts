@@ -6,7 +6,7 @@ import { cliArgs } from "../cli-input.ts"
 import { InputError, key } from "../model.ts"
 import { code } from "../results.ts"
 import { execute, prepareJob } from "../verify/jobs.ts"
-import { inspectApk, runJourney, snapshotApk } from "./driver.ts"
+import { inspectApk, runJourney, snapshotApk, type JourneyOptions } from "./driver.ts"
 import { editorStart, reviewJourney, saveJourney } from "./editor.ts"
 import { exploration, selector } from "./explore-agent.ts"
 import { discoveryAccess, discoverOnStaging } from "./explore-staging.ts"
@@ -34,6 +34,18 @@ async function selectedBuild(file: string | undefined, name: string | undefined,
   if (app.guest || app.staging || describe(app).identity !== source.identity || app.info.sha256 !== source.sha256)
     throw new InputError("Choose an unchanged, offline Android app to explore.")
   return { apk: build(app), info: app.info, source }
+}
+
+export async function discoverOffline(
+  options: Pick<JourneyOptions, "apk" | "sha256" | "journey" | "output" | "signal">,
+  limit: number, goal: string, model?: string,
+) {
+  const explore = exploration(limit, selector(goal, model, options.signal))
+  const attempt = await runJourney({ ...options, explore })
+  const path = explore.path
+  if (attempt.error || !path) return { error: attempt.error ?? "No route was confirmed." }
+  const { journey } = options
+  return { journey: journeySchema.parse({ ...journey, steps: [...path, ...journey.steps] }) }
 }
 
 export async function exploreCommand(args: string[]) {
@@ -68,15 +80,13 @@ export async function exploreCommand(args: string[]) {
         process.exitCode = result.status === "cancelled" ? 130 : 2
       return result
     }
-    const explore = exploration(Number(limit), selector(goal, v.model, signal))
-    const attempt = await runJourney({ apk, sha256: info.sha256, journey, output, signal, explore })
-    const steps = explore.path
-    if (attempt.error || !steps) {
+    const attempt = await discoverOffline({ apk, sha256: info.sha256, journey, output, signal }, Number(limit), goal, v.model)
+    if (!attempt.journey) {
       process.exitCode = signal.aborted ? 130 : 2
       return { status: signal.aborted ? "cancelled" : "inconclusive",
         reason: attempt.error ?? "No route was confirmed.", saved: false }
     }
-    const candidate = journeySchema.parse({ ...journey, steps: [...steps, ...expected.steps] })
+    const candidate = attempt.journey
     if (!name) return { status: "proposed", journey: candidate, sha256: info.sha256,
       note: "No test saved or verified yet. Use --save-as NEW_NAME to save and replay on a fresh phone." }
 
