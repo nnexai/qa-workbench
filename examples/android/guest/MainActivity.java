@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             String result;
             try {
-                URL url = new URL("http://10.0.2.2:18765/qa-data");
+                URL url = new URL("http://127.0.0.1:18765/qa-data");
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setConnectTimeout(5000);
                 conn.setReadTimeout(14500);

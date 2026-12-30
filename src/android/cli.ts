@@ -31,7 +31,7 @@ export async function androidCommand(args: string[]) {
   if (args[0] === "explore") return (await import("./explore.ts")).exploreCommand(args.slice(1))
   const { p, v, only } = cliArgs(args,
     ["apk", "journey", "visible", "visible-id", "title", "confirm", "environment", "source", "expect", "staging"],
-    ["replace", "plan", "schema", "offline", "allow-commit", "list"])
+    ["replace", "plan", "schema", "offline", "allow-commit", "list", "smoke"])
   const [op, name] = p
   if (op === "staging" && p.length === 1 && v.schema) {
     only("schema")
@@ -57,7 +57,12 @@ export async function androidCommand(args: string[]) {
     return z.toJSONSchema(journeySchema, { io: "input" })
   }
   if (op === "doctor" && p.length === 1) {
-    only()
+    only("smoke")
+    // Only this explicit flag builds the bundled sample and starts a phone.
+    if (v.smoke) {
+      const { smokeCommand } = await import("./smoke.ts")
+      return smokeCommand(process.stderr.isTTY && !v.json ? (message) => console.error(message) : undefined)
+    }
     const result = doctor()
     if (!result.ok) process.exitCode = 2
     return result

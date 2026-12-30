@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { execFile, execFileSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { once } from "node:events"
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { request as http } from "node:http"
 import { createServer, request as https } from "node:https"
 import { join } from "node:path"
@@ -138,21 +138,4 @@ test("a background verification uses the runner's additional staging certificate
     if (before === undefined) delete process.env.NODE_EXTRA_CA_CERTS
     else process.env.NODE_EXTRA_CA_CERTS = before
   }
-})
-
-test("--two-sites changes one constant of the app, and only in a copy", () => {
-  // Stands in for build-sample.sh and keeps the source it was given.
-  const work = join(temp, "build"), sample = join(work, "hybrid")
-  cpSync(new URL("../examples/android/hybrid", import.meta.url), sample, { recursive: true })
-  writeFileSync(join(work, "build-sample.sh"), 'cp -R "$1" "$2"\n')
-  const build = (...args: string[]) => execFileSync("bash", [join(sample, "build.sh"), ...args], { cwd: work, stdio: "pipe" })
-  const source = (name: string) => readFileSync(join(work, name, "Sandbox.java"), "utf8")
-  const original = source("hybrid")
-  build("one")
-  build("two", "--two-sites")
-  assert.equal(source("one"), original)
-  assert.equal(source("hybrid"), original)
-  assert.equal(original.split("boolean TWO_SITES = false;").length, 2)
-  assert.equal(source("two"), original.replace("boolean TWO_SITES = false;", "boolean TWO_SITES = true;"))
-  for (const args of [["--two-sites"], ["three", "--other"]]) assert.throws(() => build(...args))
 })

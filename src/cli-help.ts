@@ -99,7 +99,8 @@ inconclusive results. --unassigned finds work outside collections.
 and keeps links to earlier results. --last limits the number of groups.`
 
 const manual: Record<string, string> = {
-  android: `  qa android doctor | list | show NAME
+  android: `  qa android doctor [--smoke]
+  qa android list | show NAME
   qa android --schema
   qa android staging --schema
   qa android add NAME --apk FILE.apk --visible TEXT | --visible-id ID [--title TEXT]
@@ -119,6 +120,13 @@ const manual: Record<string, string> = {
   qa verify --android NAME [--plan | --expect STAMP [--allow-commit]] [--background]
   qa android compare REPORT_ID|latest [NAME]
 
+Runs on Linux x86_64 with KVM, or on an Apple Silicon Mac after you set
+QA_ANDROID_BACKEND=macos-hvf. On a Mac the SDK tools run as your account without
+a sandbox. doctor checks the setup and starts nothing. doctor --smoke then builds
+the bundled list sample and starts a private offline phone. It taps, takes
+screenshots, reboots and checks the app again. It needs no registered app and
+keeps no files. Allow several minutes. See docs/android-native.md for both hosts.
+
 Start with a trusted APK and something its opening screen should show.
   qa android add timer --apk timer.apk --visible "Start timer"
 The package is read from the APK. Give one full line of text exactly as shown,
@@ -129,10 +137,13 @@ With --replace it can correct another one-step check, but never a longer journey
 Use --journey for your own steps. Import a private copy of a standalone APK
 and use synthetic data. The package in the file must match the application ID.
 Finish with a visible or webVisible check.
-Test on a fresh Android emulator, offline by default. To let a debug app
-read one approved JSON endpoint via http://10.0.2.2:18765/qa-data, specify
---environment and --source together. Use --offline to remove this binding.
-Use --environment and --staging for reviewed routes and WebView steps.
+Test on a fresh Android emulator, offline by default. To let a debug app read
+one approved JSON endpoint, specify --environment and --source together. Use
+--offline to remove this binding. In the app, call one of these addresses.
+  http://127.0.0.1:18765/qa-data   Portable, on Linux and macOS
+  http://10.0.2.2:18765/qa-data    Direct, on Linux only
+Use --environment and --staging for reviewed routes and WebView steps. On both
+hosts the app calls http://127.0.0.1:18766, plus 1 for each further origin.
 The test build must support configurable endpoints. Changing staging data
 requires cleanup and --expect STAMP --allow-commit on each start.
 See docs/android-staging.md for the policy and docs/android-remote.md for SSH.
