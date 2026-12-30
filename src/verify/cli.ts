@@ -272,6 +272,7 @@ export async function verifyCommand(args: string[]) {
   }
   const ctrl = new AbortController()
   const cancel = () => ctrl.abort()
+  process.on("SIGHUP", cancel)
   process.on("SIGINT", cancel)
   process.on("SIGTERM", cancel)
   let admitted: Progress | undefined
@@ -282,6 +283,7 @@ export async function verifyCommand(args: string[]) {
     if (started) saveJunit(started.id, () => unfinishedJunit(started, explain(e)))
     throw e
   } finally {
+    process.off("SIGHUP", cancel)
     process.off("SIGINT", cancel)
     process.off("SIGTERM", cancel)
   }

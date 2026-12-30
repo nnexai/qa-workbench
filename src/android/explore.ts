@@ -67,6 +67,7 @@ export async function exploreCommand(args: string[]) {
   const { signal } = controller
   const stop = () => controller.abort()
   const temp = mkdtempSync(join(tmpdir(), "qa-explore-"))
+  process.on("SIGHUP", stop)
   process.on("SIGINT", stop)
   process.on("SIGTERM", stop)
   try {
@@ -112,6 +113,7 @@ export async function exploreCommand(args: string[]) {
       id: result.id, verdict: result.verdict, view: "#runs/report/" + result.id, report: "qa verify --result " + result.id + " --brief" }
   } finally {
     controller.abort()
+    process.off("SIGHUP", stop)
     process.off("SIGINT", stop)
     process.off("SIGTERM", stop)
     rmSync(temp, { recursive: true, force: true })

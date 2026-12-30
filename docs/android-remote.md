@@ -16,7 +16,7 @@ Workbench keeps listening on the runner's loopback address. Nothing new is opene
    exec /usr/bin/node "$HOME/qa-workbench/src/cli.ts" "$@"
    ```
 
-   To use a separate workspace, also export `QA_WORKBENCH_HOME` here. The web app and every command then share it. Put no passwords or tokens in this file.
+   To use a separate workspace, also export `QA_WORKBENCH_HOME` here. The web app and every command then share it. For a [private HTTPS certificate authority](android-staging.md#private-https-certificates), add `export NODE_EXTRA_CA_CERTS="$HOME/staging-ca.pem"` before `exec` using your trusted public CA file on the runner. Put no passwords or tokens in this file.
 
 3. Run `chmod 700 ~/qa-runner`.
 4. Connect once with `ssh runner` from your workstation and verify the host key. `runner` stands for your own host or an alias in `~/.ssh/config`.
@@ -50,6 +50,7 @@ ssh -tt -S none -o ExitOnForwardFailure=yes -L 127.0.0.1:4185:127.0.0.1:4185 run
 - **Use the same port at both ends and open `127.0.0.1`.** Workbench compares the address in each request with its own. `localhost` or a different local port returns “Local requests only.”
 - If the port is taken on either side, choose another with `ui 4190`.
 - If a server is already running on the runner, forward its port with `ssh -N -L 127.0.0.1:PORT:127.0.0.1:PORT runner`. `qa state` on the runner shows the port under `server`.
+- Keep this terminal open while Workbench finds a route. [What happens if the connection drops?](#disconnect-stop-and-clean-up)
 
 ## Use the command line
 
@@ -81,6 +82,7 @@ Leave out the last two arguments for an offline app. The policy lists the reques
 
 - The environment must already exist on the runner. `register` cannot create it, change it or give it more permissions. A policy that asks for more than the environment allows is refused.
 - `register` adds new names only. For a new build of a registered app, use `apk ./app.apk android update NAME --plan`, then `--expect STAMP` instead of `--plan`. This keeps the journey and policy.
+- For a different policy or changed environment permissions, register the APK and files under a new name. Review the new journey before retiring the old one. To reuse a name, preview its removal with `sh examples/android/remote.sh runner qa android remove NAME`, then add `--confirm REVISION` with that preview's revision. This removes its saved build and journey on the runner. Keep your local files for registration. Earlier reports remain available.
 - Nothing runs, and no submission is approved. A journey that can change staging data needs `--allow-commit` when you start it.
 - The APK can have up to 160 MiB and each JSON file up to 1 MiB. The runner checks the size and SHA-256 of every file before it registers anything, then removes the transferred copies.
 - It prints the registration as JSON and exits 0. Any refusal or failed transfer exits 2. If the connection is lost, check `qa android list` before you try again.
@@ -211,12 +213,14 @@ Host runner
 
 | Event | Effect |
 | --- | --- |
-| Ctrl-C in `ui`, or a lost connection | The web app and tunnel close. Android reports already started continue. A lost connection can take a while to be noticed on the runner |
+| Ctrl-C in `ui`, or the runner notices a terminal hangup | A route search stops and the server waits for staging cleanup before it exits. Background runs already accepted continue |
 | Lost connection during `fetch` | The run continues. Use `fetch` with the same ID again |
 | Lost connection while starting a run | Check `qa verify --list` before starting another |
 | `qa verify --stop ID` | Requests a stop. Collect the partial report with `fetch` |
 
-Start runs with `--background`, because a foreground run depends on the connection. Some hosts end all of an account's processes at logout (`KillUserProcesses=yes` in systemd). Keep a session open there or ask the administrator.
+It can take time for the runner to notice a disconnect. Foreground searches and verification stop on a terminal hangup. A command without a terminal can keep running. Reconnect and check `qa android list`, `qa verify --list` and `qa android cleanup --list` on the runner before retrying. [Review any pending cleanup](android-staging.md#read-the-result-and-recover-cleanup) first.
+
+Start runs with `--background` if you plan to disconnect. Some hosts end all of an account's processes at logout (`KillUserProcesses=yes` in systemd). Keep a session open there or ask the administrator.
 
 Each phone is discarded after its run. Reports and registered APKs stay on the runner until you use `qa verify --remove ID` and `qa android remove NAME`. Downloaded ZIPs are separate copies.
 

@@ -365,12 +365,18 @@ async function cli() {
       console.log("QA Workbench is ready at " + api.url)
       console.log("Local data stays in " + dataDir)
     }
+    let closing = false
     const stop = async () => {
+      if (closing) return
+      closing = true
       await api.close()
       process.exit(0)
     }
-    process.once("SIGTERM", stop)
-    process.once("SIGINT", stop)
+    // Closing an SSH terminal can send HUP before TERM. Keep the handlers
+    // installed until the phone has stopped and pending cleanup has drained.
+    process.on("SIGHUP", stop)
+    process.on("SIGTERM", stop)
+    process.on("SIGINT", stop)
     return
   }
   if (cmd === "doctor") {
