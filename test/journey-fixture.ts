@@ -1,6 +1,23 @@
 import { once } from "node:events"
 import { createServer } from "node:http"
 import type { TestContext } from "node:test"
+import { storeTest } from "../src/collections.ts"
+import type { Journey } from "../src/journey.ts"
+import { planJourney } from "../src/journey-run.ts"
+import { loadCase } from "../src/local.ts"
+import { frozen } from "../src/plan.ts"
+
+/** Save a test from another window. Versions differ by their time of saving. */
+export function saveElsewhere(name: string, request = loadCase(name).request, revision = loadCase(name).revision) {
+  const before = loadCase(name).updated
+  while (new Date().toISOString() <= before);
+  storeTest([name, request, revision], undefined, undefined, before)
+  return loadCase(name).updated
+}
+export async function saveJourneyElsewhere(name: string, journey: Journey) {
+  const { plan } = await planJourney({ journey })
+  return saveElsewhere(name, frozen(plan), plan.revision)
+}
 
 // A small deployed shop with the awkward parts of real sites. Results arrive
 // late, the search box has only a placeholder and the page is long.

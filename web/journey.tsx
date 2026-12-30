@@ -28,26 +28,49 @@ const screen = (width: number) => (width < 600 ? "Phone" : width < 1000 ? "Table
 const plural = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s")
 
 // A one-off run leaves this page. Keep the draft for this browser tab only.
-type Draft = {
+type Unsaved = {
+  /** The saved version these steps started from. */
   base?: string
   journey: Journey
+  /** When these steps were last edited. */
+  at?: string
+}
+type Draft = Partial<Unsaved> & {
   /** The latest one-off run of this draft. */
   run?: string
+  /** Older unsaved steps that nobody has opened or discarded yet. */
+  aside?: Unsaved[]
 }
-function stored(key: string): Draft | undefined {
+// Storage can be full or disabled. Drafts then last until the page is reloaded.
+const memory = new Map<string, string>()
+function recall(key: string) {
   try {
-    const draft: Draft | null = JSON.parse(sessionStorage.getItem(key) ?? "null")
-    if (Array.isArray(draft?.journey?.steps)) return draft!
+    return memory.get(key) ?? sessionStorage.getItem(key) ?? undefined
   } catch {
-    /* A draft is a convenience. Start with the saved test or a blank one. */
+    return
   }
 }
+/** False if the value won't survive a reload. */
 function store(key: string, value?: string) {
+  memory.delete(key)
   try {
     if (value === undefined) sessionStorage.removeItem(key)
     else sessionStorage.setItem(key, value)
+    return true
   } catch {
-    /* Storage can be full or disabled. */
+    if (value !== undefined) memory.set(key, value)
+    return value === undefined
+  }
+}
+const usable = (value?: Partial<Unsaved>): value is Unsaved => Array.isArray(value?.journey?.steps)
+function stored(key: string): Draft | undefined {
+  try {
+    const draft: Draft | null = JSON.parse(recall(key) ?? "null")
+    if (!draft) return
+    const aside = Array.isArray(draft.aside) ? draft.aside.filter(usable) : []
+    if (usable(draft) || aside.length) return { ...draft, aside }
+  } catch {
+    /* A draft is a convenience. Start with the saved test or a blank one. */
   }
 }
 // An unsaved run that isn't from the current draft gets its own slot, so that
@@ -61,20 +84,13 @@ function draftKey(site: string, test?: string, run?: string) {
 // A one-off run of an edited saved test isn't that saved test. Remember where
 // it came from, so that the correction can still update the right one.
 const originKey = (run: string) => "qa-journey-run/" + run
-function originOf(run: string) {
-  try {
-    return sessionStorage.getItem(originKey(run)) ?? undefined
-  } catch {
-    return
-  }
-}
 
 /** Return from a result to the steps behind it, saved or not. */
 export function EditRunJourney({ run, data }: { run: Run; data: Catalog }) {
   const cause = causeOf(run)
   if (!cause || !data.environments.some((e) => e.name === cause.journey.site && !e.builtin)) return null
   const { site } = cause.journey
-  const name = run.saved ?? originOf(run.id)
+  const name = run.saved ?? recall(originKey(run.id))
   const saved = data.cases.find((c) => c.name === name && c.request.target === site && fromRequest(c.request))
   const at = cause.issues.find((i) => i.step !== undefined)?.step
   return (
@@ -141,7 +157,7 @@ export function JourneyBuilder({ data, name, test, refresh }: Props) {
             saved={saved}
             original={original}
             evidence={loaded?.evidence}
-            names={data.cases.map((c) => c.name)}
+            cases={data.cases}
             refresh={refresh}
           />
         </>
@@ -174,14 +190,15 @@ function Builder({
   saved,
   original,
   evidence,
-  names,
+  cases,
   refresh,
 }: {
   site: Environment
   saved?: Saved
   original?: Journey
   evidence?: Evidence
-  names: string[]
+  /** The latest saved tests, which can be newer than the opened one. */
+  cases: Saved[]
   refresh: Refresh
 }) {
   const phone = site.widths.find((w) => w < 600) ?? 390
@@ -191,22 +208,29 @@ function Builder({
   const [key, setKey] = useState(() => draftKey(site.name, saved?.name, evidence?.run.id))
   const [kept] = useState(() => {
     const draft = stored(key)
-    return draft?.journey.site === site.name ? draft : undefined
+    return draft && [draft, ...draft.aside!].every((d) => !d.journey || d.journey.site === site.name) ? draft : undefined
   })
   // A run without a saved test behind it has steps of its own. Edit what was measured.
   const measured = evidence?.chosen && (!saved || !evidence.run.saved) ? evidence.journey : undefined
   const fresh: Journey =
     base?.journey ?? measured ?? { site: site.name, goal: "", widths: [phone], screenshots: true, steps: [] }
+  const differs = (d: Partial<Unsaved>) => usable(d) && JSON.stringify(d.journey) !== JSON.stringify(fresh)
   const [restored, setRestored] = useState(() => {
-    if (kept && kept.base === saved?.updated && JSON.stringify(kept.journey) !== JSON.stringify(fresh)) return { journey: kept.journey, from: "draft" as const }
-    if (!kept && measured && JSON.stringify(measured) !== JSON.stringify(fresh))
+    if (kept?.journey && kept.base === saved?.updated && differs(kept)) return { journey: kept.journey, from: "draft" as const }
+    if (!kept?.journey && measured && JSON.stringify(measured) !== JSON.stringify(fresh))
       return { journey: measured, from: "run" as const }
   })
   // Somebody saved the test after this draft began. Offer the draft instead of
-  // dropping it, and compare it with the version it would now replace.
-  const [outdated, setOutdated] = useState(() =>
-    kept && kept.base !== saved?.updated && JSON.stringify(kept.journey) !== JSON.stringify(fresh) ? kept.journey : undefined,
-  )
+  // dropping it, and compare it with the version it would now replace. It stays
+  // available while the saved version is edited.
+  const [aside, setAside] = useState<Unsaved[]>(() => [
+    ...(kept?.aside ?? []).filter(differs),
+    ...(kept && usable(kept) && kept.base !== saved?.updated && differs(kept)
+      ? [{ base: kept.base, journey: kept.journey, at: kept.at }]
+      : []),
+  ])
+  const [discarded, setDiscarded] = useState<Unsaved>()
+  const [volatile, setVolatile] = useState(false)
   const first = restored?.journey ?? fresh
   const next = useRef(0)
   const rowsFor = (steps: Step[]): Row[] => steps.map((step) => ({ id: next.current++, step }))
@@ -232,6 +256,11 @@ function Builder({
   const steps = rows.map((r) => r.step)
   const journey: Journey = { ...meta, steps }
   const text = JSON.stringify(journey)
+  const unsaved = text !== JSON.stringify(fresh)
+  // Another window can save while this one is open. Never adopt that silently.
+  const now = base && cases.find((c) => c.name === base.name && c.request.target === site.name)
+  const newer = now && now.updated > base.updated ? fromRequest(now.request) : undefined
+  const mine = unsaved && JSON.stringify(newer) !== text
   const found = tried ? problems(journey) : []
   const problem = (field: string) => found.find((p) => p.step === undefined && p.field === field)
   const general = found.find((p) => p.step === undefined && !p.field)
@@ -269,11 +298,22 @@ function Builder({
   const stopAt = page?.before === undefined ? -1 : rows.findIndex((r) => r.id === page.before)
   const stale = !!page && (valid < page.steps.length || steps.length > page.steps.length)
 
+  const draftNow = (): Unsaved => ({ base: base?.updated, journey, at: new Date().toISOString() })
+  function keep(always = false) {
+    const own = unsaved || always
+    const draft: Draft = { ...(own && draftNow()), run: lastRun.current, aside }
+    return store(key, own || aside.length ? JSON.stringify(draft) : undefined)
+  }
+  // Keep each edit in the same task as the input event. An ordinary effect waits
+  // for a frame, and a reload or Back on a busy computer can come first.
+  useLayoutEffect(() => setVolatile(!keep(!!measured && !base)), [text, key, base, aside])
+  const atRisk = volatile && (unsaved || aside.length > 0)
   useEffect(() => {
-    if (text !== JSON.stringify(fresh) || (measured && !base))
-      store(key, JSON.stringify({ base: base?.updated, journey, run: lastRun.current } satisfies Draft))
-    else if (!outdated) store(key)
-  }, [text, key, outdated])
+    if (!atRisk) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    addEventListener("beforeunload", warn)
+    return () => removeEventListener("beforeunload", warn)
+  }, [atRisk])
   // Move focus with the edit. Waiting for a later animation frame can steal
   // the next keystroke from a control the user has already moved to.
   const afterEdit = useRef<() => void>()
@@ -362,10 +402,44 @@ function Builder({
     setMeta({ ...value, steps: undefined })
     setRows(rowsFor(value.steps))
     setRestored(undefined)
-    setOutdated(undefined)
     setPage(undefined)
     setTried(false)
     edited()
+    // The control that was used is gone. Continue at the top of the steps.
+    afterEdit.current = () => editor.current?.querySelector<HTMLElement>("input")?.focus()
+  }
+  /** Open other unsaved steps. Edits already on screen are set aside, not lost. */
+  function open(draft: Unsaved) {
+    setAside([...aside.filter((d) => d !== draft), ...(unsaved ? [draftNow()] : [])])
+    setDiscarded(undefined)
+    load(draft.journey)
+    setStatus("Your draft is open.")
+  }
+  function discard(value: Journey) {
+    setDiscarded(unsaved ? draftNow() : undefined)
+    load(value)
+    if (unsaved) setStatus("Draft discarded.")
+  }
+  /** Continue from the version saved elsewhere, with these steps or without them. */
+  function rebase(keepMine: boolean) {
+    if (!now || !newer) return
+    setBase({ name: now.name, updated: now.updated, journey: newer })
+    if (keepMine) {
+      edited()
+      setStatus("Preview the journey to compare your steps with the saved version.")
+      afterEdit.current = focusPreview
+    } else discard(newer)
+  }
+  function focusPreview() {
+    panel.current?.querySelector<HTMLElement>(".journey-review > .btn.primary")?.focus()
+  }
+  // A disabled button loses focus. Give it back unless the user moved on.
+  function returnFocus(from: Element | null) {
+    afterEdit.current = () => {
+      if (document.activeElement && document.activeElement !== document.body) return
+      if (from instanceof HTMLElement && from.isConnected) from.focus()
+      else focusPreview()
+    }
   }
   function reveal(list: ReturnType<typeof problems>) {
     setTried(true)
@@ -394,6 +468,7 @@ function Builder({
     })
     if (reveal(list)) return
     const controller = new AbortController()
+    const from = document.activeElement
     request.current = controller
     setBusy("read")
     setError("")
@@ -416,6 +491,7 @@ function Builder({
         setError(message(e))
       }
     } finally {
+      returnFocus(from)
       setBusy("")
     }
   }
@@ -426,6 +502,7 @@ function Builder({
     setError("")
     setStatus("")
     let here = location.hash
+    const from = document.activeElement
     try {
       if (action === "plan") {
         const result = await api<{ plan: Plan; token: string }>("journey/plan", {
@@ -442,16 +519,20 @@ function Builder({
           throw new Error("Start the test name with a lowercase letter. Use lowercase letters, digits and hyphens.")
         // Save and run can be tried again if only the run failed to start.
         if (written.current !== token + saveName) {
-          if (!updating && names.includes(saveName))
+          if (!updating && cases.some((c) => c.name === saveName))
             throw new Error("That test name already exists. Choose another.")
           const { updated } = await api<{ updated: string }>("save", { token, name: saveName, overwrite: updating || undefined })
           written.current = token + saveName
-          store(key)
+          // An older draft of another test stays with that test.
+          if (!updating) {
+            store(key, aside.length ? JSON.stringify({ aside } satisfies Draft) : undefined)
+            setAside([])
+          }
           // If the run can't start, further edits belong to this version.
           setKey(draftKey(site.name, saveName))
           setBase({ name: saveName, updated, journey })
           setRestored(undefined)
-          setOutdated(undefined)
+          setDiscarded(undefined)
           if (action === "run" && location.hash === here) {
             here = route(site.name, saveName, evidence?.run.id)
             history.replaceState(history.state, "", here)
@@ -468,8 +549,7 @@ function Builder({
         if (action === "once") {
           lastRun.current = run.id
           if (base) store(originKey(run.id), base.name)
-          if (text !== JSON.stringify(fresh) || !base)
-            store(key, JSON.stringify({ base: base?.updated, journey, run: run.id } satisfies Draft))
+          keep(!base)
         }
         if (location.hash === here) location.hash = "#runs/" + run.id
       } catch (e) {
@@ -479,8 +559,12 @@ function Builder({
       }
     } catch (e) {
       const problem = message(e)
-      setError(problem)
+      const conflict = /^The saved test changed/.test(problem)
+      setError(conflict ? "The saved test changed since you opened it. Nothing was replaced and your steps are still here." : problem)
       if (/expired|changed|already used/i.test(problem)) setReview(undefined)
+      returnFocus(from)
+      // Fetch the other version, so that the choice below can be made now.
+      if (conflict) void refresh()
     } finally {
       setBusy("")
     }
@@ -516,16 +600,43 @@ function Builder({
           {restored.from === "draft"
             ? "Your unsaved draft is back."
             : "These are the steps from the run. They differ from the saved test."}{" "}
-          <button type="button" class="link" disabled={!!busy} onClick={() => load(fresh)}>
+          <button type="button" class="link" disabled={!!busy} onClick={() => discard(fresh)}>
             {base ? (restored.from === "draft" ? "Discard changes" : "Use the saved steps") : measured ? "Use the steps from the run" : "Start over"}
           </button>
         </Notice>
       )}
-      {outdated && (
-        <Notice kind="warn">
-          This test was saved again after you started a draft. You see the saved version.{" "}
-          <button type="button" class="link" disabled={!!busy} onClick={() => load(outdated)}>Open your draft</button>{" "}
-          <button type="button" class="link" disabled={!!busy} onClick={() => setOutdated(undefined)}>Discard it</button>
+      {aside.map((draft, i) => (
+        <Notice key={i} kind="warn">
+          <span id={"journey-aside-" + i}>
+            {draft.base === base?.updated
+              ? "Another unsaved draft is set aside."
+              : "This test was saved again after you started a draft."}
+            {!unsaved && base && " You see the saved version."}
+            {draft.at && " The draft was last edited " + displayDate(draft.at) + "."}
+          </span>{" "}
+          <button type="button" class="link" aria-describedby={"journey-aside-" + i} disabled={!!busy} onClick={() => open(draft)}>
+            Open your draft
+          </button>{" "}
+          <button
+            type="button"
+            class="link"
+            aria-describedby={"journey-aside-" + i}
+            disabled={!!busy}
+            onClick={() => {
+              setAside(aside.filter((d) => d !== draft))
+              setDiscarded(draft)
+              setStatus("Draft discarded.")
+              afterEdit.current = () => document.querySelector<HTMLElement>(".journey-undo")?.focus()
+            }}
+          >
+            Discard it
+          </button>
+        </Notice>
+      ))}
+      {discarded && (
+        <Notice>
+          Draft discarded.{" "}
+          <button type="button" class="link journey-undo" disabled={!!busy} onClick={() => open(discarded)}>Bring it back</button>
         </Notice>
       )}
       <div class="verify-columns">
@@ -863,6 +974,30 @@ function Builder({
                 {busy === "plan" ? "Checking…" : "Preview journey"} <Icon name="right" />
               </button>
             )}
+            {/* Below the buttons, so that a background refresh never moves them. */}
+            <div class="journey-draft" role="status">
+              {newer && (
+                <Notice kind="warn">
+                  {base!.name} was saved again outside this page on {displayDate(now!.updated)}.{" "}
+                  {mine ? "Your edits are not in that version. " : unsaved ? "It has the same steps. " : "You see the earlier version. "}
+                  {mine && (
+                    <>
+                      <button type="button" class="link" disabled={!!busy} onClick={() => rebase(true)}>
+                        Keep my steps and compare
+                      </button>{" "}
+                    </>
+                  )}
+                  <button type="button" class="link" disabled={!!busy} onClick={() => rebase(unsaved && !mine)}>
+                    Use the saved version
+                  </button>
+                </Notice>
+              )}
+              {atRisk && (
+                <Notice kind="warn">
+                  This browser can't store your draft. Save the journey before you reload or close this page.
+                </Notice>
+              )}
+            </div>
           </section>
         </aside>
       </div>

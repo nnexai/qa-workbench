@@ -12,7 +12,7 @@ import { configSchema } from "../src/model.ts"
 import { frozen } from "../src/plan.ts"
 import { history, start } from "../src/run.ts"
 import { serve } from "../src/server.ts"
-import { shop } from "./journey-fixture.ts"
+import { saveElsewhere, shop } from "./journey-fixture.ts"
 import { accessible, fits } from "./web-checks.ts"
 
 init()
@@ -331,9 +331,7 @@ test("a draft survives a one-off failure, a busy browser and someone else's save
   await button("Preview journey").click()
 
   // Another window saves the original steps again.
-  const saved = loadCase("shared")
-  await new Promise((r) => setTimeout(r, 5))
-  storeTest([saved.name, saved.request, saved.revision], undefined, undefined, saved.updated)
+  saveElsewhere("shared")
   await button("Update test").click()
   await page.getByRole("alert").getByText(/changed/).waitFor()
   assert.equal(stepsOf("shared").length, 2, "The other version is kept")

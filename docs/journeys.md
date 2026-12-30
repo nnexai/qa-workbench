@@ -67,7 +67,9 @@ Open the run and select **Edit journey at step N**, or choose **Edit** beside th
 
 **Undo change** restores a step that failed or stopped to what the run used. The run's result never changes.
 
-An update replaces the saved steps. Earlier runs stay in **Results**. Change the test name to keep both versions. If someone else saved the test while you were editing, Workbench keeps their version. Reopen the test, then select **Open your draft** to compare your steps with it.
+An update replaces the saved steps. Earlier runs stay in **Results**. Change the test name to keep both versions.
+
+Edits are kept in this browser tab as you type. If someone else saves the test, choose **Keep my steps and compare** or **Use the saved version**. Preview your changes against the newer version before you update it. After a reload, **Open your draft** restores your earlier steps. If the browser cannot store a draft, copy your edits before leaving the tab.
 
 Unsaved steps stay in the browser tab until you save or discard them. They survive a failed run. A one-off run started from a saved test leads back to that test in the same tab.
 

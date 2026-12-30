@@ -45,6 +45,7 @@
 .journey .journey-review li + li { margin-top:7px; }
 .journey .journey-review li small { display:block; margin-top:2px; color:#785218; }
 .journey .journey-buttons { display:grid; gap:9px; }
+.journey .journey-draft .notice { margin:12px 0 0; }
 .journey .journey-buttons .link { min-height:36px; }
 .journey .journey-cause { display:grid; gap:10px; margin:0 0 18px; padding:16px 20px; font-size:14px; }
 .journey .journey-cause > * { margin:0; }
