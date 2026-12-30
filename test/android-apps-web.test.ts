@@ -52,6 +52,7 @@ test("a clean account sees how to add its first app and finds it afterward", { t
   assert(!(await command.isVisible()))
   await page.getByText("How to add an app").click()
   assert(await command.isVisible())
+  await page.getByText('qa android add my-app --apk app.apk --visible "Welcome"').waitFor()
   await open("#runs/android")
   await page.getByRole("heading", { name: "Add your first Android app" }).waitFor()
   await page.getByText("qa android add my-app --apk app.apk --journey journey.json").waitFor()

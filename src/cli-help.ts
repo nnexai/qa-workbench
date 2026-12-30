@@ -94,6 +94,7 @@ and keeps links to earlier results. --last limits the number of groups.`
 const manual: Record<string, string> = {
   android: `  qa android doctor | list | show NAME
   qa android --schema
+  qa android add NAME --apk FILE.apk --visible TEXT | --visible-id ID [--title TEXT]
   qa android add NAME --apk FILE.apk --journey FILE.json|- [--environment ENV --source NAME]
   qa android add NAME --apk FILE.apk --replace [--journey FILE.json|-] [--environment ENV --source NAME | --offline]
   qa android update NAME --apk FILE.apk --plan | --expect STAMP
@@ -101,8 +102,16 @@ const manual: Record<string, string> = {
   qa verify --android NAME [--plan | --expect STAMP] [--background]
   qa android compare REPORT_ID|latest [NAME]
 
-Import a private copy of a standalone APK and a journey. Use synthetic data.
-The package must match the application ID. Finish with a visible check.
+Start with a trusted APK and something its opening screen should show.
+  qa android add timer --apk timer.apk --visible "Start timer"
+The package is read from the APK. Give one full line of text exactly as shown,
+or a resource name such as start_button with --visible-id. This registers one
+check and starts no phone. Run it with qa verify. Opening the app is not a pass.
+With --replace it can correct another one-step check, but never a longer journey.
+
+Use --journey for your own steps. Import a private copy of a standalone APK
+and use synthetic data. The package in the file must match the application ID.
+Finish with a visible check.
 Test on a fresh Android emulator, offline by default. To let a debug app
 read one approved JSON endpoint via http://10.0.2.2:18765/qa-data, specify
 --environment and --source together. Use --offline to remove this binding.

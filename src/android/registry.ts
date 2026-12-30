@@ -7,6 +7,7 @@ import { InputError, key } from "../model.ts"
 import { hash } from "../work/projects.ts"
 import { doctor, inspectApk, snapshotApk } from "./driver.ts"
 import { bindGuest, endpoint, guestBinding, type GuestSelection, type GuestBinding } from "./backend.ts"
+import type { OpeningCheck } from "./opening.ts"
 import { journeySchema, packageSchema, stepTitle } from "./spec.ts"
 
 const registry = join(configDir, "android")
@@ -203,14 +204,21 @@ export function preparedPhone(expected: AndroidPlan) {
 }
 
 export async function registerAndroid(
-  name: string, apk: string, raw?: unknown, replace = false, connect?: GuestSelection | null,
+  name: string, apk: string, raw?: unknown, replace = false, connect?: GuestSelection | null, opening?: OpeningCheck,
 ) {
   const file = configFile(name)
   const prior = existsSync(file) ? configured(name) : undefined
   if (prior && !replace) throw new InputError("That Android journey exists. Use --replace for a new build.")
   if (!prior && replace) throw new InputError("Choose an existing Android journey to replace.")
-  if (!prior && !raw) throw new InputError("Specify a journey JSON file with --journey.")
-  const journey = journeySchema.parse(raw ?? prior?.journey)
+  if (!prior && !raw && !opening)
+    throw new InputError('Name something the opening screen should show with --visible "TEXT", or supply steps with --journey FILE.json.')
+  // A corrected label can replace an earlier one. It never discards a journey.
+  if (opening && prior && prior.journey.steps.length > 1)
+    throw new InputError(
+      "“" + name + "” has " + prior.journey.steps.length + " steps. One opening check would discard them. " +
+        "Leave out --visible, --visible-id and --title to keep the steps on the new build, or choose another name.",
+    )
+  const supplied = opening ? undefined : journeySchema.parse(raw ?? prior?.journey)
   // Replacement retains the exact approved endpoint. A setup change needs
   // an explicit new binding, or --offline to remove the previous one.
   const guest: GuestBinding | undefined =
@@ -220,8 +228,15 @@ export async function registerAndroid(
   mkdirSync(builds, { recursive: true, mode: 0o700 })
   const temp = join(builds, randomUUID() + ".apk")
   try {
-    await snapshotApk(apk, temp)
+    const copy = await snapshotApk(apk, temp)
     const info = await inspectApk(temp)
+    if (info.sha256 !== copy.sha256) throw new InputError("The private APK copy changed while being inspected. Try again.")
+    if (opening && prior && prior.info.package !== info.package)
+      throw new InputError(
+        "This APK is " + info.package + ". “" + name + "” tests " + prior.info.package + ". Choose another name for a different app.",
+      )
+    // The package comes from the same private bytes that will be installed.
+    const journey = supplied ?? journeySchema.parse({ ...opening, package: info.package })
     if (info.package !== journey.package || (prior && prior.info.package !== info.package))
       throw new InputError("The APK application ID must match the journey and the registered package.")
     const next = definition.parse({ name, info, journey, ...(guest && { guest }) })
@@ -233,7 +248,12 @@ export async function registerAndroid(
       // Publish the verified local copy before switching the registration.
       // A runner that already copied the last APK continues on that exact build.
       renameSync(temp, build(next))
-      write(file, next)
+      try {
+        write(file, next)
+      } catch (e) {
+        if (!current || build(current) !== build(next)) rmSync(build(next), { force: true })
+        throw e
+      }
       clearBuilds(name, build(next))
       return describe(next)
     })

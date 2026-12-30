@@ -5,12 +5,28 @@ import { code } from "../results.ts"
 import { reportVerdict } from "../verify/phone-diff-notes.ts"
 import { phonePixels } from "../verify/phone-pixels.ts"
 import { doctor } from "./driver.ts"
-import { androidList, previewAndroid, registerAndroid, removeAndroid } from "./registry.ts"
+import { openingCheck } from "./opening.ts"
+import { androidList, previewAndroid, registerAndroid, removeAndroid, type AndroidPlan } from "./registry.ts"
 import { journeySchema } from "./spec.ts"
 import { planUpdate, updateAndroid } from "./update.ts"
 
+// Registration starts no phone, so say that before the commands that do.
+function registered(app: AndroidPlan) {
+  const { name, steps, guest } = app
+  const verify = "qa verify --android " + name
+  const more = guest
+    ? "To cover more, supply your own steps with --journey FILE.json and --replace."
+    : "To cover more, open this app in qa ui and choose New journey for this app."
+  return {
+    ...app,
+    note: "Registered. Nothing has run yet." + (steps.length === 1 ? " This checks the opening screen only. " + more : ""),
+    verify: { preview: verify + " --plan", run: verify + " --expect STAMP" },
+    view: "#runs/android/" + name,
+  }
+}
+
 export async function androidCommand(args: string[]) {
-  const { p, v, only } = cliArgs(args, ["apk", "journey", "confirm", "environment", "source", "expect"], ["replace", "plan", "schema", "offline"])
+  const { p, v, only } = cliArgs(args, ["apk", "journey", "visible", "visible-id", "title", "confirm", "environment", "source", "expect"], ["replace", "plan", "schema", "offline"])
   const [op, name] = p
   if (v.schema && !p.length) {
     only("schema")
@@ -35,13 +51,20 @@ export async function androidCommand(args: string[]) {
     return { ...diff, screens, view: "#runs/phone-diff/" + diff.after.id + (diff.journeys ? "/android-" + diff.after.name : "") }
   }
   if (name && p.length === 2) {
-    if (op === "add" && v.apk) {
-      only("apk", "journey", "replace", "environment", "source", "offline")
+    if (op === "add") {
+      only("apk", "journey", "visible", "visible-id", "title", "replace", "environment", "source", "offline")
+      if (!v.apk) throw new InputError("Specify the build with --apk FILE.apk.")
+      const quick = v.visible !== undefined || v["visible-id"] !== undefined
+      if (quick && v.journey !== undefined)
+        throw new InputError("Choose one opening check with --visible or --visible-id, or a journey file with --journey.")
+      if (v.title !== undefined && !quick)
+        throw new InputError("Use --title with --visible or --visible-id. A journey file has its own title.")
+      const opening = quick ? openingCheck({ label: v.visible, id: v["visible-id"], title: v.title }) : undefined
       const live = v.environment !== undefined || v.source !== undefined
       if (live && (!v.environment || !v.source || v.offline))
         throw new InputError("Specify --environment and --source together, or use --offline.")
-      return registerAndroid(name, v.apk, v.journey === undefined ? undefined : objectInput(v.journey), v.replace,
-        live ? { environment: v.environment!, source: v.source! } : v.offline ? null : undefined)
+      return registered(await registerAndroid(name, v.apk, v.journey === undefined ? undefined : objectInput(v.journey), v.replace,
+        live ? { environment: v.environment!, source: v.source! } : v.offline ? null : undefined, opening))
     }
     if (op === "update") {
       only("apk", "plan", "expect")

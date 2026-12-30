@@ -115,25 +115,23 @@ function AppRow({ app }: { app: AndroidApp }) {
   )
 }
 
-const example = JSON.stringify({
-  title: "Check the welcome screen", package: "com.example.app",
-  steps: [{ action: "visible", label: "Welcome" }],
-}, null, 2)
-
 function RegisterSteps() {
   return (
     <>
+      <p>On the computer running Workbench, open a terminal in the folder with your APK.</p>
       <ol class="phone-register">
-        <li>Check that this computer can start a private emulator.<code>qa android doctor</code></li>
+        <li>Check that the private emulator is available.<code>qa android doctor</code></li>
         <li>
-          Describe a short path through the app in <b>journey.json</b>. Use its exact package name and invented input.
-          <pre>{example}</pre>
+          Replace the APK filename and “Welcome” with an exact line you expect on the first screen.
+          <code>qa android add my-app --apk app.apk --visible "Welcome"</code>
         </li>
-        <li>Register the built APK with that journey.<code>qa android add my-app --apk app.apk --journey journey.json</code></li>
+        <li>Return here and open the app to run that check or build a longer journey.</li>
       </ol>
       <p class="muted small">
-        Run these in a terminal on the computer that hosts Workbench. <b>qa android --schema</b> lists every action.
-        Apps stay offline. A debug app can read one registered JSON address if you add <b>--environment staging --source message</b>.
+        Already have a journey? Register the APK with its steps.
+        <code>qa android add my-app --apk app.apk --journey journey.json</code>
+        Apps stay offline by default. A debug app can read a registered JSON endpoint with
+        {" "}<b>--environment staging --source message</b>.
       </p>
     </>
   )

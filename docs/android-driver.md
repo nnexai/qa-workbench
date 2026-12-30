@@ -1,15 +1,35 @@
 # Test a signed Android APK
 
-Use an installable, standalone APK and a JSON journey. Workbench tests the built app through Android’s accessibility tree on a disposable phone. A checkout, Gradle and the app’s signing key are unnecessary.
+Start with a trusted, standalone APK and something its opening screen should show. Workbench tests the built app through Android’s accessibility tree on a disposable phone. You need no JSON, checkout, Gradle or signing key.
 
 ```sh
 qa android doctor
-qa android add timer --apk /path/to/timekeeper.apk --journey examples/android/timekeeper.json
+qa android add timer --apk /path/to/timer.apk --visible "Start timer"
 qa verify --android timer --plan
-qa verify --android timer
+qa verify --android timer --expect STAMP
 ```
 
-The [Timekeeper journey](../examples/android/timekeeper.json) creates a synthetic project, starts a timer and checks it after a cold launch. It stops the timer and looks for the saved project. Use `qa android add timer --apk /path/to/new.apk --replace` to check a different build with the same steps. When several journeys share that build, [update them together](android-updates.md). Registration keeps a private copy of the APK. Supply trusted builds only.
+Replace `STAMP` with the `stamp` from the preview. `add` reads the package from the APK, keeps a private copy and registers one check. It starts no phone and returns the next commands. The check passes only if the app shows your text. A successful launch is not enough, and Workbench never picks the text for you.
+
+- Enter one full line as shown in the app, including capital letters. “Start” does not match “Start timer”. An accessibility description also works for a button with only an icon.
+- Choose something that appears only when the app is ready, not its name on a splash screen.
+- If the text changes between runs, use a resource name instead, such as `--visible-id start_button`. Leave out the package and `:id/`.
+- Add `--title "Ready to start"` to name the check in Apps and reports.
+- Write `--visible=-5` if the text starts with a hyphen.
+
+If the text was wrong, repeat the command with `--replace` and the correct text. This replaces a one-step check only. A longer journey is never discarded this way.
+
+## Cover more of the app
+
+The first check covers the opening screen only. To add taps, input and further checks without JSON, open the app in the web app and choose **New journey for this app**. The [journey editor](android-journey-editor.md) can copy the first check into a new journey and leaves the original unchanged. It supports offline apps.
+
+You can also supply your own steps in a file.
+
+```sh
+qa android add timekeeper --apk /path/to/timekeeper.apk --journey examples/android/timekeeper.json
+```
+
+The [Timekeeper journey](../examples/android/timekeeper.json) creates a synthetic project, starts a timer and checks it after a cold launch. It stops the timer and looks for the saved project. Use `qa android add timekeeper --apk /path/to/new.apk --replace` to check a different build with the same steps. When several journeys share that build, [update them together](android-updates.md).
 
 ## Write a journey
 
@@ -132,7 +152,7 @@ qa verify --android parcels --expect STAMP
 
 ## Exercise the driver
 
-`node --test test/android-driver.test.ts test/android-scroll.test.ts` runs the input, device-state and scroll tests without starting a phone. To exercise the full example against a trusted local Timekeeper build, run the following command from the Workbench checkout.
+`node --test test/android-driver.test.ts test/android-scroll.test.ts test/android-opening.test.ts` runs the input, device-state, scroll and `--visible` tests without starting a phone. To exercise the full example against a trusted local Timekeeper build, run the following command from the Workbench checkout.
 
 ```sh
 QA_TEST_TIMEKEEPER_APK=/path/to/timekeeper.apk node --test test/android-driver.test.ts
