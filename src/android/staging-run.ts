@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto"
 import { mkdtempSync, rmSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { join } from "node:path"
+import type { Duplex } from "node:stream"
 import { InputError } from "../model.ts"
 import type { JourneyResult } from "./driver.ts"
 import { checkStaging } from "./staging.ts"
-import { confirmState, exchange, outbound, reply, routeRequest } from "./staging-http.ts"
+import { confirmState, exchange, outbound, reply, routeRequest, StageRefusal } from "./staging-http.ts"
 import { oweCleanup, release } from "./staging-cleanup.ts"
-import { completeTraffic, type StageProof, type StagingBinding } from "./staging-spec.ts"
+import { completeTraffic, type StageProblem, type StageProof, type StagingBinding } from "./staging-spec.ts"
 
 export type DeviceGateway = { directory: string; ports: number; screenshots: boolean }
 
@@ -32,15 +33,28 @@ export async function stagedJourney(
   }
   const inFlight = new Set<Promise<void>>()
   let started = false, closed = false, requests = 0, bytes = 0
+  // Only the first obstacle, since later ones often follow from it. Closing
+  // the gateway drops connections itself, so ignore anything after that.
+  function note({ kind, route, status }: StageProblem) {
+    if (closed || signal?.aborted) return
+    staging.problem ??= { kind, ...(route !== undefined && { route }), ...(status !== undefined && { status }) }
+  }
   async function handle(index: number, req: IncomingMessage, res: ServerResponse) {
     let sending = false
+    let route: number | undefined
+    // What an error without its own diagnostic means at this point.
+    let kind: StageProblem["kind"] = "request"
     try {
-      if (closed || signal?.aborted || ++requests > 128 || inFlight.size >= 8) throw new Error()
+      if (closed || signal?.aborted) throw new Error()
+      if (++requests > 128 || inFlight.size >= 8) throw new StageRefusal({ kind: "limit" })
       const { n, rule, url } = routeRequest(pin, index, req)
+      route = n
       const call = await outbound(req, rule, url)
       const row = staging.traffic[n]!
-      if (closed || signal?.aborted || row.received >= rule.limit) throw new Error()
+      if (closed || signal?.aborted) throw new Error()
+      if (row.received >= rule.limit) throw new StageRefusal({ kind: "limit" })
       sending = true
+      kind = "transport"
       if (!started && policy.cleanup) {
         oweCleanup(pin, run)
         staging.cleanup = "pending"
@@ -49,7 +63,8 @@ export async function stagedJourney(
       row.received++
       const result = reply(pin, call, await exchange(pin, run, call))
       bytes += result.data.length
-      if (bytes > 16 * 1024 * 1024) throw new Error()
+      if (bytes > 16 * 1024 * 1024) throw new StageRefusal({ kind: "response" })
+      kind = "disconnected"
       if (res.destroyed) throw new Error()
       res.writeHead(result.status, result.headers)
       await new Promise<void>((resolve, reject) => {
@@ -58,9 +73,10 @@ export async function stagedJourney(
         res.end(result.data)
       })
       row.delivered++
-    } catch {
+    } catch (e) {
       if (sending) staging.errors++
       else staging.blocked++
+      note({ route, ...(e instanceof StageRefusal ? e.problem : { kind }) })
       if (!res.headersSent && !res.destroyed) {
         res.writeHead(sending ? 502 : 403, { Connection: "close" })
         res.end()
@@ -77,9 +93,14 @@ export async function stagedJourney(
     server.maxConnections = 12
     server.maxRequestsPerSocket = 1
     server.setTimeout(15000, (socket) => socket.destroy())
-    server.on("clientError", (_error, socket) => { staging.blocked++; socket.destroy() })
-    server.on("connect", (_req, socket) => { staging.blocked++; socket.destroy() })
-    server.on("upgrade", (_req, socket) => { staging.blocked++; socket.destroy() })
+    const refuse = (_cause: unknown, socket: Duplex) => {
+      staging.blocked++
+      note({ kind: "request" })
+      socket.destroy()
+    }
+    server.on("clientError", refuse)
+    server.on("connect", refuse)
+    server.on("upgrade", refuse)
     return server
   })
 

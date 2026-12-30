@@ -104,6 +104,10 @@ The sample uses a synthetic authorization-code exchange with PKCE, state, a nonc
 
 ## Read the result and recover cleanup
 
+When a request fails, **First staging problem** explains the first obstacle Workbench observed, including the reviewed route and HTTP status when available. Start with that problem, then check the service logs for this run ID. Unlisted URLs, submitted values, credentials and response bodies stay out of the report. With parallel requests, the first failure may come from a later request.
+
+The gateway delivers 2xx responses and the reviewed redirects above. Unexpected HTTP responses such as 401, 409 and 503 prevent a pass. Browser cross-origin API calls that require CORS are unsupported. Use a same-origin API for page scripts. Separate reviewed origins can serve page navigations and native requests.
+
 In **Results**, open the Android report. Check the step that stopped, the delivery counts, backend assertion and cleanup separately. Workbench runs the backend assertion only after the phone and required requests succeed. A wrong backend result fails even if the screen looked correct. A missing check or refused delivery cannot produce a pass. The receipt contains the policy, counts and outcomes. It omits request values, response bodies and credentials.
 
 Screenshots are off by default. To retain them, use synthetic-only screens, enable screenshots in the environment and set `"screenshots": true` in the policy. Environment masks that work in the browser cannot redact an Android screen. Workbench therefore rejects this option when masks are present. Review any images before sharing them.

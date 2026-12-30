@@ -13,7 +13,7 @@ import { runJourney, type JourneyResult } from "./driver.ts"
 import { preparedPhone, type AndroidPlan } from "./registry.ts"
 import { guestReader } from "./backend.ts"
 import { stagedJourney } from "./staging-run.ts"
-import { completeTraffic } from "./staging-spec.ts"
+import { completeTraffic, stageProblem } from "./staging-spec.ts"
 
 // The first target keeps the folder that every earlier report used. A later
 // journey gets its own folder inside it, so equal step numbers never collide.
@@ -102,6 +102,8 @@ export function phoneResult(
     if (staging.errors) issues.push("An approved staging request did not complete successfully.")
     if (!completeTraffic(staging) && !staging.errors && !staging.blocked)
       issues.push("The app did not complete every required staging request.")
+    const problem = stageProblem(staging)
+    if (problem) issues.push(problem)
     if (staging.verification === "mismatch")
       issues.push("The backend returned a different result from the expected staging state.")
     if (staging.verification === "unavailable") issues.push("The staging result could not be checked on the backend.")

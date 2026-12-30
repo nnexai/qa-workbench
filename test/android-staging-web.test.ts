@@ -49,7 +49,7 @@ beforeEach(() => {
   } }))
 })
 
-type Outcome = Partial<Pick<StageProof, "blocked" | "errors" | "verification" | "cleanup" | "traffic">>
+type Outcome = Partial<Pick<StageProof, "blocked" | "errors" | "verification" | "cleanup" | "traffic" | "problem">>
 // A stored report with a real receipt and a reusable selection. No phone runs.
 async function report(name: string, marks: ("pass" | "fail")[], outcome: Outcome = {}, previous?: Verification) {
   const input = { format: "qa.verify/v1", android: name }
@@ -280,6 +280,7 @@ test("a report shows what reached staging, and its repeat asks again", { timeout
   const outcome = page.getByRole("region", { name: "Staging result on demo" })
   const text = (await outcome.innerText()).replace(/\s+/g, " ")
   assert.match(text, /Requests 2 of 2 delivered Backend check Matched · \/orders is 1 Cleanup Confirmed on the backend/)
+  assert.equal(await page.getByText(/First staging problem/).count(), 0)
   await outcome.getByText("Requests by route").click()
   await outcome.getByText("Optional, not sent · limit 2").waitFor()
   await outcome.getByText(run).waitFor()
@@ -312,7 +313,7 @@ test("refused traffic, hidden screens and unconfirmed cleanup stay visible with 
   const none = { received: 0, delivered: 0 }
   const failed = await report("orders", ["pass", "fail"], {
     blocked: 2, errors: 1, verification: "not run", cleanup: "unconfirmed",
-    traffic: [{ received: 2, delivered: 1 }, none, none],
+    traffic: [{ received: 2, delivered: 1 }, none, none], problem: { kind: "query", route: 0 },
   })
   const wrong = await report("orders", ["pass", "pass"], { verification: "mismatch" })
   const { page, look, open, button, errors } = await start(t)
@@ -320,6 +321,8 @@ test("refused traffic, hidden screens and unconfirmed cleanup stay visible with 
   const outcome = page.getByRole("region", { name: "Staging result on demo" })
   const text = (await outcome.innerText()).replace(/\s+/g, " ")
   assert.match(text, /1 of 2 delivered · 2 blocked · 1 failed · 1 required route not completed/)
+  await outcome.getByRole("note").getByText(/^First staging problem · GET \/catalog had a query key that is unlisted/).waitFor()
+  assert.equal(await page.getByText(/^First staging problem/).count(), 1)
   assert.match(text, /Not run\. Every step and request has to succeed first/)
   assert.match(text, /Test data may remain on demo\.example/)
   await outcome.getByText("qa android cleanup " + failed.run + " --plan", { exact: true }).waitFor()

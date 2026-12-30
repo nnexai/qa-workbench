@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks"
 import type { AndroidPlan } from "../src/android/registry.ts"
 import {
-  completeTraffic, firstDevicePort, type StageAssertion, type StageProof, type StageRule, type StagingBinding,
+  completeTraffic, firstDevicePort, stageProblem, type StageAssertion, type StageProof, type StageRule, type StagingBinding,
 } from "../src/android/staging-spec.ts"
 import type { Verdict } from "../src/model.ts"
 import type { Preview } from "../src/verify/plan.ts"
@@ -194,6 +194,7 @@ export function StagingOutcome({ stage }: { stage: StageProof }) {
   const { environment, origins, policy, traffic, run, cleanup } = stage
   const facts: [string, Fact][] = [["Requests", requests(stage)], ["Backend check", backend(stage)], ["Cleanup", cleanups[cleanup]]]
   const review = useCleanupReview()
+  const problem = stageProblem(stage)
   const outcome = (
     <section class="stage stage-outcome" aria-label={"Staging result on " + environment}>
       <h3>Staging · {environment}</h3>
@@ -202,6 +203,7 @@ export function StagingOutcome({ stage }: { stage: StageProof }) {
           <div key={name}><dt>{name}</dt><dd class="stage-fact"><Mark value={mark} decorative /><span>{text}</span></dd></div>
         ))}
       </dl>
+      {problem && <Notice kind="warn">{problem}</Notice>}
       {cleanup === "unconfirmed" && (
         <Notice kind="warn">
           <b>Test data may remain on {host(origins[0]!)}.</b> Before repeating this journey, review its cleanup here.

@@ -66,6 +66,20 @@ export const stagingBinding = z.strictObject({
 })
 export type StagingBinding = z.infer<typeof stagingBinding>
 
+// The first obstacle in a run, as a fixed kind. It can point at a reviewed
+// route, never at what the phone asked for. The status is the backend's.
+const problem = z.strictObject({
+  kind: z.enum([
+    // Refused before anything was sent to staging.
+    "request", "route", "query", "authorization", "body", "limit",
+    // An approved request that did not complete.
+    "permissions", "transport", "response", "status", "redirect", "disconnected",
+  ]),
+  route: z.int().min(0).max(39).optional(),
+  status: z.int().min(0).max(999).optional(),
+})
+export type StageProblem = z.infer<typeof problem>
+
 // Include only counts and reviewed policy in evidence. Never remember
 // device-supplied path strings from requests, even for refused requests.
 export const stagingProof = stagingBinding.extend({
@@ -76,9 +90,13 @@ export const stagingProof = stagingBinding.extend({
   })).min(1).max(40),
   blocked: z.int().nonnegative(),
   errors: z.int().nonnegative(),
+  // Absent without an obstacle, and in reports from before it was recorded.
+  problem: problem.optional(),
   verification: z.enum(["not requested", "not run", "matched", "mismatch", "unavailable"]),
   cleanup: z.enum(["not requested", "not needed", "pending", "verified", "unconfirmed"]),
-})
+}).refine(({ problem: p, blocked, errors, policy }) =>
+  !p || (blocked + errors > 0 && (p.route === undefined || p.route < policy.routes.length)),
+"The recorded staging problem does not match its counts or routes.")
 export type StageProof = z.infer<typeof stagingProof>
 
 export function completeTraffic(stage: StageProof) {
@@ -87,4 +105,35 @@ export function completeTraffic(stage: StageProof) {
       const rule = stage.policy.routes[i]!
       return received <= rule.limit && received === delivered && (!rule.required || delivered > 0)
     })
+}
+
+/** What first got in the way and what to do about it, in fixed wording. */
+export function stageProblem({ problem: p, policy }: StageProof): string | undefined {
+  if (!p) return
+  const rule = p.route === undefined ? undefined : policy.routes[p.route]
+  const name = rule ? rule.method + " " + (rule.origin ?? "") + rule.path : "A staging request"
+  const status = p.status === undefined ? "an unsupported status" : "HTTP " + p.status
+  const text = {
+    request: "The phone made a connection the gateway does not support. Use complete, plain HTTP/1.1 requests to the 127.0.0.1 address and port in the review, without chunked or compressed bodies.",
+    route: "The app requested a method and path that are not listed for that phone port. Compare its requests with the reviewed routes, and add the exact route only if it is expected.",
+    query: name + " had a query key that is unlisted or repeated. Compare the app's keys with this route's query list.",
+    authorization: name + (rule?.bearer
+      ? " had an Authorization header that is not a valid Bearer token. Other schemes are not supported."
+      : " had an Authorization header, but this route does not allow one. Set bearer on the route only if the test app should sign in there."),
+    body: name + (rule?.body === "none"
+      ? " had a body, but this route does not allow one. Review its body type and fields."
+      : " had a body that does not match the policy. Check its Content-Type, its exact " +
+        (rule?.body === "form" ? "form" : "flat JSON") + " fields and the 64 KiB limit."),
+    limit: rule
+      ? name + " was requested more often than its limit of " + rule.limit + ". Look for retries or repeated loads, and raise the limit only if they are expected."
+      : "The app exceeded the gateway's limit of 128 requests per run or 8 at once. Look for retries or polling.",
+    permissions: name + " was not sent because the environment's staging permissions changed during the run. Review them and register the journey again.",
+    transport: name + " got no complete response from staging. Check that the site is running and reachable from this computer, its certificate, and that it answers within 12 seconds.",
+    response: name + " returned a response the gateway cannot pass on. It has to be complete, uncompressed and within 2 MiB, or 16 MiB for the whole run.",
+    status: name + " returned " + status + ". Check the staging service's logs for this run ID." +
+      (p.status === 401 || p.status === 403 ? " The gateway forwards only a reviewed Bearer token, not cookies or other app headers." : ""),
+    redirect: name + " returned a redirect (" + status + ") that the policy does not allow. Its exact destination and query keys need a route, and a POST or Bearer request cannot move to another origin.",
+    disconnected: name + " was closed by the phone before its response arrived. Check for an app timeout, or add a step that waits for the result.",
+  }[p.kind]
+  return "First staging problem · " + text
 }

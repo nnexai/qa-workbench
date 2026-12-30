@@ -163,6 +163,26 @@ test("a missing screen after a refused or failed delivery does not establish a p
   }
 })
 
+test("the first gateway problem reaches local reports and ZIPs, while JUnit keeps its details out", () => {
+  const counts = { traffic: [once, { received: 1, delivered: 0 }, none], errors: 1, cleanup: "verified" as const }
+  const report = staged({ ...counts, problem: { kind: "status", route: 1, status: 503 } })
+  const item = report.result.items[0]!
+  assert.equal(item.verdict, "inconclusive")
+  assert.deepEqual(item.issues, [
+    "An approved staging request did not complete successfully.",
+    "First staging problem · POST /orders returned HTTP 503. Check the staging service's logs for this run ID.",
+  ])
+  for (const text of views(report)) assert.match(text, /POST \/orders returned HTTP 503/)
+  const zip = verifyPackage(makeBundle(report))
+  assert.deepEqual([zip.intact, zip.verdict], [true, "inconclusive"])
+  assert.doesNotMatch(junit(report).xml, /\/orders|503|Overall result/)
+  // A report from before the diagnostic keeps its issues and stays valid.
+  const older = staged(counts)
+  assert.deepEqual(older.result.items[0]!.issues, item.issues.slice(0, 1))
+  assert.equal("problem" in older.result.items[0]!.android!.staging!, false)
+  assert.equal(verifyPackage(makeBundle(older)).intact, true)
+})
+
 test("JUnit has counts and fixed states without staging, run or APK details", () => {
   const reports = [
     staged(good),

@@ -1,4 +1,5 @@
 import { homedir } from "node:os"
+import { stageProblem } from "../android/staging-spec.ts"
 import type { Handoff } from "../handoff.ts"
 import { configDir, dataDir } from "../local.ts"
 import { InputError } from "../model.ts"
@@ -307,7 +308,8 @@ function targetCases(item: Target, proofs: Verified["proofs"]) {
     (!item.proof &&
       /recorded result is retained|proof is missing/.test(issue) &&
       has((c) => c.verdict === "inconclusive"))
-  const unexplained = item.issues.filter((issue) => !explained(issue) && !(stage && stagingIssue(stage, issue)))
+  const obstacle = stage && stageProblem(stage)
+  const unexplained = item.issues.filter((issue) => issue !== obstacle && !explained(issue) && !(stage && stagingIssue(stage, issue)))
   const remaining = stage && unexplained.length
     ? [plural(unexplained.length, "other recorded problem") + ". Open the local report for details."] : unexplained
   const changes = item.changes?.review

@@ -2,21 +2,33 @@ import { request as http, type IncomingMessage } from "node:http"
 import { request as https } from "node:https"
 import { parseJson } from "../request-json.ts"
 import { checkCleanup, checkStaging } from "./staging.ts"
-import { deviceOrigin, type StageAssertion, type StageRule, type StagingBinding } from "./staging-spec.ts"
+import { deviceOrigin, type StageAssertion, type StageProblem, type StageRule, type StagingBinding } from "./staging-spec.ts"
 
 type Headers = Record<string, string>
 export type Outbound = { method: "GET" | "POST"; url: URL; headers: Headers; body?: Buffer }
-const bad = () => new Error("Unapproved Android staging request.")
+/** Carries only the fixed diagnostic. Never the request or response itself. */
+export class StageRefusal extends Error {
+  readonly problem: StageProblem
+  constructor(problem: StageProblem) {
+    super("Unapproved Android staging request.")
+    this.problem = problem
+  }
+}
+const bad = (kind: StageProblem["kind"], detail: Omit<StageProblem, "kind"> = {}) => new StageRefusal({ kind, ...detail })
+// Parser errors can quote their input, so replace whatever went wrong.
+function guard<T>(refusal: StageRefusal, work: () => T): T {
+  try { return work() } catch { throw refusal }
+}
 
-async function content(message: IncomingMessage, max: number) {
+async function content(message: IncomingMessage, max: number, kind: "body" | "response") {
   const buffers: Buffer[] = []
   let bytes = 0
   for await (const chunk of message) {
     bytes += chunk.length
-    if (bytes > max) throw bad()
+    if (bytes > max) throw bad(kind)
     buffers.push(chunk)
   }
-  if (!message.complete) throw bad()
+  if (!message.complete) throw bad(kind)
   return Buffer.concat(buffers)
 }
 
@@ -26,7 +38,7 @@ function form(text: string, names: string[], exact: boolean) {
   const values = new URLSearchParams(text)
   const keys = [...values.keys()]
   if (new Set(keys).size !== keys.length || keys.some((k) => !names.includes(k)) ||
-      (exact && keys.length !== names.length)) throw bad()
+      (exact && keys.length !== names.length)) throw bad(exact ? "body" : "query")
   return values.toString()
 }
 
@@ -38,7 +50,7 @@ export function routeAt(pin: StagingBinding, index: number, method: string, path
 
 function address(origin: string, rule: StageRule, query: string) {
   const url = new URL(origin + rule.path)
-  if (url.origin !== origin || url.pathname !== rule.path) throw bad()
+  if (url.origin !== origin || url.pathname !== rule.path) throw bad("route")
   url.search = form(query, rule.query, false)
   return url
 }
@@ -48,41 +60,42 @@ export function routeRequest(pin: StagingBinding, index: number, req: IncomingMe
   const raw = req.url ?? ""
   if (req.headers.host !== new URL(local).host || !raw.startsWith("/") || raw.includes("#") ||
       raw.length > 8192 || req.httpVersion !== "1.1" || req.headers["transfer-encoding"] ||
-      req.headers["content-encoding"] || req.headers.upgrade || req.headers.expect) throw bad()
+      req.headers["content-encoding"] || req.headers.upgrade || req.headers.expect) throw bad("request")
   const at = raw.indexOf("?")
   const path = at < 0 ? raw : raw.slice(0, at)
   const n = routeAt(pin, index, req.method ?? "", path)
   const rule = pin.policy.routes[n]
-  if (!rule) throw bad()
-  const url = address(pin.origins[index]!, rule, at < 0 ? "" : raw.slice(at + 1))
+  if (!rule) throw bad("route")
+  const url = guard(bad("query", { route: n }), () => address(pin.origins[index]!, rule, at < 0 ? "" : raw.slice(at + 1)))
   return { n, rule, url }
+}
+
+function encode(text: string, rule: StageRule) {
+  if (rule.body === "form") return form(text, rule.fields, true)
+  const value = parseJson(text)
+  if (!value || Array.isArray(value) || typeof value !== "object" ||
+      Object.keys(value).length !== rule.fields.length ||
+      rule.fields.some((k) => !Object.hasOwn(value, k) ||
+        !["string", "boolean", "number"].includes(typeof value[k]) ||
+        (typeof value[k] === "number" && !Number.isFinite(value[k])))) throw bad("body")
+  return JSON.stringify(value)
 }
 
 export async function outbound(req: IncomingMessage, rule: StageRule, url: URL): Promise<Outbound> {
   const headers: Headers = {}
   if (req.headers.authorization !== undefined) {
     const value = req.headers.authorization
-    if (!rule.bearer || !/^Bearer [A-Za-z0-9._~+/-]{1,8192}=*$/.test(value)) throw bad()
+    if (!rule.bearer || !/^Bearer [A-Za-z0-9._~+/-]{1,8192}=*$/.test(value)) throw bad("authorization")
     headers.Authorization = value
   }
-  const bytes = await content(req, 65536)
+  const bytes = await content(req, 65536, "body")
   if (rule.body === "none") {
-    if (bytes.length) throw bad()
+    if (bytes.length) throw bad("body")
     return { method: rule.method, url, headers }
   }
   const type = rule.body === "json" ? "application/json" : "application/x-www-form-urlencoded"
-  if (req.headers["content-type"]?.split(";")[0]?.toLowerCase().trim() !== type) throw bad()
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-  let body: string
-  if (rule.body === "json") {
-    const value = parseJson(text)
-    if (!value || Array.isArray(value) || typeof value !== "object" ||
-        Object.keys(value).length !== rule.fields.length ||
-        rule.fields.some((k) => !Object.hasOwn(value, k) ||
-          !["string", "boolean", "number"].includes(typeof value[k]) ||
-          (typeof value[k] === "number" && !Number.isFinite(value[k])))) throw bad()
-    body = JSON.stringify(value)
-  } else body = form(text, rule.fields, true)
+  if (req.headers["content-type"]?.split(";")[0]?.toLowerCase().trim() !== type) throw bad("body")
+  const body = guard(bad("body"), () => encode(new TextDecoder("utf-8", { fatal: true }).decode(bytes), rule))
   headers["Content-Type"] = type
   return { method: "POST", url, headers, body: Buffer.from(body) }
 }
@@ -91,7 +104,7 @@ export async function outbound(req: IncomingMessage, rule: StageRule, url: URL):
 // standard TLS verification, no ambient proxy/cookie jar and no auto-follow.
 async function sendRequest(pin: StagingBinding, run: string, call: Outbound, signal?: AbortSignal) {
   const { url, method, headers, body } = call
-  if (!pin.origins.includes(url.origin) || url.username || url.password) throw bad()
+  if (!pin.origins.includes(url.origin) || url.username || url.password) throw bad("transport")
   const timeout = AbortSignal.timeout(12_000)
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     const send = url.protocol === "https:" ? https : http
@@ -105,16 +118,16 @@ async function sendRequest(pin: StagingBinding, run: string, call: Outbound, sig
       },
     }, resolve)
     request.on("error", reject)
-    request.on("upgrade", (_res, socket) => { socket.destroy(); reject(bad()) })
+    request.on("upgrade", (_res, socket) => { socket.destroy(); reject(bad("response")) })
     request.end(body)
   })
-  const data = await content(response, 2 * 1024 * 1024)
-  if (response.headers["content-encoding"] && response.headers["content-encoding"] !== "identity") throw bad()
+  const data = await content(response, 2 * 1024 * 1024, "response")
+  if (response.headers["content-encoding"] && response.headers["content-encoding"] !== "identity") throw bad("response")
   return { status: response.statusCode!, headers: response.headers, data }
 }
 
 export async function exchange(pin: StagingBinding, run: string, call: Outbound, signal?: AbortSignal) {
-  checkStaging(pin)
+  guard(bad("permissions"), () => checkStaging(pin))
   return sendRequest(pin, run, call, signal)
 }
 
@@ -130,16 +143,21 @@ export function reply(pin: StagingBinding, call: Outbound, res: Awaited<ReturnTy
     }
     return { status: res.status, headers, data: res.data }
   }
-  if (![301, 302, 303, 307, 308].includes(res.status) || !res.headers.location) throw bad()
-  const dest = new URL(res.headers.location, call.url)
+  const { status, headers: { location } } = res
+  if (![301, 302, 303, 307, 308].includes(status)) throw bad("status", { status })
+  headers.Location = guard(bad("redirect", { status }), () => follow(pin, call, status, location))
+  return { status, headers, data: Buffer.alloc(0) }
+}
+
+function follow(pin: StagingBinding, call: Outbound, status: number, location?: string) {
+  if (!location) throw bad("redirect")
+  const dest = new URL(location, call.url)
   const index = pin.origins.indexOf(dest.origin)
-  const method = [307, 308].includes(res.status) ? call.method : "GET"
+  const method = [307, 308].includes(status) ? call.method : "GET"
   const rule = pin.policy.routes[routeAt(pin, index, method, dest.pathname)]
   if (index < 0 || !rule || dest.username || dest.password || dest.hash ||
-      (dest.origin !== call.url.origin && (method === "POST" || call.headers.Authorization))) throw bad()
-  const local = address(deviceOrigin(index), rule, dest.search)
-  headers.Location = local.href
-  return { status: res.status, headers, data: Buffer.alloc(0) }
+      (dest.origin !== call.url.origin && (method === "POST" || call.headers.Authorization))) throw bad("redirect")
+  return address(deviceOrigin(index), rule, dest.search).href
 }
 
 export async function confirmState(pin: StagingBinding, run: string, check: StageAssertion, signal?: AbortSignal) {
@@ -163,7 +181,7 @@ async function readState(pin: StagingBinding, run: string, check: StageAssertion
     method: "GET", url: new URL(pin.origins[0] + check.path), headers: { Accept: "application/json" },
   }, signal)
   if (result.status !== 200 || result.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json")
-    throw bad()
+    throw bad("response")
   let value = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(result.data))
   for (const key of check.pointer.slice(1).split("/")) {
     if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) return false

@@ -1,6 +1,7 @@
 import "./support.ts"
 import assert from "node:assert/strict"
 import { once } from "node:events"
+import { connect } from "node:net"
 import { createServer, request, type IncomingHttpHeaders, type RequestListener } from "node:http"
 import { test, type TestContext } from "node:test"
 import { join } from "node:path"
@@ -9,7 +10,7 @@ import { randomUUID } from "node:crypto"
 import { cleanupPlan, oweCleanup, pendingCleanups, retryCleanup } from "../src/android/staging-cleanup.ts"
 import { bindStaging, checkStaging } from "../src/android/staging.ts"
 import { stagedJourney, type DeviceGateway } from "../src/android/staging-run.ts"
-import { completeTraffic, firstDevicePort } from "../src/android/staging-spec.ts"
+import { completeTraffic, firstDevicePort, stageProblem, stagingProof } from "../src/android/staging-spec.ts"
 import { config, dataDir, init, read, saveConfig, write } from "../src/local.ts"
 import { configSchema } from "../src/model.ts"
 
@@ -256,4 +257,159 @@ test("releasing an in-flight reservation still works after an unrelated permissi
   assert.equal(result.staging!.cleanup, "verified")
   assert.deepEqual(calls.map(({ path }) => path), ["/orders", "/release", "/state"])
   assert.deepEqual(pendingCleanups().outstanding, [])
+})
+
+const secret = "synthetic-private-value"
+
+test("the first obstacle is one fixed kind with only a reviewed route and status", async (t) => {
+  let reached = () => {}
+  const { origin, calls } = await service(t, (req, res) => {
+    const at = req.url!.split("?")[0]
+    if (at === "/hang") {
+      setTimeout(() => res.end(), 200)
+      return reached()
+    }
+    if (at === "/reset") return req.socket.destroy()
+    if (at === "/large") return res.end(Buffer.alloc(2 * 1024 * 1024 + 1))
+    if (at === "/denied") res.statusCode = 401
+    if (at === "/away") res.writeHead(302, { Location: "https://other.example/" + secret })
+    if (at === "/loose") res.writeHead(303, { Location: "/catalog?" + secret + "=1" })
+    if (at === "/invalid") res.writeHead(302, { Location: "http://[" + secret })
+    if (at === "/zipped") res.setHeader("Content-Encoding", "gzip")
+    res.end(secret)
+  })
+  site(origin, { readPaths: ["/lookup", "/form"] })
+  const paths = ["/hang", "/reset", "/large", "/denied", "/away", "/loose", "/invalid", "/zipped"]
+  const pin = select([
+    { ...get, query: ["id"] }, { path: "/lookup", method: "POST", body: "json", fields: ["label"], limit: 9 },
+    { path: "/form", method: "POST", body: "form", fields: ["label"], bearer: true },
+    ...paths.map((path) => ({ path, method: "GET", required: false })),
+  ])
+  const at = (path: string) => pin.policy.routes.findIndex((r) => r.path === path)
+  const run = async (use: (gate: DeviceGateway) => Promise<unknown>) => {
+    const { staging } = await stagedJourney(pin, false, async (gate) => { await use(gate); return passed }, busy)
+    const proof = stagingProof.parse(JSON.parse(JSON.stringify(staging)))
+    assert.deepEqual(proof, staging)
+    assert.doesNotMatch(JSON.stringify(proof) + stageProblem(proof), /synthetic|other\.example|Basic/)
+    return proof
+  }
+  const post = { method: "POST", body: order.body }
+  const form = { "Content-Type": "application/x-www-form-urlencoded" }
+  const refused: [string, Parameters<typeof visit>[2], object, RegExp][] = [
+    ["/" + secret, {}, { kind: "route" }, /method and path that are not listed/],
+    ["/catalog", post, { kind: "route" }, /not listed/],
+    ["/catalog?" + secret + "=1", {}, { kind: "query", route: 0 }, /GET \/catalog had a query key/],
+    ["/catalog", { headers: { Authorization: "Bearer " + secret } }, { kind: "authorization", route: 0 }, /does not allow one\. Set bearer/],
+    ["/form", { ...post, headers: { ...form, Authorization: "Basic " + secret } }, { kind: "authorization", route: 2 }, /not a valid Bearer/],
+    ["/lookup", { ...post, headers: form }, { kind: "body", route: 1 }, /flat JSON fields/],
+    ["/lookup", { ...post, body: "{" + secret }, { kind: "body", route: 1 }, /flat JSON/],
+    ["/lookup", { ...post, body: '{"' + secret + '":1}' }, { kind: "body", route: 1 }, /flat JSON/],
+    ["/lookup", { ...post, body: "x".repeat(65537) }, { kind: "body", route: 1 }, /64 KiB/],
+    ["/form", { ...post, headers: form, body: secret + "=1" }, { kind: "body", route: 2 }, /exact form fields/],
+    ["/catalog", { headers: { "Transfer-Encoding": "chunked" }, body: secret }, { kind: "request" }, /without chunked/],
+    ["/catalog", { headers: { Host: "localhost:18766" } }, { kind: "request" }, /127\.0\.0\.1/],
+  ]
+  for (const [path, options, problem, text] of refused) {
+    const proof = await run(async (gate) => assert.equal((await visit(gate, path, options)).status, 403))
+    assert.deepEqual(proof.problem, problem, path)
+    assert.deepEqual([proof.blocked, proof.errors], [1, 0])
+    assert.match(stageProblem(proof)!, text)
+  }
+  assert.equal(calls.length, 0)
+
+  const failed: [string, object, RegExp][] = [
+    ["/reset", { kind: "transport" }, /no complete response/],
+    ["/large", { kind: "response" }, /2 MiB/],
+    ["/zipped", { kind: "response" }, /uncompressed/],
+    ["/denied", { kind: "status", status: 401 }, /HTTP 401\..*not cookies/],
+    ["/away", { kind: "redirect", status: 302 }, /redirect \(HTTP 302\)/],
+    ["/loose", { kind: "redirect", status: 303 }, /query keys need a route/],
+    ["/invalid", { kind: "redirect", status: 302 }, /redirect/],
+  ]
+  for (const [path, problem, text] of failed) {
+    const proof = await run(async (gate) => assert.equal((await visit(gate, path)).status, 502))
+    assert.deepEqual(proof.problem, { ...problem, route: at(path) }, path)
+    assert.deepEqual([proof.blocked, proof.errors], [0, 1])
+    assert.match(stageProblem(proof)!, text)
+  }
+
+  // A TLS or other non-HTTP client never gets as far as a request.
+  const raw = await run((gate) => new Promise<void>((resolve) => {
+    const socket = connect(join(gate.directory, "0"))
+    socket.on("error", () => {}).on("close", () => resolve())
+    socket.write(secret + "\r\n\r\n")
+  }))
+  assert.deepEqual([raw.problem, raw.blocked], [{ kind: "request" }, 1])
+
+  const changed = await run(async (gate) => {
+    site(origin)
+    assert.equal((await visit(gate, "/catalog")).status, 502)
+  })
+  assert.deepEqual(changed.problem, { kind: "permissions", route: 0 })
+  site(origin, { readPaths: ["/lookup", "/form"] })
+
+  // Dropped connections from closing the gateway are not the app's problem.
+  const closing = await run((gate) => new Promise<void>((resolve) => {
+    reached = resolve
+    visit(gate, "/hang").catch(() => {})
+  }))
+  assert.equal(closing.errors, 1)
+  assert.equal("problem" in closing, false)
+})
+
+test("a later obstacle never replaces the first, and a clean run records none", async (t) => {
+  const { origin } = await service(t, (_req, res) => res.end("ok"))
+  site(origin)
+  const pin = select()
+  const limited = (await stagedJourney(pin, false, async (gate) => {
+    for (const path of ["/catalog", "/catalog", "/other", "/catalog?x=1"]) await visit(gate, path)
+    return passed
+  }, busy)).staging!
+  assert.deepEqual(limited.problem, { kind: "limit", route: 0 })
+  assert.equal(limited.blocked, 3)
+  assert.match(stageProblem(limited)!, /GET \/catalog was requested more often than its limit of 1/)
+
+  const flood = (await stagedJourney(select([{ ...get, limit: 64 }, { ...get, path: "/more", limit: 64 }, { ...get, path: "/last" }]),
+    false, async (gate) => {
+      for (let i = 0; i < 129; i++) await visit(gate, i < 64 ? "/catalog" : i < 128 ? "/more" : "/last")
+      return passed
+    }, busy)).staging!
+  assert.deepEqual([flood.problem, flood.blocked], [{ kind: "limit" }, 1])
+  assert.match(stageProblem(flood)!, /128 requests per run/)
+
+  const clean = (await stagedJourney(pin, false, async (gate) => { await visit(gate, "/catalog"); return passed }, busy)).staging!
+  assert.equal(completeTraffic(clean), true)
+  assert.equal("problem" in clean, false)
+  assert.equal(stageProblem(clean), undefined)
+  // Skipping a required request is not an obstacle at the gateway.
+  const idle = (await stagedJourney(pin, false, async () => passed, busy)).staging!
+  assert.equal("problem" in idle, false)
+
+  // Older proofs parse unchanged. Anything beyond the fixed shape is refused.
+  assert.deepEqual(stagingProof.parse(clean), clean)
+  const { problem: _, ...older } = limited
+  assert.deepEqual(stagingProof.parse(older), older)
+  for (const problem of [
+    { kind: "limit", route: 1 }, { kind: "limit", path: "/other" }, { kind: "other" }, { kind: "status", status: 1000 },
+  ]) assert.equal(stagingProof.safeParse({ ...limited, problem }).success, false)
+  assert.equal(stagingProof.safeParse({ ...clean, problem: { kind: "route" } }).success, false)
+})
+
+test("a phone that leaves before the response is told apart from a failed site", async (t) => {
+  let arrived = () => {}, answer = () => {}
+  const { origin } = await service(t, (_req, res) => { answer = () => res.end("ok"); arrived() })
+  site(origin)
+  const { staging } = await stagedJourney(select(), false, async (gate) => {
+    const call = request({ socketPath: join(gate.directory, "0"), path: "/catalog", agent: false,
+      headers: { Host: "127.0.0.1:" + firstDevicePort } })
+    call.on("error", () => {})
+    await new Promise<void>((resolve) => { arrived = resolve; call.end() })
+    call.destroy()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    answer()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    return passed
+  }, busy)
+  assert.deepEqual([staging!.problem, staging!.errors], [{ kind: "disconnected", route: 0 }, 1])
+  assert.match(stageProblem(staging!)!, /closed by the phone/)
 })

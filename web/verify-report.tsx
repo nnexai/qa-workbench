@@ -1,3 +1,4 @@
+import { stageProblem } from "../src/android/staging-spec.ts"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { ChangedFiles, ChangedTests } from "./changes.tsx"
 import { FaultResults } from "./verify-challenge.tsx"
@@ -230,8 +231,10 @@ function TargetCard({
   const action = "btn" + (lead ? " primary" : "")
   const stage = s.android?.staging
   const unclean = stage?.cleanup === "unconfirmed"
-  // The staging result explains an unconfirmed cleanup and how to recover it.
-  const issues = s.issues.filter((text) => !(unclean && text.includes(stage.run))).filter((text) => text !== reminder || (s.issues.length === 1 && !rows.some((r) => r.site?.attention.length)))
+  // The staging panel explains a refused request or an unconfirmed cleanup.
+  const obstacle = stage && stageProblem(stage)
+  const issues = s.issues.filter((text) => text !== obstacle && !(unclean && text.includes(stage.run)))
+    .filter((text) => text !== reminder || (s.issues.length === 1 && !rows.some((r) => r.site?.attention.length)))
   // Repeat exactly what this report covered, including its release check.
   const release = s.release?.plan
   const mismatch = !!another && s.release?.before.status === "mismatch"
