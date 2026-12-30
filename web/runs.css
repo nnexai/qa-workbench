@@ -72,6 +72,14 @@
 .item.pinned { padding: 9px 13px; }
 .item.pinned .goal { -webkit-line-clamp: 1; margin: 4px 0 0; font-size: 13.5px; }
 .item.pinned:not(.withdrawn) .item-info { display: none; }
+.run-history :is(input, select, button) { scroll-margin-top: 20px; }
+@media (min-width: 801px) {
+  /* The browser holds the end of a tall list in view, so its place is right as
+     soon as the list changes. A short list fills the window height and its
+     content stays at the top. */
+  .run-history { align-self: end; top: auto; bottom: 20px; min-height: min(100%, 100dvh - 40px); }
+  .history-content { position: sticky; top: 20px; }
+}
 
 @media (max-width: 980px) {
   .result { grid-template-columns: minmax(0, 1fr); }

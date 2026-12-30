@@ -250,6 +250,140 @@ test("the history follows a long report and shows what receives focus", async (t
   await page.evaluate(() => scrollTo(0, 2600))
   await page.waitForFunction(() => scrollY === 2600)
   near((await box(history)).y, 20, "Top of a short history")
+  near((await box(history.getByRole("heading"))).y, 20, "Heading of a short history")
+})
+
+/** Change the collection and measure before the browser renders a frame. */
+const changeCollection = (page: Page, value: string, focus = "") =>
+  page.evaluate(
+    async ([value, focus]) => {
+      const history = document.querySelector(".run-history")!
+      const heading = history.querySelector("h2")!
+      const select = history.querySelector<HTMLSelectElement>('[aria-label="Filter by collection"]')!
+      let frames = 0
+      requestAnimationFrame(() => frames++)
+      const changed = new Promise<void>((done) =>
+        new MutationObserver((_, observer) => {
+          observer.disconnect()
+          done()
+        }).observe(history.querySelector(".run-items")!, { childList: true }),
+      )
+      select.value = value!
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+      await changed
+      const measure = () => ({
+        top: heading.getBoundingClientRect().top,
+        bottom: history.getBoundingClientRect().bottom,
+        y: scrollY,
+      })
+      const now = { ...measure(), frames }
+      if (focus)
+        document.querySelector<HTMLElement>(focus)!.focus({ preventScroll: true, focusVisible: true } as FocusOptions)
+      // Two frames, then a task after the second one has been laid out.
+      await new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))),
+      )
+      return { now, later: measure() }
+    },
+    [value, focus],
+  )
+
+test("a history that changes its length is in place at once and keeps the control in use", async (t) => {
+  const { page } = await open(t, "#runs/" + ids[40])
+  await page.getByRole("button", { name: "Run again" }).waitFor()
+  const history = page.locator(".run-history")
+  const heading = history.getByRole("heading")
+  const collection = page.getByLabel("Filter by collection")
+  const search = page.getByLabel("Search runs")
+  const chips = page.locator(".history-filters")
+  const detail = page.locator(".detail")
+  const scroll = async (y: number) => {
+    // Opening the list and moving the focus scroll in the next frame. Go after them.
+    await page.evaluate(
+      (y) =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => {
+            scrollTo(0, y)
+            done()
+          }),
+        ),
+      y,
+    )
+    await page.waitForFunction((y) => scrollY === y, y)
+  }
+  const visible = async (target: Locator, what: string) => {
+    const { y, bottom } = await box(target)
+    assert(y >= 0 && bottom <= page.viewportSize()!.height, `${what} is in view · ${y} to ${bottom}`)
+    assert(await target.evaluate((e) => document.activeElement === e), what + " keeps the focus")
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  // A short list adds nothing to the page, and its heading survives the end of it.
+  await search.fill("no such run")
+  near((await box(page.locator(".workspace"))).height, (await box(detail)).height, "Height beside a short history")
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+  assert((await box(heading)).y >= 0, "The heading is whole at the end of the page")
+  await search.fill("")
+
+  await page.addStyleTag({ content: ".results { padding-bottom: 4000px }" })
+  for (const [width, height] of [[1440, 900], [820, 900], [1600, 1700]] as const) {
+    const at = ` at ${width} × ${height}`
+    await page.setViewportSize({ width, height })
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+    await scroll(2600)
+    const short = await changeCollection(page, "autumn")
+    assert.equal(short.now.frames, 0)
+    near(short.now.top, 20, "Long to short" + at)
+    assert.deepEqual(short.later, { top: short.now.top, bottom: short.now.bottom, y: 2600 })
+    // Nothing in the history has the focus, so the report stays where it is.
+    const long = await changeCollection(page, "")
+    assert.equal(long.now.frames, 0)
+    if (height === 900) near(long.now.bottom, height - 20, "Short to long" + at)
+    else near(long.now.top, 20, "A long list that fits" + at)
+    assert.deepEqual(long.later, { top: long.now.top, bottom: long.now.bottom, y: 2600 })
+    // Focus in the same frame uses the new position and does not move the report.
+    const moved = await changeCollection(page, "autumn", ".history-filters button")
+    assert.equal(moved.later.y, 2600, "Focus after a change" + at)
+    assert.deepEqual(await nested(page), [])
+
+    // The list grows by keyboard, by pointer and while typing.
+    await collection.focus()
+    await scroll(2600)
+    await page.keyboard.press("Home")
+    assert.equal(await collection.inputValue(), "")
+    await visible(collection, "Collection" + at)
+    if (height === 1700) assert.equal(await page.evaluate(() => scrollY), 2600, "No move without a reason")
+
+    // The second page of pinned runs has four entries.
+    await chips.getByRole("button", { name: "Pinned" }).click()
+    await page.getByRole("button", { name: "Next page" }).click()
+    assert.equal(await page.locator(".run-items .item").count(), 4)
+    await scroll(2600)
+    const all = chips.getByRole("button", { name: "All", exact: true })
+    await all.click()
+    await visible(all, "All" + at)
+
+    await search.fill("no such run")
+    await scroll(2600)
+    await page.keyboard.press("Control+a")
+    await page.keyboard.press("Backspace")
+    assert.equal(await search.inputValue(), "")
+    await visible(search, "Search" + at)
+    if (height === 1700) assert.equal(await page.evaluate(() => scrollY), 2600, "No move without a reason")
+  }
+
+  // Small screens show the list alone. Growing it leaves the field in view.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 760 })
+    if (!(await history.isVisible())) await page.getByRole("button", { name: "Browser history" }).click()
+    await scroll(0)
+    await search.fill("no such run")
+    await search.fill("")
+    await visible(search, "Search at " + width)
+    assert.equal(await page.evaluate(() => scrollY), 0, "No move at " + width)
+    assert.equal(await overflow(page), 0)
+  }
+  await page.evaluate(axe.source)
+  await accessible(page)
 })
 
 test("new runs do not move the page being read and small screens return to the open run", async (t) => {

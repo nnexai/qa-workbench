@@ -82,6 +82,8 @@ export function RunHistory({
   useLayoutEffect(() => show("open"), [id])
   const items = useRef<HTMLDivElement>(null)
   const focus = useRef<string>()
+  // Where the control being used was before it changed the list.
+  const used = useRef(0)
 
   const matches = selectRuns(
     runs.filter((r) => applies(collections, filter, { run: r.id })),
@@ -97,10 +99,15 @@ export function RunHistory({
   const visible = pages[page] ?? []
   const following = pages[page + 1]
   const hidden = !visible.some((r) => r.id === id) && runs.some((r) => r.id === id)
-  const go = (page: number) => show(page > 0 ? pages[page]![0]!.id : "top")
+  const measure = () => (used.current = document.activeElement?.getBoundingClientRect().top ?? 0)
+  function go(page: number) {
+    measure()
+    show(page > 0 ? pages[page]![0]!.id : "top")
+  }
 
   // Results start on the first page. Without filters, return to the open run.
   function refine(next: { filter?: string; query?: string; scope?: string }) {
+    measure()
     const value = { filter, query, scope, ...next }
     setFilter(value.filter)
     setQuery(value.query)
@@ -113,6 +120,13 @@ export function RunHistory({
     focus.current = undefined
     if (item) revealPanel(item)
   })
+  // Beside a long report, a list that grows is held at its end. Follow the
+  // control in use if that moves it out of the window.
+  useLayoutEffect(() => {
+    const control = document.activeElement
+    if (!(control instanceof HTMLElement) || !control.closest(".run-history")) return
+    if (control.getBoundingClientRect().top < Math.min(0, used.current)) revealPanel(control)
+  }, [filter, query, scope, place])
   function move(e: KeyboardEvent) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
     if (!step || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
@@ -128,90 +142,92 @@ export function RunHistory({
 
   return (
     <aside class="run-history" aria-labelledby="run-history-title" ref={sidebar}>
-      <div class="row spread">
-        <h2 id="run-history-title">Recent runs</h2>
-        <span class="count">{list.length}</span>
-      </div>
-      <label class="search">
-        <Icon name="find" size={16} />
-        <input
-          aria-label="Search runs"
-          placeholder="Search runs"
-          value={query}
-          onInput={(e) => refine({ query: e.currentTarget.value })}
-        />
-      </label>
-      <CollectionFilter all={collections} value={filter} change={(filter) => refine({ filter })} />
-      <div class="history-filters row wrap">
-        {[
-          ["all", "All"],
-          ["attention", "Needs attention"],
-          ["pass", "Passed"],
-          ...(scope === "pinned" || runs.some((r) => r.mark?.pinned) ? [["pinned", "Pinned"]] : []),
-        ].map(([value, label]) => (
-          <button
-            key={value}
-            class={scope === value ? "selected" : ""}
-            aria-pressed={scope === value}
-            onClick={() => refine({ scope: value })}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      {pages.length > 1 && (
-        <div class="pair-picker history-pages" role="group" aria-label="Recent runs pages">
-          <button class="btn icon" aria-label="Previous page" disabled={!page} onClick={() => go(page - 1)}>
-            <Icon name="back" />
-          </button>
-          <select
-            aria-label="History page"
-            value={String(page)}
-            onChange={(e) => go(Number(e.currentTarget.value))}
-          >
-            {pages.map((runs, i) => (
-              <option key={i} value={String(i)}>
-                Page {i + 1} · {contents(runs)}
-              </option>
-            ))}
-          </select>
-          <button class="btn icon" aria-label="Next page" disabled={!following} onClick={() => go(page + 1)}>
-            <Icon name="arrow" />
-          </button>
+      <div class="history-content">
+        <div class="row spread">
+          <h2 id="run-history-title">Recent runs</h2>
+          <span class="count">{list.length}</span>
         </div>
-      )}
-      {hidden && (
-        <button
-          class="link history-open"
-          onClick={() => {
-            focus.current = id
-            refine({ filter: "", query: "", scope: "all" })
-          }}
-        >
-          <Icon name="target" size={15} /> Show the open run
-        </button>
-      )}
-      <div class="run-items" ref={items} role="group" aria-label="Runs" onKeyDown={move}>
-        {visible.map((r) => (
-          <Item key={r.id} r={r} current={r.id === id} fresh={fresh.has(r.id)} select={select} />
-        ))}
-        {!list.length && <p class="placeholder">No runs match that search.</p>}
+        <label class="search">
+          <Icon name="find" size={16} />
+          <input
+            aria-label="Search runs"
+            placeholder="Search runs"
+            value={query}
+            onInput={(e) => refine({ query: e.currentTarget.value })}
+          />
+        </label>
+        <CollectionFilter all={collections} value={filter} change={(filter) => refine({ filter })} />
+        <div class="history-filters row wrap">
+          {[
+            ["all", "All"],
+            ["attention", "Needs attention"],
+            ["pass", "Passed"],
+            ...(scope === "pinned" || runs.some((r) => r.mark?.pinned) ? [["pinned", "Pinned"]] : []),
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              class={scope === value ? "selected" : ""}
+              aria-pressed={scope === value}
+              onClick={() => refine({ scope: value })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {pages.length > 1 && (
+          <div class="pair-picker history-pages" role="group" aria-label="Recent runs pages">
+            <button class="btn icon" aria-label="Previous page" disabled={!page} onClick={() => go(page - 1)}>
+              <Icon name="back" />
+            </button>
+            <select
+              aria-label="History page"
+              value={String(page)}
+              onChange={(e) => go(Number(e.currentTarget.value))}
+            >
+              {pages.map((runs, i) => (
+                <option key={i} value={String(i)}>
+                  Page {i + 1} · {contents(runs)}
+                </option>
+              ))}
+            </select>
+            <button class="btn icon" aria-label="Next page" disabled={!following} onClick={() => go(page + 1)}>
+              <Icon name="arrow" />
+            </button>
+          </div>
+        )}
+        {hidden && (
+          <button
+            class="link history-open"
+            onClick={() => {
+              focus.current = id
+              refine({ filter: "", query: "", scope: "all" })
+            }}
+          >
+            <Icon name="target" size={15} /> Show the open run
+          </button>
+        )}
+        <div class="run-items" ref={items} role="group" aria-label="Runs" onKeyDown={move}>
+          {visible.map((r) => (
+            <Item key={r.id} r={r} current={r.id === id} fresh={fresh.has(r.id)} select={select} />
+          ))}
+          {!list.length && <p class="placeholder">No runs match that search.</p>}
+        </div>
+        {following && (
+          <button
+            class="link history-more"
+            onClick={() => {
+              focus.current = following[0]!.id
+              go(page + 1)
+            }}
+          >
+            Next {count(following.length, "run")} <Icon name="right" size={14} />
+          </button>
+        )}
+        <p class="sr-only" aria-live="polite">
+          {count(list.length, "run")}
+          {pages.length > 1 && `, page ${page + 1} of ${pages.length}`}
+        </p>
       </div>
-      {following && (
-        <button
-          class="link history-more"
-          onClick={() => {
-            focus.current = following[0]!.id
-            go(page + 1)
-          }}
-        >
-          Next {count(following.length, "run")} <Icon name="right" size={14} />
-        </button>
-      )}
-      <p class="sr-only" aria-live="polite">
-        {count(list.length, "run")}
-        {pages.length > 1 && `, page ${page + 1} of ${pages.length}`}
-      </p>
     </aside>
   )
 }
