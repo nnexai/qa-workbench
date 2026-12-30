@@ -3,6 +3,7 @@ import { key } from "../keys.ts"
 import { changeRules, type ChangeSummary } from "./change-types.ts"
 import { androidToolsSchema } from "./android-tools.ts"
 import type { Trial } from "./trial-proof.ts"
+import type { Replay } from "./replay.ts"
 import type { Outcome, Verdict } from "../model.ts"
 
 const text = z
@@ -21,6 +22,7 @@ const proofName = z
   .string()
   .max(240)
   .regex(/^(?:[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}\/){0,3}[a-zA-Z0-9][a-zA-Z0-9._-]{0,114}\.(png|txt|json|csv)$/)
+export const replayName = proofName.regex(/\.json$/)
 const path = z
   .string()
   .min(1)
@@ -82,6 +84,7 @@ const checkSchema = z.strictObject({
   minimum: z.int().min(1).max(100000).optional(),
   timeout: z.int().min(1).max(1800).default(180),
   artifacts: names.optional(),
+  replayArtifact: replayName.optional(),
   cases: z.array(namedCase).min(1).max(40).optional(),
   modules: z
     .array(z.union([z.literal("."), path]))
@@ -126,6 +129,11 @@ export const profileSchema = z
     if (p.defaults?.some((k) => !keys.includes(k)))
       ctx.addIssue({ code: "custom", message: "A default check is missing from this project." })
     for (const c of p.checks) {
+      if (c.replayArtifact && (!c.artifacts?.includes(c.replayArtifact) || c.env?.QA_REPLAY_INPUT))
+        ctx.addIssue({
+          code: "custom",
+          message: "Declare the replay JSON in artifacts and leave QA_REPLAY_INPUT to the runner.",
+        })
       if (c.minimum && c.report === "exit")
         ctx.addIssue({ code: "custom", message: "A minimum count requires a test report." })
       if (!c.cases) continue
@@ -240,7 +248,10 @@ export type WorkPlan = {
   source: Source
   reference?: Source
   changes?: ChangeSummary
-  checks: Pick<CheckSpec, "id" | "title" | "timeout" | "report" | "artifacts" | "minimum" | "cases">[]
+  checks: Pick<
+    CheckSpec,
+    "id" | "title" | "timeout" | "report" | "artifacts" | "replayArtifact" | "minimum" | "cases"
+  >[]
   omitted: string[]
   gaps: string[]
 }
@@ -281,6 +292,7 @@ export type Attempt = {
   exit: number | null
   signal?: string
   tests?: Tests
+  replay?: Replay
   artifacts: Artifact[]
   issues?: string[]
 }

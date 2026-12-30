@@ -1,5 +1,6 @@
 import type { Attempt, CheckResult, Work } from "./types.ts"
 import { changeSummary } from "./change-types.ts"
+import { consistentReplay } from "./replay.ts"
 import { substantiated, trialSchema } from "./trial-proof.ts"
 
 type Measurement = Pick<Attempt, "kind" | "check" | "outcome" | "tests" | "reason">
@@ -91,8 +92,19 @@ export function inconsistent(w: Work) {
   )
     broken.push("receipt")
   for (const r of w.results) {
-    if (r.outcome !== "pass") continue
     const spec = specs.find((s) => s.id === r.id)
+    if (
+      !consistentReplay(
+        { id: w.id, previous: w.previous, trial, isolation: w.plan.isolation, calibration: w.plan.control },
+        spec?.replayArtifact,
+        r,
+        r.attempts,
+        (a) => a.artifacts,
+      ) ||
+      (spec?.replayArtifact && !spec.artifacts?.includes(spec.replayArtifact))
+    )
+      broken.push(r.id + "/replay")
+    if (r.outcome !== "pass") continue
     if (
       !spec ||
       r.title !== spec.title ||

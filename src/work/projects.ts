@@ -268,8 +268,18 @@ export function forgetProject(id: string) {
   return { id, removed: true, kept: "Checkout and work history" }
 }
 
-export function checkInfo({ id, title, timeout, report, artifacts, minimum, cases, keywords }: CheckSpec) {
-  return { id, title, timeout, report, artifacts, minimum, cases, keywords }
+export function checkInfo({
+  id,
+  title,
+  timeout,
+  report,
+  artifacts,
+  replayArtifact,
+  minimum,
+  cases,
+  keywords,
+}: CheckSpec) {
+  return { id, title, timeout, report, artifacts, replayArtifact, minimum, cases, keywords }
 }
 const registrationFile = /^[a-z][a-z0-9-]{0,47}\.json$/
 // The browser polls the catalog frequently. Pick a home without opening

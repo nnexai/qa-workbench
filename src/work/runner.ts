@@ -5,6 +5,7 @@ import { collect } from "./artifacts.ts"
 import { cleanDirectory } from "./cleanup.ts"
 import { materialize } from "./git.ts"
 import { fingerprint, project } from "./projects.ts"
+import { replayInput } from "./replay-input.ts"
 import { judge } from "./reports.ts"
 import { execute } from "./sandbox.ts"
 import { acceptance } from "./summary.ts"
@@ -41,9 +42,18 @@ async function attempt(
   try {
     if (w.stopped || signal.aborted) throw new InputError("Stop requested.")
     mkdirSync(proof, { mode: 0o700 })
-    const result = await execute(p, spec, join(dir, patch?.tree ?? commit), proof, signal, until - Date.now())
+    const input = replayInput(w, spec, kind, dir)
+    const result = await execute(
+      p,
+      spec,
+      join(dir, patch?.tree ?? commit),
+      proof,
+      signal,
+      until - Date.now(),
+      input?.path,
+    )
     const { exit, stdout, stderr, blocked } = result
-    const receipt = collect(w.id, current, proof, result, spec, commit, patch)
+    const receipt = collect(w.id, current, proof, result, spec, commit, patch, input?.proof)
     const judgment =
       exit === null || blocked
         ? { outcome: "inconclusive" as const, reason: blocked ?? "No command exit code." }

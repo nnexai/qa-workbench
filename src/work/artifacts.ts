@@ -17,6 +17,7 @@ import { InputError, key } from "../model.ts"
 import { parseJson } from "../request-json.ts"
 import { inconsistent } from "./consistency.ts"
 import { hash } from "./projects.ts"
+import { replayJSON, type Replay } from "./replay.ts"
 import { judge } from "./reports.ts"
 import type { Execution } from "./sandbox.ts"
 import type { Artifact, Attempt, CheckSpec, Patch, Work } from "./types.ts"
@@ -57,6 +58,7 @@ export function collect(
   spec: CheckSpec,
   commit: string,
   patch?: Patch,
+  input?: Replay,
 ) {
   const dest = folder(id, attempt)
   mkdirSync(dest, { recursive: true, mode: 0o700 })
@@ -84,6 +86,8 @@ export function collect(
           setup: spec.setup,
           command: spec.command,
           report: spec.report,
+          replayArtifact: spec.replayArtifact,
+          replayInput: input,
           exit: report.exit,
           signal: report.signal,
           blocked: report.blocked,
@@ -115,7 +119,12 @@ export function collect(
       if (!stat.isFile() || !/\.(png|json|txt|csv)$/.test(rel)) throw new InputError("Unsupported artifact.")
       const bytes = readRegular(file)
       if (!bytes.length) throw new InputError("Empty artifact.")
-      if (rel.endsWith(".json")) JSON.parse(bytes.toString())
+      if (rel === spec.replayArtifact) {
+        if (!replayJSON(bytes)) {
+          issues.push("The replay artifact must be unambiguous UTF-8 JSON of at most 64 KiB.")
+          continue
+        }
+      } else if (rel.endsWith(".json")) JSON.parse(bytes.toString())
       if (rel.endsWith(".png")) {
         if (
           bytes.length < 33 ||
@@ -135,7 +144,13 @@ export function collect(
   }
   const names = new Set(artifacts.map((a) => a.name))
   for (const name of spec.artifacts ?? []) if (!names.has(name)) issues.push("Missing evidence · " + name)
-  return { artifacts, ...(issues.length ? { issues } : {}) }
+  const file = artifacts.find((f) => f.name === spec.replayArtifact)
+  let replay: Replay | undefined
+  if (file) {
+    if (input && input.sha256 !== file.sha256) issues.push("The check reported different replay inputs.")
+    else replay = input ?? { name: file.name, sha256: file.sha256 }
+  }
+  return { artifacts, ...(replay && { replay }), ...(issues.length ? { issues } : {}) }
 }
 
 export function evidence(id: string, attempt: Attempt, index: number) {
@@ -168,6 +183,8 @@ function checkFile(id: string, a: Attempt, i: number, cache: boolean) {
   )
   if (cache && verified.get(file) === key) return
   const contents = evidence(id, a, i)
+  if (a.artifacts[i]!.name === a.replay?.name && !replayJSON(contents))
+    throw new InputError("Invalid replay artifact.")
   if (verified.size >= 4096) verified.clear()
   verified.set(file, key)
   return contents
@@ -186,6 +203,10 @@ function matchesLog(w: Work, a: Attempt, logs: Map<string, Buffer>) {
     launch.check !== a.check ||
     launch.kind !== a.kind ||
     launch.report !== spec.report ||
+    launch.replayArtifact !== spec.replayArtifact ||
+    launch.replayInput?.from !== a.replay?.from ||
+    launch.replayInput?.sha256 !== (a.replay?.from ? a.replay.sha256 : undefined) ||
+    launch.replayInput?.name !== (a.replay?.from ? a.replay.name : undefined) ||
     launch.commit !== source.commit ||
     launch.patch?.sha256 !== source.patch?.sha256 ||
     launch.exit !== a.exit ||

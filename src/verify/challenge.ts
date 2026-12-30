@@ -2,6 +2,7 @@ import { InputError, explain } from "../model.ts"
 import { auditEvidence } from "../work/artifacts.ts"
 import { describeControl, prepareControl } from "../work/calibrate.ts"
 import { controlResult } from "../work/control-result.ts"
+import { sameReplay } from "../work/replay.ts"
 import { wait } from "../work/dispatch.ts"
 import { fingerprint, hash, project } from "../work/projects.ts"
 import { enqueue, stopWork, work } from "../work/store.ts"
@@ -98,7 +99,8 @@ export async function challenge(
       const prepared = prepareControl(p, plan.source.commit, c)
       if (!entry.stamp || prepared.plan.stamp !== entry.stamp)
         throw new InputError("The previewed fault changed.")
-      const item = enqueue(prepared.plan, undefined, false, prepared.bytes)
+      const source = prepared.plan.checks.some((c) => c.replayArtifact) ? original.id : undefined
+      const item = enqueue(prepared.plan, source, false, prepared.bytes)
       fault.work = pending = item.id
       progress({ id, trial: index + 1, total: planned.faults.length, work: item.id })
       const observed = await wait(item.id, { signal })
@@ -129,7 +131,8 @@ export function checkChallenge(c: Challenge, original: Work, index: number, reop
       const w = work(fault.work)
       const observed = controlResult(w)
       const audit = auditEvidence(w)
-      const suite = original.results.find((r) => r.id === fault.check)?.attempts[0]?.tests?.namesHash
+      const clean = original.results.find((r) => r.id === fault.check)?.attempts[0]
+      const suite = clean?.tests?.namesHash
       const folder = controlFolder(index, i)
       if (
         original.integrity ||
@@ -152,7 +155,9 @@ export function checkChallenge(c: Challenge, original: Work, index: number, reop
         !audit.checked ||
         (fault.proof && (fault.proof.verified !== audit.checked || fault.proof.folder !== folder)) ||
         (["caught", "missed", "different"].includes(fault.state) &&
-          (!suite || suite !== w.results[0]?.attempts[0]?.tests?.namesHash))
+          (!suite ||
+            suite !== w.results[0]?.attempts[0]?.tests?.namesHash ||
+            !sameReplay(clean, w.results[0]?.attempts[0], original.id)))
       )
         throw new InputError("The challenge did not match the clean check or its original proof.")
       fault.proof = { folder, verified: audit.checked }

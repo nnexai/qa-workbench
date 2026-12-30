@@ -6,6 +6,7 @@ import { parseJson } from "../request-json.ts"
 import { bundleLimit, fileLimit, maxFiles, pack, unpack, type Files } from "../proof-zip.ts"
 import { portableText, verifyBundle, workFiles } from "../work/export.ts"
 import { isolationProblem, regression } from "../work/isolation-proof.ts"
+import { sameReplay } from "../work/replay.ts"
 import type { CheckResult, Attempt } from "../work/types.ts"
 import { hash } from "../work/projects.ts"
 import { checkedResult, type Verification, type Target as Subject } from "./result.ts"
@@ -189,7 +190,8 @@ function checkChallenge(s: Subject, main: Files, subset: (folder: string) => Fil
       check(
         clean?.outcome === "pass" &&
           !!clean?.tests?.namesHash &&
-          clean.tests.namesHash === r.bundle.attempts[0]?.tests?.namesHash,
+          clean.tests.namesHash === r.bundle.attempts[0]?.tests?.namesHash &&
+          sameReplay(clean, r.bundle.attempts[0], baseline.id),
       )
     }
   }
@@ -238,6 +240,7 @@ function checkInvestigation(s: Subject, main: Files, subset: (folder: string) =>
         !claim.comparison &&
         claim.outcome === p.outcome &&
         claim.attempts === 2 &&
+        sameReplay(attempts[0], r.bundle.attempts[0], original.id) &&
         !isolationProblem({ ...claim, attempts: r.bundle.attempts }, match.target),
     )
   }

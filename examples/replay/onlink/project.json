@@ -1,0 +1,32 @@
+{
+  "format": "qa.project/v1",
+  "name": "Onlink world replay",
+  "description": "Replay six multiplayer browser journeys against the same generated worlds.",
+  "nodeMajor": 22,
+  "defaults": ["network"],
+  "checks": [
+    {
+      "id": "network",
+      "title": "Neighbours, guests and a shared fader",
+      "browser": true,
+      "command": [
+        "node",
+        "--import=/bench/fixtures/replay.mjs",
+        "--test",
+        "--test-reporter=tap",
+        "--test-reporter-destination=stdout",
+        "--test-reporter=/bench/fixtures/worlds.mjs",
+        "--test-reporter-destination=/proofs/worlds.json",
+        "--test-concurrency=2",
+        "--test-name-pattern=^(knock-knock-(320|390|1440)|somebody-on-your-line-(390|1440)|nobody-home)$",
+        "test/network-next-door.e2e.mjs",
+        "test/network-overdub.e2e.mjs"
+      ],
+      "report": "tap",
+      "minimum": 6,
+      "timeout": 360,
+      "artifacts": ["worlds.json"],
+      "replayArtifact": "worlds.json"
+    }
+  ]
+}

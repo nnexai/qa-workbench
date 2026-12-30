@@ -197,7 +197,14 @@ function namespace(artifacts: string, temporaryGiB = 2) {
   return args
 }
 
-function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string, output?: string) {
+function sandbox(
+  p: Project,
+  check: CheckSpec,
+  tree: string,
+  artifacts: string,
+  output?: string,
+  replay?: string,
+) {
   const args = namespace(artifacts)
   args.push(
     "--overlay-src",
@@ -220,6 +227,10 @@ function sandbox(p: Project, check: CheckSpec, tree: string, artifacts: string, 
     NO_COLOR: "1",
     QA_ARTIFACTS: "/proofs",
     npm_config_offline: "true",
+  }
+  if (replay) {
+    env.QA_REPLAY_INPUT = "/bench/replay.json"
+    args.push("--ro-bind", replay, env.QA_REPLAY_INPUT)
   }
   if (p.recipe === "pointtake" && check.id === "fast" && p.numpy) numpyBindings(p.numpy, args, env)
   if (p.node) {
@@ -367,10 +378,12 @@ export async function execute(
   artifacts: string,
   signal: AbortSignal,
   budget: number,
+  replay?: string,
 ): Promise<Execution> {
   const duration = Math.min(budget, check.timeout * 1000)
   if (!needsPhone(p, check))
-    return isolatedCommand(sandbox(p, check, tree, artifacts), artifacts, signal, duration)
+    return isolatedCommand(sandbox(p, check, tree, artifacts, undefined, replay), artifacts, signal, duration)
+  if (check.replayArtifact) throw new InputError("Device checks cannot replay a local artifact.")
 
   const end = Date.now() + duration
   const temp = mkdtempSync(join(dirname(artifacts), "mobile-"))

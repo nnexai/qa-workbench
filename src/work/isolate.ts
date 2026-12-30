@@ -6,6 +6,7 @@ import { InputError } from "../model.ts"
 import { wait } from "./dispatch.ts"
 import { regression, isolationProblem, type Signature } from "./isolation-proof.ts"
 import { firstParents } from "./git.ts"
+import { sameReplay } from "./replay.ts"
 import { fingerprint, hash, planWork, project } from "./projects.ts"
 import { enqueue, isolationProbes, pending, stopWork, work } from "./store.ts"
 import type { CheckResult, Work } from "./types.ts"
@@ -134,6 +135,7 @@ function search(id: string, args: z.infer<typeof options>) {
   if (!match || !spec || spec.report === "exit")
     throw new InputError("Choose a reproduced failure of the same named suite with a passing reference.")
   const { check, target, failures } = match
+  const original = seed.results.find((r) => r.id === check)?.attempts[0]
   const path = firstParents(p.root, reference.commit, source.commit)
   const distance = path.length - 1
   const { limit } = args
@@ -194,6 +196,13 @@ function search(id: string, args: z.infer<typeof options>) {
     )
       throw new InputError("This diagnostic does not match the next planned midpoint.")
     const probe = classify(w, check, target)
+    if (
+      (probe.outcome === "pass" || probe.outcome === "fail") &&
+      !sameReplay(original, w.results[0]?.attempts[0], seed.id)
+    ) {
+      probe.outcome = "inconclusive"
+      probe.reason = "The intermediate check did not use the original test input."
+    }
     probes.push(probe)
     if (probe.outcome === "pass") {
       low = midpoint()

@@ -10,6 +10,7 @@ import { changeSummary, testChangesSchema } from "./change-types.ts"
 import { changeGroups, testChanges } from "./movement.ts"
 import { demonstratedFault } from "./control-result.ts"
 import { hash } from "./projects.ts"
+import { consistentReplay, replayJSON, replaySchema } from "./replay.ts"
 import { receipt } from "./summary.ts"
 import { substantiated, trialSchema } from "./trial-proof.ts"
 import type { Attempt, Work } from "./types.ts"
@@ -59,6 +60,7 @@ const cases = z
 const observation = attempt.extend({
   outcome,
   reason: z.string(),
+  replay: replaySchema.optional(),
   tests: z
     .object({
       ...countFields,
@@ -100,6 +102,8 @@ const summary = z.object({
     .optional(),
   changes: changeSummary.optional(),
   trial: trialSchema.optional(),
+  previous: z.string().optional(),
+  isolation: z.object({ id: z.string() }).optional(),
   criteria: z.array(z.object({ outcome, checks: z.array(z.string()) })).optional(),
   unfinished: z.array(key),
   gaps: z.array(z.string()),
@@ -112,6 +116,7 @@ const summary = z.object({
         outcome,
         reason: z.string(),
         attempts: z.int().positive().max(3),
+        replayArtifact: replaySchema.shape.name.optional(),
         movement: testChangesSchema.optional(),
         cases,
         confirmation: z.enum(["reproduced", "consistent", "changed", "unverified"]).optional(),
@@ -160,6 +165,18 @@ function consistent(result: z.infer<typeof summary>) {
     seen.add(c.id)
     const measurements = result.bundle.attempts.filter((a) => a.check === c.id)
     if (measurements.length !== c.attempts || measurements[0]?.kind !== "candidate") return false
+    if (
+      !consistentReplay(
+        result,
+        c.replayArtifact,
+        c,
+        measurements,
+        result.bundle.include === "summary"
+          ? undefined
+          : (a) => result.bundle.files.filter((f) => f.check === c.id && f.kind === a.kind),
+      )
+    )
+      return false
     if (c.movement && (!result.reference || !equal(c.movement, testChanges(measurements)))) return false
     const t = measurements[0].tests
     if (t) for (const k of ["passed", "failed", "skipped"] as const) totals[k] += t[k]
@@ -208,13 +225,14 @@ export const portableText = (value: string) => value.replace(localPath, "[local 
 function portable(w: Work, include: BundleMode, files: Attachment[]) {
   const details = receipt(w)
   const attempts = w.results.flatMap((r) =>
-    r.attempts.map(({ check, kind, outcome, reason, durationMs, tests }) => ({
+    r.attempts.map(({ check, kind, outcome, reason, durationMs, tests, replay }) => ({
       check,
       kind,
       outcome,
       reason,
       durationMs,
       tests,
+      replay,
     })),
   )
   const data = {
@@ -254,6 +272,14 @@ function scope(r: Packet) {
         r.trial.id +
         ". A committed follow-up is still required to close the original request.",
     r.trial?.reference && "Earlier comparison revision · " + r.trial.reference,
+    ...r.checks.flatMap((c) => {
+      if (!c.replayArtifact) return []
+      const attempts = r.bundle.attempts.filter((a) => a.check === c.id)
+      const input = attempts[0]?.replay
+      if (!input || attempts.some((a) => !a.replay)) return [c.id + " · Input replay incomplete."]
+      const action = input.from || attempts.length > 1 ? "Reused" : "Recorded"
+      return [c.id + " · " + action + " " + input.name + " · SHA-256 " + input.sha256]
+    }),
     r.isolation &&
       "Diagnostic run for a regression in " +
         r.isolation.check +
@@ -519,6 +545,8 @@ export function verifyBundle(buffer: Buffer): BundleAudit {
         const log = record.path.startsWith("logs/")
         if (
           !f ||
+          (result.checks.some((c) => c.id === f.check && c.replayArtifact === f.name) &&
+            !replayJSON(bytes)) ||
           f.sha256 !== record.sha256 ||
           f.size !== record.size ||
           !record.path.startsWith(`${log ? "logs" : "evidence"}/${f.check}-${f.kind}-`) ||

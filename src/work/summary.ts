@@ -7,7 +7,11 @@ export function selection(item: Work, result: CheckResult) {
   if (item.removed) return item.withdrawn?.find((w) => w.check === result.id)?.signature
   const check = item.plan.checks.find((c) => c.id === result.id)
   const name = check?.report === "exit" ? "command" : result.attempts[0]?.tests?.namesHash
-  if (name) return [item.plan.profile, result.id, name].join("/")
+  if (name) {
+    const replay = result.attempts[0]?.replay
+    if (check?.replayArtifact && !replay) return
+    return [item.plan.profile, result.id, name, ...(replay ? [replay.sha256] : [])].join("/")
+  }
 }
 
 export function testCounts(w: Work) {
@@ -124,6 +128,7 @@ export function receipt(w: Work) {
     criteria: acceptance(w),
     checks: w.results.map(({ attempts, ...result }) => ({
       ...result,
+      replayArtifact: w.plan.checks.find((s) => s.id === result.id)?.replayArtifact,
       movement: exampleChanges(w, { ...result, attempts }),
       cases: namedCases(w, result.id),
       failures: failureNames(attempts[0]),

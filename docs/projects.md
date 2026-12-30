@@ -260,6 +260,8 @@ Register with `qa project add PATH --file profile.json --id calendar`. Inspect `
 
 Use `tap` for Node's complete TAP report, `unittest` for verbose Python results, `vitest` for JSON stdout and `flutter` for machine events. Only `exit` explicitly accepts a successful command without counting tests. Checks may require named PNG, JSON, CSV and text files under `$QA_ARTIFACTS`. Absent or malformed required evidence prevents a pass.
 
+A randomized test can [replay its generated inputs](replay.md) in confirmation, comparison, retry, trial and investigation runs. The installed check declares one JSON artifact. Workbench supplies only that file and verifies that the fixture reports the same bytes. See the [Onlink example](../examples/replay/onlink).
+
 ### Isolation and limits
 
 The workspace uses `QA_WORKBENCH_HOME` when set, otherwise the normal XDG configuration and local data directories. Under these directories, project definitions live in `projects/` and the queue, local inputs and evidence in `work/`. Source copies are temporary. GPU, desktop, microphone and physical device testing are outside this harness.
