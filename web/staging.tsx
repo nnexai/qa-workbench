@@ -5,6 +5,7 @@ import {
 } from "../src/android/staging-spec.ts"
 import type { Verdict } from "../src/model.ts"
 import type { Preview } from "../src/verify/plan.ts"
+import { CleanupAction, useCleanupReview } from "./android-cleanup.tsx"
 import { Mark, Notice } from "./ui.tsx"
 
 const host = (origin: string) => new URL(origin).host
@@ -178,7 +179,8 @@ const cleanups: Record<StageProof["cleanup"], Fact> = {
 export function StagingOutcome({ stage }: { stage: StageProof }) {
   const { environment, origins, policy, traffic, run, cleanup } = stage
   const facts: [string, Fact][] = [["Requests", requests(stage)], ["Backend check", backend(stage)], ["Cleanup", cleanups[cleanup]]]
-  return (
+  const review = useCleanupReview()
+  const outcome = (
     <section class="stage stage-outcome" aria-label={"Staging result on " + environment}>
       <h3>Staging · {environment}</h3>
       <dl>
@@ -188,8 +190,9 @@ export function StagingOutcome({ stage }: { stage: StageProof }) {
       </dl>
       {cleanup === "unconfirmed" && (
         <Notice kind="warn">
-          <b>Test data may remain on {host(origins[0]!)}.</b> Before repeating this journey, recover the cleanup in a
-          terminal on the computer running Workbench. Use the stamp from the first command in the second.
+          <b>Test data may remain on {host(origins[0]!)}.</b> Before repeating this journey, review its cleanup here.
+          <CleanupAction run={run} key={run} review={review} />
+          <small>Or use a terminal on the computer running Workbench, with the stamp from the first command in the second.</small>
           <code>qa android cleanup {run} --plan</code>
           <code>qa android cleanup {run} --expect STAMP --allow-commit</code>
           <small>This report keeps its original outcome. If the record is unavailable, confirm the result on the backend before running again.</small>
@@ -215,4 +218,5 @@ export function StagingOutcome({ stage }: { stage: StageProof }) {
       </details>
     </section>
   )
+  return <>{outcome}{review.dialog}</>
 }

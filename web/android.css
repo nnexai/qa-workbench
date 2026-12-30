@@ -119,3 +119,23 @@
 @media (max-width: 480px) {
   .stage dl > div { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Recover test data that a staging run may have left behind. */
+.cleanup-done:focus { outline: none; }
+.cleanup-done:not(:empty) { margin-top: 8px; font-weight: 600; }
+.cleanup-notice { margin: 13px 0; }
+.cleanup-notice ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.cleanup-notice li { padding: 9px 0; border-top: 1px solid #ecd9ae; }
+.cleanup-notice li code { display: inline; padding: 2px 6px; background: white; }
+.cleanup-notice small { display: block; margin-top: 4px; color: inherit; }
+.cleanup-review .stage { margin: 0; }
+.cleanup-review ol { margin: 0; padding-left: 20px; font-size: 14px; }
+.cleanup-review li + li { margin-top: 6px; }
+.cleanup-review h3 { margin: 0 0 8px; }
+.cleanup-review details code { display: block; margin-top: 8px; padding: 8px; }
+.cleanup-review .stage-approval { padding-block: 6px; }
+.cleanup-review [tabindex="-1"]:focus { outline: none; }
+@media (max-width: 480px) {
+  .cleanup-review .footer .btn, .cleanup-open { min-height: 44px; }
+}
+.cleanup-review > div:empty { display: none; }

@@ -9,6 +9,7 @@ import { historyLink } from "./deployment-history.tsx"
 import { appResults } from "./project-runs.tsx"
 import { count, Inspect, runReport } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
+import { PendingCleanups } from "./android-cleanup.tsx"
 import { ApkImport } from "./apk-import.tsx"
 import { ApkMove } from "./apk-move.tsx"
 import { isOffline, networkLabel, StagingApproval, useStagingApproval } from "./staging.tsx"
@@ -181,6 +182,7 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
         )}
       </div>
       {error && <Notice kind="error">{error}</Notice>}
+      <PendingCleanups refreshed={data} />
       {!data && !error && <p role="status">Reading Android apps…</p>}
       {data && (
         <>

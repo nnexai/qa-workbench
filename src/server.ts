@@ -8,6 +8,7 @@ import { verificationGet, verificationPost } from "./verify/http.ts"
 import { stabilityApi } from "./stability/http.ts"
 import { editorGet, editorPost } from "./android/editor.ts"
 import { apkImporter } from "./android/apk-import.ts"
+import { cleanupGet, cleanupPost } from "./android/cleanup-http.ts"
 import { firstCheckPost } from "./first-check.ts"
 import { reusePost } from "./reuse.ts"
 import { openapiBody, openapiPost } from "./openapi-http.ts"
@@ -261,6 +262,8 @@ export async function serve(port: number, signIn = new SignIn()) {
         const { androidApps } = await import("./android/apps.ts")
         return json(res, { ...androidApps(), ...(importer && { apkImport: true }) })
       }
+      if (path === "/api/android/cleanup" || path.startsWith("/api/android/cleanup/"))
+        return json(res, cleanupGet(path))
       if (path === "/api/android/editor" || path.startsWith("/api/android/editor/"))
         return json(res, editorGet(path))
       if (path.startsWith("/api/readiness/")) return json(res, await readinessGet(path))
@@ -434,6 +437,8 @@ export async function serve(port: number, signIn = new SignIn()) {
       })
       return json(res, await openapiPost(path, raw, request.signal))
     }
+    // Closing the page does not stop a cleanup that was already submitted.
+    if (path === "/api/android/cleanup") return json(res, await cleanupPost(raw))
     if (path.startsWith("/api/android/editor/")) {
       const request = new AbortController()
       res.once("close", () => {
