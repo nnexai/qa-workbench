@@ -134,7 +134,7 @@ Saving changes leaves the prior evidence intact. Choose **Test with these settin
 
 | Setting | Meaning |
 | --- | --- |
-| `ready`, `accountReady` | Selectors for the ready page and the signed-in state. |
+| `ready`, `accountReady` | Selectors for the ready page and the signed-in state. [Repair a stale ready selector](deployments.md#repair-a-stale-ready-selector) from the deployment page. |
 | `locale`, `timezone`, `widths` | Browser environment. Defaults are English (UK), UTC and 390 / 1280 CSS pixels. |
 | `fixture`, `fixtures`, `dataInfo` | Journey default, reusable field values, names, notes and access settings. |
 | `skills` | Optional guidance or reviewed local packages available in this environment. |

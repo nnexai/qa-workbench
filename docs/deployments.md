@@ -10,6 +10,29 @@ Choose **Run checks** and leave the page if needed. The local worker runs fresh 
 
 To check several sites and an Android app in one report, build a [release suite](release-suites.md).
 
+## Repair a stale ready selector
+
+An environment can name a [ready selector](configuration.md). Browser tests start only after its first match is visible. If a redesign removes that element, every browser test is held even though the site works.
+
+1. Open the site under **Runs → Test a deployment** and choose **Check page readiness**. This page reads local settings only.
+2. Choose **Diagnose page**. Workbench opens the site as a guest at each environment width and at the widths of its current saved tests, up to eight. The usual origin and write limits apply. It clicks nothing and saves no page content.
+3. Choose a suggestion or enter your own CSS selector, then **Test replacement**. Fresh guest pages use the same wait as a test run. The selector must match one visible element at every width and stay after the page settles.
+4. Review the current and new selector and the affected tests, then approve.
+
+Suggestions use developer-chosen names such as `data-testid`, an ID, a form or field name, or a class. They never quote page text, labels or values. Generated names, record numbers, areas matching `masks`, loading and error areas, dialogs, empty app containers and elements that cover the whole page are left out. Headers, footers and elements already present before an app loads are offered only when nothing stronger exists. The outlines show position only.
+
+A broken release loses its elements too. Workbench offers no replacement for an HTTP error, blank page, redirect to a sign-in page, unreachable address or data response. Script errors and failed requests appear next to the result. Confirm that the site looks right before replacing the selector.
+
+### Effect on saved tests
+
+The selector is part of every saved plan for the environment, including API tests. Changing it marks them all as out of date. The review lists each test. A test can stay current only if its rebuilt plan is identical apart from its revision. Its steps, expected results, account and widths are never edited.
+
+Guest and API tests covered by the check are selected. Tests that sign in, use a setup skill or run at a width the check did not open start unselected because the check has not seen that page. You can include them. If the element is missing there, they stop before their first check. Submissions, withdrawn expectations and tests that already needed attention keep their own review.
+
+An approval lasts 15 minutes and works once. Any change to the environment or its saved tests cancels it. Approval also waits until running tests finish. Afterwards, choose **Continue to deployment check** and run the tests. Updating them is not a new result. To repeat an older deployment report, create a new selection.
+
+To set a selector without this check, use `qa env update NAME --ready SELECTOR` and review each saved test.
+
 ## Release job
 
 On a machine with the registered environment, preview the exact selection before starting. The preview does not open the target or invoke a model. Review the returned stamp and keep the returned job ID.

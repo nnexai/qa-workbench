@@ -143,6 +143,10 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
     scope.host !== site.host || items.some((t) => saved.get(t.name)?.updated !== t.updated) ||
     (!selected && saved.size !== items.length)
   )
+  // API tests never wait for the page, so they cannot be held by its selector.
+  const browserTests = items.filter((t) => t.widths.length)
+  const held = browserTests.filter((t) => saved.get(t.name)?.latest?.verdict === "inconclusive").length
+  const readiness = <a class="link" href={"#runs/ready/" + site.name}>Check page readiness</a>
   function choose(names: string[]) {
     setUnavailable(false)
     setSelected(names.length === items.length ? undefined : names)
@@ -166,7 +170,14 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
       <p class="lede row wrap">
         <b>{site.name}</b> {site.host}
         <a class="link" href={"#environments/" + site.name}>Test setup</a>
+        {!held && (!items.length || !!browserTests.length) && readiness}
       </p>
+      {held > 0 && (
+        <p class="verify-next readiness-hint">
+          {count(held, "browser test")} could not finish last time. If the site itself looks right, its ready
+          selector may be out of date. {readiness}
+        </p>
+      )}
       <div class="verify-columns deployment">
         <section class="work-surface verify-main">
           <div class="row wrap spread verify-pad">
