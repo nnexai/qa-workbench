@@ -222,7 +222,9 @@ test("the header stays in place while a run or plan is active", { timeout: 60000
   const workspace = page.getByRole("button", { name: "Workspace" })
   let state: object = {}
   await page.route("**/api/catalog", async (route) => {
-    const response = await route.fetch()
+    // The page already holds this catalog. Ask for a full one to change.
+    const { "if-none-match": _, ...headers } = route.request().headers()
+    const response = await route.fetch({ headers })
     await route.fulfill({ response, json: { ...(await response.json()), ...state } })
   })
   const refresh = () => page.evaluate(() => window.dispatchEvent(new Event("focus")))

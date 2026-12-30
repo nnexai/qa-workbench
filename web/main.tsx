@@ -27,7 +27,7 @@ import { Report } from "./verify-report.tsx"
 import { Runs } from "./run-view.tsx"
 import { Header, TestsNav } from "./navigation.tsx"
 import { place, tabs, workspace } from "./routes.ts"
-import { api, message, Notice, type Open, type OpenTest, type Refresh } from "./ui.tsx"
+import { api, message, Notice, readCopy, type Copy, type Open, type OpenTest, type Refresh } from "./ui.tsx"
 
 type Shared = { data: Catalog; open: Open; refresh: Refresh }
 const roleText: Record<Role, [string, string]> = {
@@ -177,15 +177,21 @@ function App() {
   const scoped = selected === "site" || selected === "app"
   const section = at === "apps" && tab !== "runs" ? "apps" : tab
   const latest = useRef(0)
+  const held = useRef<Copy>()
   const refresh = useCallback(async () => {
     const request = ++latest.current
     try {
-      const data = await api<Catalog>("catalog")
+      const copy = await readCopy("catalog", held.current)
       if (request !== latest.current) return
-      setCatalog(data)
+      // Pages reload their own reports and apps whenever they get a new catalog
+      // object. Parse an unchanged copy again so that every poll reaches them.
+      setCatalog(JSON.parse(copy.text))
+      held.current = copy
       setError("")
     } catch (e) {
-      if (request === latest.current) setError(message(e))
+      if (request !== latest.current) return
+      held.current = undefined
+      setError(message(e))
     }
   }, [])
   useEffect(() => {

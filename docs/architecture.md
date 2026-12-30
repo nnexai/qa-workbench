@@ -69,7 +69,7 @@ live events, local web app, JSON, HTML, Markdown and usage receipts
 - [metrics.ts](../src/metrics.ts) summarizes run traces. [meter.ts](../src/meter.ts) writes per-call usage receipts. [insights.ts](../src/insights.ts) selects comparable history and diagnoses failures.
 - [results.ts](../src/results.ts) calculates coverage and outcomes. [report.ts](../src/report.ts) escapes untrusted text and embeds local evidence in a script-free HTML file.
 - [handoff.ts](../src/handoff.ts) builds the versioned findings, Markdown brief and portable archive from measured observations. Its JSON Schema is generated from the same validator used when writing the record.
-- [server.ts](../src/server.ts) binds to loopback, checks host and origin, and requires a one-use server-side plan token for execution. The Preact app follows server-sent events. It has no direct browser automation credentials.
+- [server.ts](../src/server.ts) binds to loopback, checks host and origin, and requires a one-use server-side plan token for execution. The Preact app follows server-sent events. It has no direct browser automation credentials. The app also reads `/api/catalog` every 7 seconds, on focus and on navigation. The server builds the catalog for each request and answers 304 without a body when it matches the `If-None-Match` tag. Responses stay `no-store` and each window keeps its copy in memory. An unchanged catalog still refreshes reports and apps on the open page. Requests without a tag get the full catalog.
 
 ## Result contract
 

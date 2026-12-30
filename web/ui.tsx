@@ -143,10 +143,11 @@ export function Notice({ children, kind = "info" }: { children: ComponentChildre
     </div>
   )
 }
+const ownKey = () => ({
+  "X-QA-Key": document.querySelector<HTMLMetaElement>('meta[name="qa-key"]')!.content,
+})
 export const api = async <T = any,>(path: string, payload?: unknown, signal?: AbortSignal): Promise<T> => {
-  const headers: Record<string, string> = {
-    "X-QA-Key": document.querySelector<HTMLMetaElement>('meta[name="qa-key"]')!.content,
-  }
+  const headers: Record<string, string> = ownKey()
   if (payload !== undefined) headers["Content-Type"] = "application/json"
   const res = await fetch("/api/" + path, {
     headers,
@@ -157,6 +158,24 @@ export const api = async <T = any,>(path: string, payload?: unknown, signal?: Ab
   const data = await res.json()
   if (!res.ok) throw new Error(data.error || "Request failed.")
   return data
+}
+export type Copy = { text: string; tag?: string }
+/**
+ * Reads the current response, but transfers it only if it differs from `held`.
+ * The tag is computed from the text this window received, so a match always
+ * means the server would send exactly that text again. Browsers offer no digest
+ * over plain HTTP to another host. Such a window always gets the full response.
+ */
+export async function readCopy(path: string, held?: Copy): Promise<Copy> {
+  const res = await fetch("/api/" + path, {
+    headers: { ...ownKey(), ...(held?.tag && { "If-None-Match": held.tag }) },
+  })
+  if (held?.tag && res.status === 304) return held
+  const text = await res.text()
+  if (!res.ok) throw new Error(JSON.parse(text).error || "Request failed.")
+  if (!crypto.subtle) return { text }
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+  return { text, tag: `"${btoa(String.fromCharCode(...new Uint8Array(digest)))}"` }
 }
 export function message(e: unknown) {
   return e instanceof Error ? e.message : "Please try again."

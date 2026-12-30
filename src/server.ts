@@ -121,6 +121,19 @@ function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" })
   res.end(JSON.stringify(data))
 }
+/** The body is always built, so a 304 is as current as a full response. */
+function jsonIfChanged(req: IncomingMessage, res: ServerResponse, data: unknown) {
+  const text = JSON.stringify(data)
+  const tag = `"${createHash("sha256").update(text).digest("base64")}"`
+  res.setHeader("ETag", tag)
+  if (req.headers["if-none-match"] === tag) {
+    res.writeHead(304)
+    res.end()
+    return
+  }
+  res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" })
+  res.end(text)
+}
 
 type Pending = {
   plan: Plan
@@ -282,7 +295,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         return json(res, aggregate(recent.map((r) => getRun(r.id)), recent))
       }
       if (path === "/api/catalog")
-        return json(res, {
+        return jsonIfChanged(req, res, {
           ...catalog(preparations.planning, pi),
           localProjects: hasProjects(),
           checking: activeVerification(),
