@@ -1,10 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks"
-import { openingProblem, type ApkInput } from "../src/android/apk-input.ts"
+import { openingProblem, type ApkInput, type FilesInput } from "../src/android/apk-input.ts"
 import type { AndroidPlan } from "../src/android/registry.ts"
 import { targetName, type Journey } from "../src/android/spec.ts"
 import { stageProblem, type StageProof, type StagingBinding } from "../src/android/staging-spec.ts"
 import { setupKey } from "../src/data-selection.ts"
 import { key as nameSchema } from "../src/keys.ts"
+import { apkSize, sendApk, Unanswered } from "./apk-upload.ts"
 import { Field } from "./phone-editor.tsx"
 import { StagingChanges, StagingReview } from "./staging.tsx"
 import { api, Icon, Mark, message, Modal, Notice } from "./ui.tsx"
@@ -12,8 +13,15 @@ import { api, Icon, Mark, message, Modal, Notice } from "./ui.tsx"
 const apps = "#runs/android"
 const most = { taps: 12, label: 64, hint: 160, actions: 12 }
 
-type Input = {
-  source: Pick<AndroidPlan, "name" | "sha256" | "identity">
+/** A trusted APK that is not registered. Each request sends the file again. */
+export type ApkSource = { file: File; staging?: FilesInput["staging"] }
+export type RouteDraft = { by: ApkInput["by"]; goal: string; taps: string; hint: string; name?: string; limit: string }
+const blank: RouteDraft = { by: "label", goal: "", taps: "", hint: "", limit: "6" }
+
+type Source =
+  | { source: Pick<AndroidPlan, "name" | "sha256" | "identity"> }
+  | { trusted: true; staging?: ApkSource["staging"] }
+type Input = Source & {
   name: string
   label?: string
   id?: string
@@ -23,7 +31,8 @@ type Input = {
 }
 type Preview = {
   stamp: string
-  source: string
+  source?: string
+  size?: number
   package: string
   sha256: string
   version: string
@@ -68,7 +77,7 @@ function Review({ preview: p, approved, approve }: { preview: Preview; approved:
         <dl>
           <div><dt>Goal</dt><dd>Reach {targetName(p.goal)}</dd></div>
           <div><dt>Save as</dt><dd>{p.saveAs}<small class="muted">A new journey, unverified until you run it yourself.</small></dd></div>
-          <div><dt>App</dt><dd>{p.package} · {p.version}<small class="muted">From {p.source} · APK SHA-256 {p.sha256}</small></dd></div>
+          <div><dt>App</dt><dd>{p.package} · {p.version}<small class="muted">{p.source ? "From " + p.source : apkSize(p.size!)} · APK SHA-256 {p.sha256}</small></dd></div>
           {p.hint && <div><dt>Hint</dt><dd>{p.hint}</dd></div>}
           <div><dt>Limit</dt><dd>Up to {p.limit} {p.limit === 1 ? "action" : "actions"}</dd></div>
           <div>
@@ -85,6 +94,12 @@ function Review({ preview: p, approved, approve }: { preview: Preview; approved:
           </Notice>
         )}
         {p.staging ? <StagingReview staging={p.staging} discovery /> : <p class="muted small">{p.note}</p>}
+        {!p.source && (
+          <p class="muted small">
+            The signature is intact, but it does not prove who made the app. Starting sends the file again, stops if anything
+            differs from this review, and runs the app on a private emulator.
+          </p>
+        )}
       </div>
       {p.staging?.requiresCommit && (
         <div class="stage-approval">
@@ -135,16 +150,22 @@ function Result({ outcome, name }: { outcome?: Outcome; name: string }) {
 
 /**
  * Finds a route to one screen and saves it as a new journey. It never runs a
- * verification. onClose gets true if a search was stopped without an answer.
+ * verification. onClose gets true if a search was stopped without an answer,
+ * and the entered fields for a caller that can open it again.
  */
-export function FindRoute({ phone, onClose }: { phone: AndroidPlan; onClose: (stopped: boolean) => void }) {
+export function FindRoute({ phone, draft = blank, onClose }: {
+  phone: AndroidPlan | ApkSource
+  draft?: RouteDraft
+  onClose: (stopped: boolean, draft: RouteDraft) => void
+}) {
+  const file = "file" in phone ? phone.file : undefined
   const id = useId()
-  const [by, setBy] = useState<ApkInput["by"]>("label")
-  const [goal, setGoal] = useState("")
-  const [taps, setTaps] = useState("")
-  const [hint, setHint] = useState("")
-  const [ownName, setName] = useState<string>()
-  const [limit, setLimit] = useState("6")
+  const [by, setBy] = useState(draft.by)
+  const [goal, setGoal] = useState(draft.goal)
+  const [taps, setTaps] = useState(draft.taps)
+  const [hint, setHint] = useState(draft.hint)
+  const [ownName, setName] = useState(draft.name)
+  const [limit, setLimit] = useState(draft.limit)
   const [errors, setErrors] = useState<Errors>({})
   const [error, setError] = useState("")
   const [busy, setBusy] = useState<"plan" | "start">()
@@ -168,7 +189,8 @@ export function FindRoute({ phone, onClose }: { phone: AndroidPlan; onClose: (st
   useEffect(() => { if (error) problem.current?.scrollIntoView({ block: "nearest" }) }, [error])
 
   function edited(field: keyof Errors) {
-    setErrors({ ...errors, [field]: undefined })
+    // The suggested name follows the goal.
+    setErrors({ ...errors, [field]: undefined, ...(field === "goal" && ownName === undefined && { name: undefined }) })
     setError("")
   }
   function edit(reason = "") {
@@ -184,7 +206,13 @@ export function FindRoute({ phone, onClose }: { phone: AndroidPlan; onClose: (st
     setBusy(step)
     setError("")
     try {
-      const value = await api<T>("android/discovery/" + step, payload, ctrl.signal)
+      // A rebuilt file fails before anything is sent, so the result is never in doubt.
+      await file?.slice(0, 1).arrayBuffer().catch(() => {
+        throw new Error("The APK file changed or moved. Close this window and choose it again.")
+      })
+      const value = await (file
+        ? sendApk<T>("discovery/" + step, file, payload, ctrl.signal, true)
+        : api<T>("android/discovery/" + step, payload, ctrl.signal))
       return ctrl.signal.aborted ? undefined : { value }
     } catch (failure) {
       return ctrl.signal.aborted ? undefined : { failure }
@@ -205,7 +233,7 @@ export function FindRoute({ phone, onClose }: { phone: AndroidPlan; onClose: (st
     if (hint.trim().length > most.hint || unprintable.test(hint.trim())) found.hint = "Use one line of up to " + most.hint + " characters."
     if (!nameSchema.safeParse(name).success)
       found.name = "Start with a lowercase letter. Use up to 48 lowercase letters, digits and hyphens."
-    else if (name === phone.name) found.name = "Choose a new name. The current journey stays as it is."
+    else if ("name" in phone && name === phone.name) found.name = "Choose a new name. The current journey stays as it is."
     if (!/^\d+$/.test(limit.trim()) || steps < 1 || steps > most.actions) found.limit = "Use 1 to " + most.actions + "."
     setErrors(found)
     if (Object.values(found).some(Boolean)) {
@@ -213,7 +241,9 @@ export function FindRoute({ phone, onClose }: { phone: AndroidPlan; onClose: (st
       return
     }
     const input: Input = {
-      source: { name: phone.name, sha256: phone.sha256, identity: phone.identity },
+      ...("file" in phone
+        ? { trusted: true, ...(phone.staging && { staging: phone.staging }) }
+        : { source: { name: phone.name, sha256: phone.sha256, identity: phone.identity } }),
       name, [by]: goal.trim(), limit: steps,
       ...(hint.trim() && { hint: hint.trim() }), ...(mayTap && { mayTap }),
     }
@@ -234,14 +264,14 @@ export function FindRoute({ phone, onClose }: { phone: AndroidPlan; onClose: (st
     if (!answer) return
     const { value, failure } = answer
     // Only a readable refusal is known to have ended. See Apps for the rest.
-    if (!value && !(failure instanceof TypeError || failure instanceof SyntaxError)) return edit(message(failure))
+    if (!value && !(failure instanceof Unanswered || failure instanceof TypeError || failure instanceof SyntaxError)) return edit(message(failure))
     setReviewed(undefined)
     setDone({ name: value?.name ?? preview.saveAs, outcome: value })
     focus.current = "h3"
   }
   function close() {
     request.current?.abort()
-    onClose(busy === "start")
+    onClose(busy === "start", { by, goal, taps, hint, name: ownName, limit })
   }
 
   const searching = busy === "start" && reviewed
@@ -261,7 +291,7 @@ export function FindRoute({ phone, onClose }: { phone: AndroidPlan; onClose: (st
           <div class="modal-body phone-find">
             <Result {...done} />
             <div class="footer">
-              {toApps ? <a class="btn primary" href={apps}>Open Apps</a>
+              {toApps ? <a class="btn primary" href={apps} onClick={file && close}>Open Apps</a>
                 : done.outcome!.saved ? <a class="btn primary" href={apps + "/" + done.name}>Review saved journey <Icon name="right" /></a>
                 : <button class="btn primary" onClick={() => edit()}>Change search</button>}
             </div>
@@ -280,7 +310,7 @@ export function FindRoute({ phone, onClose }: { phone: AndroidPlan; onClose: (st
             <fieldset disabled={!!busy}>
               <p class="muted">
                 {phone.staging
-                  ? "Taps only the labels you list to reach one screen, then saves the steps as a new journey. Use synthetic data only."
+                  ? "Choose a goal on a native Android screen. Workbench can tap the listed labels in both the app and its WebView. Use synthetic data only."
                   : "Taps through the offline app to reach one screen, then saves the steps as a new journey. No web access or model is used."}
               </p>
               <div class="phone-fields">
@@ -298,7 +328,7 @@ export function FindRoute({ phone, onClose }: { phone: AndroidPlan; onClose: (st
               {phone.staging && (
                 <div class="phone-field">
                   <label for={id + "taps"}>Labels it may tap</label>
-                  <textarea id={id + "taps"} rows={3} value={taps} autoComplete="off" autoCapitalize="none" spellcheck={false}
+                  <textarea id={id + "taps"} rows={Math.max(3, taps.split("\n", most.taps).length)} value={taps} autoComplete="off" autoCapitalize="none" spellcheck={false}
                     aria-invalid={!!errors.taps || undefined} aria-describedby={(errors.taps ? id + "taps-error " : "") + id + "taps-help"}
                     onInput={(e) => { setTaps(e.currentTarget.value); edited("taps") }} />
                   {errors.taps && <p class="phone-error" id={id + "taps-error"}>{errors.taps}</p>}

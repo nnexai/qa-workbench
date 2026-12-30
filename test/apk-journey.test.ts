@@ -239,11 +239,11 @@ test("journey and staging files are chosen, reviewed and saved in the browser wi
   const choose = (label: string | RegExp, name: string, body: string) =>
     field(label).setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from(body) })
   await page.goto(url + "/#runs/android")
-  const files = page.getByRole("checkbox", { name: "Use a journey file" })
-  assert(!(await files.isChecked()))
+  const first = field("First test")
+  assert.equal(await first.inputValue(), "opening")
   await field("Exact label").waitFor()
   await look("default")
-  await files.check()
+  await first.selectOption("Use a journey file")
   assert.equal(await field("Exact label").count(), 0)
 
   await choose("APK file", "Notes.apk", old)
@@ -293,7 +293,7 @@ test("journey and staging files are chosen, reviewed and saved in the browser wi
   // An early refusal of a large file still reaches the page. Offline works too.
   await page.goto(url + "/#runs/deployment")
   await page.getByText("Add an Android app", { exact: true }).click()
-  await files.check()
+  await first.selectOption("Use a journey file")
   const large = join(temp, "notes.apk")
   writeFileSync(large, old + "x".repeat(80 * 1024 ** 2))
   await field("APK file").setInputFiles(large)

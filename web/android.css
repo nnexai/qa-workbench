@@ -2,7 +2,7 @@
 .phone-apps, .phone-journeys { list-style: none; margin: 0; padding: 0; }
 .phone-choices > .phone-apps { margin-top: 13px; }
 .phone-choices > .verify-pad { margin-top: 13px; }
-.phone-choices > .verify-pad .btn { margin-top: 14px; }
+.phone-choices > .verify-pad > details > .btn { margin-top: 14px; }
 .phone-apps li + li, .phone-journeys li + li { border-top: 1px solid var(--line); }
 .phone-apps a { display: flex; align-items: center; gap: 14px; padding: 15px 19px; border-radius: 13px; }
 .phone-apps a > svg { flex: none; color: var(--muted); }
@@ -75,7 +75,6 @@
 .apk-review .stage dl { border: 0; }
 .phone-choices .apk-review .stage code { display: inline; margin: 0; padding: 0; }
 .apk-review .stage li { margin: 0; }
-.apk-files { width: fit-content; margin: 14px 0 0; color: var(--muted); font-weight: 400; }
 .apk-import .phone-field > select { width: 100%; min-height: 41px; margin-top: 6px; }
 .apk-import .apk-drop { margin-top: 4px; }
 .apk-review dl { margin: 12px 0; border-block: 1px solid var(--line); }
@@ -149,9 +148,9 @@
 }
 .cleanup-review > div:empty { display: none; }
 
-/* Find a route from a journey. The dialog itself is the only thing that scrolls. */
+/* Find a route from a journey or a new APK. The dialog itself is the only thing that scrolls. */
 .phone-find fieldset { margin: 0; min-width: 0; }
-.phone-find .phone-field > textarea { margin-top: 6px; min-height: 76px; }
+.phone-find .phone-field > textarea { margin-top: 6px; min-height: 76px; max-height: 40em; field-sizing: content; }
 .phone-find .apk-review > :is(h3, p) + p { margin-top: 8px; }
 .phone-find .apk-review dd ul { list-style: none; padding: 0; }
 .phone-find .apk-review a { text-decoration: underline; }

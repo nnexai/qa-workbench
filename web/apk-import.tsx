@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks"
 import {
-  apkHeader, apkLimit, journeyLimit, openingProblem, policyLimit, readJourney, readPolicy,
+  apkLimit, journeyLimit, openingProblem, policyLimit, readJourney, readPolicy,
   type ApkInput, type ApkReview, type FilesInput,
 } from "../src/android/apk-input.ts"
 import { exactAction, reviewNotes } from "../src/android/journey-edit.ts"
@@ -9,40 +9,18 @@ import { isWebStep } from "../src/android/spec.ts"
 import { setupKey } from "../src/data-selection.ts"
 import { key as nameSchema } from "../src/keys.ts"
 import type { Environment } from "../src/model.ts"
+import { FindRoute, type ApkSource, type RouteDraft } from "./android-discover.tsx"
+import { apkSize, sendApk } from "./apk-upload.ts"
 import { Field } from "./phone-editor.tsx"
 import { StagingReview } from "./staging.tsx"
 import { api, Icon, message, Notice } from "./ui.tsx"
 
+export { apkSize, sendApk, Unanswered } from "./apk-upload.ts"
+
 type Step = "review" | "save"
+type First = "opening" | "route" | "files"
 type Errors = Partial<Record<"file" | "value" | "journey" | "policy" | "environment" | "name" | "trusted", string>>
 
-/** No readable answer arrived. The host may or may not have finished. */
-export class Unanswered extends Error {}
-
-/** Set inBody for details that are too large or private for a header. They go in front of the file. */
-export async function sendApk<T>(step: string, file: File, input: object, signal: AbortSignal, inBody = false) {
-  const text = JSON.stringify(input)
-  const details = new TextEncoder().encode(text)
-  const res = await fetch("/api/android/import/" + step, {
-    method: "POST",
-    signal,
-    body: inBody ? new Blob([details, file]) : file,
-    headers: {
-      "Content-Type": "application/octet-stream",
-      "X-QA-Key": document.querySelector<HTMLMetaElement>('meta[name="qa-key"]')!.content,
-      [apkHeader]: inBody ? String(details.length) : encodeURIComponent(text),
-    },
-  }).catch(() => {
-    throw new Unanswered("The APK could not be sent. If the file changed or moved, choose it again.")
-  })
-  const data = await res.json().catch(() => {
-    throw new Unanswered("The answer from Workbench was interrupted. Try again.")
-  })
-  if (!res.ok) throw new Error(data.error || "Request failed.")
-  return data as T
-}
-
-export const apkSize = (size: number) => Math.max(0.1, size / 1024 ** 2).toFixed(1) + " MB"
 export const apkProblem = (file?: File) =>
   !file ? "Choose an APK file." : !file.size || file.size > apkLimit ? "Choose one APK file of at most 160 MiB." : undefined
 export const untrusted = "Confirm that you trust this build before it is sent."
@@ -157,13 +135,17 @@ const JourneyReview = ({ review: { journey, staging } }: { review: ApkReview }) 
   )
 }
 
-/** Add one app from an APK on this device. It only appears if the server allows it. */
-export function ApkImport({ refresh }: { refresh: () => void }) {
+/**
+ * Add one app from an APK on this device. It only appears if the server allows it.
+ * hold pauses refreshes of the page, which could replace this form during a search.
+ */
+export function ApkImport({ refresh, hold }: { refresh: () => void; hold: (on: boolean) => void }) {
   const id = useId()
   const [file, setFile] = useState<File>()
   const [by, setBy] = useState<ApkInput["by"]>("label")
   const [value, setValue] = useState("")
-  const [files, setFiles] = useState(false)
+  const [first, setFirst] = useState<First>("opening")
+  const files = first === "files"
   const [journey, setJourney] = useState<File>()
   const [policy, setPolicy] = useState<File>()
   const [environment, setEnvironment] = useState("")
@@ -172,6 +154,8 @@ export function ApkImport({ refresh }: { refresh: () => void }) {
   const [ownName, setName] = useState<string>()
   const [trusted, setTrusted] = useState(false)
   const [review, setReview] = useState<ApkReview>()
+  const [source, setSource] = useState<ApkSource>()
+  const [draft, setDraft] = useState<RouteDraft>()
   const [busy, setBusy] = useState<Step>()
   const [errors, setErrors] = useState<Errors>({})
   const [error, setError] = useState("")
@@ -208,7 +192,7 @@ export function ApkImport({ refresh }: { refresh: () => void }) {
   async function readFiles(found: Errors): Promise<Pick<FilesInput, "journey" | "staging">> {
     const read = async (field: "journey" | "policy", file: File, limit: number) =>
       fileText(file, limit).catch((e) => { found[field] = message(e) })
-    if (!journey) found.journey = "Choose a journey file."
+    if (files && !journey) found.journey = "Choose a journey file."
     const text = journey && await read("journey", journey, journeyLimit)
     const parsed = typeof text === "string" ? readJourney(text) : undefined
     if (parsed?.problem) found.journey = parsed.problem
@@ -229,12 +213,13 @@ export function ApkImport({ refresh }: { refresh: () => void }) {
     const found: Errors = {}
     const unusable = apkProblem(file)
     if (unusable) found.file = unusable
-    const problem = files ? undefined : openingProblem({ by, value })
+    const problem = first === "opening" ? openingProblem({ by, value }) : undefined
     if (problem) found.value = problem
-    if (files) setBusy(step)
-    const contents = files ? await readFiles(found) : undefined
+    if (first !== "opening") setBusy(step)
+    const contents = first === "opening" ? undefined : await readFiles(found)
     if (ctrl.signal.aborted) return
-    if (!nameSchema.safeParse(name).success)
+    // A route gets its name beside its goal.
+    if (first !== "route" && !nameSchema.safeParse(name).success)
       found.name = "Start with a lowercase letter. Use up to 48 lowercase letters, digits and hyphens."
     if (!trusted) found.trusted = untrusted
     if (!file || Object.keys(found).length) {
@@ -243,9 +228,15 @@ export function ApkImport({ refresh }: { refresh: () => void }) {
       return invalid(found)
     }
 
-    setBusy(step)
     setErrors({})
     setError("")
+    if (first === "route") {
+      setBusy(undefined)
+      setStatus("")
+      hold(true)
+      return setSource({ file, staging: contents?.staging })
+    }
+    setBusy(step)
     setStatus(step === "review" ? "Sending the APK and reading its details…" : "Sending the APK again and saving…")
     focus.current = ".apk-cancel"
     try {
@@ -282,102 +273,126 @@ export function ApkImport({ refresh }: { refresh: () => void }) {
   }
 
   return (
-    <div class="apk-import" ref={area}>
-      <form hidden={!!review} noValidate aria-label="Add an app from an APK" onSubmit={(e) => { e.preventDefault(); void submit("review") }}>
-        <fieldset disabled={!!busy}>
-          <p>Choose a signed APK and {files ? "its journey file" : "something its opening screen should show"}. This starts no phone.</p>
-          <ApkFile id={id} error={errors.file} choose={(next) => {
-            setFile(next)
-            // Trust belongs to one build, not to the next file chosen.
-            setTrusted(false)
-            edited("file")
-          }} />
-          {!files && <div class="phone-fields">
-            <label>
-              Find by
-              <select value={by} onChange={(e) => { setBy(e.currentTarget.value as ApkInput["by"]); edited("value") }}>
-                <option value="label">Visible label</option>
-                <option value="id">Resource ID</option>
-              </select>
-            </label>
-            <Field label={by === "label" ? "Exact label" : "Resource ID"} value={value} error={errors.value}
-              change={(v) => { setValue(v); edited("value") }}
-              help={by === "label" ? "One whole line from the opening screen. Capital letters matter." : "Use the name alone, such as start_button."} />
-          </div>}
-          <label class="checkbox apk-files">
-            <input type="checkbox" checked={files} onChange={(e) => {
-              setFiles(e.currentTarget.checked)
-              // The file inputs leave the page, so their files go too.
-              setJourney(undefined)
-              dropPolicy()
-              setErrors({ ...errors, value: undefined, journey: undefined, policy: undefined, environment: undefined })
-              setError("")
-              setStatus("")
+    <>
+      <div class="apk-import" ref={area}>
+        <form hidden={!!review} noValidate aria-label="Add an app from an APK" onSubmit={(e) => { e.preventDefault(); void submit("review") }}>
+          <fieldset disabled={!!busy}>
+            <p>
+              {first === "route"
+                ? "Choose a signed APK, then the screen to reach. A phone starts only after you approve the search."
+                : <>Choose a signed APK and {files ? "its journey file" : "something its opening screen should show"}. This starts no phone.</>}
+            </p>
+            <ApkFile id={id} error={errors.file} choose={(next) => {
+              setFile(next)
+              // Trust belongs to one build, not to the next file chosen.
+              setTrusted(false)
+              setDraft(undefined)
+              edited("file")
             }} />
-            Use a journey file
-          </label>
-          {files && (
-            <>
+            <div class="phone-field">
+              <label for={id + "first"}>First test</label>
+              <select id={id + "first"} value={first} onChange={(e) => {
+                const next = e.currentTarget.value as First
+                setFirst(next)
+                // A file input that leaves the page takes its file with it.
+                setJourney(undefined)
+                if (next === "opening") dropPolicy()
+                setErrors({ file: errors.file, trusted: errors.trusted })
+                setError("")
+                setStatus("")
+              }}>
+                <option value="opening">Check the opening screen</option>
+                <option value="route">Find a route</option>
+                <option value="files">Use a journey file</option>
+              </select>
+            </div>
+            {first === "opening" && <div class="phone-fields">
+              <label>
+                Find by
+                <select value={by} onChange={(e) => { setBy(e.currentTarget.value as ApkInput["by"]); edited("value") }}>
+                  <option value="label">Visible label</option>
+                  <option value="id">Resource ID</option>
+                </select>
+              </label>
+              <Field label={by === "label" ? "Exact label" : "Resource ID"} value={value} error={errors.value}
+                change={(v) => { setValue(v); edited("value") }}
+                help={by === "label" ? "One whole line from the opening screen. Capital letters matter." : "Use the name alone, such as start_button."} />
+            </div>}
+            {files && (
               <FileField id={id + "journey"} label="Journey file" accept=".json,application/json" error={errors.journey}
                 choose={(next) => { setJourney(next); edited("journey") }}>
                 The JSON steps for this app. Its package must match the APK.
               </FileField>
-              <FileField key={policyKey} id={id + "policy"} label="Staging file (optional)" accept=".json,application/json" error={errors.policy}
-                choose={(next) => { if (next) setPolicy(next); else dropPolicy(); edited("policy") }}>
-                Lists the only requests the app may make. Without it the journey runs offline.
-              </FileField>
-              {policy && (
-                <>
-                  <button type="button" class="link small apk-drop" onClick={() => {
-                    dropPolicy()
-                    setErrors({ ...errors, policy: undefined, environment: undefined })
-                    focus.current = 'input[id$="policyinput"]'
-                  }}>Remove staging file</button>
-                  <EnvironmentField value={environment} error={errors.environment}
-                    change={(name) => { setEnvironment(name); edited("environment") }} />
-                </>
-              )}
-            </>
-          )}
-          <Field label="Short name" value={name} error={errors.name} change={(v) => { setName(v); edited("name") }}
-            help="Used in links and by the CLI. It cannot replace an existing journey." />
-          <ApkTrust id={id} error={errors.trusted} trusted={trusted} change={(on) => { setTrusted(on); edited("trusted") }}>
-            The file goes to the computer running Workbench. Screenshots from later runs stay with the reports there.
-          </ApkTrust>
-        </fieldset>
-        {!busy && <button class="btn primary apk-submit">Review app <Icon name="right" /></button>}
-      </form>
-      {review && (
-        <section class="apk-review" aria-labelledby={id + "review"}>
-          <h3 id={id + "review"} tabIndex={-1}>Review this app</h3>
-          <dl>
-            <div><dt>Package</dt><dd>{review.journey.package}</dd></div>
-            <div><dt>Version</dt><dd>{review.version}</dd></div>
-            <div><dt>Size</dt><dd>{apkSize(review.size)}</dd></div>
-            {files
-              ? <div><dt>Journey</dt><dd>{review.journey.title}</dd></div>
-              : <div><dt>Opening check</dt><dd>{exactAction(review.journey.steps[0]!)}</dd></div>}
-            <div><dt>Short name</dt><dd>{review.name}</dd></div>
-            <div><dt>APK SHA-256</dt><dd>{review.sha256}</dd></div>
-            {files && !review.staging && <div><dt>Network</dt><dd>Offline</dd></div>}
-          </dl>
-          {files && <JourneyReview review={review} />}
-          <p class="muted small">
-            The signature is intact, but it does not prove who made the app. Saving sends the file again and stops if
-            anything differs from this review. Workbench keeps a private copy and starts no phone.
-            {review.staging?.requiresCommit && " Saving does not approve any staging change. Every run asks for that."}
-          </p>
-          {!busy && (
-            <div class="row wrap">
-              <button class="btn primary apk-save" onClick={() => submit("save")}><Icon name="save" /> Save app</button>
-              <button class="link" onClick={() => { setReview(undefined); setStatus(""); focus.current = "input" }}>Change details</button>
-            </div>
-          )}
-        </section>
-      )}
-      <p class="apk-status" role="status">{status}</p>
-      {busy && <button class="btn apk-cancel" onClick={cancel}>Cancel</button>}
-      {error && <Notice kind="error">{error}</Notice>}
-    </div>
+            )}
+            {first !== "opening" && (
+              <>
+                <FileField key={policyKey} id={id + "policy"} label="Staging file (optional)" accept=".json,application/json" error={errors.policy}
+                  choose={(next) => { if (next) setPolicy(next); else dropPolicy(); edited("policy") }}>
+                  Lists the only requests the app may make. Without it the journey runs offline.
+                </FileField>
+                {policy && (
+                  <>
+                    <button type="button" class="link small apk-drop" onClick={() => {
+                      dropPolicy()
+                      setErrors({ ...errors, policy: undefined, environment: undefined })
+                      focus.current = 'input[id$="policyinput"]'
+                    }}>Remove staging file</button>
+                    <EnvironmentField value={environment} error={errors.environment}
+                      change={(name) => { setEnvironment(name); edited("environment") }} />
+                  </>
+                )}
+              </>
+            )}
+            {first !== "route" && <Field label="Short name" value={name} error={errors.name} change={(v) => { setName(v); edited("name") }}
+              help="Used in links and by the CLI. It cannot replace an existing journey." />}
+            <ApkTrust id={id} error={errors.trusted} trusted={trusted} change={(on) => { setTrusted(on); edited("trusted") }}>
+              {first === "route"
+                ? "The file goes to the computer running Workbench. After your approval, the app runs there on a private emulator."
+                : "The file goes to the computer running Workbench. Screenshots from later runs stay with the reports there."}
+            </ApkTrust>
+          </fieldset>
+          {!busy && <button class="btn primary apk-submit">{first === "route" ? "Choose a goal" : "Review app"} <Icon name="right" /></button>}
+        </form>
+        {review && (
+          <section class="apk-review" aria-labelledby={id + "review"}>
+            <h3 id={id + "review"} tabIndex={-1}>Review this app</h3>
+            <dl>
+              <div><dt>Package</dt><dd>{review.journey.package}</dd></div>
+              <div><dt>Version</dt><dd>{review.version}</dd></div>
+              <div><dt>Size</dt><dd>{apkSize(review.size)}</dd></div>
+              {files
+                ? <div><dt>Journey</dt><dd>{review.journey.title}</dd></div>
+                : <div><dt>Opening check</dt><dd>{exactAction(review.journey.steps[0]!)}</dd></div>}
+              <div><dt>Short name</dt><dd>{review.name}</dd></div>
+              <div><dt>APK SHA-256</dt><dd>{review.sha256}</dd></div>
+              {files && !review.staging && <div><dt>Network</dt><dd>Offline</dd></div>}
+            </dl>
+            {files && <JourneyReview review={review} />}
+            <p class="muted small">
+              The signature is intact, but it does not prove who made the app. Saving sends the file again and stops if
+              anything differs from this review. Workbench keeps a private copy and starts no phone.
+              {review.staging?.requiresCommit && " Saving does not approve any staging change. Every run asks for that."}
+            </p>
+            {!busy && (
+              <div class="row wrap">
+                <button class="btn primary apk-save" onClick={() => submit("save")}><Icon name="save" /> Save app</button>
+                <button class="link" onClick={() => { setReview(undefined); setStatus(""); focus.current = "input" }}>Change details</button>
+              </div>
+            )}
+          </section>
+        )}
+        <p class="apk-status" role="status">{status}</p>
+        {busy && <button class="btn apk-cancel" onClick={cancel}>Cancel</button>}
+        {error && <Notice kind="error">{error}</Notice>}
+      </div>
+      {source && <FindRoute phone={source} draft={draft} onClose={(stopped, kept) => {
+        setSource(undefined)
+        setDraft(kept)
+        if (stopped) setStatus("The route search was stopped before its result arrived. Check this page for a saved journey or an outstanding cleanup before trying again.")
+        focus.current = ".apk-submit"
+        hold(false)
+        refresh()
+      }} />}
+    </>
   )
 }

@@ -37,7 +37,7 @@ function useApps() {
   const [error, setError] = useState("")
   const request = useRef<AbortController>()
   const held = useRef(false)
-  // While a move is applied, its form must stay to receive the answer.
+  // A move or first discovery needs its form to stay mounted until the answer arrives.
   const hold = useCallback((on: boolean) => {
     held.current = on
     if (on) request.current?.abort()
@@ -154,9 +154,9 @@ function RegisterSteps() {
 }
 
 // The commands stay available when this server also accepts an APK here.
-const AddApp = ({ upload, refresh }: { upload?: boolean; refresh: () => void }) => upload ? (
+const AddApp = ({ upload, refresh, hold }: { upload?: boolean; refresh: () => void; hold: (on: boolean) => void }) => upload ? (
   <>
-    <ApkImport refresh={refresh} />
+    <ApkImport refresh={refresh} hold={hold} />
     <details>
       <summary>Use the command line instead</summary>
       <RegisterSteps />
@@ -173,7 +173,7 @@ const Unreadable = ({ names }: { names: string[] }) => names.length ? (
 
 /** The Android part of Apps. The page heading above it is the caller's. */
 export function AndroidChoices({ standalone = false }: { standalone?: boolean }) {
-  const { data, error, refresh } = useApps()
+  const { data, error, refresh, hold } = useApps()
   const apps = data?.apps ?? []
   return (
     <section class="phone-choices" aria-label="Android apps">
@@ -193,20 +193,19 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
           {apps.length || data.unavailable.length ? (
             <details>
               <summary>Add an Android app</summary>
-              <AddApp upload={data.apkImport} refresh={refresh} />
+              <AddApp upload={data.apkImport} refresh={refresh} hold={hold} />
             </details>
           ) : (
             <div class="work-surface verify-pad">
               <h3>Add your first Android app</h3>
               <p>
-                Workbench installs a signed APK on a private emulator and follows the steps you describe.{" "}
                 {data.apkImport
-                  ? "Choose a build you trust. Add an opening check or import a journey file."
-                  : "Register the build from a terminal on the computer running Workbench."}
+                  ? "Check an opening screen, find a route or run your own steps on a private emulator."
+                  : "Register a signed APK from a terminal on the computer running Workbench. Each run uses a private emulator."}
               </p>
               <details open={standalone}>
                 <summary>{data.apkImport ? "Choose an APK" : "How to add an app"}</summary>
-                <AddApp upload={data.apkImport} refresh={refresh} />
+                <AddApp upload={data.apkImport} refresh={refresh} hold={hold} />
                 {!data.apkImport && <button class="btn" onClick={refresh}><Icon name="refresh" size={15} /> Look for the app</button>}
               </details>
             </div>
