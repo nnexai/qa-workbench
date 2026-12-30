@@ -1,5 +1,6 @@
 import { code, count, parts, sample, short, show } from "../brief-text.ts"
 import { changeLabel, changeNotes } from "./change-notes.ts"
+import type { ChangeSummary } from "./change-types.ts"
 import { followup } from "./followup.ts"
 import { reviewContext, work } from "./store.ts"
 import { failureNames, testCounts } from "./summary.ts"
@@ -7,6 +8,14 @@ import type { sweep } from "./sweep.ts"
 
 type Sweep = Awaited<ReturnType<typeof sweep>>
 const max = 8
+
+function reasons(c: ChangeSummary) {
+  // A long list of extra checks must not crowd out why a review is needed.
+  const notes = changeNotes(c, "review")
+  const lines = notes.slice(0, 3).map((note) => short(note))
+  if (notes.length > 3) lines.push(count(notes.length - 3, "more reason") + " in the JSON report.")
+  return lines
+}
 
 function scope(p: Sweep["plans"][number]) {
   const title = p.repair ? "recheck repair" : p.previous ? "request" : (p.origin ?? "project")
@@ -21,8 +30,7 @@ function scope(p: Sweep["plans"][number]) {
   const c = p.changes
   if (c) {
     lines.push(parts(changeLabel(c), c.review && "needs review"))
-    const notes = changeNotes(c)
-    if (notes.length) lines.push(sample(notes))
+    lines.push(...reasons(c))
   }
   return lines
 }
@@ -50,7 +58,7 @@ function evidence(context: ReturnType<typeof reviewContext>, id: string) {
       )
     }
     if (failed.length > 3) lines.push(count(failed.length - 3, "more failing check"))
-    if (w.plan.changes?.review) lines.push(sample(changeNotes(w.plan.changes)))
+    if (w.plan.changes?.review) lines.push(...reasons(w.plan.changes))
     const f = w.verdict === "fail" ? followup(w, context) : undefined
     if (f?.candidate && f.work === id) {
       const fix = f.candidate

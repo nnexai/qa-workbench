@@ -152,4 +152,33 @@ test("a large sweep keeps bounded, single-line reasons and withholds an incomple
   assert.ok(note.includes("&lt;file&gt;"))
   assert.doesNotMatch(note, /--expect|Ignore me|private\/path|<file>/)
   assert.ok(note.length < 1900)
+  const empty = { count: 0, examples: [] }
+  const plan = data.plans[0]!
+  plan.checks.push("retry", "late-retry", "coast")
+  plan.changes = {
+    from: "initial",
+    files: 2,
+    tests: {
+      selected: empty,
+      outside: { count: 1, examples: ["elsewhere.test.ts"] },
+      partial: empty,
+      removed: empty,
+    },
+    added: plan.checks
+      .slice(1)
+      .map((check) => ({ check, files: { count: 1, examples: ["public/index.html"] } })),
+    attention: [],
+    review: true,
+  }
+  const changes = sweepBrief(data, undefined, 2)
+  assert.ok(
+    changes.includes(
+      [
+        "Changed tests outside the selected checks · elsewhere.test.ts",
+        "Added retry for public/index.html.",
+        "Added late-retry for public/index.html.",
+        "1 more reason in the JSON report.",
+      ].join("\n  - "),
+    ),
+  )
 })

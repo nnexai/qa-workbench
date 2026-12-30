@@ -13,12 +13,12 @@ export function changeLabel(c: ChangeSummary) {
     (tests ? " · " + c.tests.selected.count + " of " + tests + " changed test files selected in full" : "")
   )
 }
-export function changeNotes(c: ChangeSummary) {
+export function changeNotes(c: ChangeSummary, priority?: "review") {
   const list = (group: ChangeSummary["tests"]["selected"]) =>
     group.examples.join(", ") +
     (group.count > group.examples.length ? " and " + (group.count - group.examples.length) + " more" : "")
-  return [
-    ...c.added.map((g) => "Added " + g.check + " for " + list(g.files) + "."),
+  const added = c.added.map((g) => "Added " + g.check + " for " + list(g.files) + ".")
+  const review = [
     ...(c.tests.outside.count
       ? ["Changed tests outside the selected checks · " + list(c.tests.outside)]
       : []),
@@ -26,4 +26,5 @@ export function changeNotes(c: ChangeSummary) {
     ...(c.tests.removed.count ? ["Removed or moved tests · " + list(c.tests.removed)] : []),
     ...c.attention.map((g) => g.reason + (g.files.count ? " · " + list(g.files) : "")),
   ]
+  return priority === "review" ? [...review, ...added] : [...added, ...review]
 }
