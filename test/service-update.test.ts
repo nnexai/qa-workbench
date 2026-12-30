@@ -72,3 +72,79 @@ test("a service restart leaves the current draft alone and offers to reload the 
   assert.equal(await status.count(), 0)
   assert.deepEqual(errors, [])
 })
+
+test("the header follows the open report as soon as it ends", async (t) => {
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 360, height: 760 } })
+  page.setDefaultTimeout(10000)
+  // Without the catalog poll, only the report itself can update the header.
+  await page.addInitScript(() => {
+    const original = window.setInterval
+    window.setInterval = ((run: TimerHandler, ms?: number, ...args: unknown[]) =>
+      ms === 7000 ? 0 : original(run, ms, ...args)) as typeof window.setInterval
+  })
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  let reads = 0
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/catalog") reads++
+  })
+  const header = page.locator("header.top")
+  const status = header.locator("a.header-status")
+  const stop = page.getByRole("button", { name: "Stop verification" })
+  const polled = (id: string) => page.waitForResponse((r) => new URL(r.url()).pathname === "/api/verify/" + id)
+  const input = (check: "pass" | "fail") => ({ ago: hours, sites: [{ id: "shop", checks: { health: check } }] })
+
+  // Opens a running report and checks that its own polling leaves the catalog alone.
+  async function open(route: string, id: string) {
+    await page.goto(ui.url + "/" + route + id)
+    await stop.waitFor()
+    await status.waitFor()
+    await page.waitForLoadState("networkidle")
+    const before = reads
+    await polled(id)
+    await polled(id)
+    assert.equal(reads, before)
+    return before
+  }
+  // One read follows the end of a report. Nothing repeats after that.
+  async function settled(before: number) {
+    await stop.waitFor({ state: "detached" })
+    await page.waitForTimeout(1500)
+    assert.equal(reads, before + 1)
+  }
+
+  for (const [route, check] of [["#runs/report/", "pass"], ["#projects/verify/", "fail"]] as const) {
+    const p = running(input(check))
+    const before = await open(route, p.id)
+    complete(p, input(check))
+    await page.getByRole("button", { name: "Recheck evidence" }).waitFor()
+    await status.waitFor({ state: "detached" })
+    await settled(before)
+  }
+
+  const stopping = running(input("pass"))
+  const started = await open("#runs/report/", stopping.id)
+  await stop.click()
+  await header.getByText("Stopping", { exact: true }).waitFor()
+  assert.equal(reads, started + 1)
+  finishRecord(stopping.id, undefined, "Stopped")
+  await status.waitFor({ state: "detached" })
+  await settled(started + 1)
+
+  // An interrupted report has no verdict. Another active job stays in the header.
+  const ended = running(input("pass"))
+  const other = running(input("pass"))
+  const before = await open("#runs/report/", ended.id)
+  assert.equal(await status.getAttribute("href"), "#runs")
+  finishRecord(ended.id, undefined, "Stopped")
+  await page.getByRole("heading", { name: "Interrupted" }).waitFor()
+  await header.locator(`a.header-status[href="#runs/report/${other.id}"]`).waitFor()
+  assert.equal(await status.innerText(), "Running")
+  await settled(before)
+  finishRecord(other.id, undefined, "Stopped")
+  assert.deepEqual(errors, [])
+})

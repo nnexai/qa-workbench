@@ -10,7 +10,7 @@ import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
 import { windowNotes } from "../src/verify/release-window-notes.ts"
-import { api, Badge, displayDate, duration, Icon, jumpTo, message, Modal, Notice, statuses } from "./ui.tsx"
+import { api, Badge, displayDate, duration, Icon, jumpTo, message, Modal, Notice, statuses, type Refresh } from "./ui.tsx"
 import { WindowPlan, WindowResult } from "./release-window.tsx"
 import { releaseLink } from "./release-fields.tsx"
 import { planLink } from "./stability-links.ts"
@@ -444,7 +444,7 @@ type Detail = {
   phoneRepeats?: { id: string; started: string }[]
   followups?: Followup[]
 }
-export function Report({ id, target }: { id: string; target?: string }) {
+export function Report({ id, target, refresh }: { id: string; target?: string; refresh: Refresh }) {
   const fromRuns = location.hash.startsWith("#runs/")
   const reportLink = fromRuns ? runReport : link
   const [detail, setDetail] = useState<Detail>()
@@ -483,6 +483,12 @@ export function Report({ id, target }: { id: string; target?: string }) {
       generation.current++
     }
   }, [!!detail?.progress.ended])
+  // The header reads the catalog. Update it once when a stop is requested
+  // and again when the report ends, even if other jobs are still active.
+  const phase = detail?.progress.phase
+  useEffect(() => {
+    if (phase && phase !== "running") void refresh()
+  }, [phase, refresh])
   // Links from the history of one deployment open a suite at that target.
   useEffect(() => {
     if (target && detail) jumpTo("target-" + target)

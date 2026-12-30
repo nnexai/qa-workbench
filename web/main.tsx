@@ -257,7 +257,7 @@ function App() {
           ) : section === "collections" ? (
             <Collections {...shared} selected={selected} />
           ) : section === "projects" ? (
-            <Projects id={selected} report={report} />
+            <Projects id={selected} report={report} refresh={refresh} />
           ) : section === "runs" && selected === "deployment" ? (
             <Deployment key={report + "/" + detail} {...shared} reviewAddress={reviewAddress} name={report} tests={detail} />
           ) : section === "runs" && selected === "history" ? (
@@ -301,7 +301,7 @@ function App() {
           ) : section === "runs" && selected === "phone-diff" && report ? (
             <PhoneComparison key={report + "/" + detail} id={report} target={detail} />
           ) : section === "runs" && selected === "report" && report ? (
-            <Report key={report} id={report} target={detail} />
+            <Report key={report} id={report} target={detail} refresh={refresh} />
           ) : section === "saved" ? (
             <Saved {...shared} />
           ) : section === "environments" ? (

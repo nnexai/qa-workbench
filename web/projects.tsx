@@ -3,7 +3,7 @@ import { statuses } from "../src/history-view.ts"
 import type { Board, ProjectStatus } from "../src/work/insights.ts"
 import type { Summary } from "../src/work/types.ts"
 import type { sweep } from "../src/work/sweep.ts"
-import { api, displayDate, duration, Icon, jumpTo, Mark, message, Notice } from "./ui.tsx"
+import { api, displayDate, duration, Icon, jumpTo, Mark, message, Notice, type Refresh } from "./ui.tsx"
 import { ProjectForm } from "./work-form.tsx"
 import { Updates } from "./updates.tsx"
 import { State, WorkReport } from "./work-report.tsx"
@@ -647,8 +647,8 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
   )
 }
 
-export function Projects({ id, report }: { id?: string; report?: string }) {
-  if (id === "verify") return <Verifications id={report} />
+export function Projects({ id, report, refresh }: { id?: string; report?: string; refresh: Refresh }) {
+  if (id === "verify") return <Verifications id={report} refresh={refresh} />
   if (id === "controls") return <ProjectBoard controls key="controls" />
   return id ? <WorkReport id={id} key={id} /> : <ProjectBoard />
 }

@@ -4,7 +4,7 @@ import type { Index } from "../src/verify/http.ts"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress } from "../src/verify/run.ts"
-import { api, Badge, displayDate, Icon, jumpTo, message } from "./ui.tsx"
+import { api, Badge, displayDate, Icon, jumpTo, message, type Refresh } from "./ui.tsx"
 import { link, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 import { Report } from "./verify-report.tsx"
 import { sidebar } from "./sidebar.ts"
@@ -398,6 +398,6 @@ function Select() {
   )
 }
 
-export function Verifications({ id }: { id?: string }) {
-  return id ? <Report key={id} id={id} /> : <Select />
+export function Verifications({ id, refresh }: { id?: string; refresh: Refresh }) {
+  return id ? <Report key={id} id={id} refresh={refresh} /> : <Select />
 }
