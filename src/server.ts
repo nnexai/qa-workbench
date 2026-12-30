@@ -1,4 +1,5 @@
 import { registerService } from "./live.ts"
+import { activeVerification } from "./verify/records.ts"
 import { DuplicateField, parseJson } from "./request-json.ts"
 import { workGet, workPost } from "./work/http.ts"
 import { hasProjects } from "./work/projects.ts"
@@ -255,7 +256,14 @@ export async function serve(port: number, signIn = new SignIn()) {
         return json(res, aggregate(recent.map((r) => getRun(r.id)), recent))
       }
       if (path === "/api/catalog")
-        return json(res, { ...catalog(preparations.planning, pi), localProjects: hasProjects() })
+        return json(res, {
+          ...catalog(preparations.planning, pi),
+          localProjects: hasProjects(),
+          checking: activeVerification(),
+          // A tab opened before a restart can still read same-origin data,
+          // but cannot submit. Tell it early, without disclosing the new key.
+          restarted: !header && req.headers["x-qa-key"] ? true : undefined,
+        })
       if (path === "/api/state") {
         expire()
         return json(res, {

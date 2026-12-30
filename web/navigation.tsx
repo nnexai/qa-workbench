@@ -27,6 +27,16 @@ export function Header({ at, data }: { at: Place; data?: Catalog }) {
 }
 
 function Status({ data }: { data?: Catalog }) {
+  if (data?.checking) {
+    const { multiple, id, stopping } = data.checking
+    return (
+      <a class="link header-status" title={multiple ? "View current reports" : "View current report"}
+        href={multiple ? "#runs" : "#runs/report/" + id}>
+        <Mark value="running" decorative />
+        {stopping ? "Stopping" : "Running"}
+      </a>
+    )
+  }
   if (data?.active)
     return (
       <a class="link header-status" title="View current run" href={"#runs/" + data.active}>

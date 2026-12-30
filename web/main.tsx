@@ -221,6 +221,12 @@ function App() {
     <>
       <Header at={at} data={catalog} />
       <main class="shell">
+        {catalog?.restarted && (
+          <Notice kind="warn">
+            Workbench restarted. Copy any unsaved edits before reloading.{" "}
+            <button class="link" onClick={() => location.reload()}>Reload Workbench</button>
+          </Notice>
+        )}
         {error && (
           <Notice kind="error">
             {error}{" "}

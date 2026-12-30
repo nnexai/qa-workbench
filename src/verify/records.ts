@@ -182,6 +182,18 @@ function matches(p: Progress, v: Verification) {
     })
   )
 }
+// The header follows the parent report even when its current step has no
+// browser (an emulator, an API or a release check). Don't load past results.
+export function activeVerification() {
+  if (!existsSync(file)) return
+  recover()
+  const rows = db()
+    .prepare("SELECT id,stopped FROM verification WHERE ended IS NULL ORDER BY rowid DESC LIMIT 2")
+    .all()
+  const id = idSchema.safeParse(rows[0]?.id)
+  if (!id.success) return
+  return { id: id.data, multiple: rows.length > 1, stopping: rows.every((r) => !!r.stopped) }
+}
 export function latestRecords(limit = 50) {
   if (!existsSync(file)) return []
   recover()
