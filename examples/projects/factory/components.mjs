@@ -16,7 +16,7 @@ await build({
     outDir,
     emptyOutDir: false,
     rolldownOptions: {
-      input: ["Repair.test.tsx", "ReviewTime.test.tsx", "ItemOutcome.test.tsx"],
+      input: process.argv[2] === "item" ? ["ItemOutcome.test.tsx"] : ["Repair.test.tsx", "ReviewTime.test.tsx", "ItemOutcome.test.tsx"],
       output: { entryFileNames: "[name].mjs" },
     },
   },

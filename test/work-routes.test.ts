@@ -44,6 +44,9 @@ test("focused changes add checks once and leave unrelated default scopes alone",
     ["factory", ["factory/revise.py", "factory/reconciliation.py", "factory/test_exact.py"], ["exact"]],
     ["factory", ["factory/decisions.py", "factory/web/Repair.test.tsx"], ["lifecycle", "components"]],
     ["factory", ["factory/test_specifications.py"], ["lifecycle"]],
+    ["factory", ["factory/ops/onlink/combined.py", "factory/test_onlink_combined.py"], ["combined"]],
+    ["factory", ["factory/checks/pageProbe.test.mjs", "factory/agent/bin/page_probe.mjs"], ["probe"]],
+    ["factory", ["factory/test_junit_outcomes.py", "factory/outcomes.py"], ["reports"]],
     ["factory", ["factory/gateway/model.test.mjs"], []],
     ["factory", ["factory/test_review_at_intake.py", "factory/test_submit_preview.py"], ["exact"]],
     [
@@ -162,7 +165,14 @@ test("missing prerequisites, filtered suites and native workflows keep honest re
     "src/unmapped.test.ts",
   ])
   assert.equal(route("pointtake", ["tests/workflow.py"]).review, true)
-  assert.equal(route("factory", ["factory/test_registry.py"]).review, true)
+  const item = route("factory", ["factory/web/ItemOutcome.test.tsx"], ["factory/web/ReviewTime.test.tsx"])
+  assert.deepEqual(item.added.map((s) => s.check), ["item"])
+  assert.equal(item.review, false)
+  const registry = route("factory", ["factory/test_registry.py", "factory/registry.py"])
+  assert.deepEqual(registry.added.map((s) => s.check), ["registry"])
+  assert.deepEqual(registry.tests.partial.examples, ["factory/test_registry.py"])
+  assert.equal(registry.tests.selected.count, 0)
+  assert.equal(registry.review, true)
   for (const path of [
     "android/app/build.gradle.kts",
     "android/app/src/main/res/layout/timekeeper_widget_row.xml",

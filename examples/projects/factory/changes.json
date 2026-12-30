@@ -79,14 +79,87 @@
       ],
       "tests": [
         "factory/web/Repair.test.tsx",
-        "factory/web/ReviewTime.test.tsx",
-        "factory/web/ItemOutcome.test.tsx"
+        "factory/web/ReviewTime.test.tsx"
       ],
       "when": [
         "factory/web/decisions/Actions.tsx",
         "factory/web/Repair.tsx",
-        "factory/web/ItemOutcome.tsx",
         "factory/web/ReviewTime.tsx"
+      ]
+    },
+    {
+      "check": "item",
+      "requires": [
+        "factory/web/ItemOutcome.test.tsx"
+      ],
+      "tests": [
+        "factory/web/ItemOutcome.test.tsx"
+      ],
+      "when": [
+        "factory/web/ItemOutcome.tsx",
+        "factory/web/WorkProgress.tsx",
+        "factory/web/outcomes.ts",
+        "factory/web/ExactSubmission.tsx"
+      ]
+    },
+    {
+      "check": "combined",
+      "requires": [
+        "factory/test_onlink_combined.py"
+      ],
+      "tests": [
+        "factory/test_onlink_combined.py"
+      ],
+      "when": [
+        "factory/ops/onlink/combined.py"
+      ]
+    },
+    {
+      "check": "probe",
+      "requires": [
+        "factory/checks/pageProbe.test.mjs"
+      ],
+      "tests": [
+        "factory/checks/pageProbe.test.mjs"
+      ],
+      "when": [
+        "factory/agent/bin/page_probe.mjs"
+      ]
+    },
+    {
+      "check": "registry",
+      "requires": [
+        "factory/test_allowlist.py",
+        "factory/test_registry.py"
+      ],
+      "tests": [
+        "factory/test_allowlist.py"
+      ],
+      "when": [
+        "factory/allowlist.py",
+        "factory/registry.py",
+        "factory/podman.py"
+      ],
+      "partial": [
+        "factory/test_registry.py"
+      ]
+    },
+    {
+      "check": "reports",
+      "requires": [
+        "factory/test_junit_outcomes.py",
+        "factory/test_outcomes.py",
+        "factory/test_artifacts.py"
+      ],
+      "tests": [
+        "factory/test_junit_outcomes.py",
+        "factory/test_outcomes.py",
+        "factory/test_artifacts.py"
+      ],
+      "when": [
+        "factory/ops/junit_outcomes.py",
+        "factory/outcomes.py",
+        "factory/artifacts.py"
       ]
     }
   ],

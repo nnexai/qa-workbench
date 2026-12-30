@@ -43,5 +43,53 @@
     "before": "const again = !!item.exact && !!item.candidate",
     "after": "const again = item.step !== 'accept' && !!item.exact && !!item.candidate",
     "failure": "the Desk says who gets a reply: the reviewer of an exact submission, the worker of any other work"
+  },
+  {
+    "id": "lost-as-kept",
+    "title": "Describe lost keyboard focus as retained",
+    "check": "probe",
+    "path": "factory/agent/bin/page_probe.mjs",
+    "before": "kept: false, lostAfterSeconds:",
+    "after": "kept: true, lostAfterSeconds:",
+    "failure": [
+      "page probe",
+      "focus that an update takes away is reported with its reason, a kept one with the time watched"
+    ]
+  },
+  {
+    "id": "retry-any-error",
+    "title": "Retry every simulated removal error, including unrelated failures",
+    "check": "registry",
+    "path": "factory/registry.py",
+    "before": "if exc.returncode != -signal.SIGTERM or not again:",
+    "after": "if not again:",
+    "failure": "test_a_removal_that_fails_still_fails (factory.test_registry.GateTests.test_a_removal_that_fails_still_fails)"
+  },
+  {
+    "id": "open-as-merged",
+    "title": "Show a still-open change as merged",
+    "check": "item",
+    "path": "factory/web/ItemOutcome.tsx",
+    "before": "change?.state === 'open' ? 'Accepted, not merged yet'",
+    "after": "change?.state === 'open' ? 'Merged into the repository'",
+    "failure": "the card says merged only for this code, and never that it is published"
+  },
+  {
+    "id": "hide-late-error",
+    "title": "Drop the first failing line when truncating lengthy check output",
+    "check": "combined",
+    "path": "factory/ops/onlink/combined.py",
+    "before": "fields.update(firstFailure=self.failure.decode('utf-8','replace'),",
+    "after": "fields.update(firstFailure='',",
+    "failure": "test_a_big_stream_cannot_hide_a_late_failure_or_fill_the_log (factory.test_onlink_combined.CombinedTest.test_a_big_stream_cannot_hide_a_late_failure_or_fill_the_log)"
+  },
+  {
+    "id": "admit-duplicates",
+    "title": "Allow duplicate passing JUnit matches to count as a single pass",
+    "check": "reports",
+    "path": "factory/ops/junit_outcomes.py",
+    "before": "return dict(row, status='review', detail='Multiple JUnit tests matched. Check reports or narrow the selector.')",
+    "after": "return dict(row, status='passed')",
+    "failure": "test_duplicates_inside_or_across_files_never_go_green (factory.test_junit_outcomes.JUnitOutcomesTest.test_duplicates_inside_or_across_files_never_go_green)"
   }
 ]

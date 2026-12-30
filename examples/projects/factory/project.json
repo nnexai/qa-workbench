@@ -206,6 +206,194 @@
           "test": "it adds the reviews and the time between them, and no checkout"
         }
       ]
+    },
+    {
+      "id": "item",
+      "title": "Item outcome rendering distinguishes open changes, merged code, release reports and reviews",
+      "cwd": "factory/web",
+      "modules": ["factory/web"],
+      "env": {
+        "NODE_ENV": "test"
+      },
+      "setup": [
+        ["sh", "-ec", "dir=/bench/examples/projects/factory; test ! -d /bench/fixtures || dir=/bench/fixtures; exec node \"$dir/components.mjs\" item"]
+      ],
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", ".qa-components/ItemOutcome.test.mjs"],
+      "report": "tap",
+      "minimum": 11,
+      "cases": [
+        {
+          "id": "merged",
+          "title": "An open change stays distinct from a merge or publication",
+          "test": "the card says merged only for this code, and never that it is published"
+        },
+        {
+          "id": "release",
+          "title": "Only the release report for this exact merge counts toward delivery",
+          "test": "a release is only what the project reported for exactly this merge, at its time"
+        },
+        {
+          "id": "review",
+          "title": "A review report reflects the findings and scope of its assessment",
+          "test": "a test report says whether it was reviewed, what the review found, and how far that goes"
+        }
+      ]
+    },
+    {
+      "id": "combined",
+      "title": "Factory retains failed Onlink check output across retries, timeouts and large logs using disposable commands",
+      "report": "unittest",
+      "command": ["python3", "-B", "-m", "unittest", "-v", "factory.test_onlink_combined"],
+      "minimum": 10,
+      "timeout": 60,
+      "cases": [
+        {
+          "id": "retry",
+          "title": "The first failure survives later retries, passes and unrelated builds",
+          "test": "test_the_first_failure_of_each_merge_survives_retries_green_runs_and_other_builds (factory.test_onlink_combined.CombinedTest.test_the_first_failure_of_each_merge_survives_retries_green_runs_and_other_builds)"
+        },
+        {
+          "id": "timeout",
+          "title": "A stalled check records its output and timeout without an exit code",
+          "test": "test_no_output_from_a_stalled_check_needs_to_arrive_before_the_deadline (factory.test_onlink_combined.CombinedTest.test_no_output_from_a_stalled_check_needs_to_arrive_before_the_deadline)"
+        },
+        {
+          "id": "excerpt",
+          "title": "The bounded log keeps a late failure even after megabytes of output",
+          "test": "test_a_big_stream_cannot_hide_a_late_failure_or_fill_the_log (factory.test_onlink_combined.CombinedTest.test_a_big_stream_cannot_hide_a_late_failure_or_fill_the_log)"
+        }
+      ]
+    },
+    {
+      "id": "probe",
+      "title": "The page probe reports interrupted actions, moving controls and lost focus on simulated browser pages",
+      "report": "tap",
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", "factory/checks/pageProbe.test.mjs"],
+      "env": {
+        "FACTORY_PLAYWRIGHT": "/bench/node_modules/playwright-core"
+      },
+      "minimum": 16,
+      "timeout": 90,
+      "setup": [
+        ["sh", "-ec", "test -x /usr/bin/google-chrome || test -x /usr/bin/chromium || test -x /usr/bin/chromium-browser || { test \"$QA_ARTIFACTS:$CHROME\" = /proofs:/browser/google-chrome; test ! -e /opt; mkdir -p /opt/google; ln -s /browser /opt/google/chrome; test -x /usr/bin/google-chrome; }"]
+      ],
+      "cases": [
+        {
+          "id": "once",
+          "title": "A new control appears under the finger without a second press",
+          "test": [
+            "page probe",
+            "another control under the finger is reported after one press, and the probe presses only once"
+          ]
+        },
+        {
+          "id": "unknown",
+          "title": "An error after pressing leaves delivery uncertain",
+          "test": [
+            "page probe",
+            "a press that ends in an error may have arrived, and that is told"
+          ]
+        },
+        {
+          "id": "focus",
+          "title": "A focus loss records its cause and retained focus reports the observed time",
+          "test": [
+            "page probe",
+            "focus that an update takes away is reported with its reason, a kept one with the time watched"
+          ]
+        },
+        {
+          "id": "cleanup",
+          "title": "The probe cleans up after errors and time limits",
+          "test": [
+            "page probe",
+            "a probe leaves nothing behind, also when it fails or reaches its limit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "registry",
+      "title": "Package allowlist parsing and simulated service removal retries, with mocked npm answers when present",
+      "report": "unittest",
+      "command": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "-v",
+        "-k",
+        "factory.test_allowlist.*",
+        "-k",
+        "*.test_a_removal_that_the_services_own_stop_ended_starts_again",
+        "-k",
+        "*.test_a_removal_that_fails_still_fails",
+        "-k",
+        "*.test_an_exact_npm_version_is_asked_for_alone",
+        "-k",
+        "*.test_an_npm_answer_that_does_not_fit_allows_nothing",
+        "factory.test_allowlist",
+        "factory.test_registry.GateTests"
+      ],
+      "minimum": 17,
+      "timeout": 60,
+      "cases": [
+        {
+          "id": "versions",
+          "title": "Only matching package names and versions qualify under an allowlist entry",
+          "test": "test_versions_and_names_mean_what_the_list_says (factory.test_allowlist.AllowlistTests.test_versions_and_names_mean_what_the_list_says)"
+        },
+        {
+          "id": "retry",
+          "title": "An interruption caused by stopping the service retries the simulated removal",
+          "test": "test_a_removal_that_the_services_own_stop_ended_starts_again (factory.test_registry.GateTests.test_a_removal_that_the_services_own_stop_ended_starts_again)"
+        },
+        {
+          "id": "failure",
+          "title": "A repeated or unrelated removal error remains a failure",
+          "test": "test_a_removal_that_fails_still_fails (factory.test_registry.GateTests.test_a_removal_that_fails_still_fails)"
+        }
+      ]
+    },
+    {
+      "id": "reports",
+      "title": "JUnit import, outcome history and attachments reject ambiguous results and changed evidence",
+      "report": "unittest",
+      "command": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "-v",
+        "factory.test_junit_outcomes",
+        "factory.test_outcomes",
+        "factory.test_artifacts"
+      ],
+      "minimum": 22,
+      "timeout": 60,
+      "cases": [
+        {
+          "id": "duplicate",
+          "title": "Duplicate JUnit matches within or across files never count as a pass",
+          "test": "test_duplicates_inside_or_across_files_never_go_green (factory.test_junit_outcomes.JUnitOutcomesTest.test_duplicates_inside_or_across_files_never_go_green)"
+        },
+        {
+          "id": "skip",
+          "title": "Missing and skipped tests stay skipped, errors fail and retry markers require review",
+          "test": "test_missing_skipped_error_and_retry_signals (factory.test_junit_outcomes.JUnitOutcomesTest.test_missing_skipped_error_and_retry_signals)"
+        },
+        {
+          "id": "changed",
+          "title": "Changed evidence on the same build invalidates the previous answer",
+          "test": "test_answer_invalidates_when_recorded_evidence_changes_on_same_build (factory.test_outcomes.OutcomesTest.test_answer_invalidates_when_recorded_evidence_changes_on_same_build)"
+        },
+        {
+          "id": "bytes",
+          "title": "A missing, corrupt or substituted attachment cannot be delivered",
+          "test": "test_reference_to_missing_corrupt_or_substituted_bytes_is_not_deliverable (factory.test_artifacts.ItemAttachments.test_reference_to_missing_corrupt_or_substituted_bytes_is_not_deliverable)"
+        }
+      ]
     }
   ]
 }

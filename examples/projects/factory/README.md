@@ -78,3 +78,30 @@ Each scenario uses Factory's disposable `LedgerCase` with local repositories, a 
 For targeted requests, put the suite ID in the order's `checks` list and the exact behavior in a criterion's `checks` list. For example, `{"project":"factory-sim","checks":["lifecycle"],"criteria":[{"text":"Changing the agreement clears old assessments.","checks":["lifecycle/revision"]}]}` runs all three tests and reports that criterion separately.
 
 The existing suites expose `acceptance/reply`, `acceptance/withdrawal`, `acceptance/deployment`, `acceptance/triage` and `desk/preview`, `desk/hours`, `desk/dates`, `desk/hosted`, `desk/triage`. The [offline agreement example](interop/README.md) shows how to prepare a local reviewer note.
+
+## Optional checks for recent changes
+
+The built-in profile uses the committed Factory tests. To preview changes to this revision and then run only the new checks, use a private Workbench home.
+
+```sh
+(
+  set -eu
+  export QA_WORKBENCH_HOME="$(mktemp -d)"
+  echo "Local results in $QA_WORKBENCH_HOME"
+  node src/cli.ts project add ../factory --id factory
+  node src/cli.ts work plan factory --affected
+  node src/cli.ts work run factory --checks item,combined,probe,registry,reports --summary
+  node src/cli.ts work verify latest
+  node src/cli.ts work calibrate factory --controls open-as-merged,hide-late-error,lost-as-kept,retry-any-error,admit-duplicates
+)
+```
+
+| Check | What the committed tests exercise | Example ticket links |
+| --- | --- | --- |
+| `item` | Vite compiles only `ItemOutcome.test.tsx` for static React rendering. This works on revisions that predate the other component tests. `components` still includes this file. | `item/merged`, `item/release` |
+| `combined` | Factory records failures from disposable shell commands through retries, timeouts and large output. No Onlink service or release runs. | `combined/timeout`, `combined/excerpt` |
+| `probe` | A real Chromium instance opens synthetic pages on private loopback. Several edge cases use page stubs. The setup resolves Factory’s expected Chrome path only inside the isolated filesystem. | `probe/once`, `probe/focus`, `probe/unknown` |
+| `registry` | Allowlist parsing and two simulated service removal tests. Two mocked npm response tests also run on revisions that include them. | `registry/retry`, `registry/failure` |
+| `reports` | Temporary JUnit reports, an isolated outcome journal and disposable attachments. | `reports/duplicate`, `reports/changed`, `reports/bytes` |
+
+`--affected` selects `item` independently of the wider component suite. Selecting both repeats the item assertions. A change to `test_registry.py` remains **partial** even when the selected tests pass. Changes to registry, allowlist or container code still require separate review. These checks cover no live registry, certificate management, container operations or public services.
