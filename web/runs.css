@@ -1,18 +1,6 @@
-/* The Runs page. Start a check, scan reports, then browse single runs. */
-.run-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin: 0 0 26px; padding: 0; list-style: none; }
-.run-actions li { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-content: center; padding: 12px 15px; border: 1px solid var(--line); border-radius: 10px; background: white; }
-.run-actions li:hover { border-color: #a193ea; }
-.run-actions li:focus-within { outline: 3px solid #8271e3; outline-offset: 2px; }
-.run-actions svg { color: var(--purple); align-self: center; }
-.run-actions a { font-size: 14px; font-weight: 650; outline: none; }
-.run-actions a::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
-.run-actions p { grid-column: 2; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
-.run-actions li:first-child { background: var(--purple); border-color: var(--purple); color: white; }
-.run-actions li:first-child:hover { background: #4934b6; }
-.run-actions li:first-child :is(svg, p) { color: white; }
-
 .recent-reports { margin-bottom: 32px; }
-.report-head { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-bottom: 8px; }
+.report-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 32px; margin-bottom: 8px; }
+.report-head .link { margin-left: auto; }
 .report-head h2 { font-size: 19px; }
 .report-head .tiny { color: var(--purple); border-color: #a193ea; }
 .report-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
@@ -62,17 +50,11 @@
   .report-row { grid-template: "state time go" auto "name name go" auto "scope note go" auto / minmax(0, 1fr) auto 17px; gap: 2px 10px; padding-block: 10px; }
   .report-note { max-width: 240px; -webkit-line-clamp: 1; justify-self: end; }
 }
-@media (max-width: 780px) {
-  .run-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 800px) {
   /* The browser list has its own page length here. */
   .run-items { margin: 0; padding: 0; }
 }
 @media (max-width: 540px) {
-  .run-actions { gap: 8px; margin-bottom: 16px; }
-  .run-actions li { padding: 10px; gap: 2px 7px; min-height: 44px; }
-  .run-actions a { font-size: 13px; line-height: 1.25; }
   .recent-reports { margin-bottom: 14px; }
   .report-head { margin-bottom: 4px; }
   .report-filters { gap: 2px; }
@@ -84,11 +66,6 @@
   .report-filters { width: 100%; }
   .report-row { grid-template: "state time go" auto "name name go" auto "scope scope go" auto "note note go" auto / minmax(0, 1fr) auto 17px; padding: 8px 9px; }
   .report-note { max-width: none; justify-self: start; }
-}
-/* On a short phone the titles carry the meaning. */
-@media (max-width: 540px) and (max-height: 700px) {
-  .run-actions :is(p, svg) { display: none; }
-  .run-actions li { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 360px) {
   .report-filters .full-label { display: none; }

@@ -189,11 +189,13 @@ test("a busy history keeps new results, open problems and the open run in view",
   for (const width of [320, 390, 812, 1320]) {
     await page.setViewportSize({ width, height: 825 })
     await accessible(page)
-    const small = await page.locator(".run-actions a, .report-tools :is(button, input, select), .report-row").evaluateAll((all) =>
-      all.filter((el) => el.closest("li, label, button, select, .report-row")!.getBoundingClientRect().height < 24).length)
+    const small = await page.locator(".top .primary, .report-tools :is(button, input, select), .report-row").evaluateAll((all) =>
+      all.filter((el) => el.closest("a, label, button, select, .report-row")!.getBoundingClientRect().height < 24).length)
     assert.equal(small, 0)
   }
-  await page.getByRole("link", { name: "Test an Android app" }).click()
+  assert.equal(await page.getByRole("button", { name: "New test" }).count(), 0)
+  assert.equal(await page.locator(".run-actions").count(), 0)
+  await page.getByRole("link", { name: "Test a deployment" }).click()
   await page.getByRole("heading", { name: "Android apps" }).waitFor()
   assert.deepEqual(errors, [])
 })

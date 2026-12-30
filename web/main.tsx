@@ -433,20 +433,24 @@ function App() {
               Local
             </span>
           )}
-          <button
-            class="btn primary"
-            onClick={() =>
-              setCompose(
-                section === "collections" && selected && catalog?.collections.some((g) => g.id === selected)
-                  ? { collections: [selected] }
-                  : {},
-              )
-            }
-            disabled={!catalog}
-          >
-            <Icon name="plus" size={17} />
-            New test
-          </button>
+          {section === "runs" && !selected ? (
+            <a class="btn primary" href="#runs/deployment">Test a deployment</a>
+          ) : (section === "saved" || section === "collections") && (
+            <button
+              class="btn primary"
+              onClick={() =>
+                setCompose(
+                  section === "collections" && selected && catalog?.collections.some((g) => g.id === selected)
+                    ? { collections: [selected] }
+                    : {},
+                )
+              }
+              disabled={!catalog}
+            >
+              <Icon name="plus" size={17} />
+              New test
+            </button>
+          )}
         </div>
       </header>
       <main class="shell">

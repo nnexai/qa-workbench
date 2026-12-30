@@ -1,12 +1,11 @@
-import type { ComponentChildren, RefObject } from "preact"
+import type { RefObject } from "preact"
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { search } from "../src/history-view.ts"
 import type { Catalog, Verdict } from "../src/model.ts"
 import type { Activity, activityLimit } from "../src/work/activity.ts"
-import { api, displayDate, Icon, Mark, message, statuses, type IconName } from "./ui.tsx"
+import { api, displayDate, Icon, Mark, message, statuses } from "./ui.tsx"
 import { isDeployment } from "../src/verify/site-notes.ts"
 import { link as reportLink, runReport } from "./verify-shared.tsx"
-import { firstCheckRoute } from "./first-check.tsx"
 
 type Item = Activity[number]
 type Status = Item["status"]
@@ -52,7 +51,7 @@ function tone(status: Status): Verdict {
 const repeats = { pass: "Passed", fail: "Failed", review: "Needs review" }
 function detail(item: Item) {
   if (item.progress) return item.progress
-if (item.newer) return repeats[item.newer.status] + " in a newer report"
+  if (item.newer) return repeats[item.newer.status] + " in a newer report"
   if (item.status === "interrupted") return "No final result"
   if ("targets" in item && item.targets.length > 1) {
     const open = item.targets.filter((t) => t.status && t.status !== "pass").map((t) => t.title)
@@ -164,28 +163,6 @@ function useReports(data: Catalog, list: RefObject<HTMLElement>) {
   }
 }
 
-function Action({ href, icon, title, children }: { href: string; icon: IconName; title: string; children: ComponentChildren }) {
-  return (
-    <li>
-      <Icon name={icon} size={18} />
-      <a href={href}>{title}</a>
-      <p>{children}</p>
-    </li>
-  )
-}
-function Actions({ history }: { history: boolean }) {
-  return (
-    <ul class="run-actions" aria-label="Start or compare checks">
-      <Action href="#runs/deployment" icon="play" title="Test a deployment">Run saved checks on a site, API or app.</Action>
-      <Action href={firstCheckRoute} icon="globe" title="Test a URL">Check a new page or JSON endpoint.</Action>
-      <Action href="#runs/android" icon="phone" title="Test an Android app">Run a journey on a private emulator.</Action>
-      {history && (
-        <Action href="#runs/history" icon="line" title="Deployment history">See what changed between releases.</Action>
-      )}
-    </ul>
-  )
-}
-
 function Row({ item }: { item: Item }) {
   // An interruption is dated when Workbench found it, which can be much later.
   const finished = item.status === "interrupted" ? undefined : item.ended
@@ -244,7 +221,7 @@ export function RecentReports({ data }: { data: Catalog }) {
     release()
   }
 
-  if (!items.length && !error) return <Actions history={false} />
+  if (!items.length && !error) return null
 
   const words = search(view.query)
   // Match an ID only from its start. Any short number occurs inside some ID.
@@ -270,10 +247,10 @@ export function RecentReports({ data }: { data: Catalog }) {
   const available = categories.filter(([, , test]) => items.some(test))
   return (
     <>
-      <Actions history />
       <section class="recent-reports" aria-label="Recent reports">
         <div class="report-head">
           <h2>Recent reports</h2>
+          <a class="link small" href="#runs/history">Deployment history</a>
           {arrivals > 0 && (
             <button
               class="tiny"
