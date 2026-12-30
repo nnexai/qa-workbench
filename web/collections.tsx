@@ -10,6 +10,7 @@ import { RunMark } from "./run-mark.tsx"
 import { Trends } from "./trends.tsx"
 import { BatchProgress, StartBatch } from "./batch.tsx"
 import { count } from "./agent-work.tsx"
+import { appLink, facts } from "./saved-facts.ts"
 import {
   api,
   Badge,
@@ -22,6 +23,7 @@ import {
   Notice,
   targetLabel,
   reuseRequirement,
+  statuses,
   type Open,
   type Refresh,
 } from "./ui.tsx"
@@ -612,6 +614,10 @@ function savedSummary(status: Group["status"]) {
   if (unavailable) parts.push(unavailable + " unavailable")
   return parts.join(" · ")
 }
+function Target({ data, name }: { data: Catalog; name: string }) {
+  const href = appLink(data, name)
+  return href ? <a class="group-app" href={href}>{name}</a> : <>{targetLabel(name)}</>
+}
 function Detail({ data, group, open, refresh }: Context & { group: Group }) {
   const [editing, edit] = useState<"info" | "members" | "batch" | "recheck" | "remaining">()
   const [exporting, setExporting] = useState<"saved" | "runs">()
@@ -627,9 +633,6 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
 
   return (
     <section class="page collection-page">
-      <a class="link" href="#collections">
-        <Icon name="back" size={15} /> Collections
-      </a>
       <div class="collection-head">
         <div>
           <h1>{group.title}</h1>
@@ -719,8 +722,9 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
           <article key={t.name} class="group-entry">
             <div>
               <strong>{t.name}</strong>
+              <p>{requirementExcerpt(t.request.goal)}</p>
               <p>
-                {targetLabel(t.request.target)} · {requirementExcerpt(t.request.goal)}
+                <Target data={data} name={t.request.target} /> · {facts(t)}
               </p>
             </div>
             {t.latest ? (
@@ -805,39 +809,39 @@ export function Collections(props: Context & { selected?: string }) {
           <p>Create a collection here, or choose Add to collection on a result or saved test.</p>
         </div>
       )}
-      <div class="cardgrid">
-        {data.collections
-          .slice()
-          .sort((a, b) => b.updated.localeCompare(a.updated))
-          .map((g) => {
-            const latest = data.runs.find((r) => g.runs.includes(r.id))
-            return (
-              <a class="card collection-card" key={g.id} href={"#collections/" + g.id}>
-                <div class="row spread">
-                  <Icon name="folder" size={22} />
-                  <Icon name="right" size={17} />
-                </div>
-                <h2>{g.title}</h2>
-                {g.description && <p>{g.description}</p>}
-                <div class="collection-counts">
-                  {count(g.tests.length, "saved test")} · {count(g.runs.length, "run")}
-                </div>
-                {g.tests.length ? (
-                  <span class={g.status.summary.passed < g.tests.length ? "has-open" : ""}>
-                    {savedSummary(g.status)}
-                  </span>
-                ) : latest ? (
-                  <div class="row wrap">
-                    <Badge value={latest.verdict} />
-                    <span>Latest · {displayDate(latest.started)}</span>
+      {!!data.collections.length && (
+        <div class="work-surface library-collections">
+          {data.collections
+            .slice()
+            .sort((a, b) => b.updated.localeCompare(a.updated))
+            .map((g) => {
+              const latest = data.runs.find((r) => g.runs.includes(r.id))
+              const unfinished = g.status.summary.passed < g.tests.length
+              return (
+                <a key={g.id} href={"#collections/" + g.id}>
+                  <div>
+                    <h2>{g.title}</h2>
+                    {g.description && <p>{g.description}</p>}
                   </div>
-                ) : (
-                  <span>No runs yet</span>
-                )}
-              </a>
-            )
-          })}
-      </div>
+                  <span>
+                    {count(g.tests.length, "saved test")}{" "}
+                    {!!g.runs.length && <small>{count(g.runs.length, "run")}</small>}
+                  </span>
+                  {g.tests.length ? (
+                    <span class={unfinished ? "has-open" : ""}>{savedSummary(g.status)}</span>
+                  ) : latest ? (
+                    <span>
+                      {statuses[latest.verdict]} <small>{displayDate(latest.started)}</small>
+                    </span>
+                  ) : (
+                    <span class="muted">No runs yet</span>
+                  )}
+                  <Icon name="right" size={16} />
+                </a>
+              )
+            })}
+        </div>
+      )}
       {create && <Info refresh={refresh} close={() => show(false)} />}
     </section>
   )

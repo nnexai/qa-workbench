@@ -1,0 +1,93 @@
+/* The saved test library and the list of collections. Rows match the list of
+   websites in Apps. */
+.library h1:focus { outline: none; }
+.library .lede { margin: 4px 0 18px; }
+.library .lede .link { display: inline; font-size: inherit; }
+.library-filters { display: flex; gap: 10px; }
+.library-filters .search { flex: 2 1 0; min-width: 0; margin: 0; }
+.library-filters .search input { flex: 1; }
+.library-filters .count { flex: none; }
+.library-filters select { flex: 1 1 0; min-width: 0; margin: 0; padding: 8px 10px; font-size: 13px; background: white; border: 1px solid #dce0e8; border-radius: 9px; }
+.library-group { margin-top: 12px; }
+.library-group .link { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.library-removed:not(:empty) { margin-top: 14px; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.library-none { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 18px; padding: 16px 18px; }
+
+.library-app { margin-top: 26px; }
+.library-app > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.library-app h2 { font-size: 16px; min-width: 0; }
+.library-app header p { font-size: 13px; color: var(--muted); min-width: 0; }
+.library-app header a { margin-left: auto; }
+.library-quiet { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13px; font-weight: 550; color: var(--text); }
+.library-quiet:hover { color: var(--purple); text-decoration: underline; }
+
+.library-test { display: grid; grid-template-columns: minmax(0, 1fr) 158px 104px; align-items: center; gap: 0 16px; padding-right: 18px; }
+.library-test + .library-test { border-top: 1px solid var(--line); }
+/* The whole description opens the row. Its name is the button. */
+.library-about { position: relative; min-width: 0; padding: 11px 0 11px 43px; overflow-wrap: anywhere; }
+.library-about:hover h3 { color: var(--purple); }
+.library-test h3 { font-size: 14px; }
+.library-test h3 button { font-weight: inherit; }
+/* The pressed offset would shrink the click area to the name mid-click. */
+.library-test h3 button:active { transform: none; }
+.library-test h3 button::after { content: ""; position: absolute; inset: 0; }
+.library-test h3 button:focus-visible { outline: none; }
+.library-test h3 button:focus-visible::after { outline: 3px solid #8271e3; outline-offset: -3px; border-radius: 12px; }
+.library-test h3 svg { position: absolute; left: 17px; top: 14px; color: var(--muted); transform: rotate(-90deg); transition: transform 0.14s; }
+.library-test.open { align-items: start; }
+.open > :is(.library-latest, .btn) { margin-top: 13px; }
+.library-test.open h3 svg { transform: none; }
+.library-goal { font-size: 13px; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+.open .library-goal { display: block; white-space: pre-wrap; margin-block: 4px 6px; max-width: 78ch; }
+.library-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 12.5px; color: var(--muted); }
+.library-latest { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; font-weight: 550; }
+.library-latest small { display: block; font-weight: 400; }
+.library-latest .mark { width: 18px; height: 18px; flex: none; }
+a.library-latest:hover { text-decoration: underline; }
+.library-latest.none { padding-left: 26px; font-weight: 400; color: var(--muted); }
+.library-more { grid-column: 1 / -1; padding: 0 0 12px 43px; min-width: 0; }
+.library-more .memberships { margin: 8px 0 4px; font-size: 13px; }
+.library-more .memberships > :is(a, button) { min-height: 28px; }
+.library-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); }
+.library-actions { display: flex; flex-wrap: wrap; gap: 2px 20px; }
+.library-delete { margin-left: auto; color: #9b2337; }
+.library-delete:hover { color: #9b2337; }
+.library-help { font-size: 12.5px; color: var(--muted); }
+.library-remove { overflow-wrap: anywhere; }
+
+.library-collections a { display: grid; grid-template-columns: minmax(0, 1fr) 150px 210px auto; align-items: center; gap: 2px 20px; padding: 12px 18px; font-size: 13px; overflow-wrap: anywhere; }
+.library-collections a + a { border-top: 1px solid var(--line); }
+.library-collections a:hover h2 { color: var(--purple); }
+.library-collections h2 { font-size: 15px; }
+.library-collections h2 + p { color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+.library-collections .has-open { font-weight: 600; color: #854304; }
+.library-collections small { display: block; }
+.library-collections svg { color: var(--muted); }
+
+.group-entry a.group-app:hover { color: var(--purple); text-decoration: underline; }
+.group-entry .group-app { font-weight: 550; color: var(--text); }
+
+@media (max-width: 680px) {
+  .library-filters { flex-wrap: wrap; }
+  .library-filters .search { flex-basis: 100%; }
+  .library-filters :is(.search input, select) { font-size: 16px; }
+  .library-test { grid-template-columns: minmax(0, 1fr) auto; padding-right: 14px; }
+  .library-about { grid-column: 1 / -1; padding: 11px 0 4px 38px; }
+  .library-test h3 svg { left: 13px; }
+  .library-test:not(.open) .library-goal { -webkit-line-clamp: 2; }
+  .library-latest, .library-latest.none { padding-left: 38px; min-height: 44px; }
+  .library-latest small { display: inline; margin-left: 5px; }
+  .library-latest, .library-test > .btn { margin-bottom: 6px; }
+  .library-test > .btn { min-height: 40px; }
+  .library-more { padding-left: 38px; }
+  .library-quiet { min-height: 44px; }
+  .library > .row > .btn, .library-more .memberships > :is(a, button) { min-height: 40px; }
+  .library-app > header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .library-app header p { grid-column: 1 / -1; grid-row: 2; }
+  .library-delete { margin-left: 0; }
+  .open > :is(.library-latest, .btn) { margin-top: 0; }
+  .library-collections a { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 14px; }
+  .library-collections a > :not(svg) { grid-column: 1; }
+  .library-collections a > svg { grid-column: 2; grid-row: 1; }
+  .library-collections small { display: inline; margin-left: 5px; }
+}

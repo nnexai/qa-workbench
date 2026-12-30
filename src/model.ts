@@ -742,7 +742,13 @@ export type Catalog = {
   collections: (Collection & { status: import("./case-history.ts").CollectionStatus })[]
   environments: Environment[]
   unavailableCases: string[]
-  cases: (SavedCase & { latest?: Pick<Listing, "id" | "started" | "verdict"> })[]
+  cases: (SavedCase & {
+    latest?: Pick<Listing, "id" | "started" | "verdict" | "behavior"> & {
+      correction?: NonNullable<Listing["mark"]>["correction"]
+    }
+    // The setup changed after this result, so it no longer describes the test.
+    stale?: true
+  })[]
   runs: Listing[]
   models: Models
   active?: string

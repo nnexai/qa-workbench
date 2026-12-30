@@ -15,6 +15,12 @@ The header follows the order of the work. Choose what to check in **Apps**, read
 
 To check a requirement for a known site, open it in **Apps** and choose **Add test → New web test**. For a first check, **New web test** is already visible. To start from a blank form, open **Tests → Test a requirement**. Preview the plan and use **Save as test** to keep it. In a collection, **Test a requirement here** adds the run to that collection.
 
+## Find a saved test
+
+**Saved tests** groups tests by app. Each row shows what a rerun uses (a browser, an API request or a model) and its latest result. **Earlier setup** means the environment changed after that result, so review the plan before running it. **Expectation withdrawn** means the test checked the wrong thing, so edit a copy.
+
+Choose **Preview** to run one test again. Choose its name to read the whole requirement, copy it, add it to a collection or delete it. **Run together** opens the app with the listed tests selected. Nothing runs until you choose **Run checks**.
+
 ## A typical week
 
 1. Open Workbench, pick the app and run its checks.

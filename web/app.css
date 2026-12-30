@@ -906,29 +906,6 @@ legend,
   margin-top: auto;
   padding-top: 24px;
 }
-.saved-filters {
-  margin-bottom: 20px;
-}
-.saved-filters .search {
-  flex: 2 1 270px;
-  min-width: 0;
-  margin: 0;
-}
-.saved-filters select {
-  flex: 1 1 190px;
-  margin: 0;
-}
-.saved-result {
-  font-size: 12px;
-  color: var(--purple);
-  width: fit-content;
-}
-.saved-result:hover {
-  text-decoration: underline;
-}
-.chips {
-  margin: 15px 0 10px;
-}
 .rows {
   display: grid;
   gap: 8px;
@@ -2397,17 +2374,6 @@ legend small {
   font-weight: 550;
 }
 .choose-group label { margin-top: 9px; }
-.collection-card { font-size: 13px; color: var(--muted); }
-.collection-card:hover { border-color: #b6aae9; }
-.collection-card > .row:first-child { color: var(--purple); }
-.collection-card h2 { color: var(--ink); margin-top: 12px; }
-.collection-card p {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.collection-counts { margin-top: auto; padding: 20px 0 11px; font-weight: 550; color: var(--text); }
 .collection-head {
   display: flex;
   flex-wrap: wrap;
@@ -2500,7 +2466,6 @@ legend small {
 .wording-options :is(p, small) { display: block; margin-top: 5px; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .wording-options .checkbox { align-items: flex-start; margin-top: 12px; }
 .wording-options .checkbox span { min-width: 0; }
-.collection-card .has-open { font-weight: 600; color: #854304; }
 .batch-actions { gap: 8px; }
 .batch-progress {
   margin-bottom: 15px;
@@ -2643,7 +2608,6 @@ legend small {
 .card-bottom { align-items: center; }
 .cardgrid .card-bottom { gap: 7px; }
 .cardgrid .card-bottom .btn { padding-inline: 11px; }
-.card-bottom .reuse-link { margin-right: auto; font-size: 13px; }
 
 .brief-results { margin: 20px 0; border-top: 1px solid var(--line); }
 .brief-results > .row { padding: 14px 0; }

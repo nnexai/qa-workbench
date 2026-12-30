@@ -155,6 +155,7 @@ export function caseHistory(runs: Listing[], selected?: SavedCase[], unreadable?
     cases: entries.map(({ test: { prepared, ...test }, results }) => ({
       ...test,
       latest: result(results[0]),
+      ...(results[0]?.ended && !current(results[0], { ...test, prepared }) && { stale: true as const }),
     })),
     selection,
     status: (group: Collection) => ({

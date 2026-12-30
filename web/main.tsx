@@ -1,4 +1,3 @@
-import { matchesCase } from "../src/history-view.ts"
 import { render } from "preact"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import type { Catalog, Models, Role } from "../src/model.ts"
@@ -7,7 +6,8 @@ import { ReviewStats } from "./evaluation.tsx"
 import { Environments } from "./environment.tsx"
 import { Planning } from "./planning.tsx"
 import { Composer } from "./composer.tsx"
-import { Collections, Organize, CollectionFilter, applies, UnavailableTests } from "./collections.tsx"
+import { Collections } from "./collections.tsx"
+import { Saved } from "./saved.tsx"
 import { Projects } from "./projects.tsx"
 import { Deployment } from "./deployment.tsx"
 import { DeploymentHistory } from "./deployment-history.tsx"
@@ -24,193 +24,12 @@ import { PhoneEditor } from "./phone-editor.tsx"
 import { PhoneComparison } from "./phone-diff.tsx"
 import { JourneyBuilder } from "./journey.tsx"
 import { Report } from "./verify-report.tsx"
-import { Requirement, Runs } from "./run-view.tsx"
+import { Runs } from "./run-view.tsx"
 import { Header, TestsNav } from "./navigation.tsx"
 import { place, tabs, workspace } from "./routes.ts"
-import {
-  api,
-  Badge,
-  displayDate,
-  Icon,
-  message,
-  Modal,
-  Notice,
-  targetLabel,
-  reuseRequirement,
-  type Open,
-  type OpenTest,
-  type Refresh,
-} from "./ui.tsx"
+import { api, message, Notice, type Open, type OpenTest, type Refresh } from "./ui.tsx"
 
 type Shared = { data: Catalog; open: Open; refresh: Refresh }
-function Saved({ data, open, refresh }: Shared) {
-  const [collection, setCollection] = useState("")
-  const [del, setDel] = useState("")
-  const [err, setErr] = useState("")
-  const [query, setQuery] = useState("")
-  const [target, setTarget] = useState("")
-  const targets = [...new Set(data.cases.map((c) => c.request.target))].sort()
-  const scope = targets.includes(target) ? target : ""
-  const matches = matchesCase(query)
-  const list = data.cases.filter(
-    (c) =>
-      applies(data.collections, collection, { test: c.name }) &&
-      (!scope || c.request.target === scope) &&
-      matches(c),
-  )
-  return (
-    <section class="page">
-      <div class="row wrap spread">
-        <h1>Saved tests</h1>
-        <button class="btn" onClick={() => open({})}>
-          <Icon name="plus" size={16} />
-          Test a requirement
-        </button>
-      </div>
-      <p class="lede">
-        Rerun the same checks and widths without asking a model to plan again. Android journeys stay{" "}
-        <a class="link" href="#runs/android">with their app</a>.
-      </p>
-      <UnavailableTests names={data.unavailableCases} />
-      {data.cases.length > 0 && (
-        <div class="row wrap saved-filters">
-          <label class="search">
-            <Icon name="find" size={16} />
-            <input
-              type="search"
-              aria-label="Search saved tests"
-              placeholder="Search saved tests"
-              value={query}
-              onInput={(e) => setQuery(e.currentTarget.value)}
-            />
-            <span class="count" aria-live="polite">
-              {list.length}
-            </span>
-          </label>
-          <CollectionFilter all={data.collections} value={collection} change={setCollection} />
-          {targets.length > 1 && (
-            <select
-              aria-label="Filter by environment"
-              value={scope}
-              onChange={(e) => setTarget(e.currentTarget.value)}
-            >
-              <option value="">All environments</option>
-              {targets.map((t) => (
-                <option key={t} value={t}>
-                  {targetLabel(t)}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      )}
-      {data.cases.length > 0 && !list.length && (
-        <div class="empty">
-          <p>No saved tests match these filters.</p>
-          <button
-            class="btn"
-            onClick={() => {
-              setQuery("")
-              setTarget("")
-              setCollection("")
-            }}
-          >
-            Clear filters
-          </button>
-        </div>
-      )}
-      <div class="cardgrid">
-        {list.map((c) => (
-          <article key={c.name} class="card">
-            <div class="row spread">
-              <span class="overline">
-                <Icon name="save" size={16} />
-                {c.name}
-              </span>
-              <button class="icon" aria-label={"Delete " + c.name} onClick={() => setDel(c.name)}>
-                <Icon name="trash" size={16} />
-              </button>
-            </div>
-            <Requirement goal={c.request.goal} heading="h2" />
-            <p>
-              {targetLabel(c.request.target)} ·{" "}
-              {c.request.widths?.length ? c.request.widths.join(" / ") + " px" : "No browser"}
-            </p>
-            <div class="row wrap chips">
-              {c.requiresCommit && <span class="caution">Requires submission approval</span>}
-              {c.request.checks?.map((id) => (
-                <code key={id}>{id}</code>
-              ))}
-            </div>
-            {c.latest ? (
-              <a class="row wrap saved-result" href={"#runs/" + c.latest.id}>
-                <Badge value={c.latest.verdict} /> Latest run · {displayDate(c.latest.started)}
-                <Icon name="right" size={14} />
-              </a>
-            ) : (
-              <span class="minor">No matching run yet</span>
-            )}
-            <Organize data={data} refresh={refresh} item={{ test: c.name }} />
-            <div class="card-bottom">
-              <button
-                class="link reuse-link"
-                onClick={() => open(reuseRequirement(c.request, { test: c.name }))}
-              >
-                <Icon name="copy" size={14} /> Reuse requirement
-              </button>
-              <div class="row wrap">
-                <button class="btn" onClick={() => open({ input: c.request })}>
-                  Edit copy
-                </button>
-                <button class="btn primary" onClick={() => open({ saved: c.name })}>
-                  <Icon name="play" size={14} />
-                  Preview
-                </button>
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
-      {!data.cases.length && !data.unavailableCases.length && (
-        <div class="empty">
-          <Icon name="save" size={30} />
-          <h2>No saved tests yet</h2>
-          <p>Save a plan you can run again. <a class="link" href={firstCheckRoute}>Test a URL</a> to start with a page or API.</p>
-          <button class="link" onClick={() => open({ input: data.exampleRequest })}>
-            Try the example
-          </button>
-        </div>
-      )}
-      {del && (
-        <Modal title="Remove saved test?" onClose={() => setDel("")}>
-          <div class="modal-body">
-            <p>Remove {del} from this computer? Previous runs will remain.</p>
-            {err && <Notice kind="error">{err}</Notice>}
-            <div class="footer">
-              <button class="btn" onClick={() => setDel("")}>
-                Cancel
-              </button>
-              <button
-                class="btn danger"
-                onClick={async () => {
-                  try {
-                    await api("unsave", { name: del })
-                    setDel("")
-                    await refresh()
-                  } catch (e) {
-                    setErr(message(e))
-                  }
-                }}
-              >
-                Remove test
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-    </section>
-  )
-}
 const roleText: Record<Role, [string, string]> = {
   planner: ["Planning", "Turn the requirement into a plan and test data."],
   executor: ["Execution", "Drive the browser, run scripts and collect evidence."],

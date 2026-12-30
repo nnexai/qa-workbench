@@ -194,6 +194,7 @@ test("reuse the description and its collection from a run or saved test, with fr
     await modal.waitFor({ state: "hidden" })
   }
   await page.goto(ui.url + "/#saved")
+  await page.locator("article").getByRole("button", { expanded: false }).click()
   await button("Reuse requirement").click()
   await inspect()
   await page.goto(ui.url + "/#collections/" + group.id)

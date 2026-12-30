@@ -135,7 +135,7 @@ node src/cli.ts plan --file "$HOME/requirement.json" --agent
 
 ### Use the same requirement elsewhere
 
-Choose **Reuse requirement** from a result menu or a saved test. The editable description opens with a blank destination. Choose another environment or paste a URL. The new target supplies its own defaults. The old plan, actions, scripts, accounts, test data and submission permissions stay behind. Review the description itself for any site-specific instructions.
+Choose **Reuse requirement** from a result menu, or open a saved test by its name to find it there. The editable description opens with a blank destination. Choose another environment or paste a URL. The new target supplies its own defaults. The old plan, actions, scripts, accounts, test data and submission permissions stay behind. Review the description itself for any site-specific instructions.
 
 ```sh
 node src/cli.ts plan control --from-run latest --no-agent
@@ -172,7 +172,7 @@ Open **Collections** to group related work by requirement, feature or release. A
 - If an assumption was wrong, [flag the expectation and link a corrected run](docs/evaluating-tests.md#correct-a-mistaken-expectation) in the original run details. Fresh exports carry the warning. The original measurements remain available.
 - Start a test from the collection to file its result there. Use **Save as test** to make its plan reusable.
 - A batch files its results only in the collection where you started it. Selecting **Preview** there also preselects that collection. Starting from the saved test library or repeating a run inherits its collections by default. You can change the selection before starting. Adding a saved test leaves its earlier runs where they were.
-- Filter **Results** or **Saved tests** by a collection, or show what is in none. Removing a collection keeps the tests and evidence.
+- Filter **Results** or **Saved tests** by a collection or by **Unassigned**. Saved tests can also be filtered by environment, last result or kind. **Run together** opens the app with the tests on screen selected. Removing a collection keeps the tests and evidence.
 - Switch between **By requirement** for the latest completed result per site and **All runs** for the timeline. Expand earlier runs at a site to see how its result changed. Matching uses the full description. When versions start with the same sentence, a distinguishing criterion appears below the heading if available. Widths, data and methods can vary. Check the linked run before using a result as sign-off.
 - Expand **Run insights** to find recurring failures, regressions after a pass and checks that still lack a comparable result. Open the two observations behind a suggestion or compare time and model usage across execution modes.
 - **By requirement** links to the most recent earlier result for each different outcome. It also links to the nearest earlier run that planned screen sizes missing from the latest run. A passing phone replay leaves earlier desktop evidence separate. Agents get the same links in `collection show` under `requirements[].latest[].otherResults` and `earlierWidths`.
