@@ -35,6 +35,8 @@ These recipes target particular applications. Each needs its source and normal d
 
 For example, `qa project add ../game/onlink-v5 --ref origin/main` uses the locally stored remote-tracking ref. No fetch is performed. `qa project add ../todo --id family-week-planner` supplies a meaningful short ID when the directory has a different name. `--node EXECUTABLE`, `--flutter SDK` and `--pub CACHE` override tool discovery. The Flutter SDK and cache paths should be dedicated tool directories without private data.
 
+Automatically detected Node projects also [check for changed test scripts](recipe-drift.md) when planning a revision or a patch trial.
+
 After a profile update, inspect it again and repeat the registration with `--replace`. Jobs queued under a different profile stop before using the changed setup. Old results remain accessible. `qa project remove ID` disconnects the checkout and keeps work history. Never include a credential in a profile, command, argument, request or fixture.
 
 ## Submit once and collect later

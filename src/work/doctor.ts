@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { explain, key } from "../model.ts"
 import { materialize, source } from "./git.ts"
 import { fingerprint, project, projectList } from "./projects.ts"
+import { checkRecipe, recipeNote } from "./recipe-drift.ts"
 import { checkBindings, isolationProbe } from "./sandbox.ts"
 
 function inspect(id: string) {
@@ -11,6 +12,7 @@ function inspect(id: string) {
   try {
     const p = project(id)
     const snapshot = source(p.root, p.ref)
+    checkRecipe(p, snapshot.commit, "registered revision")
     const tree = join(folder, snapshot.commit)
     materialize(p.root, snapshot.commit, tree)
     const checks = p.profile.checks.map((check) => {
@@ -21,7 +23,15 @@ function inspect(id: string) {
         return { id: check.id, available: false, issue: explain(e) }
       }
     })
-    return { id, available: checks.every((c) => c.available), profile: fingerprint(p), snapshot, checks }
+    const note = recipeNote(p)
+    return {
+      id,
+      available: checks.every((c) => c.available),
+      profile: fingerprint(p),
+      snapshot,
+      checks,
+      ...(note && { note }),
+    }
   } catch (e) {
     return { id, available: false, issue: explain(e) }
   } finally {
@@ -39,6 +49,6 @@ export function projectDoctor(id?: string) {
     available: isolation.available && projects.every((p) => p.available),
     isolation,
     projects,
-    scope: "Local Git trees, tool and dependency bindings. No project commands executed.",
+    scope: "Local Git trees, detected Node test scripts, tool and dependency bindings. No project commands executed.",
   }
 }

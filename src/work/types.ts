@@ -141,6 +141,7 @@ export const profileSchema = z
       }
     }
   })
+const scriptHash = z.string().regex(/^[0-9a-f]{64}$/)
 export const projectSchema = z.strictObject({
   id: key,
   root: arg,
@@ -151,6 +152,9 @@ export const projectSchema = z.strictObject({
   flutter: arg.optional(),
   pub: arg.optional(),
   recipe: key.optional(),
+  detectedScripts: z
+    .strictObject({ pretest: scriptHash.optional(), test: scriptHash, posttest: scriptHash.optional() })
+    .optional(),
   android: z
     .strictObject({ tools: androidToolsSchema, driver: z.string().regex(/^[0-9a-f]{64}$/) })
     .optional(),

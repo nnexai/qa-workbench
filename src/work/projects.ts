@@ -8,6 +8,7 @@ import { InputError, key } from "../model.ts"
 import { androidRegistration, notificationCheck, ignoredPause } from "./android-device.ts"
 import { checkAssignments } from "./clauses.ts"
 import { repository, source, trackedFile, trackedPatch, withPatch, type PatchInput } from "./git.ts"
+import { checkRecipe, detectedScripts } from "./recipe-drift.ts"
 import {
   orderSchema,
   profileSchema,
@@ -84,7 +85,7 @@ export function projectInfo(p: Project) {
   }
 }
 
-function detect(root: string, commit: string): { recipe?: string; profile: Profile } {
+function detect(root: string, commit: string): Pick<Project, "recipe" | "profile" | "detectedScripts"> {
   const file = (name: string) => trackedFile(root, commit, name)
   const pkg = file("package.json")
   let manifest
@@ -112,7 +113,9 @@ function detect(root: string, commit: string): { recipe?: string; profile: Profi
     return { recipe, profile: profileSchema.parse(profile) }
   }
   let checks: unknown[]
+  let scripts: Project["detectedScripts"]
   if (typeof manifest?.scripts?.test === "string" && manifest.scripts.test.trim()) {
+    scripts = detectedScripts(manifest.scripts)
     const test = manifest.scripts.test.trim()
     const simple = !manifest.scripts.pretest && !manifest.scripts.posttest
     // Preserve the full npm lifecycle for scripts, shell logic and options
@@ -164,7 +167,10 @@ function detect(root: string, commit: string): { recipe?: string; profile: Profi
     ]
   } else
     throw new InputError("No matching test recipe. Use qa project --schema and supply --file PROFILE.json.")
-  return { profile: profileSchema.parse({ format: "qa.project/v1", name: basename(root), checks }) }
+  return {
+    profile: profileSchema.parse({ format: "qa.project/v1", name: basename(root), checks }),
+    detectedScripts: scripts,
+  }
 }
 
 export function inspectProject(
@@ -184,10 +190,10 @@ export function inspectProject(
   const root = repository(resolve(path))
   const ref = options.ref ?? "HEAD"
   const snapshot = source(root, ref)
-  const { profile, recipe } =
+  const { profile, recipe, detectedScripts: scripts } =
     options.profile === undefined
       ? detect(root, snapshot.commit)
-      : { profile: profileSchema.parse(options.profile), recipe: undefined }
+      : { profile: profileSchema.parse(options.profile), recipe: undefined, detectedScripts: undefined }
   if (options.android) {
     if (recipe !== "timekeeper")
       throw new InputError("The Android phone is available only for the built-in Timekeeper recipe.")
@@ -217,6 +223,7 @@ export function inspectProject(
       ref,
       profile,
       recipe,
+      detectedScripts: scripts,
       fixtures,
       android: options.android ? androidRegistration(root, snapshot.commit) : undefined,
       node: node && resolve(node),
@@ -313,14 +320,12 @@ export function prepareWork(
     throw new InputError("Choose a different commit for the reference run.")
   if (input) {
     const { bytes, origin } = input
-    candidate.patch = withPatch(p.root, candidate.commit, bytes, (_, tree, files) => ({
-      origin,
-      tree,
-      files,
-      size: bytes.length,
-      sha256: hash(bytes),
-    }))
-  }
+    candidate.patch = withPatch(p.root, candidate.commit, bytes, (repo, tree, files) => {
+      checkRecipe(p, tree, "patch trial", repo)
+      return { origin, tree, files, size: bytes.length, sha256: hash(bytes) }
+    })
+  } else checkRecipe(p, candidate.commit, "candidate")
+  if (reference) checkRecipe(p, reference.commit, "reference")
   const plan: WorkPlan = {
     order,
     project: p.profile.name,
