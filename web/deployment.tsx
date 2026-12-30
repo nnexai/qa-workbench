@@ -7,7 +7,7 @@ import type { Preview } from "../src/verify/plan.ts"
 import type { Progress } from "../src/verify/run.ts"
 import { api, displayDate, Icon, jumpTo, Mark, message, Notice, type Open } from "./ui.tsx"
 import { evidence } from "./saved-facts.ts"
-import { newRelease, ReleaseFields, releaseInput } from "./release-fields.tsx"
+import { newRelease, releaseFrom, ReleaseFields, releaseInput } from "./release-fields.tsx"
 import { Layout, count, runReport, testFacts } from "./verify-shared.tsx"
 import { AndroidChoices } from "./android.tsx"
 import { historyLink } from "./deployment-history.tsx"
@@ -255,11 +255,16 @@ type Review = { payload: string; scope: Scope; stamp: string }
 
 function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"> & { site: Environment }) {
   const [title, setTitle] = useState("")
-  const [pin, setPin] = useState(false)
-  const [release, setRelease] = useState(newRelease)
+  const [list, search] = tests?.split("?") ?? []
+  const linked = list?.split(",")
+  // A report can lead here to test another release with the same tests.
+  const [another] = useState(() => releaseFrom(search))
+  const [pin, setPin] = useState(!!another)
+  const [release, setRelease] = useState(() => another?.choice ?? newRelease())
+  const incomplete = pin && (!release.path || !release.expected)
   const [selected, setSelected] = useState<string[]>()
   // A history link can suggest tests. Apply it once the full scope is known.
-  const suggested = useRef(tests?.split(","))
+  const suggested = useRef(linked)
   const [unavailable, setUnavailable] = useState(false)
   const [review, setReview] = useState<Review>()
   const [all, setAll] = useState<Scope>()
@@ -281,10 +286,12 @@ function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"
     setError("")
     setReview(undefined)
     if (!selected?.length && selected) return
-    if (pin && (!release.path || !release.expected)) return
+    // The list of tests does not depend on the release, so load it regardless.
+    if (incomplete && selected) return
     const timer = setTimeout(async () => {
       try {
-        const plan = await api<Preview>("verify/plan", JSON.parse(payload), request.signal)
+        const plan = await api<Preview>("verify/plan",
+          incomplete ? { format: "qa.verify/v1", environment: site.name } : JSON.parse(payload), request.signal)
         if (request.signal.aborted) return
         const s = plan.subjects[0]
         if (!s || s.kind !== "environment") throw new Error("No deployment preview was returned.")
@@ -302,7 +309,7 @@ function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"
           // all tests. A future addition must not widen a history link.
           return setSelected(wanted)
         }
-        setReview({ payload, scope: s.plan, stamp: plan.stamp })
+        if (!incomplete) setReview({ payload, scope: s.plan, stamp: plan.stamp })
       } catch (e) {
         if (!request.signal.aborted) setError(message(e))
       }
@@ -312,6 +319,10 @@ function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"
       clearTimeout(timer)
     }
   }, [payload, attempt])
+  // Naming the other release is the one step left, so start there.
+  useEffect(() => {
+    if (another && all) document.getElementById("next-release")?.focus()
+  }, [!!all])
   const scope = review?.payload === payload ? review.scope : undefined
   const items = all?.tests ?? []
   const names = items.map((t) => t.name)
@@ -346,7 +357,7 @@ function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"
   const blocked = scope ? scope.tests.length - ready : 0
   // Say why the check cannot start instead of leaving a disabled button.
   const waiting = !all ? "" : !chosen.length ? "Choose a test to run"
-    : pin && (!release.path || !release.expected) ? "Enter the release ID"
+    : incomplete ? "Enter the release ID"
     : error || unavailable ? "" : "Checking…"
   function choose(names: string[]) {
     setUnavailable(false)
@@ -370,7 +381,13 @@ function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"
     }
   }
   const refresh = (
-    <button class="link small" disabled={busy} onClick={() => {setUnavailable(false); setSelected(undefined); setAttempt(attempt + 1)}}>
+    <button class="link small" disabled={busy} onClick={() => {
+      setUnavailable(false)
+      // Never widen the tests of an earlier report to the whole site.
+      if (another) suggested.current = linked
+      setSelected(undefined)
+      setAttempt(attempt + 1)
+    }}>
       <Icon name="refresh" size={14} /> Refresh selection
     </button>
   )
@@ -501,7 +518,7 @@ function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"
               <span>Check the release ID</span>
             </label>
             {pin && (
-              <ReleaseFields sources={site.sources} value={release} disabled={busy} onChange={setRelease} />
+              <ReleaseFields sources={site.sources} value={release} previous={another?.previous} disabled={busy} onChange={setRelease} />
             )}
           </div>
           {scope && selected && <p class="muted small">Only the selected tests count toward this verdict.</p>}

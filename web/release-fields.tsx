@@ -1,4 +1,5 @@
 import type { Environment } from "../src/model.ts"
+import type { Release } from "../src/verify/release-guard.ts"
 
 export type ReleaseChoice = { source: string; path: string; expected: string; wait: number }
 export const newRelease = (expected = ""): ReleaseChoice => ({ source: "entry", path: "/version", expected, wait: 0 })
@@ -6,6 +7,27 @@ export const releaseInput = ({ source, path, expected, wait }: ReleaseChoice) =>
   release: { source, path, expected },
   waitSeconds: wait || undefined,
 })
+
+// Carry the exact tests and endpoint of a report to the app page. The new ID is
+// never filled in, so nothing can run until someone names the other release.
+export function releaseLink(site: string, tests: string[], { source, path, expected }: Release, wait = 0) {
+  const query = new URLSearchParams({ source, path, previous: expected })
+  if (wait) query.set("wait", String(wait))
+  return "#runs/deployment/" + site + "/" + tests.join(",") + "?" + query
+}
+export function releaseFrom(search = "") {
+  const query = new URLSearchParams(search)
+  const previous = query.get("previous")
+  if (!previous) return
+  const wait = Number(query.get("wait"))
+  return {
+    previous,
+    choice: {
+      source: query.get("source") || "entry", path: query.get("path") || "/version", expected: "",
+      wait: Number.isInteger(wait) && wait > 0 && wait <= 600 ? wait : 0,
+    } satisfies ReleaseChoice,
+  }
+}
 
 const waits = [
   [0, "Check immediately"],
@@ -17,11 +39,14 @@ const waits = [
 export function ReleaseFields({
   sources = [],
   value,
+  previous,
   disabled,
   onChange,
 }: {
   sources?: Environment["sources"]
   value: ReleaseChoice
+  // The release of the report that led here.
+  previous?: string
   disabled: boolean
   onChange: (value: ReleaseChoice) => void
 }) {
@@ -41,8 +66,10 @@ export function ReleaseFields({
       <label>JSON pointer
         <input value={path} maxLength={350} onInput={(e) => change({ path: e.currentTarget.value })} />
       </label>
+      {previous && <p class="small" id="previous-release">The earlier report expected <b>{previous}</b>. Enter the release to test now.</p>}
       <label>Expected release ID
         <input value={expected} placeholder="For example, 2.4.0" maxLength={128}
+          id={previous && "next-release"} aria-describedby={previous && "previous-release"}
           autoComplete="off" onInput={(e) => change({ expected: e.currentTarget.value })} />
       </label>
       <p class="muted small">Use a public version or commit. This value appears in reports.</p>

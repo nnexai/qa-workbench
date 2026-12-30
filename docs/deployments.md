@@ -119,3 +119,9 @@ The source must be a same-site guest JSON response with HTTP 200. Only use a pub
 With a wait between 1 and 600 seconds, Workbench can retry a different version, HTTP 404 or a 5xx response during rollout. It never retries a side effect or a failed test to obtain a pass. Without a matching initial reading the suite stays blocked. A different or missing final reading prevents a pass and preserves the individual measurements. A measured failure remains a failure. Stop during the wait to leave the test endpoints untouched.
 
 These two samples establish what the configured endpoint served at those times. They cannot rule out mixed replicas, a cached response, or a switch and rollback between samples. Use an uncached version route tied to the same deployment. For different releases update the expected ID explicitly. Repeating without `--release` keeps the original value.
+
+### Test a different release
+
+**Run again** always checks the release named in the report. If the site has moved on, no test starts. Choose **Test a different release** in that review or on the report. The app page opens with the same tests, endpoint and JSON pointer. The release ID is blank, and **Run checks** stays off until you enter it. If a test from the report no longer exists, nothing is selected until you choose. Check **Wait for rollout** as well, since it can return to **Check immediately**.
+
+A suite keeps its release IDs together. To check other releases, build a new [release suite](release-suites.md).

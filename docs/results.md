@@ -13,7 +13,7 @@ On an app, choose **Results** to see its reports and individual runs together. A
 
 **Needs attention** keeps a result open until newer evidence answers every outstanding check. Several partial runs can cover those checks between them. [The exact rules](deployments.md#what-needs-attention) are in the deployment guide.
 
-**Run again** on a report opens **Review selection**. Confirm with **Start run**. On a single run it previews that one test.
+**Run again** on a report opens **Review selection**. Confirm with **Start run**. A repeat keeps the release ID of the original. To check a newer build, choose [**Test a different release**](deployments.md#test-a-different-release). On a single run it previews that one test.
 
 ## Read a single run
 

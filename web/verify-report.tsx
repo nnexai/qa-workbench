@@ -12,6 +12,7 @@ import type { Progress, Target, Verification } from "../src/verify/run.ts"
 import { windowNotes } from "../src/verify/release-window-notes.ts"
 import { api, Badge, displayDate, duration, Icon, jumpTo, message, Modal, Notice, statuses } from "./ui.tsx"
 import { WindowPlan, WindowResult } from "./release-window.tsx"
+import { releaseLink } from "./release-fields.tsx"
 import { planLink } from "./stability-links.ts"
 import { PhoneCompareLinks } from "./phone-diff.tsx"
 import { home, link, runReport, screenPath, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
@@ -198,6 +199,7 @@ function TargetCard({
   compare,
   lead,
   single,
+  another,
 }: {
   report: string
   item: Target
@@ -208,6 +210,8 @@ function TargetCard({
   lead: boolean
   // The page heading already names a report with one target.
   single: boolean
+  // Where to test another release with the same tests.
+  another?: string
 }) {
   const prior = previous?.targets.find((t) => t.kind === s.kind && t.id === s.id)
   const deployment = isDeployment(s)
@@ -217,6 +221,7 @@ function TargetCard({
   const issues = s.issues.filter((text) => text !== reminder || (s.issues.length === 1 && !rows.some((r) => r.site?.attention.length)))
   // Repeat exactly what this report covered, including its release check.
   const release = s.release?.plan
+  const mismatch = !!another && s.release?.before.status === "mismatch"
   const stability = s.kind === "environment" && !!s.rows.length && planLink({
     environment: s.id, tests: s.rows.map((r) => r.id),
     release: release && { source: release.source, path: release.path, expected: release.expected },
@@ -387,8 +392,9 @@ function TargetCard({
       )}
       {(s.view || deployment) && (
         <div class="row wrap verify-open">
+          {another && <a class={mismatch && first ? action : "link"} href={another}>Test a different release</a>}
           {deployment ? (
-            <a class={first && !first.row ? action : "link"} href={testsLink(s)}>
+            <a class={first && !first.row && !mismatch ? action : "link"} href={testsLink(s)}>
               Open app tests <Icon name="right" size={14} />
             </a>
           ) : (
@@ -401,6 +407,33 @@ function TargetCard({
         </div>
       )}
     </article>
+  )
+}
+
+// The same tests and release endpoint, with the release ID left open. A suite
+// keeps its release IDs together, so only a lone site offers this.
+function otherRelease(v: Verification, wait?: number) {
+  const [s] = v.items
+  if (v.items.length > 1 || v.releaseWindow || !s?.release || !s.rows.length) return
+  return releaseLink(s.id, s.rows.map((r) => r.id), s.release.plan, wait)
+}
+// A repeat keeps its release check. Say so before it runs against a newer
+// build, and when a changed selection means that it cannot run at all.
+function SameRelease({ report: v, plan }: { report: Verification; plan: Preview }) {
+  const [s] = plan.subjects
+  const other = otherRelease(v, s && "waitSeconds" in s ? s.waitSeconds : undefined)
+  if (other) return (
+    <p class="verify-next">
+      <b>Run again only tests {v.items[0]!.release!.plan.expected}.</b> If the site now runs another release, no test starts.{" "}
+      <a class="link" href={other}>Test a different release</a> keeps these tests and asks for the new ID.
+    </p>
+  )
+  if (!v.releaseWindow && !v.items.some((s) => s.release)) return null
+  return (
+    <p class="verify-next">
+      <b>Run again keeps every release ID.</b> To test other releases, enter their IDs in
+      a <a class="link" href="#runs/suite">new release suite</a>.
+    </p>
   )
 }
 
@@ -628,6 +661,7 @@ export function Report({ id, target }: { id: string; target?: string }) {
                 }}
                 lead={s === lead}
                 single={single}
+                another={otherRelease(v)}
                 key={s.kind + "/" + s.id}
               />
             ))}
@@ -683,6 +717,7 @@ export function Report({ id, target }: { id: string; target?: string }) {
               Run a fresh check of the original selection.
               {repeat.subjects.some((s) => s.kind === "project") && " Branches follow their current commits. Linked requests keep the latest check assignments."}
             </p>
+            {v && <SameRelease report={v} plan={repeat} />}
             {repeat.addControls && (
               <p>
                 New controls apply only to challenges that previously had none. The other fault selections
