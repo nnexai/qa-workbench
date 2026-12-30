@@ -54,6 +54,49 @@ test("intake recognizes ticket headings, numbered items, ACs and plain text with
     assert.throws(() => readBrief(s))
 })
 
+test(
+  "an inline first criterion keeps its assignment, context and order across heading formats",
+  gitOnly,
+  () => {
+    checkout("inline", load("planner"))
+    for (const prefix of [
+      "Acceptance criteria:",
+      "### **Acceptance checks:**",
+      "## **Acceptance criteria**: - [ ]",
+      "__Akzeptanzkriterien:__ 1.",
+      "Critères d’acceptation : **AC1:**",
+      "Critères d'acceptation：**AC-1**:",
+    ]) {
+      const brief =
+        "# Week\n" + prefix + " [identity] Keep the identity\n   after reload\n- [carry] Carry over"
+      const value = draft({ project: "inline", brief })
+      assert.equal(value.order.title, "Week")
+      assert.deepEqual(
+        value.order.criteria,
+        [
+          { text: "Keep the identity after reload", checks: ["identity"] },
+          { text: "Carry over", checks: ["carry"] },
+        ],
+        prefix,
+      )
+      assert.throws(
+        () => planWork({ ...value.order, criteria: value.order.criteria!.slice(1) }),
+        /every criterion/,
+      )
+    }
+    const plain = draft({ project: "inline", brief: "Acceptance criteria: Keep the balance\n- [carry] Copy" })
+    assert.equal(plain.mappings[0]!.basis, "unmapped")
+    assert.equal(planWork(plain.order).gaps.length, 1)
+    assert.deepEqual(readBrief("1. First\nAdditional acceptance criterion: Second").clauses, [
+      "First",
+      "Second",
+    ])
+    assert.deepEqual(readBrief("Acceptance criteria: **Keep** punctuation: +1").clauses, [
+      "**Keep** punctuation: +1",
+    ])
+  },
+)
+
 test("an additive heading keeps the earlier list without promoting background prose", () => {
   const numbered = "# Release criteria\n1. Color contract\nAdditional acceptance criterion\n2. File exists"
   assert.deepEqual(readBrief(numbered).clauses, ["Color contract", "File exists"])

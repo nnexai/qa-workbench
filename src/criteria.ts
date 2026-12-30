@@ -1,16 +1,23 @@
 export function acceptanceLine(input: string) {
   const line = input.trim()
-  const title = line
-    .replace(/^#{1,6}\s+/, "")
-    .replace(/[*_:]/g, "")
-    .trim()
+  const text = line.replace(/^#{1,6}\s+/, "")
+  const colon = text.search(/[:：]/u)
+  const prefix = colon < 0 ? text : text.slice(0, colon).trim()
+  const title = prefix.replace(/[*_]/g, "").trim()
   const heading =
-    /^(acceptance criteria|additional acceptance criterion|acceptance checks|akzeptanzkriterien|critères d.acceptation)$/i.test(
+    /^(?:(?:additional )?acceptance (?:criteri(?:a|on)|checks?)|akzeptanzkriteri(?:en|um)|critères? d['’]acceptation)$/iu.test(
       title,
     )
-  const bullet = line.match(/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$/)?.[1]
-  const marked = (bullet ?? line).match(/^(?:\*\*)?AC[ -]?\d+[.:)\-]\s*(?:\*\*)?\s*(.+)$/i)?.[1]
-  return { heading, bullet, marked }
+  // Both **Criteria:** and **Criteria**: can precede a first item.
+  // Only strip a closing marker if the heading itself opened it.
+  const marker = prefix.match(/^(?:\*{1,3}|_{1,3})/)?.[0]
+  let tail = heading && colon >= 0 ? text.slice(colon + 1) : ""
+  if (marker && !prefix.endsWith(marker) && tail.startsWith(marker)) tail = tail.slice(marker.length)
+  const inline = tail.trim() || undefined
+  const item = heading ? (inline ?? "") : line
+  const bullet = item.match(/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$/)?.[1]
+  const marked = (bullet ?? item).match(/^(?:\*\*)?AC[ -]?\d+(?:\*\*)?[.:：)\-](?:\*\*)?\s*(.+)$/i)?.[1]
+  return { heading, additive: heading && /^additional /i.test(title), inline, bullet, marked }
 }
 
 // A story can be completely free-form. Recognize explicit acceptance lists
@@ -18,16 +25,16 @@ export function acceptanceLine(input: string) {
 export function acceptanceItems(goal: string) {
   const items = new Set<string>()
   let list = false
-  for (const raw of goal.split(/\r?\n/)) {
+  for (const raw of goal.split(/\r\n?|\n/)) {
     const line = raw.trim()
     if (!line) continue
-    const { heading, bullet, marked } = acceptanceLine(line)
+    const { heading, inline, bullet, marked } = acceptanceLine(line)
     if (heading) {
       list = true
-      continue
+      if (!inline) continue
     }
-    if (!marked && !bullet) list = false
-    const clause = (marked ?? (list && bullet)) || ""
+    if (!heading && !marked && !bullet) list = false
+    const clause = (marked ?? (list && (bullet ?? inline))) || ""
     // Conditions and setup are context for the model. The absence of an
     // optional prompt must never become an automatic coverage failure.
     if (

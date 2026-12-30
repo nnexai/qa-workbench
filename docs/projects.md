@@ -68,7 +68,7 @@ Acceptance criteria
 EOF
 ```
 
-Use `qa work draft PROJECT --requirement ticket.md` to inspect the editable `order` and recommendations without running anything. `plan` also shows the revision and missing coverage. `submit` queues the same request. The input limit is 12,000 characters, with up to 40 criteria of 1,000 characters each. Use a list, numbered ACs, or an English, German or French acceptance heading. A single plain request becomes one criterion. Background text remains in the private work record. Exports include titles and criteria.
+Use `qa work draft PROJECT --requirement ticket.md` to inspect the editable `order` and recommendations without running anything. `plan` also shows the revision and missing coverage. `submit` queues the same request. The input limit is 12,000 characters, with up to 40 criteria of 1,000 characters each. Use a list, numbered ACs, or an English, German or French acceptance heading. An item following a heading on the same line counts too, as in `Acceptance criteria: [cart] Reject a second charge`. A single plain request becomes one criterion. Background text remains in the private work record. Exports include titles and criteria.
 
 Use a bracketed link or a comma-separated list such as `[reports/midnight,download]`. Exact, unique check or case titles also assign proof. After a successful review, Workbench can reuse assignments for the identical brief and ordered criteria under the same installed profile. It rechecks the old evidence before reuse. A newer nonpassing submission or a different context prevents reuse.
 

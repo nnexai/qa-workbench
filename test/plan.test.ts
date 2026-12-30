@@ -155,6 +155,17 @@ test("quoted labels and phrases are observations and never select a submitting j
     }),
   )
 })
+test("visibility lists check inline first items and keep their original line for unsupported criteria", async () => {
+  const goal = '**Acceptance criteria:** heading "Editor"\n- button "Publish"'
+  assert.deepEqual(acceptanceItems(goal), ['heading "Editor"', 'button "Publish"'])
+  const p = await plan({ target: "preview", goal, usePi: false })
+  assert.deepEqual(p.coverageGaps, [])
+  assert.equal(p.request.assertions?.length, 2)
+  const gap = await plan({ target: "preview", goal: goal.replace('heading "Editor"', "Charge only once"), usePi: false })
+  assert.equal(gap.request.assertions?.length, 1)
+  assert.deepEqual(gap.coverageGaps, ["No visibility check for line 1 “Charge only once”."])
+})
+
 test("visibility checklists preserve order and repeats across Markdown formats and wrapped clauses", async () => {
   const goal = [
     "## **Acceptance criteria:**",

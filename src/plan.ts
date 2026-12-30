@@ -471,11 +471,11 @@ function visibilityRequest(goal: string) {
   const items: { line: number; text: string; indent: number }[] = []
   let parent: (typeof items)[number] | undefined
   for (const [i, raw] of lines.entries()) {
-    const { heading, bullet, marked } = acceptanceLine(raw)
-    const item = marked ?? bullet
+    const { heading, inline, bullet, marked } = acceptanceLine(raw)
+    const item = marked ?? bullet ?? inline
     if (lines.length === 1 && !heading && !item) return
     const text = raw.trim()
-    if (heading || !text) {
+    if ((heading && !item) || !text) {
       parent = undefined
       continue
     }

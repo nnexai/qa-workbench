@@ -140,6 +140,24 @@ test(
   },
 )
 
+test("verification cannot pass by dropping an inline acceptance criterion", linux, () => {
+  register("inline", "no")
+  const input = "# Cart\nAcceptance criteria: [persist] The cart survives a restart.\n- [file] A cart exists."
+  const args = ["inline", "--requirement", "-"]
+  const failed = cli(args, 1, root, input)
+  assert.equal(failed.ready, false)
+  assert.deepEqual(
+    failed.items[0].criteria.map((c: { outcome: string }) => c.outcome),
+    ["fail", "pass"],
+  )
+  const gap = cli(args, 2, root, input.replace("[persist] ", ""))
+  assert.equal(gap.ready, false)
+  assert.deepEqual(
+    gap.items[0].criteria.map((c: { outcome: string }) => c.outcome),
+    ["inconclusive", "pass"],
+  )
+})
+
 test("blocked items and uncovered requirements stay visible while the rest runs", linux, async () => {
   register("intake")
   register("independent")

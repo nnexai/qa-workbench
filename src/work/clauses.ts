@@ -6,22 +6,22 @@ import { briefText, type Order, type Profile } from "./types.ts"
 // request is a criterion. A ticket's heading on its own can never get a pass.
 export function readBrief(text: string) {
   const brief = briefText.parse(text)
-  const rows = brief.split(/\r?\n/).map((value) => ({ value, ...acceptanceLine(value) }))
+  const rows = brief.split(/\r\n?|\n/).map((value) => ({ value, ...acceptanceLine(value) }))
   const start = rows.findIndex((r) => r.heading)
   // An "Additional acceptance criterion" extends a list already in progress.
   // A regular heading starts a new list after the ticket's background.
-  const additive = start >= 0 && /additional/i.test(rows[start]!.value.replace(/[*_:]/g, ""))
+  const additive = start >= 0 && rows[start]!.additive
   const clauses: string[] = []
   const intro: string[] = []
   let listing = start >= 0
   let continuing = false
   for (const [i, row] of rows.entries()) {
-    const value = row.value.trim()
-    if (!value || row.heading) continue
+    const value = row.inline ?? row.value.trim()
+    if (!value || (row.heading && !row.inline)) continue
     // A second directive is a separate obligation, including on an indented
     // line or before a later "Additional acceptance criterion" heading.
     const directive = /^\[(?:qa:)?[a-z][\w/-]*(?:,\s*[a-z][\w/-]*)*\]\s+/.test(row.bullet ?? value)
-    const clause = row.marked ?? row.bullet ?? (directive ? value : undefined)
+    const clause = row.marked ?? row.bullet ?? row.inline ?? (directive ? value : undefined)
     const earlierList = additive && (row.bullet || (continuing && /^\s/.test(row.value)))
     if (i < start && !row.marked && !directive && !earlierList) {
       intro.push(value)
