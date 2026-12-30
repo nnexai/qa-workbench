@@ -326,7 +326,9 @@ test("discard a midpoint if the original evidence disappears while it runs", lin
   assert.equal(latestIsolation(seed.id), undefined)
 })
 
-test("reconstruct one intact search even when two have identical stamps", linux, async () => {
+// Three independent searches each run several isolated processes.
+const repeatedSearch = { ...linux, timeout: 60_000 }
+test("reconstruct one intact search even when two have identical stamps", repeatedSearch, async () => {
   const { commit, compare } = fixture("repeat")
   commit("ok")
   commit("bad")

@@ -158,6 +158,7 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
   let suites = 0,
     todo = 0,
     cancelled = 0,
+    timeouts = 0,
     files = 0,
     skippedSuite = false,
     failedSuite = false
@@ -248,10 +249,19 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
       }
       if (i === rows.length) return
     }
-    const failed = !suite && !directive && match[2] === "not ok" && cause !== "'cancelledByParent'"
+    // Node reports a timed-out test as "not ok" but includes it in the
+    // cancelled total. It cannot establish a product failure or a clean run.
+    const timedOut = cause === "'testTimeoutFailure'"
+    const stopped = timedOut || cause === "'cancelledByParent'"
+    if (timedOut) {
+      if (match[2] !== "not ok" || directive || suite) return
+      timeouts++
+      diagnostic(tests, name, message || "Test timed out.", location)
+    }
+    const failed = !suite && !directive && match[2] === "not ok" && !stopped
     const hook = !directive && match[2] === "not ok" && cause === "'hookFailed'"
     if (hook) tests.hookFailures = (tests.hookFailures ?? 0) + 1
-    const skipped = !!directive || cause === "'cancelledByParent'"
+    const skipped = !!directive || stopped
     results.push({
       depth,
       name,
@@ -276,7 +286,7 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
       tests.passed++
       // Node emits a passing synthetic file entry when it found no tests.
       if (/\.[cm]?[jt]sx?$/i.test(name)) files++
-    } else if (cause === "'cancelledByParent'") cancelled++
+    } else if (stopped) cancelled++
     else tests.failed++
   }
   if (
@@ -293,15 +303,17 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
     return
   tests.skipped += todo
   tests.passed -= files
-  const gap = files
-    ? "A file reported success without identifying any tests."
-    : cancelled
-      ? `${cancelled} tests were cancelled.`
-      : failedSuite && !tests.failed
-        ? "The suite failed outside its test cases."
-        : skippedSuite
-          ? "A suite was skipped or marked TODO."
-          : undefined
+  const gap = timeouts
+    ? `${timeouts} test${timeouts === 1 ? "" : "s"} timed out. The TAP run is incomplete.`
+    : files
+      ? "A file reported success without identifying any tests."
+      : cancelled
+        ? `${cancelled} tests were cancelled.`
+        : failedSuite && !tests.failed
+          ? "The suite failed outside its test cases."
+          : skippedSuite
+            ? "A suite was skipped or marked TODO."
+            : undefined
   return tapIdentities(tests, results, gap, observe)
 }
 
