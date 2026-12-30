@@ -12,6 +12,7 @@ import { Layout, count, runReport, testFacts } from "./verify-shared.tsx"
 import { AndroidChoices } from "./android.tsx"
 import { historyLink } from "./deployment-history.tsx"
 import type { FirstAddress } from "./first-check.tsx"
+import { siteResults } from "./project-runs.tsx"
 import { planLink } from "./stability-links.ts"
 import { StrengthLink } from "./api-strength.tsx"
 import { reuseLink } from "./reuse.tsx"
@@ -384,7 +385,8 @@ function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"
           <p class="muted">{site.host}</p>
         </div>
         <nav aria-label="Environment">
-          <a class="deploy-quiet" href={historyLink("environment", site.name)}>Deployment history</a>
+          <a class="deploy-quiet" href={siteResults(site.name)}>Results</a>
+          <a class="deploy-quiet" href={historyLink("environment", site.name)}>Compare deployments</a>
           <a class="deploy-quiet" href={"#environments/" + site.name}>Test setup</a>
         </nav>
       </header>

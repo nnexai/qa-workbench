@@ -304,7 +304,16 @@ function App() {
           ) : section === "models" ? (
             <Settings {...shared} />
           ) : (
-            <Runs {...shared} selected={selected} select={select} />
+            <Runs
+              {...shared}
+              selected={selected === "site" ? undefined : selected}
+              select={select}
+              site={selected === "site" ? report : undefined}
+              show={(next) => {
+                window.history.replaceState(null, "", next)
+                setHash(next)
+              }}
+            />
           )
         ) : (
           !error && <p>Loading workspace…</p>

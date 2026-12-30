@@ -396,7 +396,7 @@ test("Runs answers whether a deployment regressed and only previews the next che
   assert(await page.getByRole("button", { name: "Run checks" }).isDisabled())
   await page.getByRole("checkbox", { name: "checkout" }).check()
   await page.getByText("1 of 1 ready").waitFor()
-  await link("Deployment history").click()
+  await link("Compare deployments").click()
   await link("Release 18 again").first().click()
   await link("Deployment history").click()
   await page.getByRole("heading", { name: "1 test is failing" }).waitFor()

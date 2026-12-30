@@ -1,6 +1,7 @@
 /* Results. One list of reports and single runs. */
 .page.results { padding-top:0; }
 .results-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
+.results-head h1 { min-width: 0; overflow-wrap: anywhere; }
 .results-head > div { display: flex; gap: 20px; }
 .results-head .link { min-height: 32px; }
 .results-hint { margin: 2px 0 16px; color: var(--muted); }

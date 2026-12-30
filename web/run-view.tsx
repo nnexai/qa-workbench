@@ -1313,9 +1313,10 @@ type RunsProps = {
   open: Open
   refresh: Refresh
 }
-export function Runs(props: RunsProps) {
+type ListProps = { site?: string; show: (address: string) => void }
+export function Runs({ site, show, ...props }: RunsProps & ListProps) {
   const { data, selected, open } = props
-  if (!selected) return <ResultsPage data={data} open={open} />
+  if (!selected) return <ResultsPage data={data} open={open} site={site} show={show} />
   return (
     <>
       <ResultTrail id={selected} run={data.runs.find((r) => r.id === selected)} />
