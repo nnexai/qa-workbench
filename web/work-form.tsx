@@ -240,6 +240,57 @@ function Mapping({
   )
 }
 
+function RequestText({ brief, write }: { brief: string; write: (next: string) => void }) {
+  const [error, setError] = useState("")
+  return (
+    <div class="requirement-field">
+      <div class="row wrap spread">
+        <label for="work-requirement">What should we verify?</label>
+        <label class="file-picker">
+          <Icon name="file" size={15} />
+          Load file
+          <input
+            type="file"
+            aria-label="Load project requirement"
+            accept=".txt,.md,text/plain,text/markdown"
+            onChange={async (e) => {
+              const file = e.currentTarget.files?.[0]
+              e.currentTarget.value = ""
+              if (!file) return
+              try {
+                if (file.size > 48000) throw new Error("Use up to 12,000 characters.")
+                const value = await file.text()
+                if (!value.trim() || value.length > 12000) throw new Error("Use 1–12,000 characters.")
+                setError("")
+                write(value)
+              } catch (e) {
+                setError(message(e))
+              }
+            }}
+          />
+        </label>
+      </div>
+      <textarea
+        id="work-requirement"
+        rows={4}
+        maxLength={12000}
+        value={brief}
+        placeholder="Paste a ticket or list of criteria, or leave blank to run the selected checks."
+        onInput={(e) => {
+          setError("")
+          write(e.currentTarget.value)
+        }}
+      />
+      {error && <Notice kind="error">{error}</Notice>}
+      <p class="minor">
+        {brief.trim()
+          ? "Editing the request refreshes its suggested checks."
+          : "Matching stays on this computer. Only assigned evidence can verify a criterion."}
+      </p>
+    </div>
+  )
+}
+
 function Editor({
   project: p,
   prior,
@@ -283,7 +334,7 @@ function Editor({
   // Inferred defaults help explore an uncovered ticket. Once it is fully
   // assigned, keep only the linked checks and explicit extras. A revision
   // always retains its original scope.
-  const fallback = story && !gaps.length ? [] : draft?.order.checks ?? p.defaults
+  const fallback = story && !gaps.length ? [] : (draft?.order.checks ?? p.defaults)
   const selected = p.checks.filter((c) => {
     if (required.has(c.id)) return true
     if (original) return original.checks.some((v) => v.id === c.id)
@@ -309,7 +360,11 @@ function Editor({
     previous: prior?.id,
   }
   const valid =
-    !sharing && !preparing && !!selected.length && !!controls.order.ref && !criteria.some((c) => !c.text.trim())
+    !sharing &&
+    !preparing &&
+    !!selected.length &&
+    !!controls.order.ref &&
+    !criteria.some((c) => !c.text.trim())
   const signature = valid ? JSON.stringify(controls) : ""
   const plan = signature && preview?.input === signature ? preview.plan : undefined
   useEffect(() => {
@@ -374,54 +429,16 @@ function Editor({
       {header}
       {!!p.description && <p>{p.description}</p>}
       {!prior && (!criteria.length || !!story) && (
-        <div class="requirement-field">
-          <div class="row wrap spread">
-            <label for="work-requirement">What should we verify?</label>
-            <label class="file-picker">
-              <Icon name="file" size={15} />
-              Load file
-              <input
-                type="file"
-                aria-label="Load project requirement"
-                accept=".txt,.md,text/plain,text/markdown"
-                onChange={async (e) => {
-                  const file = e.currentTarget.files?.[0]
-                  e.currentTarget.value = ""
-                  if (!file) return
-                  try {
-                    if (file.size > 48000) throw new Error("Use up to 12,000 characters.")
-                    const value = await file.text()
-                    if (!value.trim() || value.length > 12000) throw new Error("Use 1–12,000 characters.")
-                    setError("")
-                    write(value)
-                  } catch (e) {
-                    setError(message(e))
-                  }
-                }}
-              />
-            </label>
-          </div>
-          <textarea
-            id="work-requirement"
-            rows={4}
-            maxLength={12000}
-            value={brief}
-            placeholder="Paste a ticket or list of criteria, or leave blank to run the selected checks."
-            onInput={(e) => {
-              const next = e.currentTarget.value
-              write(next)
-              if (!next.trim()) {
-                setDraft(undefined)
-                setCriteria([])
-              }
-            }}
-          />
-          <p class="minor">
-            {story
-              ? "Editing the request refreshes its suggested checks."
-              : "Matching stays on this computer. Only assigned evidence can verify a criterion."}
-          </p>
-        </div>
+        <RequestText
+          brief={brief}
+          write={(next) => {
+            write(next)
+            if (!next.trim()) {
+              setDraft(undefined)
+              setCriteria([])
+            }
+          }}
+        />
       )}
       {original ? (
         <Notice>
@@ -480,7 +497,8 @@ function Editor({
                 <>
                   {!!gaps.length && draft?.mappings.some((m) => m.suggestions.length) && (
                     <p class="minor">
-                      Check the expected result before assigning. Similar wording can describe opposite outcomes.
+                      Check the expected result before assigning. Similar wording can describe opposite
+                      outcomes.
                     </p>
                   )}
                   {criteria.map((c, i) => (
@@ -642,19 +660,28 @@ export function ProjectForm({ project, prior, text = "", back, close }: Options)
   const [choices, setChoices] = useState<ProjectStatus[]>()
   const [id, setId] = useState(prior?.plan.order.project ?? project?.id ?? "")
   const [error, setError] = useState("")
+  const [version, refresh] = useState(0)
+  const pick = project ?? choices?.find((p) => p.id === id)
   useEffect(() => {
-    if (project) return
+    if (pick) return
     const abort = new AbortController()
+    const reload = () => refresh((v) => v + 1)
+    window.addEventListener("focus", reload)
     api<Board>("work", undefined, abort.signal)
       .then((data) => {
-        if (!abort.signal.aborted) setChoices(data.projects)
+        if (abort.signal.aborted) return
+        setChoices(data.projects)
+        setError("")
+        if (!id && data.projects.length === 1 && !data.unavailable.length) setId(data.projects[0]!.id)
       })
       .catch((e) => {
         if (!abort.signal.aborted) setError(message(e))
       })
-    return () => abort.abort()
-  }, [project])
-  const pick = project ?? choices?.find((p) => p.id === id)
+    return () => {
+      abort.abort()
+      window.removeEventListener("focus", reload)
+    }
+  }, [!!pick, version])
   const header = (
     <>
       {back && (
@@ -696,19 +723,25 @@ export function ProjectForm({ project, prior, text = "", back, close }: Options)
           {error ? (
             <Notice kind="error">{error}</Notice>
           ) : !choices ? (
-            <p>Loading projects…</p>
+            <p role="status">Loading projects…</p>
           ) : prior ? (
             <Notice kind="warn">Register this project again to update the request.</Notice>
           ) : choices.length ? (
-            <p>Use a ticket or choose checks to run against a private copy of a local Git commit.</p>
+            <p>Choose a project to see which checks can verify your request.</p>
           ) : (
-            <p>
-              Register a trusted Git checkout with <code>qa project add PATH</code> to use local checks.
-            </p>
+            <div class="connect-project">
+              <p>In a trusted Git checkout, inspect the suggested checks, then register the project once.</p>
+              <pre>qa project inspect .{"\n"}qa project add .</pre>
+              <p>Keep this window open. Your request will be here when you return.</p>
+            </div>
           )}
+          {!prior && <RequestText brief={brief} write={setBrief} />}
           <div class="footer">
             <button class="btn" onClick={close}>
               Cancel
+            </button>
+            <button type="button" class="btn" onClick={() => refresh((v) => v + 1)}>
+              <Icon name="refresh" /> Refresh projects
             </button>
           </div>
         </div>

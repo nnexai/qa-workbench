@@ -40,7 +40,7 @@ node src/cli.ts verify --out review.zip
 node src/cli.ts verify --audit review.zip
 ```
 
-Open **Projects** to see current results, evidence gaps and what to recheck. `qa work sweep --mode attention` covers missing and unresolved default checks across the registered projects. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.
+Once a project is registered, **Projects** opens first. Use **New request** to paste a ticket. Open requests, recent work and the latest report are at the top. **Runs** still opens browser history. `qa work sweep --mode attention` covers missing defaults and unresolved checks, including known issues in optional suites. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.
 
 After fixes land, `qa work sweep --mode requests` repeats open tickets on newer commits with their original checks. Use `--plan` to preview what's ready.
 

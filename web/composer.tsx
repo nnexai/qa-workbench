@@ -56,7 +56,7 @@ export function Composer({
   const [site, setSite] = useState(initial.target)
   const [response, setResponse] = useState(!!req?.responseOnly)
   const [text, setText] = useState(initial.goal)
-  const [projectMode, setProjectMode] = useState(false)
+  const [projectMode, setProjectMode] = useState(!!opts.localProject)
   const [screenshots, setScreenshots] = useState(req?.screenshots ?? true)
   const [json, setJson] = useState(req ? JSON.stringify(req, null, 2) : "")
   const [advanced, setAdvanced] = useState(

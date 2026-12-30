@@ -1,6 +1,7 @@
 import { registerService } from "./live.ts"
 import { DuplicateField, parseJson } from "./request-json.ts"
 import { workGet, workPost } from "./work/http.ts"
+import { hasProjects } from "./work/projects.ts"
 import { verificationGet, verificationPost } from "./verify/http.ts"
 import { supervise } from "./work/dispatch.ts"
 import { SkillSetupRequest } from "./skills.ts"
@@ -228,7 +229,8 @@ export async function serve(port: number, signIn = new SignIn()) {
           .slice(0, 30)
         return json(res, aggregate(recent.map((r) => getRun(r.id)), recent))
       }
-      if (path === "/api/catalog") return json(res, catalog(preparations.planning, pi))
+      if (path === "/api/catalog")
+        return json(res, { ...catalog(preparations.planning, pi), localProjects: hasProjects() })
       if (path === "/api/state") {
         expire()
         return json(res, {

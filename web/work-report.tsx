@@ -351,7 +351,7 @@ function ProofAudit({ w, update }: { w: Work; update: (w: Work) => void }) {
         !error && <span>Checking evidence…</span>
       )}
       <button class="link" onClick={verify}>
-        Verify again
+        Recheck evidence
       </button>
     </div>
   )
@@ -490,6 +490,7 @@ export function WorkReport({ id }: { id: string }) {
   const total = testCounts(w)
   const focus = location.hash.split("/")[2]
   const criteria = acceptance(w)
+  const assign = !!(w.ended && !plan.source.patch && plan.gaps.length)
   const baseline = (criteria && plan.reference?.commit) || plan.source.commit
   async function compare() {
     setBusy("compare")
@@ -539,10 +540,17 @@ export function WorkReport({ id }: { id: string }) {
                     Test a private fix
                   </button>
                 )}
-              {!plan.source.patch && !plan.isolation && (
-                <button class="btn primary" disabled={!!busy} onClick={compare}>
-                  Check a fix
+              {assign ? (
+                <button class="btn primary" disabled={!!busy} onClick={() => setAction("revise")}>
+                  <Icon name="edit" /> Assign missing checks
                 </button>
+              ) : (
+                !plan.source.patch &&
+                !plan.isolation && (
+                  <button class="btn primary" disabled={!!busy} onClick={compare}>
+                    Check a fix
+                  </button>
+                )
               )}
             </>
           )}

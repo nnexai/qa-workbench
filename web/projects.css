@@ -17,6 +17,34 @@
 .work-welcome h2 { color: var(--ink); margin-bottom: 5px; }
 .work-welcome pre { padding: 16px; text-align: left; background: var(--paper); width: fit-content; margin: 20px auto; }
 .work-welcome .btn { margin-top: 22px; }
+.connect-project pre { padding: 12px; background: var(--paper); border-radius: 7px; }
+.project-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+.project-overview > * {
+  display: grid;
+  align-items: center;
+  gap: 4px 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 14px 20px;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: left;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.project-overview > *:hover { background: #f9f9ff; color: var(--purple); }
+.project-overview > *:focus-visible { outline-offset: -3px; }
+.project-overview span { font-size: 12px; color: var(--muted); }
+.project-overview strong { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.project-overview svg { grid-area: 1 / 2 / span 2; color: var(--purple); }
+#open-tickets, #report-history { scroll-margin-block-start: 90px; }
+@media (max-width: 760px) {
+  .project-overview { display: block; }
+  .project-overview > * { width:100%; padding: 9px 14px; gap: 1px 9px; }
+}
 .work-active {
   margin-bottom: 20px;
   border-radius: 9px;
@@ -61,13 +89,15 @@
 }
 .project-details > a:hover { color: var(--purple); }
 .project-details > a:last-child, .project-details > div:last-child { padding-bottom: 0; }
-.project-earlier { margin: 0 21px 14px; font-size: 12px; }
+.project-earlier { margin: 0 21px 10px; min-height: 28px; font-size: 12px; }
+.project-item .link.small { min-height: 24px; }
 .project-follow:has(.project-earlier) .project-lesson { padding-bottom: 6px; }
 .work-titles { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 4px; }
 .work-titles code { font-size: 11.5px; padding: 0 5px; }
 .project-actions { gap: 5px; justify-self: end; }
 .project-lesson { grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .project-lesson strong { font-size: 13.5px; }
+.project-excerpt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .project-lesson .link { justify-self: start; font-size: 12.5px; gap: 3px; margin-top: 3px; }
 .project-lesson:last-child, .work-entry:last-child { border-radius: 0 0 12px 12px; }
 .work-flag { font-size: 11.5px; padding: 3px 8px; border-radius: 6px; background: var(--soft); color: var(--deep); font-weight: 600; }

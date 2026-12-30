@@ -4,7 +4,7 @@ import type { Index } from "../src/verify/http.ts"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress } from "../src/verify/run.ts"
-import { api, Badge, displayDate, Icon, message } from "./ui.tsx"
+import { api, Badge, displayDate, Icon, jumpTo, message } from "./ui.tsx"
 import { link, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 import { Report } from "./verify-report.tsx"
 
@@ -21,7 +21,7 @@ async function start(input: unknown, expect: string) {
 function Recent({ items }: { items: Listing[] }) {
   const [more, setMore] = useState(false)
   return (
-    <aside class="work-surface verify-history">
+    <aside class="work-surface verify-history" tabIndex={-1} id="report-history">
       <h2>Recent reports</h2>
       {!items.length ? (
         <p class="muted">Verifications from this page and the command line will appear here.</p>
@@ -166,7 +166,12 @@ function Select() {
       </div>
       <p class="lede">
         Check projects and saved browser tests together. Workbench repeats project failures and returns one
-        report.
+        report.{" "}
+        {!!data?.recent.length && (
+          <button class="link" aria-controls="report-history" onClick={() => jumpTo("report-history")}>
+            View recent reports
+          </button>
+        )}
       </p>
       {!data && !error && <p role="status">Reading projects and saved tests…</p>}
       {!data && errorBox(error)}

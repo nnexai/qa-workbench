@@ -16,7 +16,9 @@ qa ui
 
 Inspect reads a local Git revision, proposes a check profile and lists the fixture hashes. Register only trusted projects and commands. Registration saves the profile and copies its fixture scripts into private configuration. It never installs dependencies, changes the checkout or starts a test. Doctor checks source snapshots, mounts and lockfile metadata. The first run tests whether the actual build, tools and checks work.
 
-Open **Projects** in the local app. Click the project name to see the evidence for each check. **Verify** runs the defaults. The controls beside it select a different revision, check set or acceptance criteria. The current status covers defaults at the registered revision and profile. A passed subset does not turn untested defaults green. Optional checks and individual work requests have their own results.
+With a project registered, **Projects** becomes the home page. **Runs** opens browser history and **New test** opens the browser form. For a first project, choose **Local project** and paste the request. You can leave the form open while you register the checkout. Workbench refreshes on return and selects a sole available project.
+
+Use **New request** to paste a ticket. Click a project name to see evidence for each check. **Verify** runs the defaults. The controls beside it select a different revision, check set or acceptance criteria. A passed subset does not turn untested defaults green. The summary distinguishes the default count from outstanding optional checks. Open requests stay separate. Use **Assign missing checks** for a coverage gap, **Recheck evidence** to audit stored files, and **Run again** for a fresh measurement.
 
 ## Built-in profiles
 

@@ -234,7 +234,7 @@ test(
     const attempt = next.results[0]!.attempts[0]!
     const position = attempt.artifacts.findIndex((a) => a.name === "data.json")
     rmSync(join(evidenceDir(next.id), "save", "candidate", String(position)))
-    await button("Verify again").click()
+    await button("Recheck evidence").click()
     await page
       .locator(".work-overview")
       .getByText(/Evidence changed after/)
@@ -291,7 +291,7 @@ test(
     await fits(page)
     await accessible(page)
     await open.getByText("Verify an edit").click()
-    await button("Update coverage").click()
+    await button("Assign missing checks").click()
     await button("extra").click()
     await dialog.getByText("2 of 2 assigned").waitFor()
     await fits(page)

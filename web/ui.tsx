@@ -181,7 +181,14 @@ export const targetLabel = (s: string) => {
 export function reuseRequirement({ target, goal }: { target: string; goal: string }, source: CollectionItem) {
   return { reuse: { target, goal, source } }
 }
+export function jumpTo(id: string) {
+  const section = document.getElementById(id)
+  section?.focus({ preventScroll: true })
+  section?.scrollIntoView({ block: "start" })
+}
+
 export type OpenTest = {
+  localProject?: boolean
   reviewHint?: string
   configureSetup?: boolean
   reuse?: { target: string; goal: string; source: CollectionItem }

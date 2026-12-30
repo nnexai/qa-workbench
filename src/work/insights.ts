@@ -1,4 +1,5 @@
 import { explain, type Outcome } from "../model.ts"
+import { latestRecords } from "../verify/records.ts"
 import { assessed } from "./artifacts.ts"
 import { sensitivities } from "./calibrate.ts"
 import { source } from "./git.ts"
@@ -245,6 +246,7 @@ export function board(limit = 60) {
     unavailable: found.unavailable,
     active,
     history,
+    report: latestRecords(1)[0],
     requests: openRequests(undefined, read, context),
   }
 }

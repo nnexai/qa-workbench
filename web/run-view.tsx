@@ -1447,11 +1447,15 @@ export function Runs({
       <div class="empty">
         <img height="50" width="50" src="/mark.svg" alt="" />
         <h1>What should we test?</h1>
-        <p>Enter a URL or choose an environment. Preview a plan, then follow each check as it runs.</p>
+        <p>Test a website in the browser or check a local Git project against a request.</p>
         <div class="row wrap">
           <button class="btn primary" onClick={() => open({})}>
             <Icon name="plus" />
             New test
+          </button>
+          <button class="btn" onClick={() => open({ localProject: true })}>
+            <Icon name="folder" />
+            Local project
           </button>
           <button class="btn" onClick={() => open({ input: data.exampleRequest })}>
             Try the offline example

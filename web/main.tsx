@@ -322,7 +322,8 @@ function App() {
   const [compose, setCompose] = useState<OpenTest>()
   const [hash, setHash] = useState(location.hash)
   const [tab, selected, report] = hash.slice(1).split("/")
-  const section = tab || "runs"
+  const home = catalog?.localProjects ? "projects" : "runs"
+  const section = tab || home
   const refresh = useCallback(async () => {
     try {
       const data = await api<Catalog>("catalog")
@@ -359,7 +360,7 @@ function App() {
     <>
       <header class="top">
         <div class="shell">
-          <a class="brand" href="#runs">
+          <a class="brand" href={"#" + home}>
             <img width="31" height="31" src="/mark.svg" alt="" />
             QA Workbench
           </a>

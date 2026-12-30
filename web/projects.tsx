@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "preact/hooks"
+import { statuses } from "../src/history-view.ts"
 import type { Board, ProjectStatus } from "../src/work/insights.ts"
 import type { Summary } from "../src/work/types.ts"
 import type { sweep } from "../src/work/sweep.ts"
-import { api, displayDate, duration, Icon, Mark, message, Notice } from "./ui.tsx"
+import { api, displayDate, duration, Icon, jumpTo, Mark, message, Notice } from "./ui.tsx"
 import { ProjectForm } from "./work-form.tsx"
 import { State, WorkReport } from "./work-report.tsx"
 import { Reliability, ReliabilityLink } from "./calibration.tsx"
 import { Verifications, verifyDefaults } from "./verify.tsx"
+import { link as reportLink } from "./verify-shared.tsx"
 
 const workLink = (id: string) => "#projects/" + id
 
@@ -130,7 +132,7 @@ function Requests({ data, refresh }: { data: Board; refresh?: (message: string) 
     }
   }
   return (
-    <section class="work-surface project-lessons" aria-label="Open requests">
+    <section class="work-surface project-lessons" aria-label="Open requests" id="open-tickets" tabIndex={-1}>
       <h2>
         Open requests <small>{tickets.length}</small>
       </h2>
@@ -180,9 +182,12 @@ function Requests({ data, refresh }: { data: Board; refresh?: (message: string) 
               <State value={r.verdict} />
             </span>
             <small>
-              {r.name} · {r.passed} of {r.total} criteria passed
+              {r.name !== r.title && r.name + " · "}
+              {r.passed} of {r.total} criteria passed
             </small>
-            <span>{r.reason}</span>
+            <span class="project-excerpt">
+              {r.action === "fix" ? (r.open.find((c) => c.outcome === "fail")?.text ?? r.reason) : r.reason}
+            </span>
             <span class="link">
               {r.action === "assign"
                 ? "Review coverage"
@@ -321,6 +326,45 @@ function OptionalIssues({ project, expand }: { project: ProjectStatus; expand: (
   )
 }
 
+function Overview({ data }: { data: Board }) {
+  const { requests, report, history } = data
+  const last = history[0]
+  if (!requests.length && !last && !report) return null
+  const assign = requests.filter((r) => r.action === "assign").length
+  return (
+    <div class="work-surface project-overview">
+      {requests.length > 0 && (
+        <button type="button" aria-controls="open-tickets" onClick={() => jumpTo("open-tickets")}>
+          <span>{assign ? assign + (assign === 1 ? " needs coverage" : " need coverage") : "Follow up"}</span>
+          <strong>
+            {requests.length} open {requests.length === 1 ? "request" : "requests"}
+          </strong>
+          <Icon name="down" size={15} />
+        </button>
+      )}
+      {report && (
+        <a href={reportLink(report.id)}>
+          <span>
+            Latest report · {report.recorded ? statuses[report.recorded] + " when recorded" : report.phase}
+          </span>
+          <strong>{report.title}</strong>
+          <Icon name="right" size={15} />
+        </a>
+      )}
+      {last && !data.active.length && (
+        <a href={workLink(last.id)}>
+          <span>
+            {last.trial || last.patch ? "Latest trial" : "Latest work"} ·{" "}
+            {last.verdict === "queued" ? "Queued" : statuses[last.verdict]}
+          </span>
+          <strong>{last.title}</strong>
+          <Icon name="right" size={15} />
+        </a>
+      )}
+    </div>
+  )
+}
+
 function ProjectBoard({ controls = false }: { controls?: boolean }) {
   const [data, setData] = useState<Board>()
   const [choose, setChoose] = useState<ProjectStatus | "new">()
@@ -423,8 +467,7 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
         )}
       </div>
       <p class="lede">
-        Run each project’s default checks on a private copy of its local Git commit. Failed checks repeat
-        once. <ReliabilityLink projects={projects} /> ·{" "}
+        Default checks run on private copies. Failures repeat once. <ReliabilityLink projects={projects} /> ·{" "}
         <a class="link" href="#projects/verify">
           Combined reports
         </a>
@@ -452,6 +495,7 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
         <Notice kind="warn">Unavailable profiles · {data.unavailable.join(", ")}</Notice>
       ) : null}
       {!data && !error && <p role="status">Reading project revisions…</p>}
+      {data && <Overview data={data} />}
       {data && !projects.length && (
         <div class="work-surface work-welcome">
           <Icon name="folder" size={32} />

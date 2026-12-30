@@ -271,11 +271,21 @@ export function forgetProject(id: string) {
 export function checkInfo({ id, title, timeout, report, artifacts, minimum, cases, keywords }: CheckSpec) {
   return { id, title, timeout, report, artifacts, minimum, cases, keywords }
 }
+const registrationFile = /^[a-z][a-z0-9-]{0,47}\.json$/
+// The browser polls the catalog frequently. Pick a home without opening
+// project profiles, accessing Git or starting a work queue on every poll.
+export function hasProjects() {
+  try {
+    return existsSync(dir) && readdirSync(dir).some((name) => registrationFile.test(name))
+  } catch {
+    return false
+  }
+}
 export function projectList() {
   const projects = []
   const unavailable = []
   for (const filename of existsSync(dir) ? readdirSync(dir).sort() : []) {
-    if (!/^[a-z][a-z0-9-]{0,47}\.json$/.test(filename)) continue
+    if (!registrationFile.test(filename)) continue
     const id = filename.slice(0, -5)
     try {
       const { ref, profile } = project(id)

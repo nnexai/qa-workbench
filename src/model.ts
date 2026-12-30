@@ -717,6 +717,7 @@ export type Collection = {
   revision: string
 }
 export type Catalog = {
+  localProjects?: boolean
   planning?: { id: string; stage: string }
   collections: (Collection & { status: import("./case-history.ts").CollectionStatus })[]
   environments: Environment[]
