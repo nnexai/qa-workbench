@@ -99,6 +99,9 @@ function mac() {
         ...(pretend && {
           // An explicit JDK also keeps a real Android Studio out of this test.
           JAVA_HOME: java, QA_ANDROID_BACKEND: "macos-hvf", ANDROID_SERIAL: "emulator-5554", ANDROID_ADB_SERVER_PORT: "5037",
+          // The worker runs from a different directory. Make sure a relative
+          // SDK is resolved against the directory that approved this job.
+          ANDROID_HOME: "./Library/Android/sdk",
           QA_FAKE_HOST: "darwin/arm64", QA_FAKE_PYTHON: pythonPath, QA_FAKE_TRACE: trace,
         }),
       },

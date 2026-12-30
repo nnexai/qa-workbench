@@ -317,14 +317,18 @@ def main():
     os.umask(0o077)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     owner = int(os.environ.get("QA_PHONE_OWNER", "0"))
-    if owner:
-        if os.getpgrp() != os.getpid() or os.getppid() != owner:
-            return 1
-        def stop(*_):
-            raise SystemExit(1)
-        signal.signal(signal.SIGTERM, stop)
-        threading.Thread(target=watch, args=(owner,), daemon=True).start()
+    if owner and os.getpgrp() != os.getpid():
+        return 1
     try:
+        if owner:
+            # The parent can die between spawning us and Python starting.
+            if os.getppid() != owner:
+                return 1
+
+            def stop(*_):
+                raise SystemExit(1)
+            signal.signal(signal.SIGTERM, stop)
+            threading.Thread(target=watch, args=(owner,), daemon=True).start()
         run(*sys.argv[1:])
         return 0
     except SetupError as exc:

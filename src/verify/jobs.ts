@@ -110,8 +110,8 @@ export async function background(job: Start) {
       // Private staging roots are read at Node startup. The worker starts
       // from the checkout, which may differ from the operator's directory.
       NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS && resolve(process.env.NODE_EXTRA_CA_CERTS),
-      ANDROID_HOME: process.env.ANDROID_HOME,
-      ANDROID_SDK_ROOT: process.env.ANDROID_SDK_ROOT,
+      ANDROID_HOME: process.env.ANDROID_HOME && resolve(process.env.ANDROID_HOME),
+      ANDROID_SDK_ROOT: process.env.ANDROID_SDK_ROOT && resolve(process.env.ANDROID_SDK_ROOT),
       JAVA_HOME: process.env.JAVA_HOME,
       JAVA_HOME_21_X64: process.env.JAVA_HOME_21_X64,
       JAVA_HOME_21_ARM64: process.env.JAVA_HOME_21_ARM64,
