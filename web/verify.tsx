@@ -8,14 +8,15 @@ import { api, Badge, displayDate, Icon, jumpTo, message, type Refresh } from "./
 import { link, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 import { Report } from "./verify-report.tsx"
 import { sidebar } from "./sidebar.ts"
+import { ApprovalHint, StagingApproval, useStagingApproval } from "./staging.tsx"
 
 export async function verifyDefaults(projects: string[]) {
   const input = { format: "qa.verify/v1", projects: projects.map((project) => ({ project })) }
   const selected = await api<Preview>("verify/plan", input)
   return start(input, selected.stamp)
 }
-async function start(input: unknown, expect: string) {
-  const submitted = await api<Progress>("verify/start", { input, expect })
+async function start(input: unknown, expect: string, approval: { allowCommit?: true } = {}) {
+  const submitted = await api<Progress>("verify/start", { input, expect, ...approval })
   location.hash = link(submitted.id)
 }
 
@@ -67,6 +68,7 @@ function Select() {
   const [since, setSince] = useState("")
   const [title, setTitle] = useState("")
   const [selection, setSelection] = useState<{ input: unknown; plan: Preview }>()
+  const approval = useStagingApproval(selection?.plan)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState("")
@@ -109,6 +111,7 @@ function Select() {
     collections: groups,
   })
   async function preview(input: unknown, name = "") {
+    approval.clear()
     setError("")
     setBusy(true)
     try {
@@ -132,11 +135,11 @@ function Select() {
     }
   }
   async function run() {
-    if (!selection || busy) return
+    if (!selection || busy || !approval.ready) return
     setBusy(true)
     setError("")
     try {
-      await start(selection.input, selection.plan.stamp)
+      await start(selection.input, selection.plan.stamp, approval.take())
     } catch (e) {
       setError(message(e))
     } finally {
@@ -193,8 +196,10 @@ function Select() {
                 {selection.plan.subjects.map((s) => (
                   <Inspect key={s.kind + "/" + s.id} s={s} />
                 ))}
+                {runnable(selection.plan) && <StagingApproval plan={selection.plan} approval={approval} disabled={busy} />}
                 <div class="verify-actions">
                   {errorBox(error)}
+                  {runnable(selection.plan) && <ApprovalHint approval={approval} />}
                   <div class="row wrap spread">
                     <button
                       class="link"
@@ -213,7 +218,7 @@ function Select() {
                           Refresh preview
                         </button>
                       )}
-                      <button class="btn primary" disabled={!runnable(selection.plan) || busy} onClick={run}>
+                      <button class="btn primary" disabled={!runnable(selection.plan) || busy || !approval.ready} onClick={run}>
                         <Icon name="play" />
                         {busy ? "Starting…" : "Run verification"}
                       </button>

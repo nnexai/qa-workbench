@@ -3,6 +3,7 @@ import type { AndroidApps, AppBuild } from "../src/android/apps.ts"
 import type { MoveInput } from "../src/android/apk-input.ts"
 import type { UpdatePlan, UpdateResult } from "../src/android/update.ts"
 import { ApkFile, apkProblem, apkSize, ApkTrust, sendApk, Unanswered, untrusted } from "./apk-import.tsx"
+import { networkLabel } from "./staging.tsx"
 import { Icon, message, Notice } from "./ui.tsx"
 import { count } from "./verify-shared.tsx"
 
@@ -171,7 +172,7 @@ export function ApkMove({ build, running, refresh, hold, report }: {
           <h4>{count(moving, "journey")} {blocked ? "on this build" : "will move"}</h4>
           <ul aria-label={blocked ? "Journeys on this build" : "Journeys that will move"}>
             {plan.journeys.map((j) => (
-              <li key={j.name}>{j.title}<small>{j.name} · {count(j.steps, "step")}{j.guest && " · Guest API"}</small></li>
+              <li key={j.name}>{j.title}<small>{j.name} · {count(j.steps, "step")}{networkLabel(j) && " · " + networkLabel(j)}</small></li>
             ))}
           </ul>
           {!!staying.length && (
@@ -198,6 +199,7 @@ export function ApkMove({ build, running, refresh, hold, report }: {
                 Steps and names stay the same. Earlier results stay with the APK they tested. The signature is intact, but it
                 does not prove who made the app. Moving sends the file again and stops if the APK or a journey differs from
                 this review. Nothing runs.
+                {plan.journeys.some((j) => j.staging) && " Staging access moves unchanged, and any staging changes need approval for each run."}
               </p>
             </>
           )}

@@ -10,6 +10,7 @@ import { WindowPlan } from "./release-window.tsx"
 import { api, Icon, jumpTo, message, Notice } from "./ui.tsx"
 import { count, errorBox, Inspect, Layout, runnable, runReport } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
+import { networkLabel, StagingApproval, useStagingApproval } from "./staging.tsx"
 
 const maxSites = 10
 export const maxPhones = 4
@@ -260,6 +261,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
   const [draft, setDraft] = useState<Draft>(() => preset ? empty : recall())
   const [earlier, setEarlier] = useState<Draft>()
   const [review, setReview] = useState<{ input: Input; plan: Preview; file?: string }>()
+  const approval = useStagingApproval(review?.plan)
   const [apps, setApps] = useState<ReturnType<typeof androidList>>()
   const [appError, setAppError] = useState("")
   const [error, setError] = useState("")
@@ -358,6 +360,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
     setError("")
   }
   async function preview(next: Draft, input = request(next)) {
+    approval.clear()
     setBusy(true)
     setError("")
     try {
@@ -424,11 +427,11 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
     await open(input, f.name)
   }
   async function run() {
-    if (!review || busy) return
+    if (!review || busy || !approval.ready) return
     setBusy(true)
     setError("")
     try {
-      const job = await api<Progress>("verify/start", { input: review.input, expect: review.plan.stamp })
+      const job = await api<Progress>("verify/start", { input: review.input, expect: review.plan.stamp, ...approval.take() })
       // Back from the report returns to the selection, not to a used review.
       if (pushed.current) location.replace(runReport(job.id))
       else location.hash = runReport(job.id)
@@ -523,10 +526,12 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
             {!!error && (
               <button class="btn" disabled={busy} onClick={() => preview(draft, review.input)}>Refresh preview</button>
             )}
-            <button class="btn primary" disabled={busy || !runnable(review.plan)} onClick={run}>
+            {runnable(review.plan) && <StagingApproval plan={review.plan} approval={approval} disabled={busy} />}
+            <button class="btn primary" disabled={busy || !runnable(review.plan) || !approval.ready} onClick={run}>
               <Icon name="play" />{busy ? "Working…" : "Run in background"}
             </button>
             <button class="btn" onClick={download}><Icon name="export" />Download selection</button>
+            {approval.needed && <p class="muted small">The file never includes an approval for staging changes.</p>}
             {!!draft.sites.length && (
               <p class="muted small">
                 {fixed.length === draft.sites.length ? "The file always covers exactly these tests."
@@ -538,7 +543,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
             </button>
             <details>
               <summary>Use from a terminal</summary>
-              <p>Preview the downloaded file, then run it with the stamp from that preview. This is the stamp for the scope shown here.</p>
+              <p>Preview the downloaded file, then run it with the stamp from that preview. This is the stamp for the scope shown here.{approval.needed && <> Add <b>--allow-commit</b> to that run only if you approve its staging changes.</>}</p>
               <code>qa verify --file {fileName} --plan</code>
               <code>qa verify --file {fileName} --expect {stamp} --background</code>
               <code>qa verify --result ID --wait --out suite.zip</code>
@@ -613,7 +618,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
                     onChange={(e) => togglePhone(app.name, e.currentTarget.checked)} />
                   <span>
                     <b>{app.title}</b>
-                    <small>{app.name} · {app.package} · {app.version} · {count(app.steps.length, "step")} · APK {app.sha256.slice(0, 10)}</small>
+                    <small>{app.name} · {app.package} · {app.version} · {count(app.steps.length, "step")} · APK {app.sha256.slice(0, 10)}{networkLabel(app) && " · " + networkLabel(app)}</small>
                   </span>
                 </label>
               )

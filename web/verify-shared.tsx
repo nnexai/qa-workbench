@@ -4,6 +4,7 @@ import { FaultPreview } from "./verify-challenge.tsx"
 import { investigationPlan } from "../src/verify/investigation-notes.ts"
 import type { ComponentChildren } from "preact"
 import type { Preview, Subject } from "../src/verify/plan.ts"
+import { StagingReview } from "./staging.tsx"
 import { Badge, Icon, Notice } from "./ui.tsx"
 
 export const home = "#projects/verify"
@@ -82,11 +83,12 @@ export function Inspect({ s, window = false }: { s: Subject; window?: boolean })
       {failed && <p class="verify-issue">{s.blocked}</p>}
       {phone && (
         <>
-          <p>{phone.package} · {phone.version} · {phone.guest ? "Private emulator" : "Offline emulator"}</p>
+          <p>{phone.package} · {phone.version} · {phone.guest || phone.staging ? "Private emulator" : "Offline emulator"}</p>
           {phone.guest && (
             <p class="verify-next">Guest GET · {phone.guest.environment} / {phone.guest.source} · {phone.guest.host}.
               {" "}The app must read this endpoint. Up to eight requests are allowed.</p>
           )}
+          {phone.staging && <StagingReview staging={phone.staging} />}
           <p class="small muted">APK SHA-256 · {phone.sha256}</p>
           <ol class="phone-steps">{phone.steps.map((step) => <li>{step.title}</li>)}</ol>
         </>

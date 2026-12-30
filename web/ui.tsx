@@ -104,7 +104,8 @@ export function Modal({
   useEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
-    const focus = dialog.querySelector("textarea,input:not([type=hidden])") as HTMLElement | null
+    // A review opens at its start. Its approval is never the first thing in reach.
+    const focus = dialog.querySelector("textarea,input:not([type=hidden], [data-approval])") as HTMLElement | null
     focus?.focus()
     return () => dialog.close()
   }, [])

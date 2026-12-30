@@ -82,3 +82,40 @@
   .apk-import :is(input:not([type="checkbox"]), select) { font-size: 16px; }
   .apk-import .btn { width: 100%; justify-content: center; }
 }
+
+/* Staging access of one journey, its approval and what happened. */
+.stage { margin: 14px 0; padding: 13px 14px; background: var(--paper); border-radius: 8px; font-size: 14px; }
+.stage p { margin: 4px 0 0; }
+.stage small { color: var(--muted); font-size: 13px; }
+.stage code { padding: 0; background: none; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.stage-site { margin-top: 12px; }
+.stage-origin { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; }
+.stage ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.stage li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
+.stage-site li:first-child { border-top: 0; }
+.stage li > b { font-size: 13px; line-height: 1.6; }
+.stage li small { display: block; line-height: 1.45; }
+.stage li .stage-bearer { color: #785218; }
+.stage dl { margin: 10px 0 0; }
+.stage dl > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 2px 14px; padding: 7px 0; border-top: 1px solid var(--line); }
+.stage dt { color: var(--muted); }
+.stage dd { margin: 0; }
+.stage .stage-fact { display: flex; align-items: flex-start; gap: 7px; }
+.stage-fact .mark { flex: none; margin-top: 2px; }
+.stage .notice { margin: 8px 0 0; }
+.stage .notice code { display: block; margin-top: 8px; padding: 8px; border-radius: 6px; background: white; font-size: 12px; }
+.stage .notice small { display: block; margin-top: 8px; color: inherit; }
+.stage-outcome details { margin-top: 8px; }
+.stage-approval { padding: 13px 14px 6px; background: #fff6dd; border-radius: 8px; font-size: 14px; }
+.stage-approval ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.stage-approval li > * { display: block; overflow-wrap: anywhere; }
+.stage-approval li > span { font-size: 13px; }
+.stage-approval .verify-option { margin-top: 6px; }
+.stage-approval .verify-option:hover { background: none; }
+.stage-approval .verify-option:has(:disabled) { cursor: default; }
+.stage-approval .verify-option small { color: #704712; }
+.verify-main > .stage-approval { margin: 0 clamp(16px, 2.4vw, 25px) 18px; }
+.verify-repeat > .stage-approval { margin-bottom: 14px; }
+@media (max-width: 480px) {
+  .stage dl > div { grid-template-columns: minmax(0, 1fr); }
+}

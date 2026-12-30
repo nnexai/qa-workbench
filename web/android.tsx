@@ -11,6 +11,7 @@ import { count, Inspect, runReport } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
 import { ApkImport } from "./apk-import.tsx"
 import { ApkMove } from "./apk-move.tsx"
+import { isOffline, networkLabel, StagingApproval, useStagingApproval } from "./staging.tsx"
 import { maxPhones, phoneSuiteLink } from "./suite.tsx"
 
 const home = "#runs/android"
@@ -112,7 +113,7 @@ function AppRow({ app }: { app: AndroidApp }) {
             return (
               <span class="phone-app-build" key={build.sha256}>
                 <span>
-                  Version {build.version}{repeated && " · APK " + shortSha(build.sha256)} · {count(build.journeys.length, "journey")}
+                  Version {build.version}{repeated && " · APK " + shortSha(build.sha256)} · {count(build.journeys.length, "journey")}{build.journeys.some((j) => j.staging) && " · Staging"}
                 </span>{" "}
                 <span class="phone-tally">{mark && <Mark value={mark} decorative />}{text}</span>
               </span>
@@ -141,8 +142,9 @@ function RegisterSteps() {
       <p class="muted small">
         Already have a journey? Register the APK with its steps.
         <code>qa android add my-app --apk app.apk --journey journey.json</code>
-        Apps stay offline by default. A debug app can read a registered JSON endpoint with
-        {" "}<b>--environment staging --source message</b>.
+        Apps stay offline by default. A debug app can read one registered JSON source as a guest with
+        {" "}<b>--environment NAME --source SOURCE</b>. For exact requests to a staging site, add a policy with
+        {" "}<b>--environment NAME --staging policy.json</b>.
       </p>
     </>
   )
@@ -174,7 +176,7 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
     <section class="phone-choices" aria-label="Android apps">
       <div class="row wrap spread">
         {!standalone && <h2>Android apps</h2>}
-        {apps.some((app) => journeysOf(app).some((j) => !j.guest)) && (
+        {apps.some((app) => journeysOf(app).some(isOffline)) && (
           <a class="link small" href={editor}><Icon name="plus" size={14} /> New Android journey</a>
         )}
       </div>
@@ -267,7 +269,7 @@ function JourneyRow({ j, searched, children }: { j: JourneyStatus; searched?: nu
       {children}
       <div class="phone-journey">
         <a href={page(j.name)}>{j.title}</a>
-        <small>{j.name} · {count(j.steps, "step")}{j.guest && " · Guest API"}</small>
+        <small>{j.name} · {count(j.steps, "step")}{networkLabel(j) && " · " + networkLabel(j)}</small>
       </div>
       <Result j={j} searched={searched} />
     </li>
@@ -363,7 +365,7 @@ function AndroidAppPage({ id }: { id: string }) {
     <Page title={id} links={
       <>
         <a class="link" href={appResults(id)}>Results</a>
-        {app && journeysOf(app).some((j) => !j.guest) && (
+        {app && journeysOf(app).some(isOffline) && (
           <a class="link" href={editor}><Icon name="plus" size={14} /> New journey</a>
         )}
       </>
@@ -406,7 +408,9 @@ function Journey({ name }: { name: string }) {
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const payload = JSON.stringify({ format: "qa.verify/v1", android: name, title: title.trim() || undefined })
-  const [approved, setApproved] = useState("")
+  // The request that the preview shown here belongs to.
+  const [reviewed, setReviewed] = useState("")
+  const approval = useStagingApproval(plan)
   useEffect(() => {
     const ctrl = new AbortController()
     setError("")
@@ -415,7 +419,7 @@ function Journey({ name }: { name: string }) {
         const preview = await api<Preview>("verify/plan", JSON.parse(payload), ctrl.signal)
         if (!ctrl.signal.aborted) {
           setPlan(preview)
-          setApproved(payload)
+          setReviewed(payload)
         }
       } catch (e) {
         if (!ctrl.signal.aborted) setError(message(e))
@@ -425,7 +429,7 @@ function Journey({ name }: { name: string }) {
   }, [attempt, payload])
   const scope = plan?.subjects[0]
   const phone = scope?.kind === "android" && "plan" in scope ? scope.plan : undefined
-  const ready = !!phone && approved === payload
+  const ready = !!phone && reviewed === payload
   const app = data?.apps.find((a) => journeysOf(a).some((j) => j.name === name))
   const build = app?.builds.find((b) => b.journeys.some((j) => j.name === name))
   const own = build?.journeys.find((j) => j.name === name)
@@ -436,15 +440,15 @@ function Journey({ name }: { name: string }) {
   const installed = phone?.package ?? app?.package
   const elsewhere = app ? journeysOf(app).length - build!.journeys.length : 0
   async function run() {
-    if (!plan || !ready || busy) return
+    if (!plan || !ready || busy || !approval.ready) return
     setBusy(true)
     setError("")
     try {
-      const job = await api<Progress>("verify/start", { input: JSON.parse(payload), expect: plan.stamp })
+      const job = await api<Progress>("verify/start", { input: JSON.parse(payload), expect: plan.stamp, ...approval.take() })
       location.hash = runReport(job.id)
     } catch (e) {
       setError(message(e))
-      setApproved("")
+      setReviewed("")
     } finally {
       setBusy(false)
     }
@@ -461,7 +465,7 @@ function Journey({ name }: { name: string }) {
         <div class="work-surface verify-main">
           <div class="row wrap spread verify-pad">
             <h2>Journey · {name}</h2>
-            {phone && !phone.guest && (
+            {phone && isOffline(phone) && (
               <a class="link small" href={editor + "/" + name}><Icon name="plus" size={14} /> New journey for this app</a>
             )}
           </div>
@@ -477,15 +481,16 @@ function Journey({ name }: { name: string }) {
           )}
           {unknown && <Notice kind="error">The latest result could not be loaded. {unknown}</Notice>}
           <label>Report title <span class="muted">(optional)</span>
-            <input maxLength={240} value={title} disabled={busy} onInput={(e) => setTitle(e.currentTarget.value)}
+            <input maxLength={240} value={title} disabled={busy} onInput={(e) => { approval.clear(); setTitle(e.currentTarget.value) }}
               placeholder="Release or build name" />
           </label>
           {error && <Notice kind="error">{error}</Notice>}
-          <button class="btn primary" onClick={run} disabled={!ready || busy}>
+          <StagingApproval plan={phone && plan} approval={approval} disabled={!ready || busy} />
+          <button class="btn primary" onClick={run} disabled={!ready || busy || !approval.ready}>
             <Icon name="play" />{busy ? "Starting…" : "Run journey"}
           </button>
           <p class="muted small">Runs on a fresh emulator. The first failed step stops the journey.</p>
-          <button class="link small" disabled={busy} onClick={() => { setApproved(""); setAttempt(attempt + 1); void refresh() }}>
+          <button class="link small" disabled={busy} onClick={() => { approval.clear(); setReviewed(""); setAttempt(attempt + 1); void refresh() }}>
             <Icon name="refresh" size={14} /> Refresh build
           </button>
           {data?.apkImport && app && <a class="link small" href={page(app.package)}><Icon name="phone" size={14} /> Move to a new build</a>}

@@ -196,6 +196,7 @@ function Review({ diff, screens, recheck }: { diff: Compared; screens?: ScreenCh
     )
   }
   const rest = tail(steps, first)
+  const unseen = diff.state === "compared" && steps.every((s) => !s.before.screen && !s.after.screen)
   return (
     <>
       <section class="work-surface phone-diff-summary" aria-labelledby="phone-headline">
@@ -236,7 +237,7 @@ function Review({ diff, screens, recheck }: { diff: Compared; screens?: ScreenCh
             <Outcome name="Before" side={step.before} verified={diff.before.verified} />
             <Outcome name="After" side={step.after} verified={diff.after.verified} />
           </div>
-          <Screens key={step.id} diff={diff} step={step} change={change(step)} mode={mode} setMode={setMode} recheck={recheck} />
+          {unseen ? <p class="phone-diff-none">Neither run kept screenshots, so only the step outcomes are compared.</p> : <Screens key={step.id} diff={diff} step={step} change={change(step)} mode={mode} setMode={setMode} recheck={recheck} />}
           {steps.length > 1 && (
             <div class="row wrap spread phone-diff-nav">
               {go("Previous step", index - 1)}
@@ -248,6 +249,7 @@ function Review({ diff, screens, recheck }: { diff: Compared; screens?: ScreenCh
           <h2 id="phone-steps-title">Journey steps</h2>
           <p class="muted">
             {diff.state === "unverified" ? "Recorded outcomes only."
+              : unseen ? total + " of " + steps.length + " with a changed outcome."
               : screens ? total + " of " + steps.length + " with a changed outcome or app screen."
                 : "Comparing screens…"}
           </p>

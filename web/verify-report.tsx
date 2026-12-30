@@ -17,6 +17,7 @@ import { planLink } from "./stability-links.ts"
 import { PhoneCompareLinks } from "./phone-diff.tsx"
 import { home, link, runReport, screenPath, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
+import { ApprovalHint, screensOff, StagingApproval, StagingOutcome, useStagingApproval } from "./staging.tsx"
 
 const projectLink = (id: string) => "#projects/" + id
 const phase = {
@@ -65,6 +66,10 @@ function Live({ progress: p }: { progress: Listing }) {
           </div>
           {t.issue && <p class="verify-issue">{t.issue}</p>}
           {t.phone && !p.error && <p role="status">{t.phone}</p>}
+          {/* The listing does not say how this journey was connected. */}
+          {p.error && t.kind === "android" && t.phase === "running" && (
+            <p class="muted small">If this journey uses staging, check for unfinished cleanup with <b>qa android cleanup --list</b> on the computer running Workbench.</p>
+          )}
           {t.rollout && !p.error && <p role="status">{t.rollout}</p>}
           {t.browser && !p.error && (
             <p>
@@ -123,6 +128,11 @@ const scope = (s: Target) =>
 // neither, since only a repeat can replace it.
 function firstStep(s: Target): { row?: Target["rows"][number] } | undefined {
   if (!isDeployment(s) || s.verdict === "pass") return
+  // Hidden screens leave the outcome of the step itself as the evidence.
+  if (s.proof && screensOff(s)) {
+    const row = s.verdict === "cancelled" ? undefined : urgent(s.rows).find((r) => r.status !== "pass")
+    return row && { row }
+  }
   const row = s.proof && urgent(s.rows).find((r) => r.status !== "pass" && (r.run || r.screen))
   if (row) return { row }
   if (s.verdict !== "cancelled" && !s.rows.some((r) => r.run || r.screen)) return {}
@@ -183,7 +193,7 @@ function PhoneSteps({ report, item: s, lead }: { report: string; item: Target; l
           <div>
             <b>{name(r)}</b>
             <Recorded item={s} row={r} />
-            {r.reason && <small>{r.reason}</small>}
+            {r.reason && r !== lead && <small>{r.reason}</small>}
           </div>
         </div>
       ))}
@@ -218,7 +228,10 @@ function TargetCard({
   const rows = deployment ? urgent(s.rows) : [...s.rows].sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
   const first = firstStep(s)
   const action = "btn" + (lead ? " primary" : "")
-  const issues = s.issues.filter((text) => text !== reminder || (s.issues.length === 1 && !rows.some((r) => r.site?.attention.length)))
+  const stage = s.android?.staging
+  const unclean = stage?.cleanup === "unconfirmed"
+  // The staging result explains an unconfirmed cleanup and how to recover it.
+  const issues = s.issues.filter((text) => !(unclean && text.includes(stage.run))).filter((text) => text !== reminder || (s.issues.length === 1 && !rows.some((r) => r.site?.attention.length)))
   // Repeat exactly what this report covered, including its release check.
   const release = s.release?.plan
   const mismatch = !!another && s.release?.before.status === "mismatch"
@@ -231,7 +244,7 @@ function TargetCard({
   )
   const facts = [
     !s.title.startsWith(s.id) && s.id, s.commit?.slice(0, 10), !single && scope(s),
-    s.proof && count(s.proof.verified, s.kind === "project" ? "file" : s.kind === "android" ? "screenshot" : "run") + " verified",
+    s.proof && screensOff(s) ? "Result verified · screenshots off" : s.proof && count(s.proof.verified, s.kind === "project" ? "file" : s.kind === "android" ? "screenshot" : "run") + " verified",
   ].filter(Boolean).join(" · ")
   return (
     <article class="work-surface verify-result" id={cardId(s)} tabIndex={-1} aria-label={s.title}>
@@ -252,12 +265,15 @@ function TargetCard({
           <div>
             <h3>{Number(first.row.id.slice(5))}. {first.row.title}</h3>
             {first.row.reason && <p>{first.row.reason}</p>}
-            <a class={action} href={screenPath(report, s.id, "images/" + first.row.screen!.file)} target="_blank" rel="noopener">
-              <Icon name="image" /> Open screenshot
-            </a>
+            {first.row.screen ? (
+              <a class={action} href={screenPath(report, s.id, "images/" + first.row.screen.file)} target="_blank" rel="noopener">
+                <Icon name="image" /> Open screenshot
+              </a>
+            ) : <p class="muted">Screenshots are off for this journey.</p>}
           </div>
         </div>
       )}
+      {stage && <StagingOutcome stage={stage} />}
       {s.android && (
         <PhoneCompareLinks id={report} journey={s.id} name={compare.name}
           previous={compare.available && (single || !!prior?.apk)} later={compare.repeats} />
@@ -310,7 +326,7 @@ function TargetCard({
       {issues.map((issue) => (
         <p class="verify-issue">{issue}</p>
       ))}
-      {later ? <LaterWork item={later} /> : s.next && !first?.row && (
+      {later ? <LaterWork item={later} /> : s.next && !first?.row && !unclean && (
         <p class="verify-next">
           {s.next} {repeats}
         </p>
@@ -453,6 +469,7 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
   const [busy, setBusy] = useState("")
   const [confirm, setConfirm] = useState(false)
   const [repeat, setRepeat] = useState<Preview & { addControls?: true }>()
+  const approval = useStagingApproval(repeat)
   const [repeatError, setRepeatError] = useState("")
   const generation = useRef(0)
   async function load(manual = false) {
@@ -494,14 +511,15 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
     if (target && detail) jumpTo("target-" + target)
   }, [target, !!detail])
   async function repeatRequest(stamp?: string, addControls = repeat?.addControls) {
-    if (busy) return
+    if (busy || (stamp && !approval.ready)) return
+    const grant = approval.take()
     setBusy("repeat")
     setRepeatError("")
     setError("")
     try {
       const request = { repeat: id, addControls }
       if (stamp) {
-        const job = await api<Progress>("verify/start", { ...request, expect: stamp })
+        const job = await api<Progress>("verify/start", { ...request, expect: stamp, ...grant })
         location.hash = reportLink(job.id)
       } else setRepeat({ ...(await api<Preview>("verify/repeat", request)), addControls })
     } catch (e) {
@@ -565,6 +583,11 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
   const phones = v?.items.filter((s) => s.kind === "android").length ?? 0
   const sorted = [...(v?.items ?? [])].sort((a, b) => urgency(a.verdict) - urgency(b.verdict))
   const lead = sorted.find(firstStep)
+  // Repeating is the main step unless evidence is waiting or cleanup is owed.
+  const next = lead && firstStep(lead)!
+  const unclean = !!v?.items.some((s) => s.android?.staging?.cleanup === "unconfirmed")
+  const repeatFirst = !unclean && (!next || (!!next.row && !next.row.run && !next.row.screen))
+  const changing = !!v?.items.some((s) => s.android?.staging?.requiresCommit)
   const single = v?.items.length === 1 && isDeployment(v.items[0]) && v.items[0]!.title === p.title
   // A confirmed release window needs no action, so it follows the problems.
   const settled = !!v && v.verdict !== "pass" && !!windowNotes(v)?.verified
@@ -596,7 +619,7 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
         {p.ended ? (
           <div class="row wrap">
             {p.repeatable && (
-              <button class={"btn" + (lead ? "" : " primary")} aria-haspopup="dialog" disabled={!!busy} onClick={() => repeatRequest()}>
+              <button class={"btn" + (repeatFirst ? " primary" : "")} aria-haspopup="dialog" disabled={!!busy} onClick={() => repeatRequest()}>
                 <Icon name="play" />
                 Run again
               </button>
@@ -705,7 +728,8 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
               <code>qa verify --result {id}</code>
               <code>qa verify --result {id} --brief</code>
               <code>qa verify --result {id} --junit NEW.xml</code>
-              {p.repeatable && <code>qa verify --repeat {id}</code>}
+              {p.repeatable && <code>qa verify --repeat {id}{changing && " --plan"}</code>}
+              {p.repeatable && changing && <code>qa verify --repeat {id} --expect STAMP --allow-commit</code>}
               {emptyChallenge && <code>qa verify --repeat {id} --add-controls --plan</code>}
               <code>qa verify --audit FILE.zip</code>
             </details>
@@ -723,6 +747,7 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
               Run a fresh check of the original selection.
               {repeat.subjects.some((s) => s.kind === "project") && " Branches follow their current commits. Linked requests keep the latest check assignments."}
             </p>
+            {unclean && <Notice kind="warn">Cleanup after this report is unconfirmed. Recover it first, or the earlier test data may affect the new run.</Notice>}
             {v && <SameRelease report={v} plan={repeat} />}
             {repeat.addControls && (
               <p>
@@ -743,8 +768,10 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
             {repeat.subjects.map((s) => (
               <Inspect s={s} window={!!repeat.releaseWindow} key={s.kind + "/" + s.id} />
             ))}
+            {runnable(repeat) && <StagingApproval plan={repeat} approval={approval} disabled={!!busy} />}
             <div class="verify-actions">
               {errorBox(repeatError)}
+              {runnable(repeat) && <ApprovalHint approval={approval} />}
               <div class="row wrap spread">
                 <button class="link" disabled={!!busy} onClick={() => setRepeat(undefined)}>
                   Cancel
@@ -756,7 +783,7 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
                 )}
                 <button
                   class="btn primary"
-                  disabled={!!busy || !runnable(repeat)}
+                  disabled={!!busy || !runnable(repeat) || !approval.ready}
                   onClick={() => repeatRequest(repeat.stamp)}
                 >
                   <Icon name="play" /> Start run
@@ -769,7 +796,7 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
       {confirm && (
         <Modal title="Remove this report?" onClose={() => setConfirm(false)}>
           <p>
-            {p.targets.some((t) => t.kind === "android") && "The Android screenshots in this report will be deleted. "}
+            {p.targets.some((t) => t.kind === "android") && "The Android " + (v?.items.every((s) => !s.android || screensOff(s)) ? "step evidence" : "screenshots") + " in this report will be deleted. "}
             Project work, browser runs and their evidence will remain in the workspace.
           </p>
           <div class="row wrap verify-confirm">
