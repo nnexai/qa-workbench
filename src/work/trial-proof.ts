@@ -50,6 +50,7 @@ export function matchesOriginal(expected: Trial["checks"][number], sample?: Samp
     expected.outcome !== "uncertain" &&
     expected.outcome === sample.outcome &&
     sample.tests?.namesHash === expected.suite &&
+    !sample.tests?.hookFailures &&
     !sample.tests?.skipped &&
     !sample.issues?.length &&
     (expected.outcome === "pass" || (!!expected.failures && sample.tests?.failuresHash === expected.failures))

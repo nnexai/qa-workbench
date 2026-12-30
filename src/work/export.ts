@@ -62,6 +62,7 @@ const observation = attempt.extend({
   tests: z
     .object({
       ...countFields,
+      hookFailures: z.int().positive().optional(),
       failures: z.array(z.string()),
       failureIds: z
         .array(z.string().regex(/^[0-9a-f]{64}$/))

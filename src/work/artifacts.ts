@@ -202,10 +202,15 @@ function matchesLog(w: Work, a: Attempt, logs: Map<string, Buffer>) {
   )
   // Older receipts kept only an aggregate failure digest. They can still
   // verify the original result, without attributing individual changes.
-  if (measured.tests && !a.tests?.failureIds) {
-    delete measured.tests.failureIds
-    for (const [i, detail] of (measured.tests.diagnostics ?? []).entries())
-      if (!a.tests?.diagnostics?.[i]?.values) delete detail.values
+  if (measured.tests) {
+    if (!a.tests?.failureIds) delete measured.tests.failureIds
+    if (!a.tests?.hookFailures) delete measured.tests.hookFailures
+    for (const [i, detail] of (measured.tests.diagnostics ?? []).entries()) {
+      const prior = a.tests?.diagnostics?.[i]
+      if (!a.tests?.failureIds && !prior?.values) delete detail.values
+      if (!prior?.frame) delete detail.frame
+      if (!prior?.hook) delete detail.hook
+    }
   }
   return (
     measured.outcome === a.outcome &&

@@ -44,7 +44,11 @@ export function supportsPass(claim: Claim, attempts: Measurement[], reference: b
     if (claim.comparison === "unchanged") {
       if (!successful(base, cases)) return false
     } else if (claim.comparison === "improved") {
-      if (base.outcome !== "fail" || (base.tests && (!base.tests.failed || base.tests.skipped))) return false
+      if (
+        base.outcome !== "fail" ||
+        (base.tests && (!base.tests.failed || base.tests.skipped || base.tests.hookFailures))
+      )
+        return false
     } else return false
   } else if (claim.comparison !== undefined) return false
   return attempts.length === i

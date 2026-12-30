@@ -157,19 +157,21 @@ function projectResult(
       ? undefined
       : !audit.intact
         ? "Restore the original proof or submit a new measurement."
-        : verdict === "fail" && reproduced && !s.plan.source.patch
-          ? "Compare the first failing revision with its parent for " + reproduced.id + "."
-          : verdict === "fail"
-            ? "Inspect the failing examples and compare the fix against this revision."
-            : data.gaps.length
-              ? "Assign checks to the uncovered criteria and verify the request again."
-              : trials && challengeVerdict(trials) !== "pass"
-                ? "Inspect the deliberate faults. Strengthen the check or correct the fault and verify again."
-                : data.changes?.review
-                  ? "Review the changed tests and areas outside this selection before accepting the result."
-                  : verdict === "review"
-                    ? "Compare test coverage and any contradictory results before accepting this work."
-                    : "Resolve the setup or evidence gap and run the unfinished checks again."
+        : w.results.some((r) => r.attempts.some((a) => a.tests?.hookFailures))
+          ? "Inspect the failed test hook before treating this as a product defect."
+          : verdict === "fail" && reproduced && !s.plan.source.patch
+            ? "Compare the first failing revision with its parent for " + reproduced.id + "."
+            : verdict === "fail"
+              ? "Inspect the failing examples and compare the fix against this revision."
+              : data.gaps.length
+                ? "Assign checks to the uncovered criteria and verify the request again."
+                : trials && challengeVerdict(trials) !== "pass"
+                  ? "Inspect the deliberate faults. Strengthen the check or correct the fault and verify again."
+                  : data.changes?.review
+                    ? "Review the changed tests and areas outside this selection before accepting the result."
+                    : verdict === "review"
+                      ? "Compare test coverage and any contradictory results before accepting this work."
+                      : "Resolve the setup or evidence gap and run the unfinished checks again."
   return {
     kind: s.kind,
     id: s.id,

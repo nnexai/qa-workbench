@@ -11,6 +11,7 @@ function failures(a: Sample, suite: string, count: number) {
     !tests ||
     tests.namesHash !== suite ||
     tests.skipped ||
+    tests.hookFailures ||
     a.issues?.length ||
     tests.failed + tests.passed !== count ||
     tests.failures.length !== tests.failed ||

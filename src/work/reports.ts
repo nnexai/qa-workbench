@@ -64,8 +64,8 @@ function failure(tests: Tests, name: string, identity?: string) {
   }
 }
 
-type Values = NonNullable<Tests["diagnostics"]>[number]["values"]
-function diagnostic(tests: Tests, test: string, value?: string, at?: string, values?: Values) {
+type Details = Pick<NonNullable<Tests["diagnostics"]>[number], "values" | "hook" | "frame">
+function diagnostic(tests: Tests, test: string, value?: string, at?: string, details?: Details) {
   const clean = (s: string) => s.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim()
   const message = value && clean(value).slice(0, 360)
   if (!message || (tests.diagnostics?.length ?? 0) >= 5) return
@@ -78,14 +78,15 @@ function diagnostic(tests: Tests, test: string, value?: string, at?: string, val
     test: clean(test).slice(0, 200),
     message,
     location,
-    ...(values && { values }),
+    ...(details?.values && { values: details.values }),
+    ...(details?.hook && { hook: true as const }),
+    ...(details?.frame && details.frame !== location && { frame: details.frame }),
   })
 }
-type TapResult = {
+type TapResult = Details & {
   depth: number
   name: string
   identity?: string
-  values?: Values
   suite: boolean
   failed: boolean
   skipped: boolean
@@ -132,7 +133,7 @@ function tapIdentities(
   for (const row of results)
     if (row.failed && !row.aggregate) {
       failure(tests, row.name, row.identity)
-      diagnostic(tests, row.name, row.message, row.location, row.values)
+      diagnostic(tests, row.name, row.message, row.location, row)
     }
   return gap ? { tests, gap } : complete(tests, names, failed)
 }
@@ -205,7 +206,9 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
       cause = "",
       message = "",
       location = ""
-    const values: Partial<NonNullable<Values>> = {}
+    const values: Partial<NonNullable<Details["values"]>> = {}
+    let stack = false,
+      frame: string | undefined
     if (rows[i + 1] === pad + "---") {
       i++
       while (++i < rows.length && rows[i] !== pad + "...") {
@@ -218,6 +221,16 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
         // text or stack traces to decide the result or match the tests.
         if (detail.startsWith(pad + "location: "))
           location = detail.slice(pad.length + 10).replace(/^'|'$/g, "")
+        // The declaration often points to an entire scenario. Keep only the
+        // first project source location in the actual stack, never its body.
+        const content = detail.slice(pad.length)
+        if (!content.startsWith("  ")) stack = /^stack: \|[-+]?$/.test(content)
+        else if (stack && !frame && content.length <= 640) {
+          const match = /(?:^|[\s(])(?:file:\/\/)?\/work\/([a-zA-Z0-9_./-]{1,210}:\d{1,8}:\d{1,8})\)?$/.exec(
+            content,
+          )
+          if (match && !/(^|\/)(?:node_modules|\.{1,2})\//.test(match[1]!)) frame = match[1]
+        }
         // Keep only small scalar observations in the private diagnostic.
         // Never collect application strings or a structured payload here.
         const field = /^(actual|expected): (-?\d{1,15}(?:\.\d{1,12})?|true|false|null)$/.exec(
@@ -236,6 +249,8 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
       if (i === rows.length) return
     }
     const failed = !suite && !directive && match[2] === "not ok" && cause !== "'cancelledByParent'"
+    const hook = !directive && match[2] === "not ok" && cause === "'hookFailed'"
+    if (hook) tests.hookFailures = (tests.hookFailures ?? 0) + 1
     const skipped = !!directive || cause === "'cancelledByParent'"
     results.push({
       depth,
@@ -246,6 +261,8 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
       aggregate: cause === "'subtestsFailed'",
       message,
       location,
+      hook: hook || undefined,
+      frame,
       values:
         values.actual && values.expected ? { expected: values.expected, actual: values.actual } : undefined,
     })

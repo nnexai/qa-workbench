@@ -12,6 +12,8 @@ import { matchesOriginal } from "./trial-proof.ts"
 import { checkpoint, claim, patchFor, scratch, stopping } from "./store.ts"
 import type { Attempt, CheckResult, CheckSpec, Project, Work } from "./types.ts"
 
+const hookIssue = "A test hook failed. Check setup and cleanup before attributing the result to the product."
+
 function installed(w: Work) {
   const p = project(w.plan.order.project)
   if (fingerprint(p) !== w.plan.profile)
@@ -46,6 +48,7 @@ async function attempt(
       exit === null || blocked
         ? { outcome: "inconclusive" as const, reason: blocked ?? "No command exit code." }
         : judge(spec, exit, stdout, stderr, w.plan.control?.failure)
+    if (judgment.tests?.hookFailures) receipt.issues = [...(receipt.issues ?? []), hookIssue]
     if (receipt.issues && judgment.outcome !== "fail") {
       judgment.outcome = "inconclusive"
       judgment.reason = receipt.issues.join(" ")
@@ -82,6 +85,13 @@ async function attempt(
 function addAttempt(r: CheckResult, a: Attempt) {
   const first = r.attempts[0]!
   r.attempts.push(a)
+  if (first.tests?.hookFailures || a.tests?.hookFailures) {
+    if (a.kind === "confirmation") r.confirmation = a.outcome === "pass" ? "changed" : "unverified"
+    else r.comparison = "uncertain"
+    if (r.outcome === "pass") r.outcome = "inconclusive"
+    r.reason = hookIssue
+    return
+  }
   // Keep the measured failure, but never claim reproduction or improvement
   // from an attempt that did not supply its required proof.
   if (first.issues?.length || a.issues?.length || first.tests?.skipped || a.tests?.skipped) {

@@ -180,7 +180,10 @@ function AttemptFiles({ a, w, selected }: { a: Attempt; w: Work; selected?: stri
               <li key={name}>
                 {detail ? (
                   <>
-                    <strong>{detail.message}</strong>
+                    <strong>
+                      {detail.hook && "Test hook · "}
+                      {detail.message}
+                    </strong>
                     {detail.values && (
                       <div>
                         Expected <code>{detail.values.expected}</code> · Observed{" "}
@@ -188,7 +191,17 @@ function AttemptFiles({ a, w, selected }: { a: Attempt; w: Work; selected?: stri
                       </div>
                     )}
                     <div>{name}</div>
-                    {detail.location && <small>{detail.location}</small>}
+                    {detail.frame && (
+                      <div>
+                        <small>First project frame · {detail.frame}</small>
+                      </div>
+                    )}
+                    {detail.location && (
+                      <small>
+                        {detail.frame && "Declared at · "}
+                        {detail.location}
+                      </small>
+                    )}
                   </>
                 ) : (
                   name

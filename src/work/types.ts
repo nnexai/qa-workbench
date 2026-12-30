@@ -249,12 +249,16 @@ export type Tests = {
   failed: number
   skipped: number
   failures: string[]
+  /** Failures reported by the harness during setup or cleanup. */
+  hookFailures?: number
   /** Full parser identities parallel to the bounded display names. */
   failureIds?: string[]
   diagnostics?: {
     test: string
     message: string
     location?: string
+    hook?: true
+    frame?: string
     values?: { expected: string; actual: string }
   }[]
   namesHash?: string

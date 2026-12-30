@@ -28,6 +28,14 @@ function insight(latest: Sample, prior: Sample[], context: Review): Lesson | und
   const { item, result } = latest
   const a = result.attempts[0]!
   const refs = [item.id]
+  if (result.attempts.some((t) => t.tests?.hookFailures)) {
+    return {
+      kind: "blocked",
+      title: "A test hook failed.",
+      action: "Inspect setup and cleanup before treating this as a product regression.",
+      references: refs,
+    }
+  }
   if (result.recordedOutcome || result.outcome === "inconclusive" || result.outcome === "review") {
     const repeats = prior.filter(
       (p) => p.result.reason === result.reason && p.result.outcome === result.outcome,
@@ -58,6 +66,7 @@ function insight(latest: Sample, prior: Sample[], context: Review): Lesson | und
       signature &&
       selection(p) === signature &&
       ["pass", "fail"].includes(p.result.outcome) &&
+      !p.result.attempts.some((t) => t.tests?.hookFailures) &&
       !p.result.recordedOutcome,
   )
   const conflict = comparable.find(

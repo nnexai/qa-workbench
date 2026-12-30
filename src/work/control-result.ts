@@ -29,6 +29,7 @@ export function demonstratedFault(
         a.check === result.id &&
         a.outcome === "fail" &&
         a.tests?.expected === "fail" &&
+        !a.tests.hookFailures &&
         a.tests.namesHash === clean.namesHash &&
         a.tests.failuresHash === candidate.tests?.failuresHash &&
         a.tests.failed === 1 &&
