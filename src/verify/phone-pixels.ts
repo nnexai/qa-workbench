@@ -30,8 +30,8 @@ async function measure<T>(pairs: PixelPair[], mask: boolean, signal?: AbortSigna
 
 // The worker only receives bytes that matched their recorded hashes in this
 // request. It has no access to a report ID, a path or the ledger.
-function pairs(id: string, whole = false) {
-  const { diff, images } = comparePhones(id, whole)
+function pairs(id: string, journey?: string, whole = false) {
+  const { diff, images } = comparePhones(id, journey, whole)
   const found: PixelPair[] = []
   if (diff.state === "compared" && images)
     for (const { id, before, after } of diff.steps)
@@ -39,12 +39,14 @@ function pairs(id: string, whole = false) {
         found.push({ id, before: images.before[before.screen]!, after: images.after[after.screen]! })
   return { diff, found }
 }
-export async function phonePixels(id: string, signal?: AbortSignal, whole = false): Promise<{ diff: PhoneDiff; screens: ScreenChange[] }> {
-  const { diff, found } = pairs(id, whole)
+export async function phonePixels(
+  id: string, signal?: AbortSignal, whole = false, journey?: string,
+): Promise<{ diff: PhoneDiff; screens: ScreenChange[] }> {
+  const { diff, found } = pairs(id, journey, whole)
   return { diff, screens: found.length ? await measure<ScreenChange[]>(found, false, signal) : [] }
 }
-export async function phoneMask(id: string, file: string, signal?: AbortSignal) {
-  const pair = pairs(id).found.find((p) => p.id === "step-" + file.slice(0, 2))
+export async function phoneMask(id: string, file: string, signal?: AbortSignal, journey?: string) {
+  const pair = pairs(id, journey).found.find((p) => p.id === "step-" + file.slice(0, 2))
   if (!pair) throw new InputError("No verified pair of screenshots for this step.")
   return measure<Uint8Array>([pair], true, signal)
 }

@@ -10,7 +10,7 @@ All tests are selected initially. **Ready only** excludes tests that need attent
 
 Choose **Run checks** and leave the page if needed. The local worker runs fresh checks in order. **Runs** shows the report and the underlying browser and API attempts. A report links to its own evidence even when a newer test exists. Open [Deployment history](release-history.md) to see what regressed or recovered since earlier reports.
 
-To check several sites and an Android app in one report, build a [release suite](release-suites.md). A suite can also [confirm every release ID](release-suites.md#confirm-every-release-around-the-whole-suite) before its first test and after its last.
+To check several sites and Android journeys in one report, build a [release suite](release-suites.md). A suite can also [confirm every release ID](release-suites.md#confirm-every-release-around-the-whole-suite) before its first test and after its last.
 
 To cover a second website with the same guest checks, choose [Reuse on another site](reuse.md).
 

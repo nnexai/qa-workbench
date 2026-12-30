@@ -8,7 +8,7 @@ qa verify --repeat EARLIER_ID
 qa android compare LATER_ID
 ```
 
-In the web app open the later report and choose **Compare with previous run**. From the earlier report choose **Compare with latest repeat**. The page address is `#runs/phone-diff/LATER_ID` and it keeps the selected step after a reload.
+In the web app open the later report and choose **Compare with previous run**. From the earlier report choose **Compare with latest repeat**. The page address is `#runs/phone-diff/LATER_ID/android-NAME` and it keeps the selected step after a reload.
 
 ## Review a pair
 
@@ -33,6 +33,8 @@ An Android journey in a repeated [release suite](release-suites.md) is compared 
 
 Evidence for the other targets of the later suite is checked again. If it is lost, the suite is no longer shown as passed. The earlier suite's result is shown as recorded. Missing site evidence does not affect the comparison of an intact journey.
 
+If a suite has several journeys, each one has its own comparison. Open it from the journey in the report, or name it with `qa android compare LATER_ID timer`. The page links to the other journeys. Without a name the command lists the choices and compares nothing.
+
 ## Which runs can be compared
 
 A comparison needs the exact report recorded by `qa verify --repeat` or **Repeat verification**. The registration name, package, journey, ordered steps, earlier APK hash and earlier verdict must all agree. For a suite this includes the order and earlier verdict of every target. A journey checked alone is never paired with one in a suite. Workbench rechecks both receipts and every screenshot hash each time. It never substitutes a similar run.
@@ -54,4 +56,4 @@ Two runs of the same APK check repeatability. A changed outcome there cannot com
 
 `qa android compare ID` prints JSON with `state`, `build`, `first`, ordered `steps` and pixel counts in `screens`. The exit code follows the whole later report, so a repeated failure still returns 1. A suite with a failed site also returns 1 when its Android journey passed. Read `after.verdict` for the journey, `after.suite.verdict` for the suite and `scope` for a summary. It returns 2 when the pair is unavailable or its evidence is unverified.
 
-The local app uses `GET /api/verify/ID/phone-diff` for outcomes, `/phone-diff/screens` for pixel counts and `/phone-diff/02.png` for one difference overlay. These use the same local access checks as the reports. Screenshots come from the existing report image routes. Nothing is uploaded or added to an exported report.
+The local app uses `GET /api/verify/ID/phone-diff` for outcomes, `/phone-diff/screens` for pixel counts and `/phone-diff/02.png` for one difference overlay. These use the same local access checks as the reports. If a report has several journeys, use `/api/verify/ID/journeys/NAME/phone-diff` and `/api/verify/ID/journeys/NAME/images/02.png`. The forms without a name are refused there, because step numbers repeat between journeys. Nothing is uploaded or added to an exported report.

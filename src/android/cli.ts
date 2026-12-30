@@ -26,6 +26,14 @@ export async function androidCommand(args: string[]) {
     only()
     return androidList()
   }
+  if (name && op === "compare" && p.length <= 3) {
+    only()
+    const { diff, screens } = await phonePixels(name, undefined, true, p[2])
+    // Follow the whole later report. A comparison can never upgrade its
+    // result, even when only another target of a suite failed.
+    process.exitCode = diff.state === "compared" ? code(reportVerdict(diff.after)) : 2
+    return { ...diff, screens, view: "#runs/phone-diff/" + diff.after.id + (diff.journeys ? "/android-" + diff.after.name : "") }
+  }
   if (name && p.length === 2) {
     if (op === "add" && v.apk) {
       only("apk", "journey", "replace", "environment", "source", "offline")
@@ -48,14 +56,6 @@ export async function androidCommand(args: string[]) {
     if (op === "show") {
       only()
       return previewAndroid(name)
-    }
-    if (op === "compare") {
-      only()
-      const { diff, screens } = await phonePixels(name, undefined, true)
-      // Follow the whole later report. A comparison can never upgrade its
-      // result, even when only another target of a suite failed.
-      process.exitCode = diff.state === "compared" ? code(reportVerdict(diff.after)) : 2
-      return { ...diff, screens, view: "#runs/phone-diff/" + diff.after.id }
     }
     if (op === "remove") {
       only("confirm")

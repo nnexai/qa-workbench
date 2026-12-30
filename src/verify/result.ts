@@ -4,12 +4,15 @@ import { InputError, key } from "../model.ts"
 import { packageSchema } from "../android/spec.ts"
 import { guestBinding } from "../android/backend.ts"
 import { siteSummary } from "./site-summary.ts"
-import { maxSites } from "./deployments.ts"
+import { maxPhones, maxSites } from "./deployments.ts"
 import { releasePlanSchema, releaseSampleSchema, releaseSchema } from "./release-guard.ts"
 import { releaseWindowSchema, validWindow } from "./release-window-types.ts"
 import { changeSummary, testChangesSchema } from "../work/change-types.ts"
 import { challengeSchema, challengeVerdict, validChallenge } from "./challenge-types.ts"
 import { investigationSchema, validInvestigation } from "./investigation-types.ts"
+
+// The position of a target names its proof in the report and the ZIP.
+export const proofFolder = (index: number) => "proof/" + String(index + 1).padStart(2, "0") + "/"
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const commit = z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/)
@@ -163,17 +166,20 @@ export function checkedResult(input: unknown) {
     throw new InputError("The reported target does not match its rows and proof.")
   }
   // A suite holds deployments only. No browser run or release reading can
-  // count for two sites, and the phone keeps the first place.
+  // count for two sites, and the phones keep the first places. One app has one
+  // build, so a pass can never combine journeys from two releases of it.
   const sites = v.items.filter((s) => s.kind === "environment")
   const phones = v.items.filter((s) => s.kind === "android").length
+  const builds = v.items.flatMap((s) => (s.android ? [s.android] : []))
   if (sites.length || phones) {
     const runs = sites.flatMap((s) => s.rows.flatMap((r) => (r.run ? [r.run] : [])))
     const bindings = sites.flatMap((s) => (s.release ? [s.release.plan.binding] : []))
     if (
       sites.length + phones !== v.items.length ||
       sites.length > maxSites ||
-      phones > 1 ||
-      (phones && v.items[0]!.kind !== "android") ||
+      phones > maxPhones ||
+      v.items.slice(0, phones).some((s) => s.kind !== "android") ||
+      builds.some((a) => builds.some((b) => a.package === b.package && a.sha256 !== b.sha256)) ||
       new Set(runs).size !== runs.length ||
       new Set(bindings).size !== bindings.length
     )
@@ -196,7 +202,7 @@ export function checkedResult(input: unknown) {
     }
     if (s.kind !== "android" && (s.android || s.rows.some((r) => r.screen))) mismatch()
     if (s.investigation && !validInvestigation(s, i)) mismatch()
-    if (s.proof && s.proof.folder !== "proof/" + String(i + 1).padStart(2, "0") + "/") mismatch()
+    if (s.proof && s.proof.folder !== proofFolder(i)) mismatch()
     for (const row of s.rows) {
       if (row.site && (s.kind !== "environment" || !row.run || !s.proof ||
         (row.status === "pass" && (row.site.reached !== row.site.required || !row.site.reached ||

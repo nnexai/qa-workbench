@@ -506,7 +506,7 @@ function App() {
           ) : section === "runs" && selected === "android-journey" ? (
             <PhoneEditor key={report} name={report} />
           ) : section === "runs" && selected === "phone-diff" && report ? (
-            <PhoneComparison key={report} id={report} />
+            <PhoneComparison key={report + "/" + detail} id={report} target={detail} />
           ) : section === "runs" && selected === "report" && report ? (
             <Report key={report} id={report} target={detail} />
           ) : section === "saved" ? (

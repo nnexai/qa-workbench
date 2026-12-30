@@ -4,6 +4,8 @@ import { releaseSchema } from "./release-guard.ts"
 
 // A release suite names every deployment it covers. There is no wildcard.
 export const maxSites = 10
+// Each journey can take ten minutes on its own fresh emulator.
+export const maxPhones = 4
 export const testNames = z.array(key).min(1).max(1000)
 export const waitSeconds = z.int().min(1).max(600)
 const site = z
@@ -35,23 +37,26 @@ export const deploymentsSchema = z
     }),
   )
   .min(1)
-  .max(maxSites + 1)
+  .max(maxSites + maxPhones, "Select up to " + maxSites + " environments and " + maxPhones + " Android journeys.")
   .superRefine((entries, ctx) => {
     const sites = entries.flatMap((s) => ("environment" in s ? [s.environment] : []))
     if (sites.length > maxSites)
       ctx.addIssue({ code: "custom", message: "Select up to " + maxSites + " environments." })
     if (new Set(sites).size !== sites.length)
       ctx.addIssue({ code: "custom", message: "Select each environment once." })
-    if (entries.length - sites.length > 1)
-      ctx.addIssue({ code: "custom", message: "Select one Android journey per suite." })
+    const phones = entries.flatMap((s) => ("android" in s ? [s.android] : []))
+    if (phones.length > maxPhones)
+      ctx.addIssue({ code: "custom", message: "Select up to " + maxPhones + " Android journeys." })
+    if (new Set(phones).size !== phones.length)
+      ctx.addIssue({ code: "custom", message: "Select each Android journey once." })
   })
-  // One phone per verification owns the Android evidence folder. Running it
-  // first also keeps its place in the report independent of the author's order.
+  // Journeys run before the sites, so the first one keeps the place and the
+  // evidence folder that a single phone has always had.
   .overwrite((entries) => [
     ...entries.filter((s) => "android" in s),
     ...entries.filter((s) => "environment" in s),
   ])
-  .describe("A release suite. Up to 10 environments and one Android journey, which runs first.")
+  .describe("A release suite. Up to " + maxSites + " environments and " + maxPhones + " Android journeys, which run first.")
 
 export type DeploymentEntry = z.infer<typeof deploymentsSchema>[number]
 type Request = {

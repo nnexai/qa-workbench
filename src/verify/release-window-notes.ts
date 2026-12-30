@@ -13,7 +13,9 @@ export const windowLimit =
 function uncovered(sites: string[], phone?: string) {
   return [
     sites.length && "No release check for " + sites.join(", ") + ". Those results can come from any build.",
-    phone && "The Android app reads " + phone + ", which has no release check in this suite.",
+    phone && (phone.includes(",")
+      ? "Android journeys read " + phone + ", which have no release checks in this suite."
+      : "The Android app reads " + phone + ", which has no release check in this suite."),
   ].filter((s) => typeof s === "string")
 }
 
@@ -73,7 +75,8 @@ export function windowNotes(v: Verification) {
     limits: [
       ...uncovered(
         v.items.filter((s) => s.kind === "environment" && !w.checks.some((c) => c.environment === s.id)).map((s) => s.id),
-        v.items.map((s) => s.android?.guest?.environment).find((e) => e && !w.checks.some((c) => c.environment === e)),
+        [...new Set(v.items.flatMap((s) => s.android?.guest?.environment ?? []))]
+          .filter((e) => !w.checks.some((c) => c.environment === e)).join(", "),
       ),
       windowLimit,
     ],

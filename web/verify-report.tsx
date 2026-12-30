@@ -13,7 +13,7 @@ import { api, Badge, displayDate, duration, Icon, jumpTo, message, Modal, Notice
 import { WindowPlan, WindowResult } from "./release-window.tsx"
 import { planLink } from "./stability-links.ts"
 import { PhoneCompareLinks } from "./phone-diff.tsx"
-import { home, link, runReport, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
+import { home, link, runReport, screenPath, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
 
 const projectLink = (id: string) => "#projects/" + id
@@ -54,7 +54,7 @@ function Live({ progress: p }: { progress: Listing }) {
       {p.targets.map((t) => (
         <div class="verify-inspect" key={t.kind + "/" + t.id}>
           <div class="row spread wrap">
-            <b>{t.title}</b>
+            <b>{t.title}{t.kind === "android" && t.title !== t.id && <small class="muted"> · {t.id}</small>}</b>
             {t.phase === "running" && !p.error ? (
               <Badge value="running" />
             ) : (
@@ -130,11 +130,14 @@ function TargetCard({
   item: s,
   previous,
   later,
+  compare,
 }: {
   report: string
   item: Target
   previous?: Verification["previous"]
   later?: Followup
+  // Set when the suite has several journeys, which are compared one by one.
+  compare?: { available: boolean; repeats: Detail["phoneRepeats"] }
 }) {
   const prior = previous?.targets.find((t) => t.kind === s.kind && t.id === s.id)
   const rows = s.android ? s.rows : [...s.rows].sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
@@ -172,6 +175,9 @@ function TargetCard({
           <small>APK SHA-256 · {s.android.sha256}</small>
           {prior?.apk && <small>{prior.apk === s.android.sha256 ? "Same APK as before" : "Previous APK · " + prior.apk}</small>}
         </div>
+      )}
+      {compare && s.android && (
+        <PhoneCompareLinks id={report} journey={s.id} name={s.id} previous={compare.available && !!prior?.apk} later={compare.repeats} />
       )}
       {s.release && (
         <div class="phone-build">
@@ -261,9 +267,9 @@ function TargetCard({
                   </>
                 )}
                 {s.proof && r.screen && (
-                  <a class="phone-screen" href={"/api/verify/" + report + "/images/" + r.screen.file}
+                  <a class="phone-screen" href={screenPath(report, s.id, "images/" + r.screen.file)}
                      target="_blank" rel="noopener">
-                    <img loading="lazy" src={"/api/verify/" + report + "/images/" + r.screen.file}
+                    <img loading="lazy" src={screenPath(report, s.id, "images/" + r.screen.file)}
                          alt={"Open full screenshot · " + r.title} width="108" height="228" />
                   </a>
                 )}
@@ -426,6 +432,7 @@ export function Report({ id, target }: { id: string; target?: string }) {
         s.proof &&
         !detail.followups?.some((f) => f.original === s.work && f.work !== s.work),
     )
+  const phones = v?.items.filter((s) => s.kind === "android").length ?? 0
   const sorted = [...(v?.items ?? [])].sort(
     (a, b) => Number(a.verdict === "pass") - Number(b.verdict === "pass"),
   )
@@ -499,9 +506,10 @@ export function Report({ id, target }: { id: string; target?: string }) {
           {status(v.previous.verdict)} <span>As recorded at the time</span>
         </div>
       )}
-      {v?.items[0]?.android && (
-        <PhoneCompareLinks id={id} previous={!!detail.previousAvailable && (v.items.length === 1 || !!v.previous?.targets[0]!.apk)}
-          later={detail.phoneRepeats} suite={v.items.length > 1} />
+      {phones === 1 && v?.items[0]?.android && (
+        <PhoneCompareLinks id={id} journey={v.items[0].id} name={v.items.length > 1 ? "Android" : undefined}
+          previous={!!detail.previousAvailable && (v.items.length === 1 || !!v.previous?.targets[0]!.apk)}
+          later={detail.phoneRepeats} />
       )}
       {notice && (
         <p role="status" class="verify-update">
@@ -526,6 +534,7 @@ export function Report({ id, target }: { id: string; target?: string }) {
                 item={s}
                 previous={v.previous}
                 later={detail.followups?.find((f) => f.original === s.work)}
+                compare={phones > 1 ? { available: !!detail.previousAvailable, repeats: detail.phoneRepeats } : undefined}
                 key={s.kind + "/" + s.id}
               />
             ))}
@@ -621,7 +630,10 @@ export function Report({ id, target }: { id: string; target?: string }) {
       )}
       {confirm && (
         <Modal title="Remove this report?" onClose={() => setConfirm(false)}>
-          <p>Project work, browser runs and their evidence will remain in the workspace.</p>
+          <p>
+            {p.targets.some((t) => t.kind === "android") && "The Android screenshots in this report will be deleted. "}
+            Project work, browser runs and their evidence will remain in the workspace.
+          </p>
           <div class="row wrap verify-confirm">
             <button class="btn" onClick={() => setConfirm(false)}>
               Keep report

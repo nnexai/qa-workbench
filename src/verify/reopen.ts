@@ -10,7 +10,7 @@ import { receipt } from "../work/summary.ts"
 import { checkChallenge } from "./challenge.ts"
 import { challengeVerdict } from "./challenge-types.ts"
 import { checkInvestigation, lostInvestigation } from "./investigation.ts"
-import { overall, totals, type Target, type Verification } from "./result.ts"
+import { overall, proofFolder, totals, type Target, type Verification } from "./result.ts"
 import type { Verified } from "./run.ts"
 
 function weaken(item: Target, status: "review" | "inconclusive", reason: string) {
@@ -25,14 +25,15 @@ function weaken(item: Target, status: "review" | "inconclusive", reason: string)
 // Re-read the evidence bound to a historical request, never a new revision
 // of the project or the latest browser run with a similar name. A subsequent
 // correction or lost proof can weaken a claim, never upgrade an old result.
-export function reopen(original: Verification): Verified {
+// With an index, only that target is checked. The others stay as recorded.
+export function reopen(original: Verification, only?: number): Verified {
   const result = structuredClone(original)
   const proofs: Verified["proofs"] = []
   for (const [i, item] of result.items.entries()) {
-    if (!item.proof) continue
+    if (!item.proof || (only !== undefined && i !== only)) continue
     const { folder, verified } = item.proof
     try {
-      if (folder !== "proof/" + String(i + 1).padStart(2, "0") + "/")
+      if (folder !== proofFolder(i))
         throw new InputError("Invalid proof link.")
       if (item.kind === "project") {
         const raw = work(item.work!)

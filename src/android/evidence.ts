@@ -13,16 +13,21 @@ import { runJourney, type JourneyResult } from "./driver.ts"
 import { preparedPhone, type AndroidPlan } from "./registry.ts"
 import { guestReader } from "./backend.ts"
 
-export const phoneDir = (id: string) => join(workDir, "android", z.uuidv4().parse(id))
+// The first target keeps the folder that every earlier report used. A later
+// journey gets its own folder inside it, so equal step numbers never collide.
+export function phoneDir(id: string, folder = "proof/01/") {
+  const place = z.string().regex(/^proof\/[0-9]{2}\/$/).parse(folder).slice(6, 8)
+  return join(workDir, "android", z.uuidv4().parse(id), place === "01" ? "" : place)
+}
 type Row = Target["rows"][number]
 type Screen = NonNullable<Row["screen"]>
 const invalid = () => new InputError("The original Android observations or screenshots are missing or changed.")
 
 export async function measurePhone(
-  id: string, plan: AndroidPlan, progress: (message: string) => void, signal?: AbortSignal,
+  id: string, plan: AndroidPlan, folder: string, progress: (message: string) => void, signal?: AbortSignal,
 ) {
   const app = preparedPhone(plan)
-  const output = phoneDir(id)
+  const output = phoneDir(id, folder)
   mkdirSync(output, { recursive: true, mode: 0o700 })
   return runJourney({ ...app, output, progress, signal, readGuestJson: plan.guest && guestReader(plan.guest) })
 }
@@ -37,8 +42,8 @@ export function phoneReceipt(id: string, item: Target) {
   }
 }
 
-function evidence(id: string, file: string, maximum: number) {
-  const path = join(phoneDir(id), file)
+function evidence(id: string, folder: string, file: string, maximum: number) {
+  const path = join(phoneDir(id, folder), file)
   const stat = lstatSync(path)
   if (realpathSync(path) !== path || !stat.isFile() || stat.nlink !== 1 || !stat.size || stat.size > maximum)
     throw invalid()
@@ -51,10 +56,10 @@ export function intactScreen(screen: Screen, data: Buffer) {
     data.readUInt32BE(16) === 540 && data.readUInt32BE(20) === 1140 && hash(data) === screen.sha256
 }
 
-export function readScreen(id: string, screen: Screen) {
+export function readScreen(id: string, folder: string, screen: Screen) {
   try {
     if (!/^(?:0[1-9]|1\d|2[0-4])\.png$/.test(screen.file)) throw invalid()
-    const bytes = evidence(id, screen.file, screen.size)
+    const bytes = evidence(id, folder, screen.file, screen.size)
     if (!intactScreen(screen, bytes)) throw invalid()
     return bytes
   } catch {
@@ -63,10 +68,11 @@ export function readScreen(id: string, screen: Screen) {
 }
 
 export function phoneScreens(id: string, item: Target) {
-  const receipt = parseJson(evidence(id, "receipt.json", 128 * 1024).toString("utf8"))
+  const { folder } = item.proof!
+  const receipt = parseJson(evidence(id, folder, "receipt.json", 128 * 1024).toString("utf8"))
   if (!equal(receipt, JSON.parse(JSON.stringify(phoneReceipt(id, item))))) throw invalid()
   const images: Files = {}
-  for (const row of item.rows) if (row.screen) images[row.screen.file] = readScreen(id, row.screen)
+  for (const row of item.rows) if (row.screen) images[row.screen.file] = readScreen(id, folder, row.screen)
   return images
 }
 
@@ -98,7 +104,7 @@ export function phoneResult(
     let screen: Screen | undefined
     if (observed.image) {
       if (observed.image !== n + ".png") throw invalid()
-      const bytes = evidence(id, observed.image, 3 * 1024 * 1024)
+      const bytes = evidence(id, folder, observed.image, 3 * 1024 * 1024)
       screen = { file: observed.image, sha256: hash(bytes), size: bytes.length }
     } else if (observed.status !== "inconclusive") throw invalid()
     return { ...row, status: observed.status, reason: observed.reason, screen }
@@ -120,6 +126,6 @@ export function phoneResult(
       ? "Compare the first failing step with its screen, then repeat against the next APK."
       : "Check the emulator setup and repeat the unfinished journey.",
   }
-  write(join(phoneDir(id), "receipt.json"), phoneReceipt(id, target))
+  write(join(phoneDir(id, folder), "receipt.json"), phoneReceipt(id, target))
   return { target, proof: { folder, android: phoneScreens(id, target) } }
 }

@@ -436,8 +436,10 @@ export function DeploymentHistory({ kind, id, select }: { kind?: string; id?: st
       .catch((e) => { if (!request.signal.aborted) setError(message(e)) })
     return () => request.abort()
   }, [path, attempt])
+  const sameTitle = (s: HistorySubjects["subjects"][number]) =>
+    subjects!.some((t) => t.kind === "android" && t.id !== s.id && t.title === s.title)
   const label = (s: HistorySubjects["subjects"][number]) =>
-    (s.kind === "android" ? s.title : s.id) + " · " + (s.recorded ? statuses[s.recorded] : phases[s.phase])
+    (s.kind === "android" ? s.title + (sameTitle(s) ? " · " + s.id : "") : s.id) + " · " + (s.recorded ? statuses[s.recorded] : phases[s.phase])
   const missing = requested && subjects && !subjects.some((s) => pathOf(s) === path)
   return (
     <Layout>

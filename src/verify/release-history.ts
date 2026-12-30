@@ -160,7 +160,7 @@ function readReport(listing: Listing, subject: HistorySubject): Entry {
     const original = result?.items.find(covers(subject))
     if (!result || !original) return { ...entry, issue: "This report has no recorded result." }
     const phone = subject.kind === "android"
-    const item = phone ? reopenPhone(result).item : original
+    const item = phone ? reopenPhone(result, subject.id).item : original
     for (const row of item.rows) {
       entry.titles.set(row.id, portableText(row.title))
       const value = phone ? phoneRow(listing, item, row) : webResult(listing, item, row, result)

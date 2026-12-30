@@ -1,5 +1,7 @@
 /* Before and after screens for a repeated Android journey. */
 .phone-diff-links { margin-bottom: 15px; }
+.phone-diff-links .btn { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.verify-result .phone-diff-links { margin-top: 12px; }
 .phone-diff > .lede { margin-bottom: 18px; }
 .phone-diff > section { margin-bottom: 16px; }
 .phone-diff .btn[aria-disabled="true"] { opacity: .52; cursor: default; }
@@ -56,7 +58,10 @@
 .phone-diff-suite { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; overflow-wrap: anywhere; }
 .phone-diff .notice .link { display: inline; white-space: normal; font-size: inherit; }
 .phone-diff-history { gap: 10px 20px; }
-.phone-diff-history .link { white-space: normal; text-align: left; }
+.phone-diff-history .link { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.phone-diff-history [aria-current] { color: var(--text); font-weight: 650; text-decoration: none; }
+.phone-diff nav.phone-diff-history { margin: 0 0 15px; padding: 0; }
+.phone-diff nav.phone-diff-history a { margin: 0; }
 .phone-diff details ul { padding-left: 20px; margin: 8px 0; }
 .phone-diff details li { margin-top: 5px; }
 @media (min-width: 881px) {

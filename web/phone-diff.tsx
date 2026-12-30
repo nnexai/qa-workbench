@@ -4,21 +4,21 @@ import {
   headline, keySteps, movementText, reportVerdict, outcomeChanged, screenText, stepNumber, tail, type Movement,
 } from "../src/verify/phone-diff-notes.ts"
 import { api, Badge, displayDate, Icon, jumpTo, Mark, message, Notice } from "./ui.tsx"
-import { errorBox, Layout, runReport } from "./verify-shared.tsx"
+import { errorBox, Layout, runReport, screenPath } from "./verify-shared.tsx"
 
-const page = (id: string) => "#runs/phone-diff/" + id
+const page = (id: string, journey: string) => "#runs/phone-diff/" + id + "/android-" + journey
 type Compared = Exclude<PhoneDiff, { state: "unavailable" }>
 type Later = { id: string; started: string }[]
 
-export function PhoneCompareLinks({ id, previous, later, suite }: {
-  id: string; previous: boolean; later?: Later; suite: boolean
+export function PhoneCompareLinks({ id, journey, previous, later, name }: {
+  id: string; journey: string; previous: boolean; later?: Later; name?: string
 }) {
   if (!previous && !later?.length) return null
-  const what = suite ? "Compare Android" : "Compare"
+  const what = "Compare" + (name ? " " + name : "")
   return (
     <div class="row wrap phone-diff-links">
-      {previous && <a class="btn" href={page(id)}><Icon name="phone" /> {what} with previous run</a>}
-      {later?.[0] && <a class="btn" href={page(later[0].id)}><Icon name="phone" /> {what} with latest repeat</a>}
+      {previous && <a class="btn" href={page(id, journey)}><Icon name="phone" /> {what} with previous run</a>}
+      {later?.[0] && <a class="btn" href={page(later[0].id, journey)}><Icon name="phone" /> {what} with latest repeat</a>}
     </div>
   )
 }
@@ -84,11 +84,11 @@ function Screens({ diff, step, change, mode, setMode, recheck }: {
         {file ? (
           <div class="phone-diff-screen">
             <img class={overlay ? "faded" : ""} width="540" height="1140" onError={() => setFailed(key)}
-              src={"/api/verify/" + run.id + "/images/" + file}
+              src={screenPath(run.id, run.name, "images/" + file)}
               alt={(overlay ? "After" : name) + " · step " + stepNumber(step.id) + ", " + step.title} />
             {overlay && (
               <img width="540" height="1140" onError={() => setFailed(key)} alt="Changed pixels"
-                src={"/api/verify/" + diff.after.id + "/phone-diff/" + file} />
+                src={screenPath(run.id, run.name, "phone-diff/" + file)} />
             )}
             {overlay && change?.area && (
               <span class="phone-diff-area" aria-hidden="true" style={{
@@ -157,7 +157,7 @@ function Outcome({ name, side, verified }: { name: string; side: PhoneStep["befo
 
 function Review({ diff, screens, recheck }: { diff: Compared; screens?: ScreenChange[]; recheck: () => void }) {
   const { steps, first } = diff
-  const [selected, setSelected] = useState(() => location.hash.split("/")[3] ?? "")
+  const [selected, setSelected] = useState(() => location.hash.split("/").slice(3).find((part) => part.startsWith("step-")) ?? "")
   const [mode, setMode] = useState<Mode>("both")
   const key = keySteps(steps, first)
   const step = steps.find((s) => s.id === selected) ?? key[0] ?? steps.find((s) => s.movement !== "steady") ?? steps[0]!
@@ -171,7 +171,7 @@ function Review({ diff, screens, recheck }: { diff: Compared; screens?: ScreenCh
   // Keep the step in the address so a reload or a return visit lands on it.
   function select(id: string) {
     setSelected(id)
-    history.replaceState(null, "", page(diff.after.id) + "/" + id)
+    history.replaceState(null, "", page(diff.after.id, diff.after.name) + "/" + id)
   }
   // On a phone the list sits below the screens it controls.
   function open(id: string) {
@@ -270,7 +270,11 @@ function Review({ diff, screens, recheck }: { diff: Compared; screens?: ScreenCh
   )
 }
 
-export function PhoneComparison({ id }: { id: string }) {
+// The address names the journey. Older links hold only a step and still open
+// a report with one journey.
+export function PhoneComparison({ id, target }: { id: string; target?: string }) {
+  const journey = target?.startsWith("android-") ? "/journeys/" + target.slice(8) : ""
+  const source = "verify/" + id + journey + "/phone-diff"
   const [diff, setDiff] = useState<PhoneDiff>()
   const [screens, setScreens] = useState<ScreenChange[]>()
   const [error, setError] = useState("")
@@ -283,7 +287,7 @@ export function PhoneComparison({ id }: { id: string }) {
     const { signal } = (current.current = new AbortController())
     setNotice("")
     try {
-      const latest = await api<PhoneDiff>("verify/" + id + "/phone-diff", undefined, signal)
+      const latest = await api<PhoneDiff>(source, undefined, signal)
       if (signal.aborted) return
       setDiff(latest)
       setScreens(undefined)
@@ -302,7 +306,7 @@ export function PhoneComparison({ id }: { id: string }) {
       return
     }
     try {
-      const found = await api<ScreenChange[]>("verify/" + id + "/phone-diff/screens", undefined, signal)
+      const found = await api<ScreenChange[]>(source + "/screens", undefined, signal)
       if (!signal.aborted) setScreens(found)
     } catch (e) {
       if (!signal.aborted) {
@@ -331,7 +335,8 @@ export function PhoneComparison({ id }: { id: string }) {
         ) : <p role="status">Checking both reports…</p>}
       </Layout>
     )
-  const { after, later } = diff
+  const { after, later, journeys } = diff
+  const what = journeys ? after.name + " " : after.suite ? "Android " : ""
   const compared = diff.state === "unavailable" ? undefined : diff
   return (
     <Layout detail>
@@ -341,6 +346,13 @@ export function PhoneComparison({ id }: { id: string }) {
           <button class="btn" onClick={recheck}><Icon name="refresh" /> Recheck evidence</button>
         </div>
         <p class="lede">{after.suite ? after.journey : after.title}{after.build && " · " + after.build.package}</p>
+        {journeys && (
+          <nav class="row wrap phone-diff-history" aria-label="Android journeys in this suite">
+            {journeys.map((name) => (
+              <a class="link" key={name} href={page(after.id, name)} aria-current={name === after.name ? "page" : undefined}>{name}</a>
+            ))}
+          </nav>
+        )}
         {notice && <p role="status" class="verify-update">{notice}</p>}
         {diff.scope && (
           <Notice kind={reportVerdict(after) === "pass" ? "info" : "warn"}>
@@ -355,7 +367,7 @@ export function PhoneComparison({ id }: { id: string }) {
             <p>{diff.reason}</p>
             {diff.previous && (
               <p class="row wrap">
-                Previous {diff.previous.suite && "Android "}result <Badge value={diff.previous.verdict} />
+                Previous {diff.previous.suite && (journeys ? what : "Android ")}result <Badge value={diff.previous.verdict} />
                 {diff.previous.suite && <>Suite <Badge value={diff.previous.suite} /></>} As recorded at the time
                 {diff.previous.available && <a class="link" href={runReport(diff.previous.id)}>Open previous report</a>}
               </p>
@@ -373,8 +385,8 @@ export function PhoneComparison({ id }: { id: string }) {
         </section>
         {(compared?.earlier || later.length > 0) && (
           <div class="row wrap phone-diff-history">
-            {compared?.earlier && <a class="link" href={page(compared.earlier)}>Earlier comparison</a>}
-            {later.map((r) => <a class="link" key={r.id} href={page(r.id)}>Compare {after.suite && "Android "}with the repeat from {displayDate(r.started)}</a>)}
+            {compared?.earlier && <a class="link" href={page(compared.earlier, after.name)}>Earlier comparison</a>}
+            {later.map((r) => <a class="link" key={r.id} href={page(r.id, after.name)}>Compare {what}with the repeat from {displayDate(r.started)}</a>)}
           </div>
         )}
         <details>
@@ -386,7 +398,7 @@ export function PhoneComparison({ id }: { id: string }) {
             <li>One pair of runs cannot rule out an intermittent problem. Repeat the journey to check again.</li>
             <li>Screenshots show what the app displayed. This page stays on this computer.</li>
           </ul>
-          <p>From a terminal <code>qa android compare {after.id}</code></p>
+          <p>From a terminal <code>qa android compare {after.id}{journeys && " " + after.name}</code></p>
         </details>
       </div>
     </Layout>

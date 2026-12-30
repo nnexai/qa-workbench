@@ -10,7 +10,7 @@ export type ReleaseWindowPlan = {
   checks: { environment: string; release: Release | ReleasePlan; waitSeconds?: number; blocked?: string }[]
   // Sites in the suite without a release check.
   unguarded: string[]
-  // The site read by the Android app, if no release check covers it.
+  // The sites read by Android journeys that no release check covers, by name.
   phone?: string
 }
 
@@ -29,8 +29,9 @@ export function planWindow(input: Input, subjects: Subject[]): ReleaseWindowPlan
       blocked: "blocked" in subject ? subject.blocked : undefined,
     })
   }
-  const phone = subjects.flatMap((s) => s.kind === "android" && !("blocked" in s) && s.plan.guest ? [s.plan.guest.environment] : [])[0]
-  if (phone && !plan.checks.some((c) => c.environment === phone)) plan.phone = phone
+  const read = subjects.flatMap((s) => s.kind === "android" && !("blocked" in s) && s.plan.guest ? [s.plan.guest.environment] : [])
+  const open = [...new Set(read)].filter((e) => !plan.checks.some((c) => c.environment === e))
+  if (open.length) plan.phone = open.join(", ")
   return plan
 }
 

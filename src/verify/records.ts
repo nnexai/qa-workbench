@@ -232,15 +232,16 @@ export function record(id: string) {
 export function reportAvailable(id: string) {
   return !!db().prepare("SELECT 1 FROM verification WHERE id=? AND result IS NOT NULL").get(id)
 }
-// Completed reports that were started as a repeat of this exact report. The
-// phone is always the first target. Its verdict can differ from its suite's.
-export function repeatsOf(id: string, limit = 10) {
+// Completed reports that were started as a repeat of this exact report. A
+// repeat keeps the order of its targets, so an index finds the same journey.
+// Its verdict can differ from its suite's.
+export function repeatsOf(id: string, index = 0, limit = 10) {
   return db()
     .prepare(
-      "SELECT id,json_extract(progress,'$.started') AS started,verdict AS recorded,json_extract(result,'$.items[0].verdict') AS phone " +
+      "SELECT id,json_extract(progress,'$.started') AS started,verdict AS recorded,json_extract(result,?) AS phone " +
         "FROM verification WHERE CASE WHEN json_valid(result) THEN json_extract(result,'$.previous.id') END=? ORDER BY rowid DESC LIMIT ?",
     )
-    .all(id, limit)
+    .all("$.items[" + index + "].verdict", id, limit)
     .map((r) => ({ ...r }) as { id: string; started: string; recorded: Verification["verdict"]; phone: Verification["verdict"] })
 }
 export function requestStop(id: string) {

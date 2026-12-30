@@ -10,6 +10,9 @@ export const link = (id: string) => home + "/" + id
 // Name a target to open a suite at that part of the report.
 export const runReport = (id: string, target?: { kind: string; id: string }) =>
   "#runs/report/" + id + (target ? "/" + target.kind + "-" + target.id : "")
+// A step number is only unique within one journey, so its images name it too.
+export const screenPath = (id: string, journey: string, file: string) =>
+  "/api/verify/" + id + "/journeys/" + journey + "/" + file
 export const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s")
 export const status = (s: string) => {
   if (

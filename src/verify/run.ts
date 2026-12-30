@@ -27,7 +27,7 @@ import {
   type Subject,
 } from "./plan.ts"
 
-import { overall, totals, type Target, type Verification } from "./result.ts"
+import { overall, proofFolder, totals, type Target, type Verification } from "./result.ts"
 import { summarizeSite } from "./site-summary.ts"
 import { awaitRelease, linkRelease } from "./release-check.ts"
 import { sampleRelease } from "./release-guard.ts"
@@ -499,7 +499,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
             if (measured.investigation.status === "cancelled") stopped = true
           }
         } else if (subject.kind === "android") {
-          measured.phone = await measurePhone(id, subject.plan, (message) => {
+          measured.phone = await measurePhone(id, subject.plan, proofFolder(i), (message) => {
             state.phone = message
             options.progress?.(progress)
           }, options.signal)
@@ -547,6 +547,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
         measured.cancelled = stopped
       } finally {
         stop = undefined
+        delete state.phone
         options.progress?.(progress)
       }
     }
@@ -579,7 +580,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
       items.push(linkRelease(target, release, cancelled))
       continue
     }
-    const folder = "proof/" + String(i + 1).padStart(2, "0") + "/"
+    const folder = proofFolder(i)
     try {
       if (subject.kind === "android") {
         const { target, proof } = phoneResult(id, subject.plan, phone!, folder, cancelled)

@@ -1,6 +1,6 @@
 # Release suites
 
-A release suite checks several deployed sites and one Android app in a single request. You get one report with separate evidence for each target. Use [a single deployment check](deployments.md) for one site.
+A release suite checks several deployed sites and up to four Android journeys in a single request. You get one report with separate evidence for each target. Use [a single deployment check](deployments.md) for one site.
 
 ## Build a suite in the app
 
@@ -8,7 +8,7 @@ A release suite checks several deployed sites and one Android app in a single re
 2. Select up to 10 websites or APIs. Nothing is selected for you. Sites run in the order you select them.
 3. Open the test list on a site to narrow it. The report covers only the tests you keep.
 4. Select **Check the release ID** on each site that publishes one. **Use ID for every release check** copies one value to the others.
-5. Choose an Android app if the release includes one. [Register its journey](android-driver.md) first.
+5. Select up to four Android journeys if the release includes an app. [Register them](android-driver.md) first. They run in the order you select them.
 6. Choose **Review suite**. This does not contact a site or start the emulator.
 
 The review lists every target in order with its host, tests, accounts and gaps. It also points out two environments that share a host. **Use only the ready tests** narrows a site and shows the new scope. If a saved test or a host changes after the review, the run is refused until you refresh the preview.
@@ -45,10 +45,24 @@ Exit codes match every other verification. The preview exits 2 if any target has
 }
 ```
 
-- Each entry names one `environment` or one `android` journey. `tests`, `release` and `waitSeconds` belong to an environment and work as they do for [one deployment](deployments.md#check-the-deployed-release).
+- Each entry names one `environment` or one `android` journey. A suite takes up to 10 environments and 4 journeys, and can consist of journeys alone. `tests`, `release` and `waitSeconds` belong to an environment and work as they do for [one deployment](deployments.md#check-the-deployed-release).
 - An entry without `tests` covers every test saved for that environment, including tests saved after you wrote the file. List the tests to keep the scope fixed.
-- A suite cannot repeat an environment or include a second Android app. Projects and collections need [their own request](verification.md).
-- The Android journey always runs first, wherever it appears in the file. Sites keep the order in the file.
+- A suite cannot repeat an environment or a journey. Projects and collections need [their own request](verification.md).
+- Android journeys always run first, wherever they appear in the file. Journeys and sites each keep the order in the file.
+
+## Check several Android journeys
+
+Register each journey under its own name and list the names in the file, or give them to `--android`.
+
+```sh
+qa verify --android timer,backup,share --plan
+qa verify --android timer,backup,share --expect STAMP --background
+```
+
+- Every journey gets a new emulator with its own installation and no data from the journey before it. A journey can take up to ten minutes, so four can take forty.
+- Journeys for the same application ID must use the same APK. A pass could otherwise combine results from two builds. If the builds differ, those journeys are blocked and the reason names each version. Use [`qa android update`](android-updates.md) to move them together, or test each build in its own suite. Different apps can have different builds.
+- Each journey has its own result, receipt, screenshots, history and comparison. Lost or changed evidence for one journey never affects another.
+- An evidence ZIP holds 96 MiB. If the screenshots need more, the export is refused with their size and the results stay available. Export a summary, or split the journeys into two suites. The local report always shows every screenshot.
 
 ## Confirm every release around the whole suite
 
@@ -79,7 +93,7 @@ By default each release check covers only its own site. In a long suite, a site 
 3. Each site is still read just before and just after its own tests. These readings do not wait, so a change during the suite is reported and not hidden.
 4. After the last target, every release ID is read once more. This reading is never retried.
 
-If a release check cannot be planned, for example because its environment is missing, nothing is contacted. The review names it, and also names every site without a release check and an unchecked site that the Android app reads.
+If a release check cannot be planned, for example because its environment is missing, nothing is contacted. The review names it, and also names every site without a release check and any unchecked site that an Android journey reads.
 
 The report has a **Suite-wide release check** section with both readings for each site. The same facts are in the JSON result under `releaseWindow`, the Markdown and HTML reports, the ZIP and the JUnit properties. The ZIP audit confirms that the readings surround every browser and API run. A repeat keeps the option and all expected IDs. Turning it on or off changes the preview stamp.
 
@@ -89,7 +103,8 @@ Targets run one at a time. A failure, a wrong release or a missing app does not 
 
 | Situation | Result for that target | Other targets |
 | --- | --- | --- |
-| Android app not registered or phone setup missing | Inconclusive, with the reason | Run |
+| Android journey not registered or phone setup missing | Inconclusive, with the reason | Run |
+| Journeys for one app use different APKs | Inconclusive for each of them, with the versions | Run |
 | Environment or named test missing | Inconclusive, with the reason | Run |
 | Different release before testing | Inconclusive. Its tests are listed as not run | Run |
 | Different release after testing | Measurements kept, no pass | Run |
@@ -105,11 +120,11 @@ Each browser or API run must belong to the environment that reports it. Opening 
 
 ## Follow a target over time
 
-Each target links to its own [deployment history](release-history.md), which includes suites and single checks. After a repeat, use **Compare Android with previous run** to [compare the journey's steps and screens](android-comparison.md#release-suites). Both views name the suite's result separately from the target's.
+Each target links to its own [deployment history](release-history.md), which includes suites and single checks. After a repeat, use **Compare Android with previous run**, or the link on each journey if there are several, to [compare the journey's steps and screens](android-comparison.md#release-suites). Both views name the suite's result separately from the target's.
 
 ## Repeat after a fix
 
-Use **Repeat verification** on the report or `qa verify --repeat ID --plan`. A repeat measures every original target again, including the ones that were blocked. A site whose host or saved tests changed is blocked until you review a new suite. A new build of the same Android app can be repeated if its journey is unchanged.
+Use **Repeat verification** on the report or `qa verify --repeat ID --plan`. A repeat measures every original target again, including the ones that were blocked. A site whose host or saved tests changed is blocked until you review a new suite. A new build of the same Android app can be repeated if its journey is unchanged. Move every journey for that app to the new build first.
 
 A suite repeat keeps every expected release ID. `--release` works only when repeating a report for one environment. To test the next release, load the selection file, change the IDs and review it.
 
@@ -118,5 +133,5 @@ A suite repeat keeps every expected release ID. `--release` works only when repe
 - Without the suite-wide option, each release check covers its own site, just before and just after that site's tests. A deployment that changes later in the suite is not detected.
 - With it, the release IDs are still readings at single moments. A change that is reverted between them, or different builds behind one address, can go unnoticed. Phone steps have no recorded times, so the ZIP audit cannot place them between the readings.
 - A site without a release check can run any build at any time.
-- The phone is offline, so its journey cannot confirm that the app works with the sites in the suite.
+- The phone is offline unless a journey has an approved guest endpoint, so an offline journey cannot confirm that the app works with the sites in the suite.
 - Only one browser run can be active in a workspace. A run started elsewhere while a suite is between targets can leave a site incomplete.

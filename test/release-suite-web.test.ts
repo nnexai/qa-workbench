@@ -45,7 +45,6 @@ test("a suite is assembled by keyboard and touch sizes, reviewed, downloaded and
   assert(await review.isDisabled())
   // Nothing starts selected.
   assert.equal(await page.getByRole("checkbox", { checked: true }).count(), 0)
-  assert(await page.getByRole("radio", { name: "No Android app" }).isChecked())
   await layout()
   await page.getByRole("checkbox", { name: /^shop/ }).focus()
   await page.keyboard.press("Space")
@@ -133,7 +132,7 @@ test("a loaded file keeps its unknown targets, blocks a pass and never drops a g
   await page.getByText(/2 targets cannot pass as selected/).waitFor()
   await button("Change selection").click()
   assert(await page.getByRole("checkbox", { name: /^gone.*Not configured/ }).isChecked())
-  assert(await page.getByRole("radio", { name: /^absent/ }).isChecked())
+  assert(await page.getByRole("checkbox", { name: /^absent/ }).isChecked())
   await page.getByRole("group", { name: "Options for shop" }).getByText("1 of 2 tests selected").waitFor()
   await layout()
   await button("Review suite").click()

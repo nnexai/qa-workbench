@@ -63,18 +63,18 @@ export const reportVerdict = ({ verdict, suite }: PhoneRun) => (suite ? suite.ve
 export const verdictText: Record<PhoneRun["verdict"], string> = {
   pass: "passed", fail: "failed", review: "needs review", inconclusive: "is incomplete", cancelled: "was cancelled",
 }
-export function suiteNote(run: PhoneRun) {
+export function suiteNote(run: PhoneRun, journeys?: string[]) {
   const { suite, verdict } = run
   if (!suite) return
   const now = reportVerdict(run)
   const others = suite.open.map((t) => t.id + " " + verdictText[t.verdict]).join(", ")
   return [
     verdict === "pass" && now !== "pass"
-      ? "The Android journey passed but this suite " + verdictText[now] + "."
+      ? (journeys ? run.name : "The Android journey") + " passed but this suite " + verdictText[now] + "."
       : "This suite " + verdictText[now] + ".",
     others ? "Outside this comparison, " + others + "." : "Every other target passed.",
     now !== suite.recorded && "Evidence changed since the suite was recorded.",
-    "Only the Android journey can be compared.",
+    journeys ? "This page compares " + run.name + " only." : "Only the Android journey can be compared.",
   ].filter(Boolean).join(" ")
 }
 

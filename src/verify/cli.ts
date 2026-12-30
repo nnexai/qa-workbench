@@ -169,8 +169,12 @@ export async function verifyCommand(args: string[]) {
     input = objectInput(v.file)
   } else if (v.android !== undefined) {
     only("android", "title", ...reporting)
-    if (p.length) throw new InputError("Choose one Android journey without other targets.")
-    input = { format: "qa.verify/v1", android: v.android, title: v.title }
+    if (p.length) throw new InputError("Choose Android journeys without other targets.")
+    const journeys = csv(v.android)
+    input = {
+      format: "qa.verify/v1", title: v.title,
+      ...(journeys.length > 1 ? { deployments: journeys.map((android) => ({ android })) } : { android: v.android }),
+    }
   } else if (v.environment !== undefined) {
     only("environment", "tests", "title", "release", "release-source", "release-path", "wait-seconds", ...reporting)
     if (p.length) throw new InputError("Choose one deployment without other targets.")

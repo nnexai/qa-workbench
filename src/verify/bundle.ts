@@ -75,6 +75,14 @@ export function makeBundle({ result, proofs }: Verified, mode: Inclusion = "summ
     files[name] = value
   }
   const clean = portable(checkedResult(result))
+  // Several journeys can hold more screenshots than one ZIP. Say so before
+  // copying them, and name what still works.
+  const screens = clean.items.flatMap((s) => s.rows).reduce((n, r) => n + (r.screen?.size ?? 0), 0)
+  if (mode === "evidence" && screens > bundleLimit)
+    throw new InputError(
+      "The screenshots need " + Math.ceil(screens / 1024 ** 2) +
+        " MiB and an evidence ZIP holds 96 MiB. Export a summary, or split the Android journeys into two suites. The screenshots stay in the local report.",
+    )
   add("verification.json", pretty(clean))
   add("index.html", Buffer.from(overview(clean, mode === "evidence")))
   add("brief.md", Buffer.from(brief(clean)))

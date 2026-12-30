@@ -36,7 +36,7 @@ test("a suite accepts only explicit, distinct deployments and explains a malform
   const web = { environment: "web" }
   assert.match(errors(suite()), /deployments/)
   assert.match(errors(suite(web, web)), /each environment once/)
-  assert.match(errors(suite({ android: "a" }, { android: "b" })), /one Android journey/)
+  assert.match(errors(suite({ android: "a" }, { android: "a" })), /each Android journey once/)
   assert.match(errors(suite(...Array.from({ length: 11 }, (_, i) => ({ environment: "s" + i })))), /up to 10/)
   assert.match(errors(suite({ environment: "web", android: "a" })), /either an environment or an android/)
   for (const entry of [{}, null, "web", ["web"], { project: "repo" }, { environment: undefined }])

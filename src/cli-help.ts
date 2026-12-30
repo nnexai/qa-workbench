@@ -99,7 +99,7 @@ const manual: Record<string, string> = {
   qa android update NAME --apk FILE.apk --plan | --expect STAMP
   qa android remove NAME [--confirm REVISION]
   qa verify --android NAME [--plan | --expect STAMP] [--background]
-  qa android compare REPORT_ID|latest
+  qa android compare REPORT_ID|latest [NAME]
 
 Import a private copy of a standalone APK and a journey. Use synthetic data.
 The package must match the application ID. Finish with a visible check.
@@ -113,13 +113,14 @@ keep its steps. Removing a journey retains earlier reports.
 Compare a report made with qa verify --repeat to the report it repeated.
 It reads the saved evidence without starting a phone. The exit code follows
 the whole later report, or is 2 if the two cannot be compared. In a release
-suite, a failed site keeps the exit code at 1 even if the journey passed.
+suite, a failed target keeps the exit code at 1 even if the journey passed.
+Add NAME if the report has several journeys.
 ${confirm}`,
   verify: `  qa verify [PROJECT ... | --all] [--collection ID,...] [--title TEXT]
   qa verify --environment ENV [--tests NAME,...] [--title TEXT]
   qa verify --environment ENV --release ID [--release-source NAME] [--release-path POINTER] [--wait-seconds N]
-  qa verify --android NAME [--title TEXT]
-  qa verify --file SUITE.json                 Several deployments and one Android app
+  qa verify --android NAME[,NAME...] [--title TEXT]   One journey, or a suite of up to 4
+  qa verify --file SUITE.json                 Several deployments and Android journeys
   qa verify [PROJECT] [--checks ID,...] [--ref REF] [--against REF] [--budget SECONDS]
   qa verify [PROJECT] [--requirement FILE|-] [--tracked | --patch FILE]
   qa verify [PROJECT ... | --all] [--affected | --since REF]
@@ -146,8 +147,9 @@ Use --release to check a public JSON release ID before and after the suite.
 The source defaults to entry and the pointer to /version. With --wait-seconds
 (1–600) only the initial rollout check may retry. Change the expected ID on a
 pinned repeat with --repeat ID --release NEW_VERSION.
-For a release suite, list up to 10 environments and one Android journey under
-deployments in the file. Every target must pass. See docs/release-suites.md.
+For a release suite, list up to 10 environments and 4 Android journeys under
+deployments in the file. Journeys run first, each on a fresh emulator. Those for
+one app must use the same APK. Every target must pass. See docs/release-suites.md.
 Add "releaseWindow": true to start only when every release check in the suite
 matches, and to read them all again after the last target.
 Use --plan before execution to see the scope and --expect STAMP to pin it.

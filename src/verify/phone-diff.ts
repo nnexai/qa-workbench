@@ -21,6 +21,8 @@ export type ScreenChange = {
 export type PhoneRun = {
   id: string
   title: string
+  // The registered name and the title of the compared journey.
+  name: string
   journey: string
   started: string
   // The Android journey only. A suite keeps its own verdict below.
@@ -39,7 +41,13 @@ export type PhoneRun = {
 }
 // One sentence about the rest of a suite, so a journey that passes cannot
 // be read as a suite that passes.
-type Links = { later: ReturnType<typeof repeatsOf>; after: PhoneRun; scope?: string }
+type Links = {
+  later: ReturnType<typeof repeatsOf>
+  after: PhoneRun
+  scope?: string
+  // Set when the later report has several journeys. Each has its own comparison.
+  journeys?: string[]
+}
 export type PhoneDiff = Links &
   (
     | { format: "qa.android.comparison/v1"; state: "unavailable"; reason: string; previous?: { id: string; verdict: Verdict; suite?: Verdict; available: boolean } }
@@ -56,44 +64,56 @@ export type PhoneDiff = Links &
   )
 
 // Recheck the receipt and every image of the journey without reading the
-// evidence of the sites beside it. The stored record stays as it was. Every
-// valid result keeps the phone first, which its proof folder depends on.
-export function reopenPhone(original: Verification) {
-  const [first] = original.items
-  if (first?.kind !== "android") throw new InputError("This report has no Android journey.")
-  const { result, proofs: [proof] } = reopen({ ...original, items: [first] })
-  return { item: result.items[0]!, images: proof && "android" in proof ? proof.android : {} }
+// evidence of the other targets. The stored record stays as it was.
+export function reopenPhone(original: Verification, name?: string) {
+  const index = journeyIndex(original.items, name)
+  const { result, proofs: [proof] } = reopen(original, index)
+  return { index, item: result.items[index]!, images: proof && "android" in proof ? proof.android : {} }
 }
 
-function phone(id: string, whole = false) {
+/** Find one journey. Without a name, a report with several is never guessed. */
+export function journeyIndex(targets: { kind: string; id: string }[], name?: string) {
+  const names = journeyNames(targets)
+  if (!names.length) throw new InputError("This report has no Android journey. Choose an Android report to compare.")
+  if (name === undefined && names.length > 1)
+    throw new InputError("This suite has several Android journeys. Name one of them · " + names.join(", "))
+  if (name !== undefined && !names.includes(name))
+    throw new InputError("This report has no Android journey with that name. Choose from " + names.join(", ") + ".")
+  return targets.findIndex((t) => t.kind === "android" && t.id === (name ?? names[0]))
+}
+const journeyNames = (targets: { kind: string; id: string }[]) =>
+  targets.flatMap((t) => (t.kind === "android" ? [t.id] : []))
+
+function phone(id: string, name?: string, whole = false) {
   const { result, progress } = record(id)
-  if (progress.targets[0]?.kind !== "android") throw new InputError("Choose an Android report to compare.")
+  const names = journeyNames(progress.targets)
+  journeyIndex(progress.targets, name)
   const inSuite = progress.targets.length > 1
   if (!result)
     throw new InputError(progress.ended
       ? "This " + (inSuite ? "suite" : "Android run") + " was interrupted and has no result to compare."
       : "Wait for this " + (inSuite ? "suite" : "Android run") + " to finish before comparing it.")
-  const { item, images } = reopenPhone(result)
+  const { index, item, images } = reopenPhone(result, name)
   const current = inSuite && whole ? reopen(result).result : undefined
   const build = item.android
   const run: PhoneRun = {
-    id: result.id, title: result.title, journey: item.title, started: result.started,
-    verdict: item.verdict, recorded: result.items[0]!.verdict, verified: !!item.proof,
+    id: result.id, title: result.title, name: item.id, journey: item.title, started: result.started,
+    verdict: item.verdict, recorded: result.items[index]!.verdict, verified: !!item.proof,
     suite: inSuite ? {
       targets: result.items.length, recorded: result.verdict, verdict: current?.verdict,
-      open: (current ?? result).items.slice(1).filter((t) => t.verdict !== "pass")
+      open: (current ?? result).items.filter((t, i) => i !== index && t.verdict !== "pass")
         .map(({ kind, id, verdict }) => ({ kind, id, verdict })),
     } : undefined,
     build: build && { package: build.package, version: build.version, sha256: build.sha256, size: build.size },
   }
-  return { result, item, run, images }
+  return { result, index, item, run, images, journeys: names.length > 1 ? names : undefined }
 }
 type Phone = ReturnType<typeof phone>
 
 // Other targets in a suite still run when the phone cannot start.
-function notStarted({ run, item }: Phone, side?: "previous") {
+function notStarted({ run, item, journeys }: Phone, side?: "previous") {
   const reason = run.suite
-    ? "Android did not start in " + (side ? "the previous" : "this") + " suite. " + (item.issues[0] ?? "")
+    ? (journeys ? item.id : "Android") + " did not start in " + (side ? "the previous" : "this") + " suite. " + (item.issues[0] ?? "")
     : (side ? "The previous" : "This") + " run stopped before the phone started."
   return reason.trim() + " There are no steps to compare."
 }
@@ -139,18 +159,18 @@ function buildNotes(before: PhoneRun, after: PhoneRun, changed: boolean) {
 
 // "whole" also rechecks the other targets of the later suite, which can only
 // weaken its verdict. Images need the journey alone.
-export function comparePhones(id: string, whole = true): { diff: PhoneDiff; images?: { before: Files; after: Files } } {
-  const after = phone(id, whole)
+export function comparePhones(id: string, name?: string, whole = true): { diff: PhoneDiff; images?: { before: Files; after: Files } } {
+  const after = phone(id, name, whole)
   const common = {
-    format: "qa.android.comparison/v1" as const, after: after.run, later: repeatsOf(after.run.id),
-    scope: suiteNote(after.run),
+    format: "qa.android.comparison/v1" as const, after: after.run, later: repeatsOf(after.run.id, after.index),
+    scope: suiteNote(after.run, after.journeys), journeys: after.journeys,
   }
   const link = after.result.previous
   const unavailable = (reason: string, available = false) => ({
     diff: {
       ...common, state: "unavailable" as const, reason,
       previous: link && {
-        id: link.id, verdict: link.targets[0]!.verdict, suite: link.targets.length > 1 ? link.verdict : undefined, available,
+        id: link.id, verdict: link.targets[after.index]!.verdict, suite: link.targets.length > 1 ? link.verdict : undefined, available,
       },
     },
   })
@@ -160,7 +180,7 @@ export function comparePhones(id: string, whole = true): { diff: PhoneDiff; imag
     return unavailable(notStarted(after), true)
   let before: Phone
   try {
-    before = phone(link.id)
+    before = phone(link.id, after.item.id)
   } catch {
     return unavailable("The previous report could not be read. Its record may have changed.")
   }

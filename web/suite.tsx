@@ -12,22 +12,23 @@ import { count, errorBox, Inspect, Layout, runnable, runReport } from "./verify-
 import { sidebar } from "./sidebar.ts"
 
 const maxSites = 10
+const maxPhones = 4
 const fileName = "qa-suite.json"
 
 // tests is undefined when the whole environment is selected, which also
 // covers tests saved later. A list always means exactly those tests.
 type Settings = { tests?: string[]; pin: boolean; release: ReleaseChoice }
-type Draft = { title: string; window: boolean; phone?: string; sites: string[]; settings: Record<string, Settings> }
+type Draft = { title: string; window: boolean; phones: string[]; sites: string[]; settings: Record<string, Settings> }
 type Input = { format: "qa.verify/v1"; title?: string; deployments: DeploymentEntry[]; releaseWindow?: true }
-const empty: Draft = { title: "", window: false, sites: [], settings: {} }
+const empty: Draft = { title: "", window: false, phones: [], sites: [], settings: {} }
 const initial = (): Settings => ({ pin: false, release: newRelease() })
 
-function request({ title, window, phone, sites, settings }: Draft): Input {
+function request({ title, window, phones, sites, settings }: Draft): Input {
   return {
     format: "qa.verify/v1",
     title: title.trim() || undefined,
     deployments: [
-      ...(phone ? [{ android: phone }] : []),
+      ...phones.map((android) => ({ android })),
       ...sites.map((environment) => {
         const { tests, pin, release } = settings[environment]!
         return { environment, tests, ...(pin && releaseInput(release)) }
@@ -38,9 +39,9 @@ function request({ title, window, phone, sites, settings }: Draft): Input {
 }
 // Only used for a request that the local API has already accepted.
 function draftFrom({ title = "", deployments, releaseWindow }: Input): Draft {
-  const draft: Draft = { title, window: !!releaseWindow, sites: [], settings: {} }
+  const draft: Draft = { title, window: !!releaseWindow, phones: [], sites: [], settings: {} }
   for (const entry of deployments) {
-    if ("android" in entry) draft.phone = entry.android
+    if ("android" in entry) draft.phones.push(entry.android)
     else {
       const { environment, tests, release, waitSeconds: wait = 0 } = entry
       draft.sites.push(environment)
@@ -63,8 +64,8 @@ export function suitePreset(...parts: (string | undefined)[]): DeploymentEntry[]
 }
 const guardedSites = ({ sites, settings }: Draft) => sites.filter((s) => settings[s]!.pin)
 function missing(draft: Draft) {
-  const { phone, sites, settings, window } = draft
-  if (!phone && !sites.length) return "Select an Android app or a website to begin."
+  const { phones, sites, settings, window } = draft
+  if (!phones.length && !sites.length) return "Select an Android app or a website to begin."
   for (const site of sites) {
     const { tests, pin, release } = settings[site]!
     if (tests && !tests.length) return "Select at least one test for " + site + "."
@@ -153,14 +154,18 @@ const readyTests = (s: Subject) =>
   s.kind === "environment" && !("blocked" in s) ? s.plan.tests.filter((t) => t.status === "ready").map((t) => t.name) : []
 const incomplete = (s: Subject) =>
   "blocked" in s || (s.kind === "environment" && (!s.plan.tests.length || readyTests(s).length < s.plan.tests.length))
-// Two names can point at one host. That may be deliberate, but it is an easy
-// way to believe a second site was covered.
-function sharedHosts(subjects: Subject[]) {
-  const hosts = new Map<string, string[]>()
-  for (const s of subjects)
-    if (s.kind === "environment" && !("blocked" in s)) hosts.set(s.plan.host, [...(hosts.get(s.plan.host) ?? []), s.id])
-  return [...hosts].filter(([, names]) => names.length > 1)
+// Two names can point at one host or repeat one journey. That may be
+// deliberate, but it is an easy way to believe something else was covered.
+function shared(subjects: Subject[], key: (s: Subject) => string | undefined) {
+  const found = new Map<string, string[]>()
+  for (const s of subjects) {
+    const value = key(s)
+    if (value) found.set(value, [...(found.get(value) ?? []), s.id])
+  }
+  return [...found].filter(([, names]) => names.length > 1)
 }
+const host = (s: Subject) => (s.kind === "environment" && !("blocked" in s) ? s.plan.host : undefined)
+const journey = (s: Subject) => (s.kind === "android" && !("blocked" in s) ? s.plan.identity : undefined)
 
 export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntry[] }) {
   const [draft, setDraft] = useState<Draft>(empty)
@@ -193,7 +198,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
   const configured = data.environments.filter((e) => !e.localOnly && !e.builtin)
   const names = [...configured.map((e) => e.name), ...draft.sites.filter((s) => !configured.some((e) => e.name === s))]
   const journeys = apps?.journeys ?? []
-  const unregistered = draft.phone && apps && !journeys.some((j) => j.name === draft.phone) ? draft.phone : undefined
+  const unregistered = apps || appError ? draft.phones.filter((name) => !journeys.some((j) => j.name === name)) : []
   const gap = missing(draft)
   const guarded = guardedSites(draft)
 
@@ -203,6 +208,9 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
       sites: on ? [...draft.sites, name] : draft.sites.filter((s) => s !== name),
       settings: { ...draft.settings, [name]: draft.settings[name] ?? initial() },
     })
+  }
+  function togglePhone(name: string, on: boolean) {
+    setDraft({ ...draft, phones: on ? [...draft.phones, name] : draft.phones.filter((p) => p !== name) })
   }
   async function preview(input: Input, file?: string) {
     setBusy(true)
@@ -291,13 +299,19 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
           <aside class="work-surface verify-pad deploy-summary" ref={sidebar}>
             <h2>{count(subjects.length, "target")}</h2>
             <p>Targets run one at a time in this order. {review.plan.releaseWindow ? "Nothing starts until every release check matches. After that, a" : "A"} failed or blocked target does not stop the rest. Every target must pass for the suite to pass.</p>
+            {subjects.some((s) => s.kind === "android") && (
+              <p>Android journeys run first. Each one starts a fresh emulator and can take up to ten minutes.</p>
+            )}
             {gaps > 0 && (
               <Notice kind="warn">
                 {count(gaps, "target")} cannot pass as selected. {held ? "Nothing can run until every release check is available." : "The rest can still run, but the suite will not pass."}
               </Notice>
             )}
-            {sharedHosts(subjects).map(([host, names]) => (
+            {shared(subjects, host).map(([host, names]) => (
               <Notice kind="warn" key={host}>{names.join(" and ")} use the same host, {host}. Check that this is intended.</Notice>
+            ))}
+            {shared(subjects, journey).map(([id, names]) => (
+              <Notice kind="warn" key={id}>{names.join(" and ")} run the same Android steps. Check that this is intended.</Notice>
             ))}
             {errorBox(error)}
             {!!error && (
@@ -334,7 +348,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
             onChange={(e) => void load(e.currentTarget.files?.[0])} />
         </div>
       </div>
-      <p class="lede">Check several sites and one Android app together and get a single report. Only what you select here will run.</p>
+      <p class="lede">Check several sites and Android journeys together and get a single report. Only what you select here will run.</p>
       <div class="verify-columns">
         <div class="work-surface verify-main">
           <fieldset class="suite-choices">
@@ -365,31 +379,35 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
             })}
           </fieldset>
           <fieldset class="suite-choices">
-            <legend>Android app</legend>
-            <p class="muted small">Runs first on a fresh offline emulator, for up to ten minutes. One app per suite.</p>
+            <legend>Android journeys</legend>
+            <p class="muted small">
+              Select up to {maxPhones}. They run before the sites in the order you select them, each on a fresh emulator.
+              Journeys for the same app must use the same APK.
+            </p>
             {appError && <Notice kind="error">{appError}</Notice>}
             {!apps && !appError && <p role="status">Reading Android journeys…</p>}
-            <label class="verify-option">
-              <input type="radio" name="suite-android" checked={!draft.phone} disabled={busy}
-                onChange={() => setDraft({ ...draft, phone: undefined })} />
-              <span><b>No Android app</b></span>
-            </label>
-            {journeys.map((app) => (
-              <label class="verify-option" key={app.name}>
-                <input type="radio" name="suite-android" checked={draft.phone === app.name} disabled={busy}
-                  onChange={() => setDraft({ ...draft, phone: app.name })} />
-                <span>
-                  <b>{app.title}</b>
-                  <small>{app.name} · {app.package} · {app.version} · {count(app.steps.length, "step")}</small>
-                </span>
+            {apps && !journeys.length && (
+              <p><a class="link" href="#runs/deployment">Register an Android journey</a> to include it here.</p>
+            )}
+            {journeys.map((app) => {
+              const on = draft.phones.includes(app.name)
+              return (
+                <label class="verify-option" key={app.name}>
+                  <input type="checkbox" checked={on} disabled={busy || (!on && draft.phones.length >= maxPhones)}
+                    onChange={(e) => togglePhone(app.name, e.currentTarget.checked)} />
+                  <span>
+                    <b>{app.title}</b>
+                    <small>{app.name} · {app.package} · {app.version} · {count(app.steps.length, "step")} · APK {app.sha256.slice(0, 10)}</small>
+                  </span>
+                </label>
+              )
+            })}
+            {unregistered.map((name) => (
+              <label class="verify-option" key={name}>
+                <input type="checkbox" checked disabled={busy} onChange={() => togglePhone(name, false)} />
+                <span><b>{name}</b><small>No readable registration on this machine.</small></span>
               </label>
             ))}
-            {unregistered && (
-              <label class="verify-option">
-                <input type="radio" name="suite-android" checked disabled={busy} />
-                <span><b>{unregistered}</b><small>No readable registration on this machine.</small></span>
-              </label>
-            )}
           </fieldset>
           <fieldset class="suite-choices">
             <legend>Suite-wide release check</legend>
@@ -399,7 +417,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
               <span>
                 <b>Confirm every release before and after the whole suite</b>
                 <small>
-                  Nothing starts, including the Android app, until all selected release IDs match together. All are read again at the end.
+                  Nothing starts, including Android, until all selected release IDs match together. All are read again at the end.
                 </small>
               </span>
             </label>
@@ -411,9 +429,9 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
         <aside class="work-surface verify-pad deploy-summary" ref={sidebar}>
           <h2>Selected</h2>
           {gap ? <p role="status">{gap}</p> : null}
-          {(draft.phone || !!draft.sites.length) && (
+          {!!(draft.phones.length + draft.sites.length) && (
             <ol class="suite-order">
-              {draft.phone && <li>{draft.phone} <span class="muted">Android</span></li>}
+              {draft.phones.map((p) => <li key={"android/" + p}>{p} <span class="muted">Android</span></li>)}
               {draft.sites.map((s) => <li key={s}>{s}</li>)}
             </ol>
           )}

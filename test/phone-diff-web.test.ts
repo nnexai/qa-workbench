@@ -56,7 +56,7 @@ test("a repeat opens at its first changed step and is reviewable by keyboard and
   await tab(/1\. The list opens.*Only the status bar differs/).waitFor()
   assert.doesNotMatch(await page.locator("main").innerText(), /Regressed/)
   const sources = await page.locator(".phone-diff-screen img").evaluateAll((all) => all.map((i) => new URL((i as HTMLImageElement).src).pathname))
-  assert.deepEqual(sources, [first.id, second.id].map((id) => "/api/verify/" + id + "/images/02.png"))
+  assert.deepEqual(sources, [first.id, second.id].map((id) => "/api/verify/" + id + "/journeys/notes/images/02.png"))
   await shot(page, "desktop", 1200, 900)
   await checked(page)
 
@@ -99,7 +99,9 @@ test("a repeat opens at its first changed step and is reviewable by keyboard and
   await shot(page, "phone", 320, 640)
 
   const get = (path: string) => page.evaluate(async (p) => (await fetch("/api/verify/" + p)).status, path)
-  assert.equal(await get(second.id + "/phone-diff/02.png"), 200)
+  // Addresses from before suites had several journeys still work.
+  for (const path of ["/phone-diff/02.png", "/images/02.png", "/journeys/notes/phone-diff/02.png"])
+    assert.equal(await get(second.id + path), 200, path)
   for (const path of ["/phone-diff/03.png", "/phone-diff/receipt.json", "/phone-diff/..%2f01.png", "/phone-diff/screens/01.png"])
     assert.equal(await get(second.id + path), 400, path)
   assert.equal((await fetch(ui.url + "/api/verify/" + second.id + "/phone-diff")).status, 403)

@@ -11,7 +11,7 @@ import { background, open, prepareJob } from "./jobs.ts"
 import { junit } from "./junit.ts"
 import { previewVerification } from "./plan.ts"
 import { historySubjects, releaseHistory, subjectSchema } from "./release-history.ts"
-import { comparePhones } from "./phone-diff.ts"
+import { comparePhones, journeyIndex } from "./phone-diff.ts"
 import { phoneMask, phonePixels } from "./phone-pixels.ts"
 import { forget, latestRecords, record, repeatsOf, requestStop } from "./records.ts"
 
@@ -43,44 +43,48 @@ export async function verificationGet(path: string, res: ServerResponse) {
   if (path === "/api/verify/history") return json(historySubjects())
   const history = /^\/api\/verify\/history\/([a-z]+)\/([a-z0-9-]+)$/.exec(path)
   if (history) return json(releaseHistory(subjectSchema.parse({ kind: history[1], id: history[2] })))
-  const image = /^\/api\/verify\/([0-9a-f-]+)\/images\/(\d\d\.png)$/.exec(path)
-  if (image) {
-    const id = z.uuidv4().parse(image[1])
-    const item = record(id).result?.items.find((t) => t.kind === "android")
-    const screen = item?.rows.find((r) => r.screen?.file === image[2])?.screen
+  // Two journeys share step numbers. The short form without a name only works
+  // for a report with one journey, so an image never stands in for another.
+  const phone = /^\/api\/verify\/([0-9a-f-]+)(?:\/journeys\/([a-z0-9-]+))?\/(images\/\d\d\.png|phone-diff(?:\/(?:screens|\d\d\.png))?)$/.exec(path)
+  const id = phone && z.uuidv4().parse(phone[1])
+  const journey = phone?.[2]
+  const [resource, part] = phone?.[3]!.split("/") ?? []
+  if (id && resource === "images") {
+    const { result } = record(id)
+    const item = result?.items[journeyIndex(result.items, journey)]
+    const screen = item?.rows.find((r) => r.screen?.file === part)?.screen
     if (!item?.proof || !screen)
       throw new InputError("No matching Android screenshot.")
-    const data = readScreen(id, screen)
+    const data = readScreen(id, item.proof.folder, screen)
     res.setHeader("Content-Type", "image/png")
     return res.end(data)
   }
-  const compare = /^\/api\/verify\/([0-9a-f-]+)\/phone-diff(?:\/(screens|\d\d\.png))?$/.exec(path)
-  if (compare) {
-    const id = z.uuidv4().parse(compare[1])
-    if (!compare[2]) return json(comparePhones(id).diff)
+  if (id) {
+    if (!part) return json(comparePhones(id, journey).diff)
     const controller = new AbortController()
     res.once("close", () => controller.abort())
-    if (compare[2] === "screens") return json((await phonePixels(id, controller.signal)).screens)
-    const mask = await phoneMask(id, compare[2], controller.signal)
+    if (part === "screens") return json((await phonePixels(id, controller.signal, false, journey)).screens)
+    const mask = await phoneMask(id, part, controller.signal, journey)
     res.setHeader("Content-Type", "image/png")
     return res.end(mask)
   }
   const match =
     /^\/api\/verify\/([0-9a-f-]+)(?:\/(result\.json|brief\.md|junit\.xml|summary\.zip|evidence\.zip))?$/.exec(path)
   if (!match) throw new InputError("Unknown verification resource.")
-  const id = z.uuidv4().parse(match[1]),
+  const report = z.uuidv4().parse(match[1]),
     asset = match[2]
-  const { progress, verified, previousAvailable } = await open(id)
+  const { progress, verified, previousAvailable } = await open(report)
   if (!asset)
     return json({
       progress,
       result: verified?.result,
       previousAvailable,
-      phoneRepeats: verified?.result.items[0]?.android ? repeatsOf(id) : undefined,
+      phoneRepeats: verified?.result.items.some((t) => t.android)
+        ? repeatsOf(report).map(({ id, started }) => ({ id, started })) : undefined,
       followups: verified && followups(verified),
     })
   if (!verified) throw new InputError("A completed report is required for export.")
-  const disposition = 'attachment; filename="qa-verify-' + id + "-" + asset + '"'
+  const disposition = 'attachment; filename="qa-verify-' + report + "-" + asset + '"'
   if (asset === "brief.md") {
     res.setHeader("Content-Disposition", disposition)
     res.setHeader("Content-Type", "text/markdown; charset=utf-8")

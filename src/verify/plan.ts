@@ -191,6 +191,22 @@ function phoneSubject(id: string, link: Link): Subject {
     return { kind: "android", id, title: id, blocked: explain(e) }
   }
 }
+// A suite stands for one release of each app. Journeys that would test two
+// builds of it can all pass while no single build did, so none of them starts.
+function oneBuild(subjects: Subject[]) {
+  const phones = subjects.flatMap((s) => (s.kind === "android" && "plan" in s ? [s.plan] : []))
+  return subjects.map((s): Subject => {
+    if (s.kind !== "android" || !("plan" in s)) return s
+    const group = phones.filter((p) => p.package === s.plan.package)
+    if (new Set(group.map((p) => p.sha256)).size < 2) return s
+    const builds = group.map((p) => p.name + " " + p.version + " (" + p.sha256.slice(0, 10) + ")").join(", ")
+    return {
+      kind: s.kind, id: s.id, title: s.title,
+      blocked: "The selected journeys use different builds of " + s.plan.package + " · " + builds +
+        ". Move them to one APK with qa android update, or test each build in its own suite.",
+    }
+  })
+}
 async function siteSubject(s: Extract<DeploymentEntry, { environment: string }>, link: Link): Promise<Subject> {
   const id = s.environment
   try {
@@ -215,11 +231,12 @@ export async function previewVerification(
   const input = verificationSchema.parse(raw)
   if (change && (input.projects.length !== 1 || input.collections.length))
     throw new InputError("Test tracked edits or a supplied patch on a single project.")
-  const subjects: Subject[] = []
+  let subjects: Subject[] = []
   for (const s of selections(input)) {
     const link = history?.links[subjects.length]
     subjects.push("android" in s ? phoneSubject(s.android, link) : await siteSubject(s, link))
   }
+  subjects = oneBuild(subjects)
   for (const request of input.projects) {
     const id = request.project
     const link = history?.links[subjects.length]
