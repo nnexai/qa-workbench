@@ -1,5 +1,6 @@
 import "./support.ts"
-import { directory, git, linux } from "./work-fixture.ts"
+import { measure } from "./work-records.ts"
+import { directory, git, gitOnly, linux } from "./work-fixture.ts"
 import assert from "node:assert/strict"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -9,7 +10,7 @@ import { unzipSync } from "fflate"
 import { init } from "../src/local.ts"
 import { evidenceDir, workDir } from "../src/work/artifacts.ts"
 import { calibrate } from "../src/work/calibrate.ts"
-import { controlResult } from "../src/work/control-result.ts"
+import { controlResult, demonstratedFault } from "../src/work/control-result.ts"
 import { retry, submit } from "../src/work/dispatch.ts"
 import { exportBundle, verifyBundle } from "../src/work/export.ts"
 import { board } from "../src/work/insights.ts"
@@ -89,6 +90,48 @@ function checkout(id: string, pinned: Control[] = [wrong], initial = 10) {
   const status = () => board().projects.find((p) => p.id === id)!
   return { dir, install, status }
 }
+
+test("a calibration preview binds the revision and reports obsolete edits separately", gitOnly, async () => {
+  const project = "preview-drift"
+  const { dir } = checkout(project, [wrong, { ...wrong, id: "obsolete", before: "amount=42" }])
+  const preview = () => calibrate({ project, plan: true })
+  const before = await preview()
+  assert.deepEqual(before.plans.map((p) => p.control.id), ["amount"])
+  assert.deepEqual(before.blocked.map((b) => b.control), ["obsolete"])
+  assert.equal((await preview()).stamp, before.stamp)
+  git(dir, "commit", "--allow-empty", "-qm", "New revision")
+  const after = await preview()
+  assert.equal(before.plans[0]!.patch, after.plans[0]!.patch)
+  assert.notEqual(before.stamp, after.stamp)
+  writeFileSync(join(dir, "values.mjs"), "export const amount=42,tax=2,currency='EUR'\n")
+  git(dir, "commit", "-qam", "Replace constant")
+  const moved = await preview()
+  assert.deepEqual(moved.plans.map((p) => p.control.id), ["obsolete"])
+  assert.deepEqual(moved.blocked.map((b) => b.control), ["amount"])
+  assert.deepEqual(recent(project), [])
+})
+
+test("a named fault needs the same suite on the passing reference", gitOnly, () => {
+  const { dir } = checkout("reference-scope")
+  const { check, failure, before, after } = wrong
+  const attempt = (kind: "candidate" | "confirmation" | "reference") => measure(dir, check, kind, failure)
+  const result = { id: check, outcome: "fail", confirmation: "reproduced", comparison: "regression" } as const
+  const reference = attempt("reference")
+  const path = join(dir, "values.mjs")
+  const clean = readFileSync(path, "utf8")
+  writeFileSync(path, clean.replace(before, after))
+  const candidate = attempt("candidate")
+  const confirmation = attempt("confirmation")
+  assert(demonstratedFault(result, [candidate, confirmation, reference]))
+  assert(!demonstratedFault(result, [candidate, reference]))
+  writeFileSync(path, clean)
+  const tests = join(dir, "balances.test.mjs")
+  writeFileSync(tests, readFileSync(tests, "utf8").replace("correct tax", "different test"))
+  const renamed = attempt("reference")
+  assert.equal(renamed.tests?.expected, "pass")
+  assert.equal(renamed.tests?.passed, reference.tests?.passed)
+  assert(!demonstratedFault(result, [candidate, confirmation, renamed]))
+})
 
 test("a known fault needs just the expected regression twice and a passing original", linux, async () => {
   const project = "measure"

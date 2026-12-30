@@ -73,6 +73,8 @@ test("focused changes add checks once and leave unrelated default scopes alone",
     ],
     ["timekeeper", ["test/integration/export_test.dart", "test/unit/report_service_test.dart"], []],
     ["workbench", ["test/work-export.test.ts", "test/requirements.test.ts"], []],
+    ["workbench", ["test/plan.test.ts", "src/results.ts"], ["criteria"]],
+    ["workbench", ["src/work/projects.ts", "src/work/recipe-drift.ts"], ["planning", "selection"]],
     [
       "workbench",
       ["test/regions.test.ts", "src/batch.ts", "test/feedback.test.ts"],
@@ -158,8 +160,15 @@ test("missing prerequisites, filtered suites and native workflows keep honest re
     "test/work-requests.test.ts",
     "test/verify.test.ts",
   ])
-  assert.equal(self.tests.outside.count, 2)
-  assert.equal(self.tests.partial.count, 1)
+  assert.deepEqual(self.tests.outside.examples, ["test/work-intake-web.test.ts"])
+  assert.deepEqual(self.tests.partial.examples, ["test/work-requests.test.ts", "test/verify.test.ts"])
+  assert.deepEqual(self.added.map((s) => s.check), ["decisions"])
+  assert.equal(self.review, true)
+  assert.equal(route("workbench", ["test/work-requests.test.ts"]).review, true)
+  const older = route("workbench", ["test/work-requests.test.ts"], ["test/work-records.ts"])
+  assert.equal(older.tests.outside.count, 1)
+  assert.equal(older.added.length, 0)
+  assert.equal(route("workbench", ["src/work/runner.ts"]).review, true)
   assert.equal(route("md-search", ["src/embedding/local.test.ts"]).review, true)
   assert.deepEqual(route("md-search", ["src/unmapped.test.ts"]).tests.outside.examples, [
     "src/unmapped.test.ts",

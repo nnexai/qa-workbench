@@ -101,6 +101,106 @@
         "src/focus.ts",
         "src/review-targets.ts"
       ]
+    },
+    {
+      "check": "planning",
+      "partial": [
+        "test/work-management.test.ts",
+        "test/work-isolate.test.ts",
+        "test/work-cases.test.ts"
+      ],
+      "when": [
+        "src/work/projects.ts",
+        "src/work/git.ts",
+        "src/work/isolate.ts",
+        "src/work/types.ts"
+      ],
+      "requires": [
+        "test/work-management.test.ts",
+        "test/work-isolate.test.ts",
+        "test/work-cases.test.ts"
+      ]
+    },
+    {
+      "check": "selection",
+      "partial": [
+        "test/work-changes.test.ts",
+        "test/work-drift.test.ts",
+        "test/verify-challenge.test.ts"
+      ],
+      "when": [
+        "src/work/changes.ts",
+        "src/work/change-types.ts",
+        "src/work/recipe-drift.ts",
+        "src/verify/plan.ts",
+        "src/verify/challenge*.ts",
+        "src/verify/repeat.ts",
+        "src/work/projects.ts"
+      ],
+      "requires": [
+        "test/work-changes.test.ts",
+        "test/work-drift.test.ts",
+        "test/verify-challenge.test.ts"
+      ]
+    },
+    {
+      "check": "profiles",
+      "tests": [
+        "test/work-routes.test.ts",
+        "test/work-bun.test.ts",
+        "test/work-bun-xml.test.ts"
+      ],
+      "when": [
+        "examples/projects/*/changes.json",
+        "examples/projects/*/project.json",
+        "src/work/bun.ts",
+        "examples/projects/md-search/native.py",
+        "src/work/changes.ts"
+      ],
+      "requires": [
+        "test/work-routes.test.ts",
+        "test/work-bun.test.ts",
+        "test/work-bun-xml.test.ts"
+      ]
+    },
+    {
+      "check": "decisions",
+      "partial": [
+        "test/work-requests.test.ts",
+        "test/work-calibrate.test.ts",
+        "test/work-intake.test.ts"
+      ],
+      "when": [
+        "src/work/intake.ts",
+        "src/work/clauses.ts",
+        "src/work/history.ts",
+        "src/work/calibrate.ts",
+        "src/work/control-result.ts",
+        "src/work/summary.ts",
+        "src/work/reports.ts",
+        "test/work-records.ts"
+      ],
+      "requires": [
+        "test/work-requests.test.ts",
+        "test/work-calibrate.test.ts",
+        "test/work-intake.test.ts",
+        "test/work-records.ts"
+      ]
+    },
+    {
+      "check": "criteria",
+      "tests": [
+        "test/plan.test.ts"
+      ],
+      "when": [
+        "src/plan.ts",
+        "src/criteria.ts",
+        "src/results.ts",
+        "src/redirect.ts"
+      ],
+      "requires": [
+        "test/plan.test.ts"
+      ]
     }
   ],
   "attention": [
@@ -113,6 +213,23 @@
         "examples/projects/*/*.sh"
       ],
       "reason": "Register the updated profile separately and run it against its project."
+    },
+    {
+      "when": [
+        "src/work/runner.ts",
+        "src/work/worker.ts",
+        "src/work/dispatch.ts",
+        "src/work/store.ts",
+        "src/work/launch.py",
+        "src/work/sandbox.ts",
+        "src/work/batch-wait.ts",
+        "src/work/sweep.ts",
+        "src/work/requests.ts",
+        "src/work/qualification.ts",
+        "test/work-web.test.ts",
+        "test/work-intake-web.test.ts"
+      ],
+      "reason": "Run the affected worker tests separately on a supported Linux host and check for skips. This profile cannot exercise nested jobs."
     }
   ]
 }

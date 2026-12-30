@@ -1,5 +1,6 @@
 import { temp } from "./support.ts"
-import { directory, git, linux } from "./work-fixture.ts"
+import { measure } from "./work-records.ts"
+import { directory, git, gitOnly, linux } from "./work-fixture.ts"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { rmSync, writeFileSync } from "node:fs"
@@ -9,6 +10,7 @@ import { test } from "node:test"
 import { init, root } from "../src/local.ts"
 import { evidenceDir, workDir } from "../src/work/artifacts.ts"
 import { retry, submit } from "../src/work/dispatch.ts"
+import { unresolved } from "../src/work/history.ts"
 import { board } from "../src/work/insights.ts"
 import { draft } from "../src/work/intake.ts"
 import { inspectProject, installProject, forgetProject, planWork, project } from "../src/work/projects.ts"
@@ -16,6 +18,7 @@ import { sweep } from "../src/work/sweep.ts"
 import { openRequests, revise } from "../src/work/requests.ts"
 import { receipt } from "../src/work/summary.ts"
 import { deleteWork, enqueue, recent, stopWork, work } from "../src/work/store.ts"
+import type { Work } from "../src/work/types.ts"
 
 function checkout(project: string, good = true) {
   init()
@@ -59,6 +62,42 @@ function checkout(project: string, good = true) {
   const resolved = { criteria: [order.criteria[0]!, { text: "Keep the original file", checks: ["file"] }] }
   return { order, resolved, base, commit, dir }
 }
+
+test("only a complete pass on the path to a rename settles an earlier failure", gitOnly, () => {
+  const project = "rename-history"
+  const { dir, base, commit } = checkout(project, false)
+  function observation(ref: string): Work {
+    const plan = planWork({ project, ref, checks: ["content"] })
+    const attempt = measure(dir, "content", "candidate")
+    const { outcome, reason, started } = attempt
+    return {
+      format: "qa.work/v1",
+      id: ref,
+      plan,
+      submitted: started,
+      ended: new Date().toISOString(),
+      verdict: outcome,
+      results: [{ id: "content", title: "Fresh content", outcome, reason, attempts: [attempt] }],
+    }
+  }
+
+  const failed = observation(base)
+  const fixed = observation(commit("visible"))
+  const renamed = observation(commit("visible", "Refresh completed"))
+  assert.equal(failed.verdict, "fail")
+  assert.equal(fixed.verdict, "pass")
+  assert.equal(renamed.verdict, "pass")
+  assert.equal(unresolved([renamed, failed])[0]?.kind, "changed")
+  assert.deepEqual(unresolved([renamed, fixed, failed]), [])
+  const interrupted: Work = { ...fixed, verdict: "inconclusive", error: "Time budget exhausted" }
+  assert.equal(unresolved([renamed, interrupted, failed])[0]?.kind, "changed")
+
+  git(dir, "checkout", "-qb", "alternate", base)
+  git(dir, "commit", "--allow-empty", "-qm", "Separate line of development")
+  const sibling = observation(commit("visible"))
+  assert.equal(sibling.verdict, "pass")
+  assert.equal(unresolved([renamed, sibling, failed])[0]?.kind, "changed")
+})
 
 function cli(args: string[], data?: unknown) {
   const cmd = spawnSync(process.execPath, [join(root, "src/cli.ts"), "work", ...args, "--json"], {

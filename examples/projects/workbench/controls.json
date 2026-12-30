@@ -25,5 +25,41 @@
     "before": "ready: tests.length > 0 && !missingSummaries",
     "after": "ready: !missingSummaries",
     "failure": "an empty suite, a withdrawn expectation or changed setup cannot sign off earlier results"
+  },
+  {
+    "id": "accept-interrupted-fix",
+    "title": "Retire a failure using an interrupted pass before a rename",
+    "check": "decisions",
+    "path": "src/work/history.ts",
+    "before": "!w.error &&",
+    "after": "true &&",
+    "failure": "only a complete pass on the path to a rename settles an earlier failure"
+  },
+  {
+    "id": "accept-renamed-reference",
+    "title": "Accept different test suites in a controlled comparison",
+    "check": "decisions",
+    "path": "src/work/control-result.ts",
+    "before": "a.tests.namesHash === clean.namesHash &&",
+    "after": "true &&",
+    "failure": "a named fault needs the same suite on the passing reference"
+  },
+  {
+    "id": "pass-unknown-scope",
+    "title": "Allow passing fallback diagnostics to sign off an unsupported request",
+    "check": "criteria",
+    "path": "src/results.ts",
+    "before": "r.plan.coverageGaps.length ||",
+    "after": "false ||",
+    "failure": "unknown scope is a coverage gap even if fallback diagnostics pass"
+  },
+  {
+    "id": "ignore-partial-coverage",
+    "title": "Omit the review when a changed test file is only partly covered",
+    "check": "profiles",
+    "path": "src/work/changes.ts",
+    "before": "attention.length || partial.length || outside.length",
+    "after": "attention.length || outside.length",
+    "failure": "missing prerequisites, filtered suites and native workflows keep honest review holds"
   }
 ]

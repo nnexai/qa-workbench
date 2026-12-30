@@ -289,6 +289,207 @@
       ],
       "report": "tap",
       "minimum": 18
+    },
+    {
+      "id": "planning",
+      "title": "Registration, case links and first-parent Git history",
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "--test-name-pattern=^(?:CLI registration is explicit|generic discovery preserves|first-parent paths reject|only installed, uniquely named tests)",
+        "test/work-management.test.ts",
+        "test/work-isolate.test.ts",
+        "test/work-cases.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 4,
+      "cases": [
+        {
+          "id": "registration",
+          "title": "Inspect local projects and preview without executing a job",
+          "test": "CLI registration is explicit, plans are read-only and orders never grant new capabilities"
+        },
+        {
+          "id": "lifecycle",
+          "title": "Keep the npm hooks when detecting a project",
+          "test": "generic discovery preserves npm lifecycle hooks and recognizes simple Node file selections"
+        },
+        {
+          "id": "parent",
+          "title": "Reject a side branch as the passing boundary",
+          "test": "first-parent paths reject side branches, mutable refs and unrelated history"
+        },
+        {
+          "id": "proof-links",
+          "title": "Use unique registered test names and their declared artifacts",
+          "test": "only installed, uniquely named tests with declared proofs may support named claims"
+        }
+      ]
+    },
+    {
+      "id": "selection",
+      "title": "Changed files, script drift and challenge eligibility",
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "--test-name-pattern=^(?:change selection is explicit|real tracked and supplied patches|renames retain both paths|a missing profile rule is|script changes block work|both sides of comparisons|missing and invalid package scripts|explicit challenge rejects patches)",
+        "test/work-changes.test.ts",
+        "test/work-drift.test.ts",
+        "test/verify-challenge.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 8,
+      "cases": [
+        {
+          "id": "additive",
+          "title": "A diff can add checks without assigning a criterion",
+          "test": "change selection is explicit, additive and never a criterion assignment"
+        },
+        {
+          "id": "private-tree",
+          "title": "Check the private tree without editing a checkout",
+          "test": "real tracked and supplied patches use the private Git tree without adding files to a checkout"
+        },
+        {
+          "id": "rename",
+          "title": "Keep both sides of a renamed test",
+          "test": "renames retain both paths, changed names are bounded and ambiguous names never disappear silently"
+        },
+        {
+          "id": "preview",
+          "title": "Require review if a profile rule is missing or the planned ref moves",
+          "test": "a missing profile rule is an explicit review. A changed ref invalidates a preview without running anything"
+        },
+        {
+          "id": "hooks",
+          "title": "Stop a stale automatically detected test script",
+          "test": "script changes block work even when the effective command is still npm test"
+        },
+        {
+          "id": "comparison",
+          "title": "Bind both commits and the actual private patch to the test command",
+          "test": "both sides of comparisons and the actual tracked or supplied patch tree must match"
+        },
+        {
+          "id": "invalid",
+          "title": "Stop when a detected package test is missing or invalid",
+          "test": "missing and invalid package scripts block work without disclosing their text"
+        },
+        {
+          "id": "challenge",
+          "title": "Keep private patches and browser collections out of project fault trials",
+          "test": "explicit challenge rejects patches and collection-only targets"
+        }
+      ]
+    },
+    {
+      "id": "profiles",
+      "title": "Bundled rules, installed package metadata and native test reporting",
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/work-routes.test.ts",
+        "test/work-bun.test.ts",
+        "test/work-bun-xml.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 11,
+      "cases": [
+        {
+          "id": "routes",
+          "title": "Select additional checks only once and leave unrelated scopes alone",
+          "test": "focused changes add checks once and leave unrelated default scopes alone"
+        },
+        {
+          "id": "native",
+          "title": "Keep advertised native tests in the installed command",
+          "test": "full native commands cover the test paths advertised by the Onlink recipe"
+        },
+        {
+          "id": "holds",
+          "title": "Review incomplete changed-file coverage",
+          "test": "missing prerequisites, filtered suites and native workflows keep honest review holds"
+        },
+        {
+          "id": "versions",
+          "title": "Match installed modules to the lockfile",
+          "test": "Bun requires each installed package name and version to match its own locked location"
+        },
+        {
+          "id": "groups",
+          "title": "Count every grouped case and retain explicit skips",
+          "test": "Bun's complete name tree feeds the existing TAP checks, including explicit skips and grouped cases"
+        }
+      ]
+    },
+    {
+      "id": "decisions",
+      "title": "Acceptance headings, request history and controlled-fault decisions",
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "--test-name-pattern=^(?:only a complete pass on the path to a rename settles an earlier failure|a calibration preview binds the revision and reports obsolete edits separately|a named fault needs the same suite on the passing reference|an inline first criterion)",
+        "test/work-requests.test.ts",
+        "test/work-calibrate.test.ts",
+        "test/work-intake.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 4,
+      "cases": [
+        {
+          "id": "recovery",
+          "title": "An interrupted or unrelated pass cannot retire an earlier failure",
+          "test": "only a complete pass on the path to a rename settles an earlier failure"
+        },
+        {
+          "id": "revision",
+          "title": "A preview follows the exact commit and identifies obsolete faults",
+          "test": "a calibration preview binds the revision and reports obsolete edits separately"
+        },
+        {
+          "id": "reference",
+          "title": "A passing reference needs the same set of tests",
+          "test": "a named fault needs the same suite on the passing reference"
+        },
+        {
+          "id": "inline",
+          "title": "Keep the first criterion written on the acceptance heading",
+          "test": "an inline first criterion keeps its assignment, context and order across heading formats"
+        }
+      ]
+    },
+    {
+      "id": "criteria",
+      "title": "Browser requirements, approval and verdicts without page visits",
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/plan.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 18,
+      "cases": [
+        {
+          "id": "inline",
+          "title": "Keep every criterion and the original source line",
+          "test": "visibility lists check inline first items and keep their original line for unsupported criteria"
+        },
+        {
+          "id": "fallback",
+          "title": "Passing fallback diagnostics cannot cover an unknown request",
+          "test": "unknown scope is a coverage gap even if fallback diagnostics pass"
+        },
+        {
+          "id": "partial",
+          "title": "Incomplete tests and tests awaiting a review stay separate",
+          "test": "outcomes distinguish missing coverage, reviews, cancellation and reproducible failures"
+        },
+        {
+          "id": "approval",
+          "title": "A submission needs fresh approval",
+          "test": "a submitting recipe cannot fan out, silently run or inherit approval"
+        }
+      ]
     }
   ]
 }

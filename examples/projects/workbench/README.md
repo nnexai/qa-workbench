@@ -44,16 +44,40 @@ node src/cli.ts verify qa-self --checks batch,history,browser-extra
 
 `--checks` replaces the defaults. This second run adds 28 batch and collection tests, 26 history, review and handoff tests, and 18 browser tests for downloads, comparisons, focus and screenshots.
 
+## Offline checks for changed behavior
+
+Run these five optional checks alongside the non-browser defaults. They need no browser, model, accounts, Bun installation or network access.
+
+```sh
+node src/cli.ts verify qa-self --checks types,proof,intake,planning,selection,profiles,decisions,criteria \
+  --include evidence --out "$QA_WORKBENCH_HOME/offline.zip"
+node src/cli.ts verify --audit "$QA_WORKBENCH_HOME/offline.zip"
+```
+
+| Check | Minimum | Scope |
+| --- | ---: | --- |
+| `planning` | 4 | CLI registration, package hooks, first-parent history and evidence links |
+| `selection` | 8 | Changed files, renames, candidate patches, test command drift and challenge eligibility |
+| `profiles` | 11 | Built-in routing rules, installed package metadata and the Bun report adapter using fixtures |
+| `decisions` | 4 | Inline acceptance items, unresolved failures, obsolete controls and renamed comparison tests |
+| `criteria` | 18 | Browser planning, fresh approval, unsupported requirements and incomplete outcomes without visiting pages |
+
+With `--affected`, changed source or test files can add these checks. A partial selection still needs review. Changes to worker execution can require host testing even when no test file changed. Inspect the selection with `verify qa-self --affected --plan`. A historical revision may lack a required file or named test. Use a matching profile before drawing conclusions about that revision.
+
+The decision tests run tiny local Node fixtures and feed their TAP results to the history and comparison functions. They measure those decisions directly. They do not start a second work queue or produce real worker receipts.
+
 ## Check that failures are caught
 
 ```sh
 node src/cli.ts work calibrate qa-self
 ```
 
-The three controls accept a failed command, pass interrupted work, or sign off an empty saved collection. Each must fail only its expected test on two modified copies and pass on the unchanged revision. Use `--again` to repeat previously caught controls.
+The controls accept a failed command, pass interrupted work, sign off an empty saved collection, accept an interrupted fix, compare different test suites, pass an unsupported request or miss a review for partial coverage. Each must fail only its expected test on two modified copies and pass on the unchanged revision. Use `--again` to repeat previously caught controls.
+
+For a fresh measurement of the four additional faults offline, run `node src/cli.ts verify qa-self --checks decisions,criteria,profiles --challenge`. This leaves registration, patch selection and actual worker execution outside the challenge.
 
 ## Limits
 
-`intake` and `verify` select specific tests from files that also launch isolated project workers. Each selected test must report its exact name once. A missing case or skipped test prevents a pass even if the minimum count is met. Review both the name filter and case list when adding or renaming a test in these files.
+`intake`, `verify`, `planning`, `selection` and `decisions` select specific tests from files that also launch isolated project workers. Each selected test must report its exact name once. A missing case or skipped test prevents a pass even if the minimum count is met. Review both the name filter and case list when adding or renaming a test in these files.
 
 This profile does not exercise nested worker execution, real accounts, external models or physical devices. Use the host test suite separately for end-to-end worker and isolation coverage, and review its skip count.
