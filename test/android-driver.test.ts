@@ -238,6 +238,23 @@ try: d["restart"]()
 except d["Unavailable"]: pass
 else: raise AssertionError("A stale boot was accepted")
 
+# The phone may report "boot completed" before user storage is ready.
+# Check for a single new, stable boot both before and after the unlock.
+boot1, boot2 = "a"*36, "b"*36
+for fail_unlock in [True,False]:
+    boots = iter([boot1,boot1,boot2,boot2,boot2,boot2])
+    locks = iter(["RUNNING_LOCKED","RUNNING_UNLOCKED","RUNNING_UNLOCKED"])
+    displays = iter(["5 6", "5 6", "7 8" if fail_unlock else "5 6"])
+    def starting(*args, **kw):
+        if args[0]=="getprop": return "1"
+        if args[0]=="cat": return next(boots)
+        if args==("am","get-started-user-state","0"): return next(locks)
+        if args[0]=="pidof": return next(displays)
+        assert args==("input","keyevent","82") and next(locks,None) is None
+    g["shell"]=starting
+    try: assert d["restart"]()==["5","6"] and not fail_unlock
+    except d["Unavailable"] as exc: assert fail_unlock and "unlocking" in str(exc)
+
 def fail(*args):
     raise d["Mismatch"]("Missing control")
 plan = dict(package=app,activity=app+".Main",steps=[dict(action="tap"),dict(action="visible")])
@@ -251,6 +268,16 @@ for last in [old, ["100","102"]]:
     assert len(events)==3 and events[0]==dict(index=0,started=True) and events[-1]==dict(done=True)
     assert events[1]["status"] == ("fail" if old==last else "inconclusive")
     assert events[1]["png"]=="proof"
+
+# A failed deliberate reboot already invalidates the run. Comparing
+# pre-reboot PIDs again must not erase the more useful diagnosis.
+def incomplete():
+    raise d["Unavailable"]("Could not confirm the new boot.")
+events.clear()
+services=iter([old,old])
+g.update(restart=incomplete,target=lambda *args:None)
+d["run"](dict(plan, steps=[dict(action="relaunch")]))
+assert events[1]["status"]=="inconclusive" and events[1]["reason"]=="Could not confirm the new boot."
 `
     const p = spawnSync("python3", ["-ISB", "-c", script], { cwd: root, encoding: "utf8", timeout: 5000 })
     assert.equal(p.status, 0, p.stderr)

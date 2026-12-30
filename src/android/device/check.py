@@ -160,27 +160,35 @@ def restart():
         raise Unavailable("Could not identify the original Android boot.")
     adb("reboot")
     deadline = time.monotonic() + 120
-    new_services = None
+    ready = None
     while time.monotonic() < deadline:
         time.sleep(1)
         try:
             if shell("getprop", "sys.boot_completed", timeout=5) != "1":
+                ready = None
                 continue
             now = shell("cat", "/proc/sys/kernel/random/boot_id", timeout=5)
-        except subprocess.SubprocessError:
+            if now == before or not re.fullmatch(r"[a-f0-9-]{36}", now):
+                ready = None
+                continue
+            # ADB can reconnect while user storage and the launcher are
+            # still coming up. Never launch into a half-started boot.
+            if shell("am", "get-started-user-state", "0", timeout=5) != "RUNNING_UNLOCKED":
+                ready = None
+                continue
+            current = services()
+        except (subprocess.SubprocessError, Unavailable):
+            ready = None
             continue
-        if now == before or not re.fullmatch(r"[a-f0-9-]{36}", now):
+        if ready is None:
+            ready = (now, current)
             continue
-        # boot_completed can precede a usable launcher. As on first boot,
-        # require a stable display, then dismiss the lock screen.
-        current = services()
-        if new_services is None:
-            new_services = current
-            continue
-        if current != new_services:
+        if ready != (now, current):
             raise Unavailable("Android services restarted while unlocking the phone.")
         shell("input", "keyevent", "82")
         time.sleep(2)
+        if services() != current or shell("cat", "/proc/sys/kernel/random/boot_id", timeout=5) != now:
+            raise Unavailable("Android services restarted while unlocking the phone.")
         return current
     raise Unavailable("The private phone did not complete a new boot.")
 
@@ -503,6 +511,9 @@ def steps(plan):
                 raise Unavailable("Android system services restarted during the journey.")
             if step["action"] == "relaunch":
                 target(package, step)
+                # If restart itself fails, don't compare the new boot's
+                # PIDs with the old ones and lose the original diagnosis.
+                initial = None
                 initial = restart()
                 connect(plan)
                 launch(package, activity)
@@ -517,12 +528,14 @@ def steps(plan):
         try:
             if not plan.get("staging") or plan["staging"]["screenshots"]:
                 png = snapshot()
-            if services() != initial:
+            if initial is not None and services() != initial:
                 raise Unavailable("Android system services restarted during the journey.")
         except Unavailable as exc:
-            status, reason = "inconclusive", str(exc)
+            if status != "inconclusive":
+                status, reason = "inconclusive", str(exc)
         except (OSError, ValueError, subprocess.SubprocessError):
-            status, reason = "inconclusive", "The virtual display became unavailable."
+            if status != "inconclusive":
+                status, reason = "inconclusive", "The virtual display became unavailable."
         report(index=index, status=status, reason=reason, png=png)
         if status != "pass":
             break
