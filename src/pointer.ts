@@ -1,7 +1,7 @@
 import type { Locator } from "playwright-core"
 import { InputError } from "./model.ts"
 
-const actions = [
+export const pointerActions = [
   "a[href]",
   "button",
   "input:not([type=hidden])",
@@ -30,7 +30,7 @@ export async function textControl(text: Locator) {
     let n = 0
     if (owner) for (let el = node; el !== owner; el = el.parentElement!) n++
     return n
-  }, actions)
+  }, pointerActions)
   return depth ? text.locator("xpath=" + Array(depth).fill("..").join("/")) : text
 }
 
@@ -38,7 +38,7 @@ export async function textControl(text: Locator) {
 // its parent. Only use a point that belongs to the requested control. Never
 // guess which action to take on a non-interactive container.
 export async function clickPoint(el: Locator, timeout: number) {
-  if (!(await el.evaluate((node, selector) => !!node.querySelector(selector), actions))) return
+  if (!(await el.evaluate((node, selector) => !!node.querySelector(selector), pointerActions))) return
   await el.scrollIntoViewIfNeeded({ timeout })
   const position = await el.evaluate((node, selector) => {
     const root = node.getRootNode()
@@ -60,7 +60,7 @@ export async function clickPoint(el: Locator, timeout: number) {
           return { x: x - box.left - node.clientLeft, y: y - box.top - node.clientTop }
       }
     return null
-  }, actions)
+  }, pointerActions)
   if (!position)
     throw new InputError(
       "This target contains another action. Select the intended control directly, or use Space on a focused switch or checkbox. No click was sent.",

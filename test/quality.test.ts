@@ -169,10 +169,14 @@ test("overlap evidence distinguishes an inset shortcut from a covered center wit
   const site = createServer((req, res) => {
     if (req.url === "/clicked") clicks++
     res.setHeader("Content-type", "text/html")
+    const left = mode === "clipped" ? 150 : mode === "center" || mode === "pinpoint" ? 120 : 220
+    const small = mode === "pinpoint" || mode === "corner"
+    const nested = mode === "menu" ? '<span role="menuitem" tabindex="0">PrivateMenuItem</span>' : ""
     res.end(`<!doctype html><html lang="en"><title>Equipment</title>
-      <style>button {position:absolute;top:40px;height:80px;width:300px;left:${mode === "clipped" ? -110 : 10}px}
-      button+button {left:${mode === "center" ? 120 : mode === "clipped" ? 150 : 220}px;width:85px;height:46px}</style>
-      <h1>Equipment</h1><button>PrivateBoardLabel</button><button>PrivateDriveLabel</button>
+      <style>[role=button],button {position:absolute;top:40px;height:80px;width:300px;left:${mode === "clipped" ? -110 : 10}px}
+      span {position:absolute;left:110px;top:20px;width:80px;height:40px}
+      button {left:${left}px;width:85px;${small ? "top:68px;height:24px" : "height:46px"}}</style>
+      <h1>Equipment</h1><div role="button">PrivateBoardLabel${nested}</div><button>PrivateDriveLabel</button>
       <script>document.addEventListener("click",()=>fetch("/clicked"))</script>`)
   }).listen(0, "127.0.0.1")
   await once(site, "listening")
@@ -187,20 +191,33 @@ test("overlap evidence distinguishes an inset shortcut from a covered center wit
       checkpoints: [{ id: "heading", title: "Heading", expected: "The heading is visible." }],
     },
   })
-  for (mode of ["inset", "center", "clipped"]) {
+  for (mode of ["inset", "center", "clipped", "corner", "menu", "pinpoint"]) {
     const result = await start(p).done
-    const observation = handoff(result).findings.find((f) => f.key === "quality/overlap")?.observations[0]
+    const findings = handoff(result).findings
+    assert.equal(clicks, 0)
+    const observation = findings.find((f) => f.key === "quality/overlap")?.observations[0]
+    if (mode === "corner") {
+      // One edge sample can be a rounding effect.
+      assert.equal(observation, undefined)
+      continue
+    }
     assert.equal(observation?.status, "review")
     assert.equal(observation.evidence?.regions?.length, 2)
-    assert.doesNotMatch(JSON.stringify(observation), /PrivateBoardLabel|PrivateDriveLabel/)
+    assert.doesNotMatch(JSON.stringify(observation), /PrivateBoardLabel|PrivateDriveLabel|PrivateMenuItem/)
+    assert.match(observation.advice!, /intentional/)
     if (mode === "inset") {
       assert.match(observation.actual, /right edge.*center remained reachable/)
       assert.match(observation.advice!, /\(274, 52\).*\(274, 80\).*390 × 800/)
-    } else if (mode === "center") {
+    } else if (mode === "center" || mode === "pinpoint") {
       assert.match(observation.actual, /center was covered/)
       assert.match(observation.advice!, /\(160, 80\)/)
+      if (mode === "pinpoint") assert.match(observation.actual, /1 of 9 pointer samples/)
     } else assert.doesNotMatch(observation.actual, /center/)
-    assert.equal(clicks, 0)
+    if (mode === "menu") {
+      const child = findings.find((f) => f.key === "quality/nested-action")?.observations[0]
+      assert.match(child!.actual, /center of a button targets a menu item/)
+      assert.doesNotMatch(JSON.stringify(child), /PrivateMenuItem/)
+    }
   }
 })
 

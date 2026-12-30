@@ -212,7 +212,8 @@ export class QualityMonitor {
               boxes: [embedded.target, embedded.covering],
             })
           const still = second.overlaps.filter((b) =>
-            conflicts.some((a) => near(a.target, b.target) && near(a.covering, b.covering)),
+            conflicts.some((a) => near(a.target, b.target) && near(a.covering, b.covering) &&
+              ((a.intercepted > 1 && b.intercepted > 1) || (a.center === "covered" && b.center === "covered"))),
           )
           const pair = still[0]
           if (pair) {
@@ -227,10 +228,10 @@ export class QualityMonitor {
               actual:
                 still.length === 1
                   ? `A second control intercepted ${pair.intercepted} of ${pair.samples} pointer samples${pair.side ? " along the " + pair.side + " edge" : ""} of the first control.` + center
-                  : `Other controls intercepted multiple sample points on ${still.length} controls.`,
+                  : `Other controls intercepted pointer samples on ${still.length} controls.`,
               advice: size && still.length === 1
-                ? `Check which action belongs near ${positions}, in pixels from the top left of the ${size.width} × ${size.height} viewport.`
-                : "Compare the highlighted areas and check which action belongs at each edge.",
+                ? `An overlap can be intentional. If safe, check which action fires near ${positions}, in pixels from the top left of the ${size.width} × ${size.height} viewport.`
+                : "An overlap can be intentional. Compare the highlighted areas and check which action fires at each.",
               boxes: still.flatMap((o) => [o.target, o.covering]),
             })
           }

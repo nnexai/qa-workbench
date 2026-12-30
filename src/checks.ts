@@ -6,6 +6,7 @@ import { type Page, type Locator } from "playwright-core"
 import { settle, httpSummary, type Traffic } from "./browser.ts"
 import { httpDetail, httpEvidence } from "./http-observations.ts"
 import { InputError, type Finding, type Outcome, type Plan, type Step } from "./model.ts"
+import { pointerActions } from "./pointer.ts"
 
 export type Kit = {
   page: Page
@@ -26,7 +27,7 @@ type Result = Omit<Finding, "id" | "title" | "evidence" | "regions"> & { boxes?:
 export const pointerControls =
   "button,a[href],input,select,textarea,[role=button],[role=link],[role=combobox],[role=switch],[role=checkbox],[role=radio]"
 export async function hits(locator: Locator) {
-  return locator.evaluateAll((controls, selector) => {
+  return locator.evaluateAll((controls, { selector, actions }) => {
     const modal = document.querySelector("dialog[open],[role=dialog][aria-modal=true]")
     const visible = controls.filter((el) => {
       if (modal && !modal.contains(el)) return false
@@ -88,7 +89,9 @@ export async function hits(locator: Locator) {
           const atCenter = dx === 0.5 && dy === 0.5 &&
             Math.abs(x - (r.left + r.width / 2)) < 1 &&
             Math.abs(y - (r.top + r.height / 2)) < 1
-          if (atCenter) center = hit?.closest(selector) ?? null
+          // Use the same ownership rule as a real click. A menu item or
+          // option inside a button does not confirm the outer action.
+          if (atCenter) center = hit?.closest(actions) ?? null
           // A nested link can consume a click even though the outer
           // control still contains the hit. Only report an independent
           // action at the actual center, never icons or a label wrapper.
@@ -97,18 +100,20 @@ export async function hits(locator: Locator) {
             el.contains(hit) &&
             el.matches("button,a[href],[role=button],[role=link],[role=switch],[role=checkbox],[role=radio]")
           ) {
-            const child = hit?.closest("a[href],button,[role=link],[role=button]")
+            const child = center
             if (
               child &&
               child !== el &&
               el.contains(child) &&
+              child.matches("a[href],button,[role=link],[role=button],[role^=menuitem]") &&
               !child.matches(":disabled,[aria-disabled=true]") &&
               child.checkVisibility({ opacityProperty: true, visibilityProperty: true })
             ) {
               const outer =
                 ["switch", "checkbox", "radio"].find((role) => el.matches("[role=" + role + "]")) ??
                 (el.matches("a[href],[role=link]") ? "link" : "button")
-              const inner = child.matches("a[href],[role=link]") ? "link" : "button"
+              const inner = child.matches("[role^=menuitem]") ? "menu item" :
+                child.matches("a[href],[role=link]") ? "link" : "button"
               const rect = child.getBoundingClientRect()
               nested.push({
                 target: { x: r.x, y: r.y, width: r.width, height: r.height },
@@ -148,7 +153,9 @@ export async function hits(locator: Locator) {
         const box = { x: left, y: top, width: right - left, height: bottom - top }
         boxes.push(box)
         const pair = [...conflicts].sort((a, b) => b[1].length - a[1].length)[0]
-        if (pair && pair[1].length >= 2) {
+        // One edge sample can be noise, but even a small button can take
+        // over the exact center. Journey checks sample it again for stability.
+        if (pair && (pair[1].length >= 2 || pair[0] === center)) {
           const [other, points] = pair
           const { x, y, width, height } = other.getBoundingClientRect()
           overlaps.push({
@@ -164,7 +171,7 @@ export async function hits(locator: Locator) {
       }
     }
     return { count, samples, intercepted, issues, boxes, overlaps, nested, truncated: visible.length > 200 }
-  }, pointerControls)
+  }, { selector: pointerControls, actions: pointerActions + ",[role=combobox]" })
 }
 export async function probe(page: Page, id: string, traffic: Traffic): Promise<Result> {
   if (id === "same-document") {
