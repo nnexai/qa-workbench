@@ -42,7 +42,7 @@ On a private host with [APK imports enabled](docs/android-driver.md), open **App
 
 [Run the Android Emulator locally](docs/android-native.md) on Linux x86_64 with KVM or a Mac with Apple Silicon. Both use a local Android SDK and JDK 21. On a Mac, first set `export QA_ANDROID_BACKEND=macos-hvf` in the terminal that starts Workbench. Use trusted APKs because the SDK tools run under your account without Linux isolation.
 
-Run `node src/cli.ts android doctor --smoke` to boot the emulator and test a bundled sample. To check your own APK, use the same commands on either host.
+Choose **Check setup → Run sample** in Android apps, or run `node src/cli.ts android doctor --smoke` to boot the emulator and test a bundled sample. To check your own APK, use the same commands on either host.
 
 ```sh
 node src/cli.ts android doctor

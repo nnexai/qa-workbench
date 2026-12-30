@@ -4,7 +4,21 @@
 .phone-choices > .verify-pad { margin-top: 13px; }
 /* The phone host. A list of reviews explains a Mac once, at its first journey. */
 .phone-host { margin-top: 8px; max-width: 760px; font-size: 14px; overflow-wrap: anywhere; }
-.phone-host.small { font-size: 13px; }
+.phone-host-on { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; }
+.phone-host-on > p.muted { font-size: 13px; }
+.phone-host-on > .link { min-height: 28px; }
+/* The setup check. The empty status stays in place, so its first message is announced. */
+.phone-setup { flex: 0 0 100%; min-width: 0; }
+.phone-setup:focus { outline: none; }
+.phone-setup.open { margin-top: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: white; }
+.phone-setup > p[role="status"] { font-weight: 600; }
+.phone-setup > p + p { margin-top: 5px; }
+.phone-setup :is(ul, ol) { margin: 8px 0; padding-left: 20px; }
+.phone-setup li + li { margin-top: 5px; }
+.phone-setup ol { list-style: none; padding: 0; }
+.phone-setup ol li { display: flex; align-items: flex-start; gap: 8px; }
+.phone-setup li > :is(.mark, .muted) { flex: none; }
+.phone-setup .row { margin-top: 12px; }
 .phone-host .phone-commands p + p { margin-top: 8px; }
 .phone-page > .phone-host code, .phone-choices > .phone-host code { background: white; }
 .phone-builds-list { margin-top: 16px; }

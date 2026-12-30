@@ -16,6 +16,7 @@ import { FindRoute } from "./android-discover.tsx"
 import { emulatorName, guestUrl, Host, hostCommand, HostNote, legacyHost, phonesOff, type AndroidHost } from "./android-emulator.tsx"
 import { ApkImport } from "./apk-import.tsx"
 import { ApkMove } from "./apk-move.tsx"
+import { SetupCheck } from "./android-setup.tsx"
 import { isOffline, networkLabel, StagingApproval, useStagingApproval } from "./staging.tsx"
 import { maxPhones, phoneSuiteLink } from "./suite.tsx"
 
@@ -193,7 +194,7 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
       {!data && !error && <p role="status">Reading Android apps…</p>}
       {data && (
         <Host.Provider value={host}>
-          <HostNote apkImport={data.apkImport} />
+          <HostNote apkImport={data.apkImport}><SetupCheck /></HostNote>
           {!!apps.length && <ul class="work-surface phone-apps">{apps.map((app) => <AppRow key={app.package} app={app} />)}</ul>}
           <Unreadable names={data.unavailable} />
           {off ? null : apps.length || data.unavailable.length ? (

@@ -1,4 +1,4 @@
-import { createContext } from "preact"
+import { createContext, type ComponentChildren } from "preact"
 import { useContext } from "preact/hooks"
 
 import type { EmulatorId as Emulator, EmulatorHost as AndroidHost } from "../src/android/emulator/profile.ts"
@@ -23,8 +23,9 @@ export const hostCommand = (host: AndroidHost, command: string) => (onMac(host.i
 
 export const MacTrust = () => <>SDK tools run under your Mac account without a Linux sandbox. Use trusted builds only.</>
 
-/** On a Mac, show the host's trust boundary before anything can be added or run. */
-export function HostNote({ apkImport }: { apkImport?: boolean }) {
+/** On a Mac, show the host's trust boundary before anything can be added or run.
+ * The children follow only a host that can start phones. */
+export function HostNote({ apkImport, children }: { apkImport?: boolean; children?: ComponentChildren }) {
   const host = useContext(Host)
   if (host.id === "unsupported") return (
     <p class="phone-host">
@@ -34,12 +35,15 @@ export function HostNote({ apkImport }: { apkImport?: boolean }) {
   )
   const name = emulatorName(host.id)
   if (!onMac(host.id)) return host.enabled
-    ? <p class="phone-host muted small">Phones run on {name}</p>
+    ? <div class="phone-host phone-host-on"><p class="muted">Phones run on {name}</p>{children}</div>
     : <p class="phone-host"><b>Android is off on this Linux host.</b> Restart Workbench with <code>QA_ANDROID_BACKEND=linux-kvm</code>.</p>
   return (
-    <div class="phone-host">
+    <div class={"phone-host" + (host.enabled ? " phone-host-on" : "")}>
       {host.enabled ? (
-        <p><b>Phones run on {name}.</b> <MacTrust /> Each phone starts offline and can reach only the endpoints you approve.</p>
+        <>
+          <p><b>Phones run on {name}.</b> <MacTrust /> Each phone starts offline and can reach only the endpoints you approve.</p>
+          {children}
+        </>
       ) : (
         <div class="phone-commands">
           <p><b>Android is off on this Mac.</b> <MacTrust /></p>
