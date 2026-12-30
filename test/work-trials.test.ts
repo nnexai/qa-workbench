@@ -12,7 +12,7 @@ import { retry, submit, wait } from "../src/work/dispatch.ts"
 import { exportBundle, verifyBundle } from "../src/work/export.ts"
 import { patchLimit } from "../src/work/git.ts"
 import { board } from "../src/work/insights.ts"
-import { hash, inspectProject, installProject, prepareWork } from "../src/work/projects.ts"
+import { hash, inspectProject, installProject, prepareWork, project } from "../src/work/projects.ts"
 import { deleteWork, enqueue, patchFor, recent, work } from "../src/work/store.ts"
 
 init()
@@ -54,6 +54,40 @@ function fixture(id: string) {
   writeFileSync(join(dir, "untracked"), "private-untracked-sentinel")
   return { dir, base }
 }
+
+test("retries keep the measured command even if an installed check reuses its name", linux, async () => {
+  const id = "scope"
+  fixture(id)
+  const original = project(id)
+  const order = { project: id, criteria: [{ text: "The task is done", checks: ["feature"] }] }
+  const base = await submit(order, undefined, true)
+  const trial = await submit(order, undefined, true, "tracked")
+  const unassigned = await submit({ project: id }, undefined, true)
+  assert.equal(base.verdict, "fail")
+  assert.equal(trial.verdict, "pass")
+  const changed = structuredClone(original)
+  changed.profile.checks[0]!.command.push("-k", "different")
+  installProject(changed, true)
+  for (const w of [trial, base, unassigned])
+    await assert.rejects(retry(w.id), /profile changed.*fresh assignments/)
+  assert.equal(recent(id).length, 3)
+  original.profile.controls = [
+    {
+      id: "miss",
+      check: "feature",
+      title: "Keep it open",
+      path: "task",
+      before: "done",
+      after: "open",
+      failure: "test_done",
+    },
+  ]
+  installProject(original, true)
+  const repeated = await retry(trial.id, undefined, undefined, true)
+  assert.equal(repeated.verdict, "pass")
+  assert.equal(repeated.plan.profile, trial.plan.profile)
+  assert.deepEqual(repeated.plan.source.patch, trial.plan.source.patch)
+})
 
 test(
   "tracked edits are frozen before execution, compare with the original commit and never sign it off",

@@ -84,7 +84,7 @@ export async function submit(
   previous?: string,
   foreground = false,
   change?: PatchInput | "tracked",
-  expected?: string,
+  expected?: string | { profile: string },
   signal?: AbortSignal,
 ) {
   if (signal?.aborted) throw new InputError("Stopped before work was submitted.")
@@ -92,7 +92,13 @@ export async function submit(
   let item = !change ? redelivery(order, previous) : undefined
   if (!item) {
     const { plan, input } = prepareWork(order, change)
-    if (expected !== undefined && expected !== plan.stamp)
+    // An implicit retry is allowed to advance to a new revision. Bind the
+    // actual plan being queued to the earlier commands and fixtures.
+    if (typeof expected === "object" && expected.profile !== plan.profile)
+      throw new InputError(
+        "The installed project profile changed. Inspect the new checks and submit fresh assignments before testing again.",
+      )
+    if (typeof expected === "string" && expected !== plan.stamp)
       throw new InputError(
         "The reviewed request, project or revision changed. Preview it again before submitting.",
       )
@@ -100,7 +106,7 @@ export async function submit(
   }
   // A concurrent sender may have won the delivery key with an older ref.
   // Idempotence must never substitute its result for a different preview.
-  if (expected !== undefined && item.plan.stamp !== expected)
+  if (typeof expected === "string" && item.plan.stamp !== expected)
     throw new InputError(
       "The delivery key belongs to a different preview. Choose a new key for this revision.",
     )
@@ -142,6 +148,7 @@ export function retry(id: string, ref?: string, against?: string, foreground = f
     prior.id,
     foreground,
     change,
+    { profile: plan.profile },
   )
 }
 
