@@ -1,3 +1,4 @@
+import { simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import "./support.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
@@ -9,6 +10,8 @@ import { storeTest } from "../src/collections.ts"
 import { execute, open } from "../src/verify/jobs.ts"
 import { register } from "./android-apps-fixture.ts"
 import { crowd, team, workbench } from "./deployment-fixture.ts"
+
+simulatedPhoneSuite()
 
 async function sound(page: Page) {
   await page.evaluate(axe.source)

@@ -1,3 +1,4 @@
+import { simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import "./support.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
@@ -9,6 +10,8 @@ import { launch } from "../src/browser.ts"
 import { init, saveConfig } from "../src/local.ts"
 import { configSchema } from "../src/model.ts"
 import { serve } from "../src/server.ts"
+
+simulatedPhoneSuite()
 
 init()
 async function start(t: TestContext) {

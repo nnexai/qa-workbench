@@ -1,6 +1,6 @@
 import { sites } from "./suite-fixture.ts"
 import { temp } from "./support.ts"
-import { addJourney, apk, phonesRun, simulatedPhone } from "./phone-suite-fixture.ts"
+import { addJourney, apk, phonesRun, simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import { next } from "./phone-diff-fixture.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
@@ -16,7 +16,7 @@ import { serve } from "../src/server.ts"
 import { maxPhones } from "../src/verify/deployments.ts"
 import { latestRecords } from "../src/verify/records.ts"
 
-simulatedPhone()
+simulatedPhoneSuite()
 async function start(t: TestContext) {
   const ui = await serve(0)
   t.after(() => ui.close())

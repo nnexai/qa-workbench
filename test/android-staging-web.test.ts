@@ -1,3 +1,4 @@
+import { simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import { clear, register } from "./android-apps-fixture.ts"
 import { link } from "./suite-history-fixture.ts"
 import { temp } from "./support.ts"
@@ -22,6 +23,8 @@ import { finishRecord, forget, latestRecords, startRecord } from "../src/verify/
 import { proofFolder, totals, type Verification } from "../src/verify/result.ts"
 import { capture } from "../src/verify/repeat.ts"
 import { hash } from "../src/work/projects.ts"
+
+simulatedPhoneSuite()
 
 const site = "https://demo.example"
 const auth = "https://auth.example"

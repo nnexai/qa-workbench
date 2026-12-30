@@ -1,6 +1,6 @@
 import { check, clear, damage, register, timekeeper } from "./android-apps-fixture.ts"
 import { temp } from "./support.ts"
-import { addJourney, apk, simulatedPhone } from "./phone-suite-fixture.ts"
+import { addJourney, apk, simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
 import { join } from "node:path"
@@ -11,7 +11,7 @@ import { launch } from "../src/browser.ts"
 import { serve } from "../src/server.ts"
 import { forget, latestRecords } from "../src/verify/records.ts"
 
-simulatedPhone()
+simulatedPhoneSuite()
 beforeEach(() => {
   clear()
   for (const { id } of latestRecords(500)) forget(id)

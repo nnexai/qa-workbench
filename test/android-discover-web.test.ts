@@ -1,3 +1,4 @@
+import { simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import { clear, register } from "./android-apps-fixture.ts"
 import { temp } from "./support.ts"
 import { accessible, fits } from "./web-checks.ts"
@@ -14,6 +15,8 @@ import { launch } from "../src/browser.ts"
 import { saveConfig, write } from "../src/local.ts"
 import { configSchema } from "../src/model.ts"
 import { serve } from "../src/server.ts"
+
+simulatedPhoneSuite()
 
 const reads = { routes: [{ method: "GET", path: "/catalog" }] }
 const changes = {
