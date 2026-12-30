@@ -1,4 +1,5 @@
 import { registerService } from "./live.ts"
+import { gzipSync } from "node:zlib"
 import { activeVerification } from "./verify/records.ts"
 import { DuplicateField, parseJson } from "./request-json.ts"
 import { workGet, workPost } from "./work/http.ts"
@@ -107,6 +108,15 @@ function attachment(
   res.end(bytes)
 }
 
+// A client must explicitly offer gzip. Keep the uncompressed representation
+// for clients that disable it or don't declare any supported encodings.
+function acceptsGzip(header = "") {
+  return header.split(",").some((coding) => {
+    const match = /^\s*gzip\s*(?:;\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?\s*$/i.exec(coding)
+    return !!match && Number(match[1] ?? 1) > 0
+  })
+}
+
 function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" })
   res.end(JSON.stringify(data))
@@ -149,6 +159,9 @@ export async function serve(port: number, signIn = new SignIn()) {
       .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }
+  // Compress only the static bundles. The HTML has a per-server key and
+  // dynamic responses can contain private workspace data.
+  const bundles = new Map<string, Buffer>()
   const previews = new Map<string, Pending>()
   const stability = stabilityApi()
   // Off unless the owner of this installation opts in when starting it.
@@ -209,6 +222,16 @@ export async function serve(port: number, signIn = new SignIn()) {
     const path = new URL(req.url || "/", url).pathname
     if (req.method === "GET" && Object.hasOwn(assets, path)) {
       const [type, data] = assets[path]!
+      if (path === "/app.js" || path === "/app.css") {
+        res.setHeader("Vary", "Accept-Encoding")
+        if (acceptsGzip(req.headers["accept-encoding"])) {
+          const compressed = bundles.get(path) ?? gzipSync(data, { level: 4 })
+          bundles.set(path, compressed)
+          res.writeHead(200, { "Content-Type": type, "Content-Encoding": "gzip" })
+          res.end(compressed)
+          return
+        }
+      }
       res.writeHead(200, { "Content-Type": type })
       res.end(data)
       return
