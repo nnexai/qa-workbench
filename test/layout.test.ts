@@ -372,15 +372,107 @@ test("a history that changes its length is in place at once and keeps the contro
   }
 
   // Small screens show the list alone. Growing it leaves the field in view.
+  await page.setViewportSize({ width: 390, height: 760 })
+  await history.waitFor({ state: "hidden" })
+  await page.getByRole("button", { name: "Recent runs", exact: true }).click()
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 760 })
-    if (!(await history.isVisible())) await page.getByRole("button", { name: "Browser history" }).click()
+    await history.waitFor()
+    assert.equal(await detail.isVisible(), false, "The list is alone at " + width)
     await scroll(0)
     await search.fill("no such run")
     await search.fill("")
     await visible(search, "Search at " + width)
     assert.equal(await page.evaluate(() => scrollY), 0, "No move at " + width)
     assert.equal(await overflow(page), 0)
+  }
+  await page.evaluate(axe.source)
+  await accessible(page)
+})
+
+test("the history keeps its place through resizing and back navigation", async (t) => {
+  const { page, url } = await open(t, "#runs/" + ids[40])
+  const history = page.locator(".run-history")
+  const detail = page.locator(".detail")
+  const search = page.getByLabel("Search runs")
+  const pages = page.getByLabel("History page", { exact: true })
+  const active = page.locator('.run-items [aria-current="true"]')
+  const recent = page.getByRole("button", { name: "Recent runs", exact: true })
+  const back = page.getByRole("button", { name: "Back to result", exact: true })
+  // Each run has its own goal, so an outgoing report cannot stand in for the next.
+  const report = (id: string) => detail.getByRole("heading", { name: getRun(id).plan.goal, exact: true })
+  const activeInView = () =>
+    page.waitForFunction(() => {
+      const item = document.querySelector('.run-items [aria-current="true"]')
+      if (!item) return false
+      const { top, bottom, height } = item.getBoundingClientRect()
+      return height > 0 && top >= 0 && bottom <= innerHeight
+    })
+  await report(ids[40]!).waitFor()
+
+  for (const width of [390, 320]) {
+    // Beside the report there is no switch. On a small screen the report comes first.
+    await page.setViewportSize({ width: 1280, height: 760 })
+    await history.waitFor()
+    assert(await detail.isVisible())
+    assert.equal(await recent.count(), 0)
+    await page.setViewportSize({ width, height: 760 })
+    await history.waitFor({ state: "hidden" })
+    assert(await report(ids[40]!).isVisible())
+
+    // The open list survives a wide window and keeps its page.
+    await recent.click()
+    await activeInView()
+    assert.equal(await detail.isVisible(), false)
+    await pages.selectOption("2")
+    await page.setViewportSize({ width: 1280, height: 760 })
+    await detail.waitFor()
+    assert(await history.isVisible())
+    assert.equal(await pages.inputValue(), "2")
+    await page.setViewportSize({ width, height: 760 })
+    await detail.waitFor({ state: "hidden" })
+    assert.equal(await pages.inputValue(), "2")
+    assert.equal(await overflow(page), 0)
+
+    // Choosing a run shows its report. Back shows the earlier report, not the list.
+    const item = page.locator(".run-items .item").nth(3)
+    const chosen = (await item.getAttribute("data-run"))!
+    assert.notEqual(chosen, ids[40])
+    await item.click()
+    await page.waitForURL(url + "/#runs/" + chosen)
+    await report(chosen).waitFor()
+    assert.equal(await history.isVisible(), false)
+    await page.goBack()
+    await page.waitForURL(url + "/#runs/" + ids[40])
+    await report(ids[40]!).waitFor()
+    assert.equal(await history.isVisible(), false)
+
+    // The list then opens at the run of that report.
+    await recent.click()
+    await activeInView()
+    assert.equal(await active.getAttribute("data-run"), ids[40])
+
+    // Back also closes an open list, and a search is still there afterwards.
+    const other = page.locator(".run-items .item:not(.active)").last()
+    const next = (await other.getAttribute("data-run"))!
+    await other.click()
+    await page.waitForURL(url + "/#runs/" + next)
+    await report(next).waitFor()
+    await recent.click()
+    await search.fill("no such run")
+    await page.goBack()
+    await page.waitForURL(url + "/#runs/" + ids[40])
+    await report(ids[40]!).waitFor()
+    assert.equal(await history.isVisible(), false)
+    await recent.click()
+    assert.equal(await search.inputValue(), "no such run")
+    await page.getByRole("button", { name: "Show the open run" }).click()
+    await activeInView()
+    assert.equal(await search.inputValue(), "")
+    assert(await active.evaluate((e) => document.activeElement === e))
+    await back.click()
+    await report(ids[40]!).waitFor()
+    assert.equal(await history.isVisible(), false)
   }
   await page.evaluate(axe.source)
   await accessible(page)
