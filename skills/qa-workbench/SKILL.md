@@ -38,6 +38,8 @@ For a text ticket, start with `qa work draft PROJECT --requirement -`. Review th
 
 For an older report, inspect `qa verify --result ID --brief` for linked follow-ups. A later pass covers its own revision only. A committed repeat excludes private patches. For a retained earlier patch, preview `qa work trial LATEST_ID --from-trial TRIAL_ID --plan` and use its stamp to test the same bytes again. Never report a private patch as a committed fix.
 
+Use `qa work compare ID` to locate files that changed across references or confirmations. Select `--check ID --name FILE` for private JSON field differences or screenshot pixel counts. Interpret the test assertions and the evidence together. A visual change alone cannot establish cause.
+
 After project revisions advance, use `qa work sweep --mode updates --plan` to preview intervening changes, open tickets and retained repairs. Check the baseline and selected tests. Use `--expect HASH` to run the reviewed selection. A recurring failure reopens its original ticket. Inspect `blocked`, `held`, project `status` and `remaining` before reporting completion. Use `--mode requests` for open requests alone.
 
 Use `qa work calibrate PROJECT --plan` to see registered faults and `qa work calibrate PROJECT` to check whether the tests catch them. Report `calibration.state` separately. A failure on a deliberately modified copy is expected. Review missed or inconclusive controls before relying on the affected tests.

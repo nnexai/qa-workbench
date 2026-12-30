@@ -328,3 +328,21 @@ dialog.wide:has(.project-form) { width: min(94vw, 780px); }
 .investigation > .spread { width: 100%; }
 .investigation > .link { text-align: left; }
 .investigation > [role=alert] { color: #983337; }
+
+.proof-compare-link { margin-top: 16px; }
+.pair-picker { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.proof-compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.proof-compare .segmented { flex-wrap: wrap; }
+.proof-compare .visual-scroll { margin: 0; }
+.proof-compare .visual-stats { margin: 0; color: var(--muted); }
+.proof-compare .original figcaption { max-width: 90vw; }
+.pair-line { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
+.pair-line b { grid-column: 1 / -1; color: var(--muted); font: 12px/1.5 ui-monospace, monospace; }
+.pair-line code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.pair-links { border-top: 1px solid var(--line); padding-top: 10px; font-size: 13px; }
+.pair-links a { flex-wrap: wrap; justify-self: start; }
+.pair-links small { color: var(--muted); font: 12px ui-monospace, monospace; }
+.proof-fields { max-height: 48vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 9px; }
+.proof-fields .pair-line { padding: 9px 14px; }
+.proof-fields .pair-line + .pair-line { border-top: 1px solid var(--line); }
+.proof-fields .pair-line:first-child { position: sticky; top: 0; background: var(--paper); font-size: 13px; }

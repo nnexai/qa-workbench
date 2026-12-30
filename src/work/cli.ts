@@ -7,6 +7,7 @@ import { code } from "../results.ts"
 import { attemptFor, auditEvidence, evidence } from "./artifacts.ts"
 import { retry, submit, submitTrial, wait, wake } from "./dispatch.ts"
 import { projectDoctor } from "./doctor.ts"
+import { compareEvidence } from "./compare.ts"
 import { bundleLimit, exportBundle, verifyBundle } from "./export.ts"
 import { patchLimit } from "./git.ts"
 import {
@@ -355,6 +356,10 @@ export async function workCommand(args: string[]) {
     if (!v.out) throw new InputError("Choose a new file with --out FILE.patch.")
     const w = work(id)
     return saveFile(w.id, v.out, patchFor(w).bytes)
+  }
+  if (op === "compare") {
+    only("check","attempt","name")
+    return compareEvidence(work(id),v)
   }
   if (op === "evidence") {
     only("check", "attempt", "name", "out")

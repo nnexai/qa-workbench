@@ -8,6 +8,7 @@ import { supportsPass } from "./consistency.ts"
 import { changeNotes, changeLabel } from "./change-notes.ts"
 import { changeSummary, testChangesSchema } from "./change-types.ts"
 import { changeGroups, testChanges } from "./movement.ts"
+import { pairFiles, sides } from "./pairs.ts"
 import { demonstratedFault } from "./control-result.ts"
 import { hash } from "./projects.ts"
 import { consistentReplay, replayJSON, replaySchema } from "./replay.ts"
@@ -358,6 +359,28 @@ const escape = (text: string) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;")
 const badge = (value: string) => `<strong class="status ${escape(value)}">${escape(value)}</strong>`
+function comparisonFiles(r: Packet, check: string) {
+  const attempts = r.bundle.attempts
+    .filter((a) => a.check === check)
+    .map((a) => ({
+      kind: a.kind,
+      artifacts: r.bundle.files.filter((f) => f.check === check && f.kind === a.kind),
+    }))
+  const pairs = pairFiles(check, attempts)
+  const different = pairs.filter((p) => p.status !== "same")
+  if (!different.length) return ""
+  const link = (f: Attachment | undefined, label: string) =>
+    f
+      ? `<a href="${f.path}">${escape(label)}${f.path.endsWith(".png") ? `<img loading="lazy" src="${f.path}" alt="">` : ""}</a>`
+      : `<span>${escape(label)} · No file</span>`
+  const views = different.map((p) => {
+    const [a, b] = sides(p.against, !!r.source.patch, !!r.calibration)
+    return `<p>${escape(p.name)}</p><div class="pair">${link(p.left, a)}${link(p.right, b)}</div>`
+  })
+  return `<details class="pairs"><summary>Compare evidence · ${different.length} of ${pairs.length} different or unpaired</summary>
+    <p class="muted">Matched by check and full filename. File differences alone do not determine the verdict.</p>${views.join("")}</details>`
+}
+
 function html(r: Packet) {
   const e = escape
   const files = (check: string, kind: Attempt["kind"]) =>
@@ -383,6 +406,7 @@ article{background:white;border:1px solid #cddad8;border-radius:9px;padding:18px
 section>.line,.attempt,footer{border-top:1px solid #d5dfdd;margin-top:12px;padding-top:12px}
 .files{display:flex;gap:10px 20px;align-items:start;flex-wrap:wrap}.files a{max-width:min(100%,245px);font-size:14px}
 img{display:block;width:100%;max-height:200px;object-fit:contain;object-position:left top;margin:8px 0;border:1px solid #ccd7d3}
+.pairs{padding:10px 12px;border-radius:6px;background:#eff5f5;margin:12px 0}.pairs summary{cursor:pointer;color:#095e75;font-weight:600}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.pair img{max-height:460px;object-position:center top;background:white}.pairs p{font-size:14px}
 @media print{body{padding:0}nav{display:none}a{color:inherit}}
 </style></head><body>
 <header><strong>QA Workbench &nbsp; / &nbsp; ${e(r.project)}</strong><nav><a href="brief.md">Markdown</a><a href="receipt.json">Receipt</a><a href="manifest.json">File hashes</a></nav></header>
@@ -426,6 +450,7 @@ ${r.bundle.files
   .join(" ")}</p>`,
   )
   .join("")}
+${comparisonFiles(r, c.id)}
 ${r.bundle.attempts
   .filter((a) => a.check === c.id)
   .map(

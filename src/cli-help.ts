@@ -163,6 +163,7 @@ isolation and selected bindings without running project commands or installing d
   qa work export ID --out FILE.zip [--include summary|evidence|all]
   qa work verify --file FILE.zip
   qa work evidence ID [--check ID --name FILE --out PATH [--attempt KIND]]
+  qa work compare ID [--check ID [--name FILE]] [--attempt reference|confirmation]
   qa work resume
   qa work remove ID
   qa work --schema

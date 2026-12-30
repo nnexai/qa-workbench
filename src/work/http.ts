@@ -13,6 +13,7 @@ import { revise } from "./requests.ts"
 import { deleteWork, patchFor, stopWork, work } from "./store.ts"
 import { sweep } from "./sweep.ts"
 import { followup } from "./followup.ts"
+import { compareEvidence } from "./compare.ts"
 import { calibrate } from "./calibrate.ts"
 import { isolate, latestIsolation } from "./isolate.ts"
 import { orderSchema, refName, summary } from "./types.ts"
@@ -69,6 +70,17 @@ export function workGet(path: string, res: ServerResponse) {
 }
 
 export async function workPost(path: string, raw: unknown, signal?: AbortSignal) {
+  if (path === "/api/work/compare") {
+    const { id, ...input } = z
+      .strictObject({
+        id: z.uuidv4(),
+        check: z.string().min(1).max(48),
+        name: z.string().min(1).max(484),
+        attempt: z.enum(["confirmation", "reference"]),
+      })
+      .parse(raw)
+    return compareEvidence(work(id), input, true).pairs[0]!
+  }
   if (path === "/api/work/draft") {
     const { ref, ...input } = draftInput.extend({ ref: refName.optional() }).parse(raw)
     return draft(input, ref)

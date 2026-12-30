@@ -236,11 +236,17 @@ After a confirmed regression between two local commits, select **Find the change
 
 ```sh
 qa work evidence ID
+qa work compare ID
+qa work compare ID --check navigation --name next-period.json --attempt reference
 qa work evidence ID --check download --name last-week.csv --out review.csv
 qa work export ID --out result.zip
 qa work export ID --include evidence --out with-evidence.zip
 qa work verify --file with-evidence.zip
 ```
+
+Choose **Compare evidence** in a finished work report. Workbench matches the full filename inside the same check. A reference comparison shows the original on the left and the candidate on the right. A confirmation shows the first run and its repeat. An unpaired file is listed on the side where it exists. Command logs stay out. Different bytes, timing or changing fixture data alone cannot prove a regression.
+
+Select **Changes** on same-size screenshots to highlight differing pixels at the browser comparison threshold. Images over four megapixels, mismatched dimensions or a large overlay can be viewed without a highlight. JSON previews show up to 50 changed fields in small files (256 KiB each), with arrays matched by index and paths written as JSON Pointers. Inspect the originals for exact formatting, large numbers and long fields. The CLI lists file metadata by default. Choose a specific check and filename for pixel counts or private field values. Limit comparisons to a repeat with `--attempt confirmation`.
 
 Every ZIP contains a script-free HTML report, Markdown brief, JSON receipt and hash manifest. The default omits artifacts, raw logs and assertion excerpts. `evidence` adds captured test files. `all` includes command lines and logs. Review all labels, screenshots and file contents before sharing. Downloads and extraction verify hashes, refuse missing proof and never overwrite an existing destination from the CLI.
 

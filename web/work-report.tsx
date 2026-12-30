@@ -4,6 +4,7 @@ import type { auditEvidence } from "../src/work/artifacts.ts"
 import type { Board } from "../src/work/insights.ts"
 import { ProjectForm } from "./work-form.tsx"
 import { TrialDialog } from "./work-trial.tsx"
+import { CompareFiles } from "./work-compare.tsx"
 import type { Followup } from "../src/work/followup.ts"
 import { LaterWork } from "./work-followup.tsx"
 import { controlResult } from "../src/work/control-result.ts"
@@ -680,6 +681,7 @@ export function WorkReport({ id }: { id: string }) {
             <strong>{total.skipped}</strong>Tests skipped
           </span>
         </div>
+        <CompareFiles work={w} />
         {!w.ended && (
           <div class="work-active row" role="status">
             <Icon name="running" />

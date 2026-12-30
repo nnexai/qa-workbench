@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto"
 import { lstatSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { PNG } from "pngjs"
-import pixelmatch from "pixelmatch"
+import { pixelChanges, threshold } from "./png-changes.ts"
 import { runPath } from "./local.ts"
 import { checkpointKey } from "./metrics.ts"
 import { sameSelection } from "./data-selection.ts"
@@ -24,7 +23,6 @@ export type Visual = {
   skipped: { key: string; reason: string }[]
   warnings: string[]
 }
-const threshold = 0.1
 export function evidence(run: Run, row: Row) {
   const file = row.evidence
   if (!file || !/^shot-\d+\.png$/.test(file)) return
@@ -107,19 +105,9 @@ export function visualCompare(before: Run, after: Run, overlay?: string): Visual
         found.checks.push(check)
         continue
       }
-      const mask = overlay === undefined ? null : new PNG({ width, height })
-      const prior = PNG.sync.read(first.bytes)
       const same = first.ref.sha256 === last.ref.sha256
-      const next = same ? prior : PNG.sync.read(last.bytes)
-      const changedPixels = same
-        ? 0
-        : pixelmatch(prior.data, next.data, mask?.data, width, height, {
-            threshold,
-            includeAA: false,
-            diffMask: true,
-            diffColor: [224, 10, 95],
-          })
-      if (mask) return PNG.sync.write(mask)
+      const {mask,changedPixels}=pixelChanges(first.bytes,last.bytes,width,height,same,overlay!==undefined)
+      if (mask) return mask
       pairs.set(pairId, {
         before: first.ref,
         after: last.ref,
