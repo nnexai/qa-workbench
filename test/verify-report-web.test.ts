@@ -198,3 +198,135 @@ test("a blocked target points to its tests, a repeatable pass to a repeat and an
   await check("interrupted")
   assert.deepEqual(errors, [])
 })
+
+test("the screenshots of a journey open in place and lead from one step to the next", { timeout: 90000 }, async (t) => {
+  init()
+  const steps = Array.from({ length: 11 }, (_, i) => ({ action: "visible" as const, title: "Screen " + (i + 1) + " shows its content" }))
+  const { id } = phoneRun({ marks: [...Array(8).fill("pass"), "fail"], app: { ...app, steps }, reason: "Checkout did not appear." })
+  const { page, base, errors, check } = await open(t)
+  const image = (n: number) => "/api/verify/" + id + "/journeys/" + app.name + "/images/0" + n + ".png"
+  await page.goto(base + "/#runs/report/" + id)
+  const list = page.locator(".phone-proof > li")
+  await list.first().waitFor()
+  assert.equal(await list.count(), 9)
+  // What a passed step observed is not repeated under every image.
+  assert.equal(await main(page).getByText("Observed control.").count(), 0)
+  assert.equal(await list.getByRole("img", { name: "Passed", exact: true }).count(), 8)
+  assert.match(await list.last().innerText(), /Failed\s+9\. Screen 9/)
+  assert.equal(await page.locator(".verify-row").getByText(/^1[01]\. /).count(), 2)
+  await check("gallery")
+  // The columns stay wide enough to read, and nothing is squeezed on a phone.
+  for (const [width, least] of [[1280, 175], [320, 100]] as const) {
+    await page.setViewportSize({ width, height: 800 })
+    assert(await list.first().locator("img").evaluate((e, least) => e.getBoundingClientRect().width >= least, least))
+    assert(await list.first().locator("div").evaluate((e) => e.getBoundingClientRect().width >= 130))
+  }
+
+  const dialog = page.getByRole("dialog")
+  const step = async (n: number, outcome: string, reason: string) => {
+    await page.getByRole("dialog", { name: "Step " + n + " of 11", exact: true }).waitFor()
+    await dialog.getByText(outcome, { exact: true }).waitFor()
+    await dialog.getByRole("heading", { name: n + ". Screen " + n + " shows its content" }).waitFor()
+    await dialog.getByText(reason).waitFor()
+    assert.equal(await dialog.locator("img").getAttribute("src"), image(n))
+    assert.equal(await dialog.getByRole("link", { name: "Full size in new tab" }).getAttribute("href"), image(n))
+  }
+  const second = page.getByRole("link", { name: "Open screenshot of step 2. " })
+  await second.focus()
+  const before = await page.evaluate(() => scrollY)
+  await page.keyboard.press("Enter")
+  await step(2, "Passed", "Observed control.")
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).overflow), "hidden")
+  await page.keyboard.press("ArrowLeft")
+  await step(1, "Passed", "Observed control.")
+  await page.keyboard.press("ArrowLeft")
+  await step(1, "Passed", "Observed control.")
+  const forward = dialog.getByRole("button", { name: "Next screenshot" })
+  for (let n = 2; n <= 9; n++) await forward.click()
+  await step(9, "Failed", "Checkout did not appear.")
+  await dialog.getByText("2 later steps without a screenshot. See the report.").waitFor()
+  // The last step keeps the focus, so the arrow keys still work from there.
+  assert.equal(await forward.getAttribute("aria-disabled"), "true")
+  assert(await forward.evaluate((e) => e === document.activeElement))
+  await page.keyboard.press("ArrowLeft")
+  await step(8, "Passed", "Observed control.")
+  // Returning to the window reads the report again without losing the place.
+  const again = page.waitForResponse("**/api/verify/" + id)
+  await page.evaluate(() => dispatchEvent(new Event("focus")))
+  await again
+  await step(8, "Passed", "Observed control.")
+  await fits(page)
+  for (const [width, height] of [[1280, 800], [390, 844], [320, 568], [812, 375]] as const) {
+    await page.setViewportSize({ width, height })
+    for (const name of ["Enlarge screenshot", "Fit screenshot"]) {
+      await dialog.getByRole("button", { name }).waitFor()
+      await accessible(page)
+      // The dialog is the only thing that scrolls, and only up and down.
+      assert.deepEqual(await dialog.evaluate((d) => [d.scrollWidth <= d.clientWidth, [...d.querySelectorAll("*")]
+        .filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY)).length]), [true, 0])
+      const box = (await forward.boundingBox())!
+      assert(box.y >= 0 && box.y + box.height <= height && box.height >= 40, "Next is in reach at " + width)
+      await page.screenshot({ path: join(process.env.QA_TEST_SHOTS ?? temp, "viewer-" + width + "-" + name.slice(0, 3) + ".png") })
+      await dialog.getByRole("button", { name }).click()
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.keyboard.press("Escape")
+  await dialog.waitFor({ state: "detached" })
+  assert(await second.evaluate((e) => e === document.activeElement))
+  // The window was resized above, which can round the position by a pixel.
+  assert(Math.abs(await page.evaluate(() => scrollY) - before) <= 2)
+  assert(page.url().endsWith("#runs/report/" + id))
+
+  // The failure opens the same viewer. A modified click still opens the file.
+  const failure = page.getByRole("link", { name: "Open screenshot", exact: true })
+  await failure.click()
+  await step(9, "Failed", "Checkout did not appear.")
+  await dialog.getByRole("button", { name: "Close" }).click()
+  assert(await failure.evaluate((e) => e === document.activeElement))
+  const tab = page.context().waitForEvent("page")
+  await second.click({ modifiers: ["ControlOrMeta"] })
+  const opened = await tab
+  await opened.waitForURL("**" + image(2))
+  await opened.close()
+  assert.equal(await dialog.count(), 0)
+
+  // Evidence that disappears while it is open is never shown as current.
+  await second.click()
+  await step(2, "Passed", "Observed control.")
+  rmSync(join(phoneDir(id), "03.png"))
+  await page.route("**" + image(3), (route) => route.fulfill({ status: 400, json: { error: "Missing." } }))
+  await page.evaluate(() => dispatchEvent(new Event("focus")))
+  await dialog.waitFor({ state: "detached" })
+  await page.getByText(/original Android evidence is missing/).waitFor()
+  assert.equal(await main(page).locator('a[href*="/images/"]').count(), 0)
+  assert.equal(await page.locator(".verify-row b").getByText(/^\d+\. Screen/).count(), 11)
+  await check("gallery-lost")
+  assert.deepEqual(errors, [])
+})
+
+test("a screenshot that fails to load leaves its step readable and is not linked", { timeout: 60000 }, async (t) => {
+  init()
+  const { id } = phoneRun({ marks: [...all], app })
+  const { page, base, errors } = await open(t)
+  await page.route("**/images/02.png", (route) => route.fulfill({ status: 400, json: { error: "Missing." } }))
+  await page.goto(base + "/#runs/report/" + id)
+  const row = page.locator(".phone-proof > li").nth(1)
+  await row.scrollIntoViewIfNeeded()
+  await row.getByText("This screenshot could not be loaded. Recheck the evidence.").waitFor()
+  assert.match(await row.innerText(), /2\. Save/)
+  assert.equal(await row.getByRole("link").count(), 0)
+  await page.getByRole("link", { name: "Open screenshot of step 1. " }).click()
+  const dialog = page.getByRole("dialog")
+  await page.keyboard.press("ArrowRight")
+  await dialog.getByText("This screenshot could not be loaded. Recheck the evidence.").waitFor()
+  assert.equal(await dialog.locator("img, a").count(), 0)
+  await page.keyboard.press("ArrowRight")
+  await dialog.getByRole("heading", { name: "3. Saved note" }).waitFor()
+  assert.equal(await dialog.locator("img").count(), 1)
+  await page.keyboard.press("Escape")
+  await page.unroute("**/images/02.png")
+  await page.getByRole("button", { name: "Recheck evidence" }).click()
+  await page.getByRole("link", { name: "Open screenshot of step 2. " }).waitFor()
+  assert.deepEqual(errors, [])
+})

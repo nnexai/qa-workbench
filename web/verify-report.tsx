@@ -15,7 +15,8 @@ import { WindowPlan, WindowResult } from "./release-window.tsx"
 import { releaseLink } from "./release-fields.tsx"
 import { planLink } from "./stability-links.ts"
 import { PhoneCompareLinks } from "./phone-diff.tsx"
-import { home, link, runReport, screenPath, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
+import { PhoneViewer, ProofStep, screened, ScreenLink, stepName } from "./phone-proof.tsx"
+import { home, link, runReport, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
 import { ApprovalHint, screensOff, StagingApproval, StagingOutcome, useStagingApproval } from "./staging.tsx"
 
@@ -168,30 +169,28 @@ function Contents({ items }: { items: Target[] }) {
   )
 }
 
-function PhoneSteps({ report, item: s, lead }: { report: string; item: Target; lead?: Target["rows"][number] }) {
-  const image = (r: Target["rows"][number]) => screenPath(report, s.id, "images/" + r.screen!.file)
-  const shown = (r: Target["rows"][number]) => !!s.proof && !!r.screen
-  const name = (r: Target["rows"][number]) => Number(r.id.slice(5)) + ". " + r.title
+function PhoneSteps({ report, item: s, lead, open }: {
+  report: string; item: Target; lead?: Target["rows"][number]; open: (step: string) => void
+}) {
+  const shown = screened(s)
   return (
     <>
-      <ol class="phone-proof">
-        {s.rows.filter(shown).map((r) => (
-          <li key={r.id} class={r.status}>
-            {status(r.status)}
-            <b>{name(r)}</b>
-            <Recorded item={s} row={r} />
-            {r.reason && r !== lead && <small>{r.reason}</small>}
-            <a class="phone-screen" href={image(r)} target="_blank" rel="noopener">
-              <img loading="lazy" src={image(r)} alt={"Open full screenshot · " + r.title} width="108" height="228" />
-            </a>
-          </li>
-        ))}
-      </ol>
-      {s.rows.filter((r) => !shown(r)).map((r) => (
+      {!!shown.length && (
+        <ol class="phone-proof">
+          {shown.map((r) => (
+            <ProofStep key={r.id} report={report} item={s} row={r} open={open}>
+              <Recorded item={s} row={r} />
+              {/* The viewer says what a passed step observed. */}
+              {r.reason && r.status !== "pass" && r !== lead && <small>{r.reason}</small>}
+            </ProofStep>
+          ))}
+        </ol>
+      )}
+      {s.rows.filter((r) => !shown.includes(r)).map((r) => (
         <div class="verify-row" key={r.id}>
           {status(r.status)}
           <div>
-            <b>{name(r)}</b>
+            <b>{stepName(r)}</b>
             <Recorded item={s} row={r} />
             {r.reason && r !== lead && <small>{r.reason}</small>}
           </div>
@@ -223,6 +222,7 @@ function TargetCard({
   // Where to test another release with the same tests.
   another?: string
 }) {
+  const [step, setStep] = useState<string>()
   const prior = previous?.targets.find((t) => t.kind === s.kind && t.id === s.id)
   const deployment = isDeployment(s)
   const rows = deployment ? urgent(s.rows) : [...s.rows].sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
@@ -263,12 +263,12 @@ function TargetCard({
         <div class="verify-lead">
           {status(first.row.status)}
           <div>
-            <h3>{Number(first.row.id.slice(5))}. {first.row.title}</h3>
+            <h3>{stepName(first.row)}</h3>
             {first.row.reason && <p>{first.row.reason}</p>}
             {first.row.screen ? (
-              <a class={action} href={screenPath(report, s.id, "images/" + first.row.screen.file)} target="_blank" rel="noopener">
+              <ScreenLink class={action} report={report} item={s} row={first.row} open={setStep}>
                 <Icon name="image" /> Open screenshot
-              </a>
+              </ScreenLink>
             ) : <p class="muted">Screenshots are off for this journey.</p>}
           </div>
         </div>
@@ -348,7 +348,7 @@ function TargetCard({
       {!!rows.length && (
         <details open={s.verdict !== "pass" || s.kind === "environment" || s.kind === "android"}>
           <summary>{count(rows.length, s.kind === "android" ? "step" : s.kind === "project" ? "check" : "saved test")}</summary>
-          {s.android ? <PhoneSteps report={report} item={s} lead={first?.row} /> : rows.map((r) => (
+          {s.android ? <PhoneSteps report={report} item={s} lead={first?.row} open={setStep} /> : rows.map((r) => (
             <div class="verify-row" key={r.id}>
               {status(r.status)}
               <div>
@@ -421,6 +421,10 @@ function TargetCard({
           {deployment && <a class="link" href={historyLink(s.kind, s.id)}>Deployment history</a>}
           {stability && !repeats && <a class="link" href={stability}>Measure stability</a>}
         </div>
+      )}
+      {step && (
+        <PhoneViewer report={report} item={s} step={step} name={single ? undefined : s.id}
+          show={setStep} close={() => setStep(undefined)} />
       )}
     </article>
   )
