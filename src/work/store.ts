@@ -40,6 +40,13 @@ function store() {
     "CREATE TABLE IF NOT EXISTS patches (id TEXT PRIMARY KEY REFERENCES work(id) ON DELETE CASCADE, bytes BLOB NOT NULL)",
   )
   db.exec("CREATE TABLE IF NOT EXISTS withdrawn (pos INTEGER PRIMARY KEY,id TEXT,project TEXT,detail TEXT)")
+  // Private patches do not belong in product history. Only remember an
+  // older suggestion while its original and the trial itself both exist.
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS superseded_trials (" +
+      "trial TEXT PRIMARY KEY REFERENCES work(id) ON DELETE CASCADE, " +
+      "original TEXT NOT NULL REFERENCES work(id) ON DELETE CASCADE)",
+  )
   // Old receipts linked a retry to its predecessor without a stable root.
   // Preserve the chain when opening an existing workspace. The condition
   // also prevents a concurrent worker's completed result being overwritten.
@@ -467,6 +474,35 @@ export function stopWork(id: string) {
     return summary(w)
   })
 }
+export function supersededTrial(id: string) {
+  return !!store().prepare("SELECT 1 FROM superseded_trials WHERE trial=?").get(id)
+}
+
+// Withdrawing a trial or its committed baseline can hide the latest attempt
+// in a request. An earlier pass must not become a recommendation by deletion.
+// Only the explicit request root (or an unticketed original) links trials.
+function preventTrialFallback(db: DatabaseSync, w: Work) {
+  const trial = w.plan.trial
+  if (!trial && !w.request) return
+  const project = w.plan.order.project
+  const removed = trial
+    ? db.prepare("SELECT rowid AS pos FROM work WHERE id=?").get(w.id)
+    : db
+        .prepare(
+          "SELECT max(rowid) AS pos FROM work WHERE project=? AND json_extract(detail,'$.plan.trial.id')=?",
+        )
+        .get(project, w.id)
+  if (!removed?.pos) return
+  db.prepare(
+    "INSERT OR IGNORE INTO superseded_trials(trial,original) " +
+      "SELECT t.id,b.id FROM work t JOIN work b ON b.id=json_extract(t.detail,'$.plan.trial.id') " +
+      "JOIN work target ON target.id=? " +
+      "WHERE t.project=? AND t.verdict='pass' AND b.verdict='fail' AND t.rowid<? " +
+      "AND coalesce(json_extract(b.detail,'$.request'),b.id)=" +
+      "coalesce(json_extract(target.detail,'$.request'),target.id)",
+  ).run(trial?.id ?? w.id, project, removed.pos)
+}
+
 export function deleteWork(id: string) {
   recoverIfNeeded()
   const w = get(store().prepare("SELECT detail FROM work WHERE id=?").get(z.uuidv4().parse(id)))
@@ -480,6 +516,7 @@ export function deleteWork(id: string) {
     throw new InputError("Could not remove all work files. Check file permissions and retry removal.")
   }
   edit((db) => {
+    preventTrialFallback(db, w)
     // Deleting another receipt cannot turn a changed suite into a fix.
     // Keep only identifiers for failed or challenged checks while measurements
     // still depend on them, never the order, text, ref, logs or patch.

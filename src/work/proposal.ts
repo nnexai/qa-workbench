@@ -1,5 +1,5 @@
 import { isDeepStrictEqual as equal } from "node:util"
-import { work } from "./store.ts"
+import { supersededTrial, work } from "./store.ts"
 import { acceptance, exampleChanges, testCounts } from "./summary.ts"
 import { expectation, matchesOriginal, trialBaselineIssue } from "./trial-proof.ts"
 import type { Work } from "./types.ts"
@@ -13,6 +13,7 @@ export function proposal(original: Work, history: Work[]) {
   const latest = history.find((w) => w.plan.trial?.id === original.id)
   if (latest?.verdict !== "pass") return
   try {
+    if (supersededTrial(latest.id)) return
     const w = work(latest.id)
     const { source, reference, order, trial } = w.plan
     const patch = source.patch
