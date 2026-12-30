@@ -24,7 +24,7 @@ const routes: Record<Place, string[]> = {
   ],
   results: [
     "#runs", "#runs/" + id, "#runs/" + id + "/check%2Fone", "#runs/report/" + id, "#runs/report/" + id + "/android-notes",
-    "#runs/site/shop", "#runs/history", "#runs/history/environment/shop", "#runs/phone-diff/" + id, "#runs/stability/results/" + id + "/3",
+    "#runs/site/shop", "#runs/app/com.example.timekeeper", "#runs/history", "#runs/history/environment/shop", "#runs/phone-diff/" + id, "#runs/stability/results/" + id + "/3",
     "#planning/" + id, "#projects/verify/" + id,
   ],
   tests: ["#saved", "#collections", "#collections/release"],

@@ -145,8 +145,19 @@ const tally = (statuses: string[]) => ({
   total: statuses.length,
 })
 
-function fromReport(r: Listing, recorded: Recorded = { intact: false }, scopes: Map<string, WorkScope>, series?: SeriesPlace) {
-  const { items, intact } = recorded
+// Reports from before the app was recorded at the start name it only in a
+// result. The digest of the steps covers the package, so the same digest in
+// another result means the same app. The journey name never does.
+function appsBySteps(outcomes: Iterable<Recorded>) {
+  const apps = new Map<string, string>()
+  for (const { items = [] } of outcomes)
+    for (const { journey, package: app } of items) if (journey && app) apps.set(journey, app)
+  return apps
+}
+
+type Known = { scopes: Map<string, WorkScope>; apps: Map<string, string>; series?: SeriesPlace }
+function fromReport(r: Listing, recorded: Recorded = { intact: false }, { scopes, apps, series }: Known) {
+  const { items, intact, identities } = recorded
   const status: Status = r.recorded ?? r.phase
   const { open, answers } = reportParts(r, recorded, scopes)
   const item = {
@@ -156,7 +167,11 @@ function fromReport(r: Listing, recorded: Recorded = { intact: false }, scopes: 
     ended: r.ended,
     status,
     repeatable: r.repeatable,
-    targets: r.targets.map(({ kind, id, title }, i) => ({ kind, id, title, status: items?.[i]!.verdict })),
+    targets: r.targets.map(({ kind, id, title, package: app }, i) => ({
+      kind, id, title,
+      status: items?.[i]!.verdict,
+      package: kind === "android" ? items?.[i]!.package ?? app ?? apps.get(identities?.[i] ?? "") : undefined,
+    })),
     checks: items && tally(items.flatMap((t) => t.rows.map((row) => row.status))),
     progress: r.ended ? undefined : progress(r),
     series,
@@ -214,8 +229,9 @@ export function activity(limit = activityLimit) {
   const scopes = workScopes([...linked, ...works.map((w) => w.id)])
   const outcomes = recordedOutcomes(records.filter((r) => r.ended).map((r) => r.id))
   const series = seriesOf(records.map((r) => r.id))
+  const apps = appsBySteps(outcomes.values())
   const entries = [
-    ...records.map((r) => fromReport(r, outcomes.get(r.id), scopes, series.get(r.id))),
+    ...records.map((r) => fromReport(r, outcomes.get(r.id), { scopes, apps, series: series.get(r.id) })),
     ...works.map((w) => fromWork(w, scopes)),
   ]
   const active = (status: Status) => Number(pending(status))

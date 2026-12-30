@@ -1,6 +1,7 @@
 import type { RefObject } from "preact"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks"
 import { modes, search } from "../src/history-view.ts"
+import type { androidList } from "../src/android/registry.ts"
 import type { Catalog, Listing, Verdict } from "../src/model.ts"
 import {
   isActive, mergeResults, resultTime, runTitle, withOlder,
@@ -50,20 +51,30 @@ function scope(e: Entry) {
   return [reportKind(item), ...about].filter(Boolean).join(" · ")
 }
 
-// Match the exact site. A title or an address that mentions it is not enough.
-const isSite = (t: { kind: string; id: string }, site: string) => t.kind === "environment" && t.id === site
-const siteTarget = (e: Entry, site: string) =>
-  "report" in e && "targets" in e.report ? e.report.targets.find((t) => isSite(t, site)) : undefined
-const covers = (e: Entry, site: string) =>
-  "run" in e ? e.run.target === site : !!siteTarget(e, site) || e.runs.some((r) => r.target === site)
+// Results can be limited to one site or one Android app, as "site:shop" or
+// "app:com.example.shop". Match it exactly. A title or an address that mentions
+// it is not enough. An app is the package that was tested, since a journey can
+// be renamed, removed or registered again for another app.
+const sitePrefix = "site:"
+const appPrefix = "app:"
+type Target = Extract<Report, { targets: unknown }>["targets"][number]
+const targetSubject = (t: Target) =>
+  t.kind === "environment" ? sitePrefix + t.id : t.package ? appPrefix + t.package : undefined
+const runSubject = (r: Listing) => sitePrefix + r.target
+const targetsOf = (e: Entry) => ("report" in e && "targets" in e.report ? e.report.targets : [])
+const ownTargets = (e: Entry, subject: string) => targetsOf(e).filter((t) => targetSubject(t) === subject)
+const subjectsOf = (e: Entry) =>
+  [...("run" in e ? [e.run] : e.runs).map(runSubject), ...targetsOf(e).flatMap((t) => targetSubject(t) ?? [])]
+const covers = (e: Entry, subject: string) => subjectsOf(e).includes(subject)
 
-// The status of a wider report is not the answer for one site in it.
-function siteScope(e: Entry, site: string) {
-  const own = siteTarget(e, site)
-  if (!own || !("report" in e) || !("targets" in e.report)) return scope(e)
-  const others = e.report.targets.filter((t) => t !== own).map((t) => (t.kind === "collection" ? t.title : t.id))
-  if (!others.length) return scope(e)
-  return [reportKind(e.report), own.status && site + " " + state(own.status).toLowerCase(), "also covers " + others.join(", ")]
+// The status of a wider report is not the answer for one site or app in it. An
+// app can have several journeys there, and each one has its own answer.
+function subjectScope(e: Entry, subject: string) {
+  const own = ownTargets(e, subject)
+  const others = targetsOf(e).filter((t) => !own.includes(t)).map((t) => (t.kind === "collection" ? t.title : t.id))
+  if (!("report" in e) || !own.length || own.length + others.length < 2) return scope(e)
+  const answers = own.flatMap((t) => t.status ? t.id + " " + state(t.status).toLowerCase() : t.kind === "android" ? t.id : [])
+  return [reportKind(e.report), answers.join(", "), others.length && "also covers " + others.join(", ")]
     .filter(Boolean)
     .join(" · ")
 }
@@ -158,13 +169,13 @@ function matcher(query: string) {
   const entry = (e: Entry) =>
     (prefix.length > 3 && e.id.startsWith(prefix)) ||
     words([e.title, scope(e), spoken(e), detail(e), ...types.filter(([, , test]) => test(e)).map(([, label]) => label),
-      ..."report" in e && "targets" in e.report ? e.report.targets.flatMap((t) => [kinds[t.kind], t.id, t.title]) : []]) ||
+      ..."report" in e && "targets" in e.report ? e.report.targets.flatMap((t) => [kinds[t.kind], t.id, t.title, t.package]) : []]) ||
     ("run" in e && run(e.run))
   return { run, entry }
 }
 
-// Opening a result and coming back returns to the same list. The site is part
-// of the address, and each site keeps its own search and status.
+// Opening a result and coming back returns to the same list. The site or app is
+// part of the address, and each one keeps its own search and status.
 type View = { query: string; status: string; kind: string; count: number }
 const initial: View = { query: "", status: "all", kind: "", count: step }
 const views = new Map<string, View>()
@@ -177,20 +188,22 @@ let older: Activity = []
 let left: string | undefined
 let from = ""
 
-export const siteResults = (site: string) => (site ? "#runs/site/" + site : "#runs")
-const siteOf = (hash: string) => {
-  const list = /^#runs(?:\/site\/([^/]+))?$/.exec(hash)
-  return list ? (list[1] ?? "") : undefined
+const resultsOf = (subject: string) => (subject ? "#runs/" + subject.replace(":", "/") : "#runs")
+export const siteResults = (site: string) => resultsOf(sitePrefix + site)
+export const appResults = (app: string) => resultsOf(appPrefix + app)
+const subjectAt = (hash: string) => {
+  const list = /^#runs(?:\/(site|app)\/([^/]+))?$/.exec(hash)
+  return list ? (list[1] ? list[1] + ":" + list[2] : "") : undefined
 }
-// Every way back from a result leads to #runs. Return to the site it was opened
-// from. From an app or the list itself, #runs means all sites. This runs before
-// the page reads the new address.
+// Every way back from a result leads to #runs. Return to the list it was opened
+// from. From an app or the list itself, #runs means all results. This runs
+// before the page reads the new address.
 let origin = ""
 addEventListener("hashchange", (e) => {
   from = new URL(e.oldURL).hash
-  const site = siteOf(from)
-  if (site !== undefined) origin = site
-  else if (location.hash === "#runs" && origin) history.replaceState(null, "", siteResults(origin))
+  const subject = subjectAt(from)
+  if (subject !== undefined) origin = subject
+  else if (location.hash === "#runs" && origin) history.replaceState(null, "", resultsOf(origin))
   if (place(location.hash) !== "results") origin = ""
 })
 
@@ -319,12 +332,12 @@ function ChildRun({ run }: { run: Listing }) {
   )
 }
 
-function Row({ entry: e, site, hits, partial, open }: { entry: Entry; site: string; hits?: Listing[]; partial: boolean; open: Open }) {
+function Row({ entry: e, subject, hits, partial, open }: { entry: Entry; subject: string; hits?: Listing[]; partial: boolean; open: Open }) {
   const [all, setAll] = useState(expanded.has(e.id))
   const at = resultTime(e)
   const finished = at === e.ended
   const note = detail(e)
-  const covered = site ? siteScope(e, site) : scope(e)
+  const covered = subject ? subjectScope(e, subject) : scope(e)
   const about = partial ? covered.replace("Single run", "Run") : covered
   const runs = "report" in e ? e.runs : []
   const shown = all ? runs : (hits ?? [])
@@ -359,7 +372,7 @@ function Row({ entry: e, site, hits, partial, open }: { entry: Entry; site: stri
           {"run" in e && e.run.mark?.pinned && <span class="pin-mark" title="Pinned"><Icon name="pin" size={14} /><span class="sr-only">Pinned</span></span>}
           {e.ended && e.ended > since && !opened.has(e.id) && <span class="result-new">New</span>}
         </span>
-        <span class="result-scope" title={about}>{about}</span>
+        <span class={"result-scope" + (subject ? " whole" : "")} title={about}>{about}</span>
         {note && <span class="result-note" title={note}>{note}</span>}
         <time dateTime={at} title={(finished ? "Finished " : "Started ") + displayDate(at)}>
           {finished ? when(at) : "Started " + when(at).replace("Just", "just")}
@@ -417,15 +430,34 @@ function Empty({ data, open }: { data: Catalog; open: Open }) {
   )
 }
 
+// Results outlive the journeys that made them. Only a registered app has a page.
+function useInstalled(app: string) {
+  const [installed, setInstalled] = useState("")
+  useEffect(() => {
+    if (!app) return
+    const request = new AbortController()
+    api<ReturnType<typeof androidList>>("android", undefined, request.signal)
+      .then(({ journeys }) => setInstalled(journeys.some((j) => j.package === app) ? app : ""))
+      .catch(() => {
+        // The results stay readable without a link to the app.
+      })
+    return () => request.abort()
+  }, [app])
+  return !!app && installed === app
+}
+
 const collectionPrefix = "collection:"
-const sitePrefix = "site:"
-type ResultsProps = { data: Catalog; open: Open; site?: string; show: (address: string) => void }
-export function ResultsPage({ data, open, site = "", show }: ResultsProps) {
+type ResultsProps = { data: Catalog; open: Open; subject?: string; show: (address: string) => void }
+export function ResultsPage({ data, open, subject = "", show }: ResultsProps) {
+  const site = subject.startsWith(sitePrefix) ? subject.slice(sitePrefix.length) : ""
+  const app = subject.startsWith(appPrefix) ? subject.slice(appPrefix.length) : ""
+  const name = site || app
+  const installed = useInstalled(app)
   const list = useRef<HTMLUListElement>(null)
   const results = useResults(data, list)
   const { entries, pinned, rows, waiting, release, error, news } = results
   const [, redraw] = useState({})
-  const view = views.get(site) ?? initial
+  const view = views.get(subject) ?? initial
   const picker = useRef<HTMLSelectElement>(null)
   const [busy, setBusy] = useState(false)
   const focusRow = useRef<number>()
@@ -446,10 +478,10 @@ export function ResultsPage({ data, open, site = "", show }: ResultsProps) {
     const { top, bottom } = row.getBoundingClientRect()
     if (top < 0 || bottom > innerHeight) row.scrollIntoView({ block: "center" })
   }, [])
-  function change(next: Partial<View>, to = site) {
-    if (to !== site) views.delete(site)
+  function change(next: Partial<View>, to = subject) {
+    if (to !== subject) views.delete(subject)
     views.set(to, { ...view, count: step, ...next })
-    if (to !== site) show(siteResults(to))
+    if (to !== subject) show(resultsOf(to))
     redraw({})
     if (next.count !== undefined) return
     focusRow.current = undefined
@@ -463,12 +495,12 @@ export function ResultsPage({ data, open, site = "", show }: ResultsProps) {
   const match = useMemo(() => matcher(view.query), [view.query])
   // Return which runs explain why a report is listed when it does not match itself.
   const visible = (e: Entry): { entry: Entry; hits?: Listing[] } | undefined => {
-    if ((site && !covers(e, site)) || (kind && !kind(e))) return
+    if ((subject && !covers(e, subject)) || (kind && !kind(e))) return
     let runs = "report" in e ? e.runs : [e.run]
     let own = true
-    if (site) {
-      const inside = runs.filter((r) => r.target === site)
-      own = !!siteTarget(e, site) || inside.length === runs.length
+    if (subject) {
+      const inside = runs.filter((r) => runSubject(r) === subject)
+      own = !!ownTargets(e, subject).length || inside.length === runs.length
       runs = inside
     }
     if (collection && known) {
@@ -492,21 +524,22 @@ export function ResultsPage({ data, open, site = "", show }: ResultsProps) {
   const status = filters.find(([id]) => id === view.status)![2]
   const filtering = !!(query || view.kind || view.status !== "all")
   const source = view.status === "pinned" ? pinned : rows
-  const total = (view.status === "pinned" ? pinned : entries).filter((e) => !site || covers(e, site)).length
+  const total = (view.status === "pinned" ? pinned : entries).filter((e) => !subject || covers(e, subject)).length
   const found = source.filter(status).flatMap((e) => visible(e) ?? [])
   const arrivals = view.status === "pinned" ? 0 : waiting.filter((e) => status(e) && visible(e)).length
   const rest = found.length - view.count
-  const tools = entries.length > 5 || filtering || !!site || !!pinned.length
+  const tools = entries.length > 5 || filtering || !!subject || !!pinned.length
   const available = types.filter(([, , test]) => entries.some(test))
-  const sites = useMemo(() => {
-    const names = entries.flatMap((e) => "run" in e ? [e.run.target]
-      : [...e.runs.map((r) => r.target), ..."targets" in e.report ? e.report.targets.filter((t) => t.kind === "environment").map((t) => t.id) : []])
+  const [sites, apps] = useMemo(() => {
+    const all = [...new Set([...entries.flatMap(subjectsOf), subject])].sort()
+    const named = (prefix: string) => all.flatMap((s) => (s.startsWith(prefix) ? s.slice(prefix.length) : []))
     // A pasted address is not a site with a page of its own.
-    return [...new Set([...names, ...site ? [site] : []])].filter((name) => !/[:/]/.test(name)).sort()
-  }, [entries, site])
+    return [named(sitePrefix).filter((name) => !/[:/]/.test(name)), named(appPrefix)]
+  }, [entries, subject])
   // A removed site keeps its results. An example or a local project has no app page.
   const env = data.environments.find((e) => e.name === site)
-  const app = !!env && !env.builtin && !env.localOnly
+  const saved = !!env && !env.builtin && !env.localOnly
+  const page = saved ? "#runs/deployment/" + site : installed && "#runs/android/" + app
   // The button that was pressed can go away. Stay with the filters.
   const clear = (next: Partial<View>, to?: string) => {
     change(next, to)
@@ -516,10 +549,10 @@ export function ResultsPage({ data, open, site = "", show }: ResultsProps) {
   return (
     <section class="page results" aria-label="Results">
       <div class="results-head">
-        <h1>Results{site && " for " + site}</h1>
+        <h1>Results{name && " for " + name}</h1>
         <div>
-          {app && <a class="link" href={"#runs/deployment/" + site}>Open app</a>}
-          {site && (app || !env)
+          {page && <a class="link" href={page}>Open app</a>}
+          {site && (saved || !env)
             ? <a class="link" href={historyLink("environment", site)}>Compare deployments</a>
             : <a class="link" href="#runs/history">Deployment history</a>}
         </div>
@@ -563,11 +596,11 @@ export function ResultsPage({ data, open, site = "", show }: ResultsProps) {
               </label>
               <select
                 ref={picker}
-                aria-label="Website, type or collection"
-                value={site ? sitePrefix + site : known ? view.kind : ""}
+                aria-label="App, result type or collection"
+                value={subject || (known ? view.kind : "")}
                 onChange={(e) => {
                   const { value } = e.currentTarget
-                  if (value.startsWith(sitePrefix)) change({ kind: "" }, value.slice(sitePrefix.length))
+                  if (value.startsWith(sitePrefix) || value.startsWith(appPrefix)) change({ kind: "" }, value)
                   else change({ kind: value }, "")
                 }}
               >
@@ -584,16 +617,21 @@ export function ResultsPage({ data, open, site = "", show }: ResultsProps) {
                     {sites.map((name) => <option key={name} value={sitePrefix + name}>{name}</option>)}
                   </optgroup>
                 )}
+                {!!apps.length && (
+                  <optgroup label="Android apps">
+                    {apps.map((name) => <option key={name} value={appPrefix + name}>{name}</option>)}
+                  </optgroup>
+                )}
               </select>
             </div>
           )}
           <div class="result-status">
-            {(filtering || site) && (
+            {(filtering || subject) && (
               <p>
                 <span role="status">{filtering && found.length + " of "}{count(total, view.status === "pinned" ? "pinned run" : "result")}.</span>{" "}
                 {view.status === "attention" && "A result leaves this list once a newer one repeats the checks that did not pass. "}
                 {filtering && <button class="link" onClick={() => clear(initial)}>Clear filters</button>}
-                {site && <>{filtering && " · "}<button class="link" onClick={() => clear({}, "")}>Show all sites</button></>}
+                {subject && <>{filtering && " · "}<button class="link" onClick={() => clear({}, "")}>Show all results</button></>}
               </p>
             )}
             <span class="sr-only" role="status">
@@ -618,12 +656,12 @@ export function ResultsPage({ data, open, site = "", show }: ResultsProps) {
           {found.length ? (
             <ul class="result-list" ref={list}>
               {found.slice(0, view.count).map(({ entry, hits }) => (
-                <Row key={entry.id} entry={entry} site={site} hits={hits} partial={results.partial} open={open} />
+                <Row key={entry.id} entry={entry} subject={subject} hits={hits} partial={results.partial} open={open} />
               ))}
             </ul>
           ) : (
             <p class="result-empty">
-              {site && !filtering ? "No results for " + site + (results.more ? " in the latest reports." : " yet.")
+              {subject && !filtering ? "No results for " + name + (results.more ? " in the latest reports." : " yet.")
                 : query || view.kind ? "No results match these filters."
                 : view.status === "attention" ? "Nothing needs attention."
                 : view.status === "active" ? "Nothing is running right now."

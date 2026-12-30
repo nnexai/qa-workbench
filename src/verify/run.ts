@@ -53,6 +53,8 @@ export type Progress = {
     kind: Subject["kind"]
     id: string
     title: string
+    // The app of an Android journey. The name can later belong to another one.
+    package?: string
     phase: "pending" | "running" | "measured" | "blocked" | "cancelled"
     work?: string
     challenging?: Challenging
@@ -397,7 +399,10 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
     started,
     title: preview.title,
     stamp: preview.stamp,
-    targets: preview.subjects.map(({ kind, id, title }) => ({ kind, id, title, phase: "pending" })),
+    targets: preview.subjects.map((s) => {
+      const app = s.kind !== "android" ? undefined : "plan" in s ? s.plan.package : s.package
+      return { kind: s.kind, id: s.id, title: s.title, ...(app && { package: app }), phase: "pending" }
+    }),
   }
   options.progress?.(progress, preview)
   const results: Measured[] = []

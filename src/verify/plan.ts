@@ -2,7 +2,7 @@ import { lstatSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { z } from "zod"
 import { previewBatch, previewDeployment, type Deployment } from "../batch.ts"
-import { previewAndroid, type AndroidPlan } from "../android/registry.ts"
+import { configured, describe, previewAndroid, type AndroidPlan } from "../android/registry.ts"
 import { deploymentsSchema, selections, testNames, waitSeconds, type DeploymentEntry } from "./deployments.ts"
 import { prepareRelease, releaseSchema, type ReleasePlan } from "./release-guard.ts"
 import { getCollection } from "../collections.ts"
@@ -125,7 +125,7 @@ export type Subject =
   | { kind: "collection"; id: string; title: string; plan: Awaited<ReturnType<typeof previewBatch>> }
   | { kind: "environment"; id: string; title: string; plan: Deployment; release?: ReleasePlan; waitSeconds?: number }
   | { kind: "android"; id: string; title: string; plan: AndroidPlan }
-  | { kind: "project" | "collection" | "environment" | "android"; id: string; title: string; blocked: string }
+  | { kind: "project" | "collection" | "environment" | "android"; id: string; title: string; blocked: string; package?: string }
 export type Preview = {
   format: "qa.verify.plan/v1"
   title: string
@@ -182,13 +182,18 @@ function projectPlan(request: Input["projects"][number], change?: Change) {
 
 type Link = History["links"][number] | undefined
 function phoneSubject(id: string, link: Link): Subject {
+  // A check that cannot start still belongs to its app. A repeat of other steps
+  // can have been about another app that used this name before.
+  let app: string | undefined
   try {
+    const registered = describe(configured(id))
+    if (!link?.identity || link.identity === registered.identity) app = registered.package
     const plan = previewAndroid(id)
     if (link?.identity && link.identity !== plan.identity)
       throw new InputError("The Android journey changed. Review it in a new selection.")
     return { kind: "android", id, title: plan.title, plan }
   } catch (e) {
-    return { kind: "android", id, title: id, blocked: explain(e) }
+    return { kind: "android", id, title: id, blocked: explain(e), ...(app && { package: app }) }
   }
 }
 // A suite stands for one release of each app. Journeys that would test two
@@ -201,7 +206,7 @@ function oneBuild(subjects: Subject[]) {
     if (new Set(group.map((p) => p.sha256)).size < 2) return s
     const builds = group.map((p) => p.name + " " + p.version + " (" + p.sha256.slice(0, 10) + ")").join(", ")
     return {
-      kind: s.kind, id: s.id, title: s.title,
+      kind: s.kind, id: s.id, title: s.title, package: s.plan.package,
       blocked: "The selected journeys use different builds of " + s.plan.package + " · " + builds +
         ". Move them to one APK with qa android update, or test each build in its own suite.",
     }

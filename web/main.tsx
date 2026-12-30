@@ -174,6 +174,7 @@ function App() {
   }
   const [tab, selected, report, detail] = hash.slice(1).split("/")
   const at = place(hash)
+  const scoped = selected === "site" || selected === "app"
   const section = at === "apps" && tab !== "runs" ? "apps" : tab
   const latest = useRef(0)
   const refresh = useCallback(async () => {
@@ -312,9 +313,9 @@ function App() {
           ) : (
             <Runs
               {...shared}
-              selected={selected === "site" ? undefined : selected}
+              selected={scoped ? undefined : selected}
               select={select}
-              site={selected === "site" ? report : undefined}
+              subject={scoped && report ? selected + ":" + report : undefined}
               show={(next) => {
                 window.history.replaceState(null, "", next)
                 setHash(next)

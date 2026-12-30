@@ -175,6 +175,7 @@ function matches(p: Progress, v: Verification) {
     v.items.every((item, i) => {
       const target = p.targets[i]!
       if (target.kind !== item.kind || target.id !== item.id || target.title !== item.title) return false
+      if (target.package && item.android && target.package !== item.android.package) return false
       if (item.verdict === "pass" && target.phase !== "measured") return false
       if (item.work !== target.work && (item.work || item.proof)) return false
       const runs = item.rows.flatMap((r) => (r.run ? [r.run] : []))
@@ -215,8 +216,11 @@ export type Recorded = {
   planned?: (Planned | undefined)[]
   // The app file or named release each target was meant to test.
   builds?: (string | undefined)[]
+  // The exact steps each target was meant to run. For a phone they name its app.
+  identities?: (string | undefined)[]
   items?: (Pick<Item, "verdict"> & {
     journey?: string
+    package?: string
     build?: string
     rows: { id: string; status: Status; answer: Status; definition?: string; run?: string }[]
   })[]
@@ -239,12 +243,15 @@ function outcome(raw: Stored): Recorded {
   }
   let planned: Recorded["planned"]
   let builds: Recorded["builds"]
+  let identities: Recorded["identities"]
   let intact = true
   if (typeof raw.selection === "string")
     try {
       const { input, bindings } = JSON.parse(unseal(String(raw.id), String(raw.stamp), raw.selection) ?? "")
       builds = selections(input).map((s) => ("environment" in s ? siteBuild(s.environment, s.release?.expected) : undefined))
-      planned = z.array(z.object({ tests: plannedSchema.optional() })).parse(bindings).map((b) => b.tests)
+      const saved = z.array(z.object({ tests: plannedSchema.optional(), identity: z.string().optional() })).parse(bindings)
+      planned = saved.map((b) => b.tests)
+      identities = saved.map((b) => b.identity)
     } catch {
       intact = false
     }
@@ -253,6 +260,7 @@ function outcome(raw: Stored): Recorded {
     return {
       verdict: item.verdict,
       journey: item.android?.identity,
+      package: item.android?.package,
       build: item.android
         ? item.android.package + "@" + item.android.sha256
         : siteBuild(item.id, item.release?.plan.expected),
@@ -265,7 +273,7 @@ function outcome(raw: Stored): Recorded {
       })),
     }
   })
-  return { intact, planned, builds, items }
+  return { intact, planned, builds, identities, items }
 }
 // The index is polled. Hash each ended record every time, but validate it only
 // when its contents are new. Keep nothing beyond the reports just requested.

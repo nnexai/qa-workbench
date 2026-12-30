@@ -45,6 +45,8 @@
 .result-link:hover strong { color: var(--purple); }
 :is(.result-new, .report-new) { flex: none; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 650; background: var(--pale); color: #4a3999; }
 .result-scope { grid-area: scope; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; color: var(--muted); }
+/* In a list for one site or app, what else a report covers must stay readable. */
+.result-scope.whole { white-space: normal; overflow-wrap: anywhere; }
 .result-note { grid-area: note; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; color: #596278; }
 .result-link time { grid-area: time; text-align: right; font-variant-numeric: tabular-nums; }
 /* Under the scope line of its row. The row itself stays one link to the report. */

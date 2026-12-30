@@ -6,6 +6,7 @@ import type { Preview } from "../src/verify/plan.ts"
 import type { Progress } from "../src/verify/run.ts"
 import { api, Badge, displayDate, Icon, Mark, message, Notice, statuses } from "./ui.tsx"
 import { historyLink } from "./deployment-history.tsx"
+import { appResults } from "./project-runs.tsx"
 import { count, Inspect, runReport } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
 import { ApkImport } from "./apk-import.tsx"
@@ -328,9 +329,14 @@ function AndroidAppPage({ id }: { id: string }) {
   const versions = app?.builds.map((b) => b.version) ?? []
   const split = versions.length > 1
   return (
-    <Page title={id} links={app && journeysOf(app).some((j) => !j.guest) && (
-      <a class="link" href={editor}><Icon name="plus" size={14} /> New journey</a>
-    )}>
+    <Page title={id} links={
+      <>
+        <a class="link" href={appResults(id)}>Results</a>
+        {app && journeysOf(app).some((j) => !j.guest) && (
+          <a class="link" href={editor}><Icon name="plus" size={14} /> New journey</a>
+        )}
+      </>
+    }>
       {error && <Notice kind="error">{error}</Notice>}
       {!data && !error && <p role="status">Reading this app…</p>}
       {data && !app && (
@@ -394,6 +400,7 @@ function Journey({ name }: { name: string }) {
   // beside the exact build and steps it belongs to.
   const status = own && (!phone || (own.sha256 === phone.sha256 && own.identity === phone.identity)) ? own : undefined
   const others = build?.journeys.filter((j) => j.name !== name) ?? []
+  const installed = phone?.package ?? app?.package
   const elsewhere = app ? journeysOf(app).length - build!.journeys.length : 0
   async function run() {
     if (!plan || !ready || busy) return
@@ -410,8 +417,9 @@ function Journey({ name }: { name: string }) {
     }
   }
   return (
-    <Page title={phone?.package ?? app?.package ?? "Android app"} links={
+    <Page title={installed ?? "Android app"} links={
       <>
+        {installed && <a class="link" href={appResults(installed)}>Results</a>}
         {app && others.length + elsewhere > 0 && <a class="link" href={page(app.package)}>All {journeysOf(app).length} journeys</a>}
         <a class="link" href={historyLink("android", name)}>History</a>
       </>
