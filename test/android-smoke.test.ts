@@ -168,7 +168,10 @@ echo "launchable-activity: name='org.qa.list.MainActivity'"; env | grep LEAK; ec
 function command() {
   const scratch = mkdtempSync(join(temp, "scratch-"))
   const home = join(scratch, "workspace")
-  const child = spawn(process.execPath, [join(root, "src/cli.ts"), "android", "doctor", "--smoke", "--json"], {
+  // Node 22 announces its built-in SQLite module on stderr. Keep the
+  // assertion below strict about output from Workbench and the SDK.
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(root, "src/cli.ts"),
+    "android", "doctor", "--smoke", "--json"], {
     env: { ...process.env, TMPDIR: scratch, QA_WORKBENCH_HOME: home, QA_ANDROID_BACKEND: "", LEAK_TOKEN: "secret" },
   })
   let [out, err] = ["", ""]
