@@ -140,7 +140,7 @@ A pass covers the selected tests only. The audit shows that the ZIP is complete 
 The run belongs to a background worker and not to the CI job.
 
 - **Cancelled job.** On SIGINT, SIGTERM or SIGHUP the script stops the run, keeps finished measurements, saves all three files and exits 130. This also works while the run is still starting. Repeated signals do no harm. If the run passes at that very moment, the job still exits 130.
-- **Start unconfirmed.** If the command submitting the job is killed before returning an ID, the worker may already be running. The script exits 2 and never submits the selection again. Use `qa verify --list` to find the run, then `qa verify --result ID --wait` to collect it or `qa verify --stop ID` to stop it.
+- **Start unconfirmed.** If the command submitting the job is killed before returning an ID, the worker may already be running. The script exits 2 and never submits the selection again. Use `qa verify --list` to find the run, then `qa verify --result ID --wait` to collect it or `qa verify --stop ID` to stop it. If the ID arrived before the command died, the script can stop and collect that exact run. The job still exits nonzero.
 - **Killed job.** Nothing can be saved after SIGKILL or a power loss. Once the script has an ID, `result.txt` says `not finished` and gives the commands to collect or stop the run. While that run is active, the same selection is refused.
 
 Stopping usually takes seconds, but an emulator can take longer. Give the job a grace period, and a time limit above the longest expected run. One Android journey can take ten minutes.

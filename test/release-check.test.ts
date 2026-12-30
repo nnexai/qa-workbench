@@ -371,6 +371,10 @@ import { spawnSync } from "node:child_process"
 import { appendFileSync, rmSync } from "node:fs"
 const args = process.argv.slice(2)
 if (args.includes("--background") && process.env.RUN) {
+  if (process.env.FAULT === "lost-after-id") {
+    process.stdout.write(JSON.stringify({ id: process.env.RUN }), () => process.kill(process.pid, "SIGKILL"))
+    await new Promise(() => {})
+  }
   console.log(JSON.stringify({ id: process.env.RUN }))
   process.exit()
 }
@@ -418,6 +422,14 @@ test("a lost or altered report, result or audit after a pass never exits 0", { t
   const added = latestRecords(-1).filter((r) => !known.has(r.id))
   assert.equal(added.length, 1)
   assert.equal((await open(added[0]!.id, true)).verified!.result.verdict, "pass")
+  // The submitter can die after writing its reply. Collect the known run,
+  // but never let a successful measurement turn a killed job green.
+  const interrupted = await run("lost-after-id", id)
+  assert.equal(interrupted.status, 130, interrupted.output)
+  assert.deepEqual(interrupted.files, all)
+  assert.equal(audit(interrupted.reports).id, id)
+  assert.match(interrupted.text("result.txt"), /^Result · cancelled · exit 130[\s\S]*recorded as pass/)
+  assert.equal(latestRecords(-1).length, known.size + 1)
   await Promise.all(Object.entries({
     zip: /saved ZIP failed its audit/, "no-zip": /saved ZIP failed its audit/, "no-junit": /No JUnit file/,
     silent: /without a result/, review: /different result/, other: /without a result/, crash: /exit status contradicts/, audit: /different result/,
