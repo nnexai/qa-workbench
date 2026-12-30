@@ -150,3 +150,62 @@ test(
     )
   },
 )
+
+test(
+  "automatic updates reserve time for wide selections without extending a ticket's own limit",
+  opts,
+  async () => {
+    const id = "long-range"
+    const { commit } = register(id, "no")
+    const p = project(id)
+    const [persist, file] = p.profile.checks
+    persist!.timeout = 1400
+    file!.timeout = 35
+    p.profile.defaults = ["file"]
+    p.profile.changes = {
+      tests: ["probe.mjs"],
+      suites: [{ check: "persist", tests: ["probe.mjs"], when: ["input"] }],
+    }
+    installProject(p, true)
+    const first = await submit({ project: id }, undefined, true)
+    assert.equal(first.plan.order.budget, 1800)
+    const ticket = await submit(
+      { project: id, criteria: [{ text: "Save", checks: ["persist"] }], budget: 60 },
+      undefined,
+      true,
+    )
+    assert.equal(ticket.verdict, "fail")
+    commit("yes")
+    const ask = { mode: "updates", projects: [id] }
+    const preview = await sweep({ ...ask, plan: true }, false)
+    assert.deepEqual(
+      preview.plans.map((p) => [p.previous, p.budget]),
+      [
+        [undefined, 2835],
+        [ticket.id, 60],
+      ],
+    )
+    const measured = await sweep({ ...ask, expect: preview.stamp }, false)
+    assert.equal(measured.items.length, 2)
+    for (const [i, w] of measured.items.entries()) {
+      const actual = work(w.id).plan
+      assert.equal(w.verdict, "pass")
+      assert.equal(actual.order.budget, preview.plans[i]!.budget)
+      assert.equal(actual.stamp, preview.plans[i]!.stamp)
+    }
+    assert.equal((await sweep({ ...ask, plan: true }, false)).plans.length, 0)
+  },
+)
+
+test("a wide automatic selection stays within the maximum project budget", opts, async () => {
+  const id = "wide"
+  register(id)
+  const p = project(id)
+  const check = p.profile.checks[1]!
+  p.profile.checks = Array.from({ length: 10 }, (_, i) => ({ ...check, id: "wide-" + i, timeout: 1800 }))
+  p.profile.defaults = p.profile.checks.map((c) => c.id)
+  installProject(p, true)
+  const plan = await sweep({ mode: "updates", projects: [id], plan: true }, false)
+  assert.equal(plan.plans[0]?.budget, 14400)
+  assert.equal(recent(id).length, 0)
+})

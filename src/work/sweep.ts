@@ -24,6 +24,16 @@ type Ticket = { previous?: string; repair?: RepairedRequest["repair"] }
 type Notice = { id: string; reason: string; work?: string } & Ticket & Partial<UpdateScope>
 type Choice = { plan: WorkPlan; from?: string; scope?: UpdateScope } & Ticket
 
+// Changed files can select several long-running suites in one project.
+// Leave space for a first pass and one repeat of the longest check. A
+// linked request keeps the time limit its owner specified on intake.
+function withUpdateBudget(plan: WorkPlan) {
+  const limits = plan.checks.map((c) => c.timeout)
+  const seconds = Math.min(14400, limits.reduce((a, b) => a + b, 0) + Math.max(...limits))
+  // Re-plan so the execution budget is bound to the reviewed stamp.
+  return seconds > plan.order.budget ? planWork({ ...plan.order, budget: seconds }) : plan
+}
+
 // A broken project must not prevent a second project from being checked.
 export async function sweep(input: unknown, background: boolean) {
   const { mode, projects, plan: preview, expect } = sweepSchema.parse(input)
@@ -66,7 +76,7 @@ export async function sweep(input: unknown, background: boolean) {
         const next = projectUpdate(p, context)
         if ("held" in next) held.push(next.held)
         else if ("skipped" in next) skipped.push(next.skipped)
-        else add(next.plan, { scope: next.scope })
+        else add(withUpdateBudget(next.plan), { scope: next.scope })
       } catch (e) {
         blocked.push({ id, reason: explain(e) })
       }

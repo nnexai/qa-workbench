@@ -30,6 +30,8 @@ Say the last verified revision was A. Commit B changes a multiplayer route. Comm
 
 Each proposed project run lists its checks, time budget, candidate commit and any previous evidence in `anchor`. Inspect `changes.base` for the actual Git comparison, `changes.added` for extra checks selected by file rules, and `rechecks` for unresolved optional checks. Changed, removed or partly covered tests can require review even when every selected check passes.
 
+An automatic project update starts with the normal 30-minute limit. For a large selection it reserves the sum of the check timeouts plus one repeat of the longest check, capped at four hours. The preview includes this limit in seconds. Checks stop as soon as they finish. Multiple failures can still leave too little time for every confirmation. Linked requests always retain their own budgets.
+
 Open requests keep separate receipts. An eligible request moves to a newer descendant with its original assignments, checks, budget and pinned comparison. Its plan links to `previous` and shows the previous commit in `from`. A project pass cannot close a request with an uncovered criterion.
 
 The sweep also remembers repaired requests. If a named failure reproduced in a clean run and the same tests later passed on a new commit, the next change rechecks that ticket even when file rules miss it. Each `repair` links the earlier failed receipt and test selection to the latest pass. If the ticket had no comparison, the first follow-up pins the last passing revision. A recurring failure reopens the original request. The narrower `--mode requests` only looks at currently open work.
