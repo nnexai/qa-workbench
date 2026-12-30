@@ -86,7 +86,18 @@ test("focused changes add checks once and leave unrelated default scopes alone",
     assert.equal(c.review, false, files.join(", "))
   }
   const planner = route("planner", ["frontend/src/api/sse.ts", "frontend/src/state/store.ts"])
-  assert.ok(planner.added.some((g) => g.check === "routine"))
+  assert.deepEqual(
+    planner.added.map((g) => g.check),
+    ["routine", "meals", "daily-live", "meal-conflicts"],
+  )
+  assert.deepEqual(
+    route("planner", ["frontend/src/components/CookingEditPopover.tsx"]).added.map((g) => g.check),
+    ["meals", "daily-live"],
+  )
+  assert.deepEqual(
+    route("planner", ["backend/src/lib/dogDuty.test.ts"]).added.map((g) => g.check),
+    ["daily-live"],
+  )
 })
 
 test("missing prerequisites, filtered suites and native workflows keep honest review holds", () => {

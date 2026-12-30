@@ -41,17 +41,62 @@
         "frontend/src/components/RoutinesSheet.tsx",
         "backend/src/lib/routines.ts"
       ]
+    },
+    {
+      "check": "meals",
+      "when": [
+        "backend/src/lib/cooking.ts",
+        "backend/src/lib/cooking.test.ts",
+        "frontend/src/components/Cooking*.tsx",
+        "frontend/src/components/DailyPlanWeekTable.tsx",
+        "frontend/src/utils/cooking.ts",
+        "frontend/src/components/UserAvatarPicker.tsx",
+        "frontend/src/state/store.ts",
+        "frontend/src/api/sse.ts",
+        "backend/src/server.ts",
+        "backend/src/lib/sse.ts"
+      ],
+      "requires": [
+        "frontend/src/components/DailyPlanWeekTable.tsx",
+        "backend/src/lib/cooking.ts"
+      ]
+    },
+    {
+      "check": "daily-live",
+      "when": [
+        "backend/src/lib/dogDuty.ts",
+        "backend/src/lib/dogDuty.test.ts",
+        "backend/src/db/schema.sql",
+        "frontend/src/components/Cooking*.tsx",
+        "frontend/src/components/DailyPlanWeekTable.tsx",
+        "frontend/src/utils/cooking.ts",
+        "frontend/src/components/UserAvatarPicker.tsx",
+        "frontend/src/state/store.ts",
+        "frontend/src/api/sse.ts",
+        "backend/src/server.ts",
+        "backend/src/lib/sse.ts"
+      ],
+      "requires": [
+        "frontend/src/components/DailyPlanWeekTable.tsx",
+        "backend/src/lib/cooking.ts",
+        "backend/src/lib/dogDuty.ts"
+      ]
+    },
+    {
+      "check": "meal-conflicts",
+      "when": [
+        "backend/src/server.ts",
+        "backend/src/lib/cooking.ts",
+        "frontend/src/components/DailyPlanWeekTable.tsx",
+        "frontend/src/state/store.ts"
+      ],
+      "requires": [
+        "frontend/src/components/DailyPlanWeekTable.tsx",
+        "backend/src/lib/cooking.ts"
+      ]
     }
   ],
   "attention": [
-    {
-      "when": [
-        "frontend/src/components/Cooking*.tsx",
-        "frontend/src/components/DailyPlanWeekTable.tsx",
-        "frontend/src/utils/cooking.ts"
-      ],
-      "reason": "Check the meal editor with a second household member."
-    },
     {
       "when": [
         "backend/src/db/schema.sql",

@@ -16,5 +16,14 @@
     "before": "carried_from_task_id=NULL WHERE carried_from_task_id=?",
     "after": "carried_from_task_id=NULL WHERE id=?",
     "failure": "deleting a carried task source preserves the carried copy"
+  },
+  {
+    "id": "drop-calories",
+    "title": "Clear a meal’s calories when a quick status change omits them",
+    "check": "meals",
+    "path": "backend/src/lib/cooking.ts",
+    "before": "calories: provided(body, 'calories', body.calories ?? null, existing.calories)",
+    "after": "calories: provided(body, 'calories', body.calories ?? null, null)",
+    "failure": "A quick status change and undo preserve the cook, dish, calories and note"
   }
 ]

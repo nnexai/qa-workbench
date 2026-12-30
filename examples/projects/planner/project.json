@@ -83,6 +83,96 @@
       "report": "tap",
       "minimum": 2,
       "artifacts": ["routine-moved.png", "routine-next.png", "routine-periods.json", "alex-done.png", "sam-done-live.png", "sam-done-reload.png", "sam-reopened-live.png", "sam-reopened-reload.png", "routine-live.json"]
+    },
+    {
+      "id": "meals",
+      "title": "Plan meals across New Year and undo a quick cooking status change",
+      "keywords": ["Kochen Gericht Kalorien Notiz Geplant Gekocht Rückgängig", "cook calories undo meal editor"],
+      "modules": ["backend", "frontend"],
+      "browser": true,
+      "setup": [
+        ["sh", "-ec", "cd frontend && exec node node_modules/vite/bin/vite.js build"]
+      ],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/examples/projects/planner/meals.mjs"],
+      "cases": [
+        {
+          "id": "weeks",
+          "title": "Editing January’s Monday keeps the previous Monday’s meal intact",
+          "test": "Sam edits the new Monday meal without changing Alex’s plan in week 53",
+          "artifacts": ["meal-december.png", "meal-january.png", "meal-weeks.json"]
+        },
+        {
+          "id": "undo",
+          "title": "A status change and undo retain all meal details",
+          "test": "A quick status change and undo preserve the cook, dish, calories and note",
+          "artifacts": ["meal-undo.png", "meal-undo.json"]
+        }
+      ],
+      "report": "tap",
+      "minimum": 2,
+      "artifacts": ["meal-december.png", "meal-january.png", "meal-weeks.json", "meal-undo.png", "meal-undo.json"]
+    },
+    {
+      "id": "daily-live",
+      "title": "First meal and walk assignments reach the other planner without a reload",
+      "keywords": ["Kochen Gassi Hund Zuständigkeit Tagesplan aktualisieren", "first save live changes dog duty SSE"],
+      "modules": ["backend", "frontend"],
+      "browser": true,
+      "setup": [
+        ["sh", "-ec", "cd frontend && exec node node_modules/vite/bin/vite.js build"]
+      ],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/examples/projects/planner/daily-live.mjs"],
+      "cases": [
+        {
+          "id": "meal",
+          "title": "A first meal appears in the other person’s open week",
+          "test": "Sam sees Alex’s first meal plan on an untouched Monday without reloading",
+          "artifacts": ["meal-live.png", "meal-reload.png", "meal-live.json"]
+        },
+        {
+          "id": "walk",
+          "title": "A first walk assignment appears in the other person’s open week",
+          "test": "Sam sees the first dog-walking assignment on an untouched Monday without reloading",
+          "artifacts": ["walk-live.png", "walk-reload.png", "walk-live.json"]
+        }
+      ],
+      "report": "tap",
+      "minimum": 2,
+      "artifacts": ["meal-live.png", "meal-reload.png", "meal-live.json", "walk-live.png", "walk-reload.png", "walk-live.json"]
+    },
+    {
+      "id": "meal-conflicts",
+      "title": "Undo a meal status without overwriting a later edit by someone else",
+      "keywords": ["Kochen Rückgängig gleichzeitig Konflikt Auswärts", "meal undo race conflict stale status"],
+      "modules": ["backend", "frontend"],
+      "browser": true,
+      "setup": [
+        ["sh", "-ec", "cd frontend && exec node node_modules/vite/bin/vite.js build"]
+      ],
+      "command": ["node", "--test", "--test-reporter=tap", "/bench/examples/projects/planner/meal-conflicts.mjs"],
+      "cases": [
+        {
+          "id": "visible",
+          "title": "A later status on the same day retires the undo offer",
+          "test": "Alex’s undo disappears after Sam’s newer meal status arrives",
+          "artifacts": ["conflict-visible.png", "conflict-visible-reload.png", "conflict-visible.json"]
+        },
+        {
+          "id": "pending",
+          "title": "An undo already in transit preserves Sam’s newer status",
+          "test": "An undo in transit cannot overwrite Sam’s newer meal status",
+          "artifacts": ["conflict-pending.png", "conflict-pending-reload.png", "conflict-pending.json"]
+        },
+        {
+          "id": "independent",
+          "title": "Changing another day leaves Monday’s undo intact",
+          "test": "Sam’s Tuesday edit leaves Monday’s undo available and Tuesday intact",
+          "artifacts": ["conflict-independent.png", "conflict-independent-reload.png", "conflict-independent.json"]
+        }
+      ],
+      "report": "tap",
+      "minimum": 3,
+      "artifacts": ["conflict-visible.png", "conflict-visible-reload.png", "conflict-visible.json", "conflict-pending.png", "conflict-pending-reload.png", "conflict-pending.json", "conflict-independent.png", "conflict-independent-reload.png", "conflict-independent.json"]
     }
   ]
 }
