@@ -45,7 +45,7 @@ Google documents [the supported CPU and hypervisor pairs](https://developer.andr
 
 ## Prove that a phone actually works
 
-Open **Apps → Android apps → Check setup**. This checks the tools on the server running Workbench. After the check passes, choose **Run sample** to test a real emulator. Follow the six steps in the result. If you cancel or leave the page during the check, Workbench stops the sample and removes its files.
+Open **Apps → Android apps → Check setup**. This checks the tools on the server running Workbench. After the check passes, choose **Run sample** to test a real emulator. The panel shows the current phase, then the result of all six steps. If you cancel or leave the page during the check, Workbench stops the sample and removes its files.
 
 The same options are available from the terminal. `qa android doctor` checks prerequisites without booting a phone. To build the small bundled sample, install it, exercise it and check the result, run this from the checkout.
 

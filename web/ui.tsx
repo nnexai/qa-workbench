@@ -147,8 +147,39 @@ export function Notice({ children, kind = "info" }: { children: ComponentChildre
 const ownKey = () => ({
   "X-QA-Key": document.querySelector<HTMLMetaElement>('meta[name="qa-key"]')!.content,
 })
-export const api = async <T = any,>(path: string, payload?: unknown, signal?: AbortSignal): Promise<T> => {
+/** Reports each phase of a live response. Its last event carries the result. */
+async function lastEvent(body: ReadableStream<BufferSource>, progress: (message: string) => void) {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader()
+  const interrupted = new TypeError("The response ended without a result.")
+  let text = ""
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      // The server sends small, single-line events with a final result.
+      if (done || text.length + value.length > 65536) throw interrupted
+      const events = (text += value).split("\n\n")
+      text = events.pop()!
+      for (const event of events) {
+        if (!event.startsWith("data: ")) throw interrupted
+        const data = JSON.parse(event.slice("data: ".length))
+        if ("result" in data) return data.result
+        if (typeof data.progress !== "string") throw interrupted
+        progress(data.progress)
+      }
+    }
+  } catch {
+    // Drop a malformed response without displaying the raw parser error.
+    void reader.cancel().catch(() => {})
+    throw interrupted
+  } finally {
+    reader.releaseLock()
+  }
+}
+export const api = async <T = any,>(
+  path: string, payload?: unknown, signal?: AbortSignal, progress?: (message: string) => void,
+): Promise<T> => {
   const headers: Record<string, string> = ownKey()
+  if (progress) headers.Accept = "text/event-stream"
   if (payload !== undefined) headers["Content-Type"] = "application/json"
   const res = await fetch("/api/" + path, {
     headers,
@@ -156,6 +187,8 @@ export const api = async <T = any,>(path: string, payload?: unknown, signal?: Ab
     method: payload === undefined ? "GET" : "POST",
     body: payload === undefined ? undefined : JSON.stringify(payload),
   })
+  if (res.ok && progress && res.headers.get("Content-Type")?.startsWith("text/event-stream"))
+    return lastEvent(res.body!, progress)
   const data = await res.json()
   if (!res.ok) throw new Error(data.error || "Request failed.")
   return data

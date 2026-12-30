@@ -449,7 +449,21 @@ export async function serve(port: number, signIn = new SignIn()) {
       res.once("close", () => {
         if (!res.writableEnded) request.abort()
       })
-      if (path === "/api/android/doctor") return json(res, await setup.post(raw, request.signal))
+      if (path === "/api/android/doctor") {
+        // A page can ask to see each phase of the sample. Until the first one,
+        // a refusal or a result is still an ordinary JSON response.
+        const send = (event: object) => {
+          if (request.signal.aborted) return
+          if (!res.headersSent) res.writeHead(200, { "Content-Type": "text/event-stream" })
+          res.write("data: " + JSON.stringify(event) + "\n\n")
+        }
+        const live = req.headers.accept === "text/event-stream"
+        const result = await setup.post(raw, request.signal, live ? (progress) => send({ progress }) : undefined)
+        if (!res.headersSent) return json(res, result)
+        send({ result })
+        res.end()
+        return
+      }
       const post = path.startsWith("/api/android/discovery/") ? discovery.post : editorPost
       return json(res, await post(path, raw, request.signal))
     }

@@ -1,6 +1,9 @@
 import { clear, register } from "./android-apps-fixture.ts"
 import { temp } from "./support.ts"
 import assert from "node:assert/strict"
+import { once } from "node:events"
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
+import type { AddressInfo } from "node:net"
 import { join } from "node:path"
 import { beforeEach, test, type TestContext } from "node:test"
 import axe from "axe-core"
@@ -40,11 +43,13 @@ async function start(t: TestContext, host = linux) {
   const sent: unknown[] = []
   const stopped: unknown[] = []
   // A missing reply leaves the request open until the page stops it.
-  const replies: (object | undefined)[] = []
+  // An address answers in place of Workbench, so a test can send phases.
+  const replies: (object | string | undefined)[] = []
   await page.route("**/api/android/doctor", async (route: Route) => {
     sent.push(route.request().postDataJSON())
     const json = replies.shift()
-    if (json) await route.fulfill({ status: "error" in json ? 400 : 200, json })
+    if (typeof json === "string") await route.continue({ url: json })
+    else if (json) await route.fulfill({ status: "error" in json ? 400 : 200, json })
   })
   page.on("requestfailed", (r) => { if (r.url().endsWith("/doctor")) stopped.push(r.postDataJSON()) })
   const button = (name: string) => page.getByRole("button", { name, exact: true })
@@ -149,6 +154,73 @@ test("waiting can be cancelled, and leaving the page stops the request", { timeo
   await ended(3)
   assert.equal(stopped.length, 3)
   assert.equal(sent.length, 4)
+  assert.deepEqual(errors, [])
+})
+
+test("each phase shows when it starts, and a broken response never passes", { timeout: 60000 }, async (t) => {
+  const { page, errors, replies, button, panel, status, look } = await start(t)
+  const phone = createServer()
+  phone.listen(0, "127.0.0.1")
+  await once(phone, "listening")
+  t.after(() => { phone.closeAllConnections(); phone.close() })
+  const address = "http://127.0.0.1:" + (phone.address() as AddressInfo).port
+  const event = (data: object) => Buffer.from("data: " + JSON.stringify(data) + "\n\n")
+  async function begin(name: string) {
+    replies.push(address)
+    const request = once(phone, "request") as Promise<[IncomingMessage, ServerResponse]>
+    await button(name).click()
+    const [req, res] = await request
+    assert.equal(req.headers.accept, "text/event-stream")
+    await status("Building and running the sample…")
+    res.writeHead(200, { "Content-Type": "text/event-stream" })
+    res.write(event({ progress: "Building the bundled sample" }))
+    await status("Building the bundled sample…")
+    return res
+  }
+  replies.push(good)
+  await button("Check setup").click()
+  const res = await begin("Run sample")
+  await panel.getByText(/0:0[2-9] elapsed\./).waitFor()
+  // A phase can arrive in pieces, even within one character.
+  const step = event({ progress: "Step 4 of 6 · " + titles[3] })
+  const cut = step.indexOf("·") + 1
+  await button("Cancel").focus()
+  res.write(step.subarray(0, cut))
+  await page.waitForTimeout(50)
+  await status("Building the bundled sample…")
+  res.write(step.subarray(cut))
+  await status("Step 4 of 6 · " + titles[3] + "…")
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Cancel")
+  assert.equal(await panel.getByText(/0:0[01] elapsed\./).count(), 0, "a phase does not restart the clock")
+  await look("phase")
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  res.write(event({ progress: "Step 5 of 6 · " + titles[4] }))
+  await status("Step 5 of 6 · " + titles[4] + "…")
+  assert(await page.evaluate(() => document.activeElement === document.body), "a phase never takes the focus")
+  res.end(event({ result: sample("pass") }))
+  await status("The sample passed.")
+
+  ;(await begin("Run sample again")).end()
+  await status("Workbench stopped answering.")
+  ;(await begin("Try again")).destroy()
+  await status("Workbench stopped answering.")
+  ;(await begin("Try again")).end("data: incomplete secret text\n\n")
+  await status("Workbench stopped answering.")
+  assert.equal(await panel.getByText(/secret text/).count(), 0)
+  ;(await begin("Try again")).end(event({ result: { ok: true } }))
+  await status("Workbench stopped answering.")
+  ;(await begin("Try again")).end(event({ result: { ok: true, smoke: { status: "pass", steps: [] } } }))
+  await status("Workbench stopped answering.")
+  assert.equal(await panel.getByText(/passed/).count(), 0)
+  const cancelled = await begin("Try again")
+  const closed = once(cancelled, "close")
+  await button("Cancel").click()
+  await status("Sample cancelled.")
+  await closed
+  const left = await begin("Run sample again")
+  const stopped = once(left, "close")
+  await page.evaluate(() => { location.hash = "#runs" })
+  await stopped
   assert.deepEqual(errors, [])
 })
 

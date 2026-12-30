@@ -11,7 +11,7 @@ export type SetupResult = Awaited<ReturnType<typeof doctor>>
 export type SampleResult = Awaited<ReturnType<typeof smoke>>
 type Checks = {
   doctor: (signal: AbortSignal) => Promise<SetupResult>
-  smoke: (signal: AbortSignal) => Promise<SampleResult>
+  smoke: (signal: AbortSignal, progress?: (message: string) => void) => Promise<SampleResult>
 }
 
 /** One sample at a time on this server. A disconnect stops it, and close waits for its cleanup. */
@@ -19,7 +19,7 @@ export function doctorApi(checks: Checks = { doctor, smoke }) {
   let sample: { stop: AbortSignal; done: Promise<SampleResult> } | undefined
   const closing = new AbortController()
   return {
-    async post(raw: unknown, signal: AbortSignal): Promise<SetupResult | SampleResult> {
+    async post(raw: unknown, signal: AbortSignal, progress?: (message: string) => void): Promise<SetupResult | SampleResult> {
       const input = request.parse(raw)
       const stop = AbortSignal.any([signal, closing.signal])
       if (!input.smoke) return checks.doctor(stop)
@@ -29,7 +29,7 @@ export function doctorApi(checks: Checks = { doctor, smoke }) {
         await sample.done.catch(() => {})
       }
       stop.throwIfAborted()
-      const current = (sample = { stop, done: checks.smoke(stop) })
+      const current = (sample = { stop, done: checks.smoke(stop, progress) })
       try {
         return await current.done
       } finally {

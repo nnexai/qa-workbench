@@ -24,15 +24,19 @@ async function server(t: TestContext) {
   const ui = await serve(0)
   t.after(() => ui.close())
   const key = /name="qa-key" content="([^"]+)"/.exec(await (await fetch(ui.url)).text())![1]!
-  const post = async (body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) => {
-    const res = await fetch(ui.url + "/api/android/doctor", {
+  const open = (body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) =>
+    fetch(ui.url + "/api/android/doctor", {
       method: "POST", signal, body: JSON.stringify(body),
       headers: { Origin: ui.url, "X-QA-Key": key, "Content-Type": "application/json", ...headers },
     })
-    return { status: res.status, data: await res.json() as any }
+  const post = async (...args: Parameters<typeof open>) => {
+    const res = await open(...args)
+    return { status: res.status, type: res.headers.get("Content-Type"), data: await res.json() as any }
   }
-  return { ui, post }
+  return { ui, open, post }
 }
+const live = { Accept: "text/event-stream" }
+const events = (text: string) => text.split("\n\n").slice(0, -1).map((event) => JSON.parse(event.replace(/^data: /, "")))
 
 test("the setup check and the sample share one strict request", async () => {
   const calls: string[] = []
@@ -98,6 +102,23 @@ test("one sample runs at a time, a retry waits for cleanup, and close drains it"
   assert.deepEqual([most, started], [1, 2])
 })
 
+test("phases reach only the request that started the sample", async () => {
+  const api = doctorApi({ doctor: async () => setup, async smoke(_signal, progress) {
+    progress?.("Building")
+    await delay(20)
+    progress?.("Starting")
+    return { ...setup, smoke: { status: "pass", seconds: 1 } }
+  } })
+  const seen: string[][] = [[], [], []]
+  const one = api.post({ smoke: true }, never, (text) => seen[0]!.push(text))
+  await assert.rejects(api.post({ smoke: true }, never, (text) => seen[1]!.push(text)), /already running/)
+  await api.post({}, never, (text) => seen[1]!.push(text))
+  await one
+  await api.post({ smoke: true }, never)
+  await api.post({ smoke: true }, never, (text) => seen[2]!.push(text))
+  assert.deepEqual(seen, [["Building", "Starting"], [], ["Building", "Starting"]])
+})
+
 test("the route needs the page key and origin, and a host that is off builds nothing", async (t) => {
   process.env.QA_ANDROID_BACKEND = "disabled"
   t.after(() => { delete process.env.QA_ANDROID_BACKEND })
@@ -115,35 +136,80 @@ test("the route needs the page key and origin, and a host that is off builds not
   const sample = await post({ smoke: true })
   assert.equal(sample.data.smoke.status, "not-run")
   assert.deepEqual(sample.data.issues, checked.data.issues)
+  // Asking for phases changes no check. Without a phase the reply is plain JSON.
+  assert.equal((await post({ smoke: true }, { ...live, "X-QA-Key": "wrong" })).status, 403)
+  for (const body of forbidden) assert.equal((await post(body, live)).status, 400, JSON.stringify(body))
+  const same = await post({ smoke: true }, live)
+  assert.deepEqual([same.status, same.type], [200, sample.type])
+  assert.equal(same.data.smoke.status, "not-run")
 })
 
 simulatedPhone()
-const ready = (await doctor()).ok
-test("a disconnect stops a real sample build and removes its files", {
-  skip: !ready && "No private namespace or KVM device on this machine.", timeout: 60_000,
+const skip = !(await doctor()).ok && "No private namespace or KVM device on this machine."
+const tools = join(temp, "sdk/build-tools/35.0.0")
+mkdirSync(join(tools, "lib"))
+for (const jar of ["d8.jar", "apksigner.jar"]) writeFileSync(join(tools, "lib", jar), "jar")
+
+test("a page can follow the sample, and other callers still get one JSON result", { skip, timeout: 60_000 }, async (t) => {
+  // The fake signer writes the manifest that the fake inspector prints. The
+  // simulated phone then stops at the reboot, which it does not support.
+  writeFileSync(join(temp, "jdk/bin/java"), `#!/bin/sh
+while test $# -gt 1; do
+  test "$1" = --out && printf "package: name='org.qa.list' versionCode='1' versionName='1'\\nlaunchable-activity: name='org.qa.list.Main'\\n" > "$2"
+  shift
+done
+:
+`, { mode: 0o755 })
+  const { open, post } = await server(t)
+  const res = await open({ smoke: true }, live)
+  assert.equal(res.headers.get("Content-Type"), "text/event-stream")
+  const seen = events(await res.text())
+  const { result } = seen.pop()
+  assert.deepEqual(seen.map((e) => e.progress), [
+    "Building the bundled sample",
+    "Checking the Android package and journey",
+    "Starting Android 36.1 x86_64 on KVM offline",
+    ...smokeJourney.steps.slice(0, 4).map((step, i) => "Step " + (i + 1) + " of 6 · " + stepTitle(step)),
+  ])
+  const plain = await post({ smoke: true })
+  assert.match(plain.type!, /^application\/json/)
+  for (const { smoke } of [result, plain.data]) {
+    assert.equal(smoke.status, "inconclusive")
+    assert.deepEqual(smoke.steps.map((s: { status: string }) => s.status), ["pass", "pass", "pass", "not-run", "not-run", "not-run"])
+  }
+})
+
+for (const headers of [{}, live]) test("a disconnect stops a real sample build and removes its files" + (headers === live ? " while its phases are shown" : ""), {
+  skip, timeout: 60_000,
 }, async (t) => {
   const scratch = join(temp, "scratch")
-  mkdirSync(scratch)
+  mkdirSync(scratch, { recursive: true })
   const before = process.env.TMPDIR
   process.env.TMPDIR = scratch
   t.after(() => { if (before === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = before })
   // The fake resource compiler never finishes. No SDK or emulator is involved.
   const wait = "sleep 53." + process.pid
-  mkdirSync(join(temp, "sdk/build-tools/35.0.0/lib"))
-  for (const jar of ["d8.jar", "apksigner.jar"]) writeFileSync(join(temp, "sdk/build-tools/35.0.0/lib", jar), "jar")
-  writeFileSync(join(temp, "sdk/build-tools/35.0.0/aapt2"), "#!/bin/sh\n" + wait + "\n", { mode: 0o755 })
+  writeFileSync(join(tools, "aapt2"), "#!/bin/sh\n" + wait + "\n", { mode: 0o755 })
   const alive = () => spawnSync("pgrep", ["-f", "^" + wait + "$"]).status === 0
   // Bundling the page can leave a compile cache next to the private folders.
   const left = () => readdirSync(scratch).filter((name) => name.startsWith("qa-"))
-  const { post } = await server(t)
+  const { open, post } = await server(t)
   assert.equal((await post({})).data.ok, true)
   assert.deepEqual(left(), [])
   const page = new AbortController()
-  const gone = assert.rejects(post({ smoke: true }, {}, page.signal))
+  let first = ""
+  const gone = assert.rejects(async () => {
+    const res = await open({ smoke: true }, headers, page.signal)
+    for await (const chunk of res.body!) first += Buffer.from(chunk)
+  })
   for (let i = 0; i < 300 && !alive(); i++) await delay(50)
   assert(alive(), "the build started")
   assert.equal(left().filter((name) => name.startsWith("qa-smoke-")).length, 1)
-  assert.match((await post({ smoke: true })).data.error, /already running/)
+  // The first phase arrives while the build is still going.
+  assert.deepEqual(events(first), headers === live ? [{ progress: "Building the bundled sample" }] : [])
+  const refused = await post({ smoke: true }, headers)
+  assert.equal(refused.status, 400)
+  assert.match(refused.data.error, /already running/)
   page.abort()
   await gone
   for (let i = 0; i < 200 && (alive() || left().length); i++) await delay(50)

@@ -40,6 +40,8 @@ function Issues({ issues }: { issues: string[] }) {
 /** Nothing is checked until asked. Leaving the page stops whatever was started. */
 export function SetupCheck() {
   const [view, setView] = useState<View>()
+  // Kept apart from the view, so a new phase never moves the keyboard focus.
+  const [phase, setPhase] = useState<string>()
   const request = useRef<AbortController>()
   const opener = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -57,11 +59,20 @@ export function SetupCheck() {
     request.current?.abort()
     const ctrl = (request.current = new AbortController())
     setView({ at: "busy", kind, since: Date.now() })
+    setPhase(undefined)
     let next: View
     try {
-      next = kind === "setup"
-        ? { at: "setup", result: await api<SetupResult>("android/doctor", {}, ctrl.signal) }
-        : { at: "sample", result: await api<SampleResult>("android/doctor", { smoke: true }, ctrl.signal) }
+      if (kind === "setup") {
+        next = { at: "setup", result: await api<SetupResult>("android/doctor", {}, ctrl.signal) }
+      } else {
+        const result = await api<SampleResult>("android/doctor", { smoke: true }, ctrl.signal,
+          (text) => { if (!ctrl.signal.aborted) setPhase(text) })
+        const smoke = result?.smoke
+        if (!smoke || result.ok !== (smoke.status === "pass") ||
+          (result.ok && (smoke.steps?.length !== 6 || smoke.steps.some((step) => step.status !== "pass"))))
+          throw new TypeError("Incomplete sample result.")
+        next = { at: "sample", result }
+      }
     } catch (e) {
       // The browser reports a lost server as a TypeError with its own wording.
       next = { at: "error", kind, text: e instanceof TypeError
@@ -78,7 +89,7 @@ export function SetupCheck() {
   let body: ComponentChildren
   let action: { kind: Kind; label: string } | undefined
   if (view?.at === "busy") {
-    status = view.kind === "setup" ? "Checking the emulator tools…" : "Building and running the sample…"
+    status = view.kind === "setup" ? "Checking the emulator tools…" : (phase ?? "Building and running the sample") + "…"
     body = view.kind === "sample" && (
       <p>This can take several minutes. Leaving this page stops it.<Elapsed since={view.since} /></p>
     )
