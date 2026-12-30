@@ -17,6 +17,7 @@ import unicodedata
 
 MOST_CHOICES, MOST_ACTIONS = 18, 12
 PATIENCE = 30  # Seconds for a staging screen, which can load over several pages.
+LOOKUPS = 3  # Tries to read a web control just before its only touch.
 WIDTH, HEIGHT = 540, 1140
 LETTER = "A-Za-z0-9À-ÖØ-öø-ž"
 LABEL = re.compile("[" + LETTER + "][" + LETTER + " '’&,.!?()/+:%…-]{0,63}")
@@ -379,23 +380,29 @@ class Staged(Explorer):
         return last
 
     def act(self, label, screen):
-        now = self.read(again=screen)
-        if now.found:
-            return False
-        if now.controls.get(label) != screen.controls[label]:
-            raise Stop("stale")
-        choice, target = now.controls[label]
-        self.labels.remove(label)  # Used up even if the outcome stays unknown.
-        if choice["action"] == "tap":
-            self.click(target, native_only=True)
-            return True
-        try:
-            sent = self.tools["press"](self.phone, self.package, self.origins, choice)
-        except Exception:
-            raise Stop("unstable") from None  # A touch may have been sent, so nothing may follow.
-        if not sent:
-            raise Stop("stale")
-        return True
+        """Act once. Only a look-up that gave no reading and sent no touch is
+        repeated, and then the screen has to settle on the same offer again."""
+        for _ in range(LOOKUPS):
+            now = self.read(again=screen)
+            if now.found:
+                return False
+            if now.controls.get(label) != screen.controls[label]:
+                raise Stop("stale")
+            choice, target = now.controls[label]
+            if choice["action"] == "tap":
+                self.click(target, native_only=True)
+                outcome = "tapped"
+            else:
+                try:
+                    outcome = self.tools["press"](self.phone, self.package, self.origins, choice)
+                except Exception:
+                    outcome = "unproven"  # A touch may have been sent, so nothing may follow.
+            if outcome == "tapped":
+                self.labels.remove(label)
+                return True
+            if outcome != "unread":
+                break
+        raise Stop(outcome)
 
     def run(self, activity, limit):
         self.services()

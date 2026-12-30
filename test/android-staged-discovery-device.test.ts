@@ -38,8 +38,8 @@ def ask(path):
     with urllib.request.urlopen("http://127.0.0.1:%d/fake/%s" % (port, path), timeout=10) as reply:
         return json.loads(reply.read())
 
-def screen():
-    raw = ask("screen") if port else s["screens"][here]
+def screen(kind=""):
+    raw = ask("screen" + kind) if port else s["screens"][here]
     nodes = []
     for i, n in enumerate(raw["nodes"]):
         n = {"text": n} if isinstance(n, str) else dict(n)
@@ -72,7 +72,9 @@ def adb(*args, **_):
         return ""
     assert command[:2] == ["am", "instrument"], command
     extra = {command[i + 1]: command[i + 2] for i, a in enumerate(command) if a == "-e"}
-    now = screen()
+    now = screen("?webs" if "webs" in extra else "")
+    if not now["owner"]:
+        return "INSTRUMENTATION_CODE: 0"
     if "act" in extra:
         node = next(n for n in now["nodes"] if n["n"] == int(extra["node"]))
         assert extra["act"] == "click" and extra["bounds"] == " ".join(map(str, node["bounds"]))
@@ -96,10 +98,10 @@ def discover(phone, package, origins, pages, labels, view):
 
 def press(phone, package, origins, choice):
     note("press", choice["id"])
-    how = s.get("press", True)
+    how = s["press"].pop(0) if s.get("press") else "tapped"
     if how == "raise":
         raise phone.Unavailable("private detail")
-    go(s["screens"][here]["web"].get("to"))
+    go(s["screens"][here]["web"].get("to") if how == "tapped" else s.get("shift"))
     return how
 
 def report(**record):
@@ -111,6 +113,8 @@ class Picks:
     def readline(self, size):
         assert size == 10
         go(s.get("jump"))
+        if port:
+            ask("picked")
         if not s["picks"]:
             return "-1\n"
         pick = s["picks"].pop(0)
@@ -238,7 +242,14 @@ test("a changed control, an unconfirmed touch, a prompt or another app ends the 
   await Promise.all([
     ends({ jump: "later" }, "stale", []), ends({ jump: "moved" }, "stale", []),
     ends({ jump: "prompt" }, "blocked", []), ends({ jump: "other" }, "blocked", []),
-    ends({ press: false }, "stale", [["press", "go"]]), ends({ press: "raise" }, "unstable", [["press", "go"]]),
+    ...["moved", "left", "lost", "unproven"].map((code) => ends({ press: [code] }, code, [["press", "go"]])),
+    ends({ press: ["raise"] }, "unproven", [["press", "go"]]),
+    ends({ press: ["unread", "unread", "unread"] }, "unread", Array(3).fill(["press", "go"])),
+    // A control that changed after an unread look-up is not pressed again.
+    ends({ press: ["unread"], shift: "moved" }, "stale", [["press", "go"]]),
+    ends({ press: ["unread"], shift: "later" }, "stale", [["press", "go"]]),
+    ends({ press: ["unread"], shift: "other" }, "blocked", [["press", "go"]]),
+    ends({ press: ["unread", "unproven"] }, "unproven", Array(2).fill(["press", "go"])),
     ends({ answer: "no" }, "stale", [["click", "Next"]], ["Next", "Open"]), ends({}, "declined", [], ["Other"]),
   ])
 })
@@ -289,13 +300,18 @@ after(async () => {
 })
 
 const frame = [0, 60, 540, 1059]
-type Phone = { page: Page; native?: unknown[]; click?: () => unknown; touch?: (tap: () => Promise<void>, cut: () => void) => Promise<unknown> }
+type Phone = { page: Page; native?: unknown[]; click?: () => unknown; touch?: (tap: () => Promise<void>, cut: () => void) => Promise<unknown>
+  // Runs before each answer after a choice, with how often that kind was asked. The first
+  // two of each kind belong to the settled reading. "cut" gives no answer, an owner replaces the app.
+  asked?: (kind: string, count: number) => unknown }
 // Adds Android's own facts to the browser's debugging port. The page's buttons
 // also appear as accessibility nodes, as they do on a phone.
 async function device(phone: Phone) {
   const session = await phone.page.context().newCDPSession(phone.page)
   const { targetInfo } = await session.send("Target.getTargetInfo")
   const live = new Set<Duplex>()
+  let counts: Record<string, number> | undefined
+  const asked = async (kind: string) => counts && phone.asked?.(kind, counts[kind] = (counts[kind] ?? 0) + 1)
   const buttons = () => phone.page.evaluate(() => [...document.querySelectorAll("button")].filter((b) => b.checkVisibility()).map((b) => {
     const r = b.getBoundingClientRect()
     return { text: b.innerText, depth: 2, bounds: [r.left, r.top + 40, r.right, r.bottom + 40].map((n) => Math.round(n * 1.5)) }
@@ -303,6 +319,9 @@ async function device(phone: Phone) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, "http://127.0.0.1")
     let body: unknown = {}
+    if (url.pathname === "/fake/picked") counts = {}
+    const event = url.pathname.startsWith("/json/") || url.search === "?webs" ? await asked(url.pathname + url.search) : undefined
+    if (event === "cut" && url.pathname.startsWith("/json/")) return req.socket.destroy()
     if (url.pathname === "/json/version") body = { "Android-Package": "org.example.app" }
     if (url.pathname === "/json/list") {
       const all = await (await fetch(`http://127.0.0.1:${engine}/json/list`)).json() as { id: string }[]
@@ -311,6 +330,7 @@ async function device(phone: Phone) {
     }
     if (url.pathname === "/fake/screen") body = phone.native ? { nodes: phone.native } : { webs: [frame], nodes: [
       text("Quiet Hours", { bounds: [0, 0, 540, 60] }), text("", { bounds: frame }), ...await buttons()] }
+    if (url.search === "?webs" && typeof event === "string") Object.assign(body as object, { owner: event === "cut" ? "" : event })
     if (url.pathname === "/fake/click") await phone.click!()
     if (url.pathname === "/fake/tap") {
       const tap = () => phone.page.touchscreen.tap(Number(url.searchParams.get("x")) / 1.5, (Number(url.searchParams.get("y")) - 60) / 1.5)
@@ -318,7 +338,8 @@ async function device(phone: Phone) {
     }
     res.end(JSON.stringify(body))
   })
-  server.on("upgrade", (req, socket, head) => {
+  server.on("upgrade", async (req, socket, head) => {
+    if (await asked("connect") === "cut") return socket.destroy()
     live.add(socket)
     const up = connect(engine, "127.0.0.1", () => {
       up.write(`GET ${req.url} HTTP/1.1\r\n` + req.rawHeaders.map((v, i) => i % 2 ? v + "\r\n" : v + ": ").join("") + "\r\n")
@@ -425,11 +446,49 @@ test("a page offers only reachable, unique and usable controls, and one lost tou
   const lost: NonNullable<Phone["touch"]>[] = [async () => {}, async (_, cut) => cut()]
   for (const touch of lost) queue.push(async () => {
     const { frames, count } = await visit(good + button("a", "Open"), ["Open", "Next"], { touch })
-    assert.deepEqual([frames.length, frames.at(-1), count("touch")], [2, stopped("unstable"), 1])
+    assert.deepEqual([frames.length, frames.at(-1), count("touch")], [2, stopped("unproven"), 1])
   })
   queue.push(async () => {
     const { frames, count, state } = await visit(good, ["Next"])
     assert.deepEqual([frames.slice(1), count("touch"), state], [[{ acted: 0 }, stopped("no-route")], 1, [1, 0]])
   })
+  await Promise.all(Array.from({ length: 4 }, async () => { for (let work; (work = queue.shift());) await work() }))
+})
+
+test("only a look-up without any reading is repeated before a tap, and a tap is never repeated", { timeout: 90_000 }, async () => {
+  const service = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html")
+    res.end("<!doctype html><meta name=viewport content='width=device-width'><button id=go onclick='window.hits=(window.hits??0)+1'>Open</button>")
+  })
+  const first = await listen(service)
+  const visit = async (event: (page: Page) => Partial<Phone>) => {
+    const page = await tab(`http://127.0.0.1:${first}/a`)
+    const { frames, count } = await run({ port: await device({ page, ...event(page) }), picks: ["Open"], patience: 6,
+      plan: { staging: { first, count: 1, screenshots: false } } })
+    const hits = await page.evaluate(() => (window as any).hits ?? 0)
+    await page.context().close()
+    return { frames: frames.slice(1), touches: count("touch"), hits }
+  }
+  const at = (kind: string, count: number, work: (page: Page) => unknown) => (page: Page) => ({
+    asked: (k: string, n: number) => k === kind && n === count ? work(page) : undefined })
+  const android = "/fake/screen?webs", list = "/json/list", version = "/json/version"
+  const cut = () => "cut"
+  // Each count is a request of the tap's own check, first at its start and then just before the touch.
+  const passes: [string, number][] = [[android, 3], [android, 4], [version, 3], [list, 3], [list, 4], ["connect", 3]]
+  const ends: [string, (page: Page) => Partial<Phone>, number][] = [
+    ["moved", at(list, 4, (page) => page.evaluate(() => { document.querySelector("button")!.style.marginTop = "90px" })), 0],
+    ["moved", at(list, 4, (page) => page.evaluate(() => { document.body.append(document.querySelector("button")!.cloneNode(true)) })), 0],
+    ["lost", at(list, 4, async (page) => { await page.reload() }), 0],
+    ["left", at(android, 4, () => "org.example.other"), 0],
+    ["left", at(android, 3, () => "com.android.permissioncontroller"), 0],
+    // Once a touch may be out, even a lost connection is not looked up again.
+    ["unproven", () => ({ touch: async (_, cut) => cut() }), 1],
+  ]
+  const queue = [...passes.map(([kind, count]) => async () => {
+    const result = await visit(at(kind, count, cut))
+    assert.deepEqual(result, { frames: [{ acted: 0 }, stopped("no-route")], touches: 1, hits: 1 }, kind + count)
+  }), ...ends.map(([code, event, touches], i) => async () => {
+    assert.deepEqual(await visit(event), { frames: [stopped(code)], touches, hits: 0 }, code + i)
+  })]
   await Promise.all(Array.from({ length: 4 }, async () => { for (let work; (work = queue.shift());) await work() }))
 })

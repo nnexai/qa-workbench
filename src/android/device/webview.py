@@ -163,12 +163,24 @@ class Lost(Exception):
     """The debugging connection or the document it described is gone."""
 
 
+class Unopened(Lost):
+    """A look-up or connection that never opened. It says nothing about the page."""
+
+
 class Later(Exception):
     """Not met yet. The wrapped problem is final once the time runs out."""
 
     def __init__(self, problem):
         super().__init__()
         self.problem = problem
+
+
+class Unread(Later):
+    """Android or the WebView gave no reading at all, so no change was seen."""
+
+
+class Left(Later):
+    """Another app is in front."""
 
 
 def fetch(port, path):
@@ -178,10 +190,10 @@ def fetch(port, path):
         reply = link.getresponse()
         data = reply.read(LIMIT + 1)
         if reply.status != 200 or len(data) > LIMIT:
-            raise Lost()
+            raise Unopened()
         return json.loads(data)
     except (OSError, ValueError, http.client.HTTPException, RecursionError):
-        raise Lost() from None
+        raise Unopened() from None
     finally:
         link.close()
 
@@ -195,7 +207,7 @@ class Session:
         try:
             self.link = socket.create_connection(("127.0.0.1", port), WAIT)
         except OSError:
-            raise Lost() from None
+            raise Unopened() from None
         try:
             key = base64.b64encode(os.urandom(16)).decode()
             self.send_raw(("GET /devtools/page/%s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUpgrade: websocket\r\n"
@@ -204,7 +216,10 @@ class Session:
             while b"\r\n\r\n" not in self.buffer:
                 if len(self.buffer) > 8192:
                     raise Lost()
-                self.more()
+                try:
+                    self.more()
+                except Lost:
+                    raise Unopened() from None
             head, self.buffer = self.buffer.split(b"\r\n\r\n", 1)
             if not re.match(rb"HTTP/1\.1 101 ", head):
                 raise Lost()
@@ -351,7 +366,7 @@ def bridge(phone, package):
         try:
             version = fetch(int(port), "/json/version")
         except Lost:
-            raise Later(phone.Unavailable(NO_PAGE)) from None
+            raise Unread(phone.Unavailable(NO_PAGE)) from None
         if not isinstance(version, dict) or version.get("Android-Package") != package:
             raise phone.Unavailable("The WebView debugging port does not belong to the tested app.")
         yield int(port)
@@ -412,8 +427,10 @@ def window(phone, package):
     owner, covers, webs = phone.webs()
     if owner in phone.CONTROLLERS:
         raise phone.Unavailable(phone.PROMPT)
+    if not owner:
+        raise Unread(phone.Unavailable(phone.NO_WINDOW))
     if owner != package:
-        raise Later(phone.Mismatch(phone.LEFT) if owner else phone.Unavailable(phone.NO_WINDOW))
+        raise Left(phone.Mismatch(phone.LEFT))
     if not webs:
         raise Later(phone.Unavailable("The app's active window does not show a WebView."))
     return covers, webs
@@ -442,12 +459,16 @@ def look(phone, session, want, place, screen):
     return x, y
 
 
-def touch(phone, session, want, spot):
-    """Send one touch. Only the page's own report of it counts as a hit."""
+def touch(phone, session, want, spot, sent):
+    """Send one touch. Only the page's own report of it counts as a hit.
+
+    The spot is added to sent first, so an empty list proves that none was sent.
+    """
     name = "qa" + os.urandom(16).hex()
     session.ask("Runtime.addBinding", name=name, executionContextName=WORLD)
     if session.call(WATCH, dict(want, report=name)).get("state") != "watching":
         raise Later(phone.Unavailable(MOVED))
+    sent.append(spot)
     phone.shell("input", "tap", str(spot[0]), str(spot[1]))
     # From here on nothing is retried, so a tap can never be sent twice. A report
     # sent before the page left is still read, even if the connection has closed.
@@ -460,7 +481,7 @@ def touch(phone, session, want, spot):
     time.sleep(0.35)
 
 
-def attempt(phone, package, want):
+def attempt(phone, package, want, sent):
     screen = window(phone, package)
     with bridge(phone, package) as port:
         name, place = page(phone, port, want)
@@ -476,7 +497,7 @@ def attempt(phone, package, want):
                 raise Later(phone.Unavailable(MOVED))
             if page(phone, port, want) != (name, place) or look(phone, session, want, place, screen) != spot:
                 raise Later(phone.Unavailable(MOVED))
-            touch(phone, session, want, spot)
+            touch(phone, session, want, spot, sent)
             return "Tapped the unique visible control on the approved WebView page."
 
 
@@ -527,18 +548,34 @@ def discover(phone, package, origins, pages, labels, screen):
 
 
 def press(phone, package, origins, choice):
-    """One attempt at a discovered control. False means that no touch was sent.
+    """One attempt at a discovered control, described by one fixed word.
 
-    True needs the page's own trusted report. Everything else raises, and the
-    caller must not go on, because a touch may have been sent.
+    tapped    The page's own trusted report confirmed the touch.
+    unproven  A touch may have been sent. Nothing may follow it.
+
+    No touch was sent for any other word.
+
+    unread    Android or the WebView gave no reading. No change was seen.
+    left      Another app or a permission prompt was in front.
+    moved     A complete reading no longer showed the same usable control.
+    lost      The page was replaced, or the phone or page stopped answering.
     """
     want = dict(origins=origins, origin=choice["origin"], path=choice["path"], id=choice["id"],
                 label=choice["label"], labels=[choice["label"]], tap=True, still=True)
+    sent = []
     try:
-        attempt(phone, package, want)
-    except (Later, Lost):
-        return False
-    return True
+        attempt(phone, package, want, sent)
+        return "tapped"
+    except Exception as exc:
+        if sent:
+            return "unproven"
+        if isinstance(exc, (Unread, Unopened)):
+            return "unread"
+        if isinstance(exc, Left) or str(exc) == phone.PROMPT:
+            return "left"
+        if isinstance(exc, Later) or str(exc) in REFUSED.values():
+            return "moved"
+        return "lost"
 
 
 def drive(phone, package, step, stage):
@@ -553,7 +590,7 @@ def drive(phone, package, step, stage):
     deadline = time.monotonic() + wait / 1000
     while True:
         try:
-            return attempt(phone, package, want)
+            return attempt(phone, package, want, [])
         except Later as exc:
             problem = exc.problem
         except Lost:

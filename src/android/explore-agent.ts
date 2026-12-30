@@ -28,6 +28,12 @@ const reasons = {
   "no-route": "No unexplored controls led to the expected screen. Try a hint or a scripted journey.",
   declined: "The explorer stopped without choosing another action.",
   stale: "The proposed control changed before it could be used.",
+  // The rest describe one web tap. Only "unproven" can follow a sent touch.
+  moved: "The WebView control moved or changed during the last check before the tap. No tap was sent.",
+  left: "Another app or a permission prompt came forward before the tap. No tap was sent.",
+  lost: "The WebView page was replaced or the phone stopped answering before the tap. No tap was sent.",
+  unread: "Android or WebView debugging gave no reading before the tap, even after more tries. No tap was sent.",
+  unproven: "A tap may have been sent, but the WebView control did not confirm it. Check the staging state before another run.",
 }
 const message = z.union([
   z.strictObject({ choices: z.array(choice).min(1).max(18) }),

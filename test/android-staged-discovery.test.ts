@@ -65,6 +65,21 @@ test("only an unused label on a reviewed page can become a staging action", asyn
   assert.deepEqual(agent.path, [tap, webTap])
 })
 
+test("each way a web tap can stop has its own public reason, and only one admits a sent tap", () => {
+  const pin = bindStaging({ environment: "desk", staging: policy })
+  const reason = (stopped: string) => {
+    const agent = stagedExplorer(3, "Desk", ["Reserve"], pin)
+    agent.receive({ stopped }, assert.fail, assert.fail)
+    assert.equal(agent.path, undefined)
+    return agent.error!
+  }
+  const unsent = ["moved", "left", "lost", "unread"].map(reason)
+  for (const text of unsent) assert.match(text, /No tap was sent\.$/)
+  assert.match(reason("unproven"), /may have been sent/)
+  assert.equal(new Set([...unsent, reason("unproven"), reason("stale"), reason("unstable")]).size, 7)
+  assert.throws(() => reason("private detail"))
+})
+
 test("an approved discovery makes one reservation, verifies cleanup and saves only an unverified route", { timeout: 90_000 }, async (t) => {
   const prev = process.exitCode
   t.after(() => { process.exitCode = prev })
