@@ -45,7 +45,11 @@ export async function hits(locator: Locator) {
     const issues: string[] = []
     const boxes: Box[] = []
     const nested: { target: Box; covering: Box; outer: string; inner: string }[] = []
-    const overlaps: { target: Box; covering: Box; intercepted: number; samples: number; side: string }[] = []
+    type Point = { x: number; y: number; dx: number }
+    const overlaps: {
+      target: Box; covering: Box; intercepted: number; samples: number; side: string
+      center?: "clear" | "covered"; positions: [number, number][]
+    }[] = []
     for (const [i, el] of visible.slice(0, 200).entries()) {
       const r = el.getBoundingClientRect()
       let left = Math.max(0, r.left),
@@ -68,7 +72,8 @@ export async function hits(locator: Locator) {
       count++
       const before = intercepted
       const startSamples = samples
-      const conflicts = new Map<Element, number[]>()
+      const conflicts = new Map<Element, Point[]>()
+      let center: Element | null = null
       for (const dx of [0.12, 0.5, 0.88])
         for (const dy of [0.15, 0.5, 0.85]) {
           const x = left + (right - left) * dx,
@@ -79,15 +84,17 @@ export async function hits(locator: Locator) {
           if (!el.contains(hit) && !document.elementsFromPoint(x, y).some((node) => el.contains(node)))
             continue
           samples++
+          // A clipped rectangle's midpoint may not be the control's center.
+          const atCenter = dx === 0.5 && dy === 0.5 &&
+            Math.abs(x - (r.left + r.width / 2)) < 1 &&
+            Math.abs(y - (r.top + r.height / 2)) < 1
+          if (atCenter) center = hit?.closest(selector) ?? null
           // A nested link can consume a click even though the outer
           // control still contains the hit. Only report an independent
           // action at the actual center, never icons or a label wrapper.
           if (
-            dx === 0.5 &&
-            dy === 0.5 &&
+            atCenter &&
             el.contains(hit) &&
-            Math.abs(x - (r.left + r.width / 2)) < 1 &&
-            Math.abs(y - (r.top + r.height / 2)) < 1 &&
             el.matches("button,a[href],[role=button],[role=link],[role=switch],[role=checkbox],[role=radio]")
           ) {
             const child = hit?.closest("a[href],button,[role=link],[role=button]")
@@ -127,7 +134,8 @@ export async function hits(locator: Locator) {
               !other.closest("label")?.contains(el)
             ) {
               const points = conflicts.get(other) ?? []
-              points.push(dx)
+              if (atCenter) points.unshift({ x, y, dx })
+              else points.push({ x, y, dx })
               conflicts.set(other, points)
             }
             if (issues.length < 3)
@@ -148,7 +156,9 @@ export async function hits(locator: Locator) {
             covering: { x, y, width, height },
             intercepted: points.length,
             samples: samples - startSamples,
-            side: points.every((p) => p > 0.5) ? "right" : points.every((p) => p < 0.5) ? "left" : "",
+            side: points.every((p) => p.dx > 0.5) ? "right" : points.every((p) => p.dx < 0.5) ? "left" : "",
+            center: center === el ? "clear" : center === other ? "covered" : undefined,
+            positions: points.slice(0, 2).map((p) => [Math.round(p.x), Math.round(p.y)]),
           })
         }
       }

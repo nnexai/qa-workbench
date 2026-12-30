@@ -119,7 +119,9 @@ On agent runs and recorded replays the browser samples the entry page and interm
 
 Sampling adds no model calls or navigation. The runner keeps the first signal per category and width with the relevant steps and a screenshot when available. It discards the accessibility tree. These signals need review. A deliberately rejected request or a temporarily unnamed control can be expected. Use an explicit accessibility audit for broader coverage.
 
-A visibility check can include the field’s nearby caption. This helps the reviewer identify the control. Accessible names are measured separately. Stable overlap findings mark both controls in the screenshot, including the control intercepting the click. When a nested link or button occupies the center of another action, the runner highlights both targets for review without activating either of them.
+A visibility check can include the field’s nearby caption. This helps the reviewer identify the control. Accessible names are measured separately.
+
+Stable overlap findings mark both controls in the screenshot. For a single pair, the report gives two sample positions in CSS pixels from the top left of the viewport. It also says whether the center was reachable when the browser could test it. A shortcut can intentionally occupy a corner of a larger control. Check which action belongs at those positions before treating the overlap as a defect. The browser samples without clicking. A nested link or button at the center of another action gets its own warning.
 
 A `digits` checkpoint compares a text input with the supplied digits, including leading zeroes, while allowing spaces, dots, hyphens and slashes. Use `value` for exact formatting. For a public test entry of 4 to 12 digits, the runner also watches what happens when Tab moves focus away. If the same field changes the digits and shows no invalid state, Workbench flags this for review. The comparison stays in the browser. The finding omits the original and new values. Masked controls and fixture entries are excluded from this passive check.
 

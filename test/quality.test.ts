@@ -163,6 +163,47 @@ test("a stable intercepted click area points at both controls on the same screen
   assert.equal(result.verdict, "review")
 })
 
+test("overlap evidence distinguishes an inset shortcut from a covered center without clicking", async (t) => {
+  let mode = "inset"
+  let clicks = 0
+  const site = createServer((req, res) => {
+    if (req.url === "/clicked") clicks++
+    res.setHeader("Content-type", "text/html")
+    res.end(`<!doctype html><html lang="en"><title>Equipment</title>
+      <style>button {position:absolute;top:40px;height:80px;width:300px;left:${mode === "clipped" ? -110 : 10}px}
+      button+button {left:${mode === "center" ? 120 : mode === "clipped" ? 150 : 220}px;width:85px;height:46px}</style>
+      <h1>Equipment</h1><button>PrivateBoardLabel</button><button>PrivateDriveLabel</button>
+      <script>document.addEventListener("click",()=>fetch("/clicked"))</script>`)
+  }).listen(0, "127.0.0.1")
+  await once(site, "listening")
+  t.after(() => { site.closeAllConnections(); site.close() })
+  const addr = site.address()
+  assert(addr && typeof addr !== "string")
+  saveConfig(configSchema.parse({ environments: { equipment: { url: "http://127.0.0.1:" + addr.port + "/", screenshots: true } } }))
+  const p = await plan({
+    target: "equipment", goal: "The heading is present", widths: [390], usePi: false,
+    recording: {
+      actions: [{ op: "checkpoint", selector: "h1", id: "heading", state: "visible" }],
+      checkpoints: [{ id: "heading", title: "Heading", expected: "The heading is visible." }],
+    },
+  })
+  for (mode of ["inset", "center", "clipped"]) {
+    const result = await start(p).done
+    const observation = handoff(result).findings.find((f) => f.key === "quality/overlap")?.observations[0]
+    assert.equal(observation?.status, "review")
+    assert.equal(observation.evidence?.regions?.length, 2)
+    assert.doesNotMatch(JSON.stringify(observation), /PrivateBoardLabel|PrivateDriveLabel/)
+    if (mode === "inset") {
+      assert.match(observation.actual, /right edge.*center remained reachable/)
+      assert.match(observation.advice!, /\(274, 52\).*\(274, 80\).*390 × 800/)
+    } else if (mode === "center") {
+      assert.match(observation.actual, /center was covered/)
+      assert.match(observation.advice!, /\(160, 80\)/)
+    } else assert.doesNotMatch(observation.actual, /center/)
+    assert.equal(clicks, 0)
+  }
+})
+
 test("a planned total needs complete arithmetic evidence and exposes the operands in the handoff", async (t) => {
   let wrong = true
   const site = createServer((_req, res) => {

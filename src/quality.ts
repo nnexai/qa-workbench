@@ -215,18 +215,25 @@ export class QualityMonitor {
             conflicts.some((a) => near(a.target, b.target) && near(a.covering, b.covering)),
           )
           const pair = still[0]
-          if (pair)
+          if (pair) {
+            const center = pair.center === "clear" ? " Its center remained reachable." :
+              pair.center === "covered" ? " Its center was covered." : ""
+            const positions = pair.positions.map(([x, y]) => `(${x}, ${y})`).join(" and ")
+            const size = page.viewportSize()
             issues.push({
               id: "overlap",
               title: "Overlapping controls",
               expected: "Each visible control receives clicks within its own bounds.",
               actual:
                 still.length === 1
-                  ? `A second control intercepted ${pair.intercepted} of ${pair.samples} pointer samples${pair.side ? " along the " + pair.side + " edge" : ""} of the first control.`
+                  ? `A second control intercepted ${pair.intercepted} of ${pair.samples} pointer samples${pair.side ? " along the " + pair.side + " edge" : ""} of the first control.` + center
                   : `Other controls intercepted multiple sample points on ${still.length} controls.`,
-              advice: "Try the edges of the affected controls at this width and check which action fires.",
+              advice: size && still.length === 1
+                ? `Check which action belongs near ${positions}, in pixels from the top left of the ${size.width} × ${size.height} viewport.`
+                : "Compare the highlighted areas and check which action belongs at each edge.",
               boxes: still.flatMap((o) => [o.target, o.covering]),
             })
+          }
         }
       }
       if (!this.inScope() || page.url() !== before) {
