@@ -238,9 +238,12 @@ const siteBuild = (id: string, expected?: string) => expected && id + "@" + expe
 function answer(v: Verification, item: Item, row: Item["rows"][number]): Status {
   if (row.status !== "pass" && row.status !== "review") return row.status
   if (!releaseConfirmed(v, item)) return "inconclusive"
-  if (row.status === "review") return "review"
   const browser = item.kind === "environment" || item.kind === "collection"
-  if (!item.proof || (browser && !row.run)) return "inconclusive"
+  // A stale saved test can be marked for review at preview time. Without a
+  // run that review is a setup issue, not a new observation of the failure.
+  if (browser && (!row.run || !item.proof)) return "inconclusive"
+  if (row.status === "review") return "review"
+  if (!item.proof) return "inconclusive"
   return browser && row.reason ? "review" : "pass"
 }
 function outcome(raw: Stored): Recorded {

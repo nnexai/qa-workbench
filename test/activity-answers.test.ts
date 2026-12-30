@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite"
 import { beforeEach, test } from "node:test"
 import { PNG } from "pngjs"
 import { phoneDir, phoneResult } from "../src/android/evidence.ts"
-import { init, loadCase, runPath, saveConfig } from "../src/local.ts"
+import { config, init, loadCase, runPath, saveConfig } from "../src/local.ts"
 import { editCollection, storeTest } from "../src/collections.ts"
 import { editMarker } from "../src/marker.ts"
 import { configSchema } from "../src/model.ts"
@@ -76,6 +76,40 @@ test("an edited API test cannot answer for the definition that failed", async (t
   const before = entry(passed.id)
   for (const item of passed.items) for (const row of item.rows) rmSync(runPath(row.run!), { recursive: true })
   assert.deepEqual(entry(passed.id), before)
+})
+
+test("a skipped test cannot take a failure off Needs attention when the app moves", async (t) => {
+  const { calls, state: site } = await sites(t, "shop", "other", "replacement")
+  const target = { environment: "shop", release }
+  site.shop!.healthy = false
+  const failed = await run(target)
+  assert.equal(failed.verdict, "fail")
+
+  // The new deployment has the same release ID but a different address.
+  const settings = config()
+  settings.environments.shop!.url = site.replacement!.url
+  saveConfig(settings)
+  calls.length = 0
+  const skipped = await run(target, { environment: "other", release })
+  const row = skipped.items[0]!.rows[0]!
+  assert.equal(skipped.verdict, "inconclusive")
+  assert.deepEqual([row.status, row.run], ["review", undefined])
+  assert(!calls.some((path) => /^(shop|replacement) \/health$/.test(path)))
+  assert.deepEqual(state(failed.id), open)
+
+  // A pass after re-saving the test on the new host still cannot speak for
+  // the old host. Returning it to the original host and passing can.
+  await saveCheck("shop", "shop-health")
+  const changed = await run(target)
+  assert.equal(changed.verdict, "pass")
+  assert.deepEqual(state(failed.id), { ...open, changed: changed.id })
+  settings.environments.shop!.url = site.shop!.url
+  saveConfig(settings)
+  site.shop!.healthy = true
+  await saveCheck("shop", "shop-health")
+  const fixed = await run(target)
+  assert.equal(fixed.verdict, "pass")
+  assert.deepEqual(state(failed.id), settled(fixed.id))
 })
 
 test("a pass without a confirmed release is still an open check", async (t) => {
