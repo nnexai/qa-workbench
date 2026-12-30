@@ -8,16 +8,17 @@ import {
   sourceLabels,
   scopeLabel,
 } from "../src/scopes.ts"
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { findingDraft } from "../src/draft.ts"
 import { selectedNames, selectedTitle } from "../src/data-selection.ts"
 import { ApiEvidence } from "./page-api.tsx"
 import { ExportDialog } from "./export.tsx"
 import { Comparison } from "./comparison.tsx"
 import { RecentReports } from "./project-runs.tsx"
+import { RunHistory } from "./run-history.tsx"
 import { Evaluate, EvaluationNotice } from "./evaluation.tsx"
-import type { Catalog, Listing, Outcome, Plan, Row, Run } from "../src/model.ts"
-import { modes, selectRuns } from "../src/history-view.ts"
+import type { Catalog, Outcome, Plan, Row, Run } from "../src/model.ts"
+import { modes } from "../src/history-view.ts"
 import {
   api,
   Badge,
@@ -38,7 +39,7 @@ import {
 
 import { EnvironmentEditor, type Setup } from "./environment.tsx"
 import { editableRequest, isAddress } from "../src/request.ts"
-import { Organize, CollectionFilter, applies } from "./collections.tsx"
+import { Organize } from "./collections.tsx"
 import { browserTimings, measures } from "../src/metrics.ts"
 import {
   diagnostic,
@@ -1304,137 +1305,6 @@ function Detail({
     </section>
   )
 }
-const pinLimit = 2
-const runStep = 40
-function RunList({
-  runs,
-  collections,
-  id,
-  fresh,
-  select,
-}: {
-  runs: Listing[]
-  collections: Catalog["collections"]
-  id?: string
-  fresh: Set<string>
-  select: (id: string) => void
-}) {
-  const [filter, setFilter] = useState("")
-  const [query, setQuery] = useState("")
-  const [scope, setScope] = useState("all")
-  const list = selectRuns(
-    runs.filter((r) => applies(collections, filter, { run: r.id })),
-    { query, status: scope },
-  )
-  const [allPins, setAllPins] = useState(false)
-  const [limit, setLimit] = useState(runStep)
-  const items = useRef<HTMLDivElement>(null)
-  useEffect(() => setLimit(runStep), [query, scope, filter])
-  // Show which run is open. Move only this list, never the page.
-  useLayoutEffect(() => {
-    const box = items.current
-    const open = box?.querySelector(".active")?.getBoundingClientRect()
-    if (!box || !open) return
-    const { top, bottom } = box.getBoundingClientRect()
-    if (open.top < top || open.bottom > bottom) box.scrollTop += open.top - top - 8
-  }, [id, query, scope, filter])
-  // Old pins must not hide the latest runs. A search still shows every match.
-  const pinned = list.filter((r) => r.mark?.pinned)
-  const latest = list.filter((r) => !r.mark?.pinned)
-  const every = allPins || !!query.trim()
-  const pins = every ? pinned : pinned.filter((r, i) => i < pinLimit || r.id === id)
-  const shown = latest.slice(0, Math.max(limit, latest.findIndex((r) => r.id === id) + 1))
-  const item = (r: Listing) => (
-    <button
-      key={r.id}
-      onClick={() => select(r.id)}
-      class={"item" + (id === r.id ? " active" : "") + (r.mark?.pinned ? " pinned" : "") + (r.mark?.correction ? " withdrawn" : "")}
-      aria-current={id === r.id}
-    >
-      <div class="row spread">
-        <span class="row">
-          <Mark value={r.verdict} />
-          {r.mark?.pinned && (
-            <span class="pin-mark" title="Pinned">
-              <Icon name="pin" size={14} />
-            </span>
-          )}
-          <span class="target-name">{targetLabel(r.target)}</span>
-          {fresh.has(r.id) && <span class="report-new">New</span>}
-        </span>
-        <time>{displayDate(r.started)}</time>
-      </div>
-      <div class="goal">{r.mark?.title || requirementTitle(r.goal)}</div>
-      <div class="item-info">
-        <span title={`${r.coverage.reached} of ${r.coverage.required} required observations reached`}>
-          {r.mark?.correction
-            ? "Expectation withdrawn"
-            : r.verdict === "fail" && r.counts?.fail
-              ? count(r.counts.fail, "failure")
-              : r.verdict === "review"
-                ? "Needs review"
-                : statuses[r.verdict]}
-          {r.verdict === "running" && ` · ${r.coverage.reached}/${r.coverage.required}`}
-        </span>
-        <span>
-          {r.mode ? modes[r.mode] : r.previous ? "Recheck" : ""}
-          {r.durationMs !== undefined && (r.mode || r.previous ? " · " : "") + duration(r.durationMs)}
-        </span>
-      </div>
-    </button>
-  )
-  return (
-    <aside>
-      <div class="row spread">
-        <h2>Browser history</h2>
-        <span class="count">{list.length}</span>
-      </div>
-      <label class="search">
-        <Icon name="find" size={16} />
-        <input
-          aria-label="Search runs in browser history"
-          placeholder="Search browser runs"
-          value={query}
-          onInput={(e) => setQuery(e.currentTarget.value)}
-        />
-      </label>
-      <CollectionFilter all={collections} value={filter} change={setFilter} />
-      <div class="history-filters row wrap">
-        {[
-          ["all", "All"],
-          ["attention", "Needs attention"],
-          ["pass", "Passed"],
-        ].map(([value, label]) => (
-          <button
-            key={value}
-            class={scope === value ? "selected" : ""}
-            aria-pressed={scope === value}
-            onClick={() => setScope(value!)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <div class="run-items" ref={items}>
-        {!!pinned.length && <h3>Pinned</h3>}
-        {pins.map(item)}
-        {pinned.length > pinLimit && !query.trim() && (
-          <button class="link" aria-expanded={allPins} onClick={() => setAllPins(!allPins)}>
-            {allPins ? "Show fewer pinned runs" : "Show all " + pinned.length + " pinned runs"}
-          </button>
-        )}
-        {!!pinned.length && !!latest.length && <h3>Latest</h3>}
-        {shown.map(item)}
-        {latest.length > shown.length && (
-          <button class="link" onClick={() => setLimit(shown.length + runStep)}>
-            Show {Math.min(runStep, latest.length - shown.length)} more runs
-          </button>
-        )}
-        {!list.length && <p class="placeholder">No runs match that search.</p>}
-      </div>
-    </aside>
-  )
-}
 type RunsProps = {
   data: Catalog
   selected?: string
@@ -1521,15 +1391,26 @@ function BrowserRuns({ data, selected, select, open, refresh }: RunsProps) {
   const resultLabel = data.active === next ? "View running test" : selected ? "Back to result" : "View latest result"
   return (
     <div class={"workspace " + (list ? "show-list" : "")}>
-      <button class="link mobile-switch" onClick={() => (list && !selected ? select(latest) : setList(!list))}>
+      <button
+        class="link mobile-switch"
+        onClick={() => {
+          if (list && !selected) return select(latest)
+          setList(!list)
+          if (!list)
+            requestAnimationFrame(() =>
+              document.querySelector(".run-items .active")?.scrollIntoView({ block: "nearest" }),
+            )
+        }}
+      >
         <Icon name="back" size={15} />
         {list ? resultLabel : "Browser history"}
       </button>
-      <RunList
+      <RunHistory
         runs={data.runs}
         collections={data.collections}
         id={id}
         fresh={fresh}
+        selected={selected}
         select={(id) => {
           select(id)
           setList(false)

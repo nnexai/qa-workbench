@@ -493,7 +493,7 @@ export function Evaluate({ run, pi, open }: { run: Run; pi: boolean; open: Open 
                   coverage.
                 </Notice>
               )}
-              <div class="lab-picker">
+              <div class="field-action lab-picker">
                 <label>
                   Reviewer model
                   <select

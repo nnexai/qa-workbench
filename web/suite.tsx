@@ -9,6 +9,7 @@ import { newRelease, ReleaseFields, releaseInput, type ReleaseChoice } from "./r
 import { WindowPlan } from "./release-window.tsx"
 import { api, Icon, message, Notice } from "./ui.tsx"
 import { count, errorBox, Inspect, Layout, runnable, runReport } from "./verify-shared.tsx"
+import { sidebar } from "./sidebar.ts"
 
 const maxSites = 10
 const fileName = "qa-suite.json"
@@ -287,7 +288,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
               })}
             </ol>
           </div>
-          <aside class="work-surface verify-pad deploy-summary">
+          <aside class="work-surface verify-pad deploy-summary" ref={sidebar}>
             <h2>{count(subjects.length, "target")}</h2>
             <p>Targets run one at a time in this order. {review.plan.releaseWindow ? "Nothing starts until every release check matches. After that, a" : "A"} failed or blocked target does not stop the rest. Every target must pass for the suite to pass.</p>
             {gaps > 0 && (
@@ -407,7 +408,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
             </p>
           </fieldset>
         </div>
-        <aside class="work-surface verify-pad deploy-summary">
+        <aside class="work-surface verify-pad deploy-summary" ref={sidebar}>
           <h2>Selected</h2>
           {gap ? <p role="status">{gap}</p> : null}
           {(draft.phone || !!draft.sites.length) && (

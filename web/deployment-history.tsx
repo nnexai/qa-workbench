@@ -11,6 +11,7 @@ import type {
 } from "../src/verify/release-history.ts"
 import { api, Badge, displayDate, Icon, jumpTo, Mark, message, Notice, statuses } from "./ui.tsx"
 import { count, Layout, runReport } from "./verify-shared.tsx"
+import { sidebar } from "./sidebar.ts"
 
 const home = "#runs/history"
 const pathOf = (s: HistorySubject) => s.kind + "/" + s.id
@@ -274,7 +275,7 @@ function Reports({ h }: { h: ReleaseHistory }) {
     ].filter(Boolean)
   }
   return (
-    <aside class="work-surface verify-pad history-reports" aria-label="Reports">
+    <aside class="work-surface verify-pad history-reports" aria-label="Reports" ref={sidebar}>
       <h2>Change timeline</h2>
       <ol>
         {(all ? h.reports : h.reports.slice(0, 6)).map((r) => (
@@ -444,7 +445,7 @@ export function DeploymentHistory({ kind, id, select }: { kind?: string; id?: st
         <h1>Deployment history</h1>
         <p class="lede">See what changed between matching checks of a website or Android app.</p>
         {!!subjects?.length && (
-          <div class="row wrap history-filter">
+          <div class="field-action history-filter">
             <label>
               <span>Deployment</span>
               <select value={path} onChange={(e) => select(e.currentTarget.value)}>

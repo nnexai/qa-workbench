@@ -7,6 +7,7 @@ import type { Progress } from "../src/verify/run.ts"
 import { api, Badge, displayDate, Icon, jumpTo, message } from "./ui.tsx"
 import { link, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 import { Report } from "./verify-report.tsx"
+import { sidebar } from "./sidebar.ts"
 
 export async function verifyDefaults(projects: string[]) {
   const input = { format: "qa.verify/v1", projects: projects.map((project) => ({ project })) }
@@ -21,7 +22,7 @@ async function start(input: unknown, expect: string) {
 function Recent({ items }: { items: Listing[] }) {
   const [more, setMore] = useState(false)
   return (
-    <aside class="work-surface verify-history" tabIndex={-1} id="report-history">
+    <aside class="work-surface verify-history" tabIndex={-1} id="report-history" ref={sidebar}>
       <h2>Recent reports</h2>
       {!items.length ? (
         <p class="muted">Verifications from this page and the command line will appear here.</p>

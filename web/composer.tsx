@@ -529,7 +529,7 @@ export function Composer({
               </div>
             )}
             {saving && (
-              <div class="row wrap savebox">
+              <div class="field-action">
                 <label>
                   Test name
                   <input

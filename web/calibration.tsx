@@ -171,11 +171,12 @@ export function ReliabilityLink({ projects }: { projects: ProjectStatus[] }) {
   const controls = projects.flatMap((p) => p.controls)
   if (!controls.length) return null
   return (
-    <a class="link fault-link" href="#projects/controls">
-      <Icon name="target" />
-      Test reliability · {controls.filter((c) => c.state === "caught").length} of {controls.length} faults
-      caught
-      <Icon name="right" size={14} />
+    <a class="link" href="#projects/controls">
+      <Icon name="target" size={16} />
+      <span>
+        Test reliability · {controls.filter((c) => c.state === "caught").length} of {controls.length} faults
+        caught
+      </span>
     </a>
   )
 }

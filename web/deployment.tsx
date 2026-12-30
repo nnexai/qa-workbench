@@ -13,6 +13,7 @@ import { FirstCheckEntry } from "./first-check.tsx"
 import { planLink } from "./stability-links.ts"
 import { StrengthLink } from "./api-strength.tsx"
 import { reuseLink } from "./reuse.tsx"
+import { sidebar } from "./sidebar.ts"
 
 type Props = { data: Catalog; name?: string; tests?: string; open: Open }
 const route = (id: string) => "#runs/deployment/" + id
@@ -245,7 +246,7 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
             )
           })}
         </section>
-        <aside class="work-surface verify-pad deploy-summary">
+        <aside class="work-surface verify-pad deploy-summary" ref={sidebar}>
           <h2>Deployment check</h2>
           <label>Report title <span class="muted">(optional)</span>
             <input maxLength={240} value={title} disabled={busy}

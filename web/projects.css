@@ -23,6 +23,11 @@
   border-radius: 13px;
   box-shadow: var(--shadow);
 }
+/* The links read as part of the sentence. They share its size and first line. */
+.page-intro { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 22px; }
+.page-links { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.page-links .link { align-items: flex-start; justify-content: flex-start; gap: 6px; font-size: inherit; line-height: inherit; white-space: normal; text-align: left; }
+.page-links svg { height: 1lh; }
 .work-board .notice, .work-report .notice, .work-announcement { margin: 14px 0; }
 .work-welcome { text-align: center; padding: 48px 15px; color: var(--muted); }
 .work-welcome > svg { margin: 0 auto 15px; color: var(--purple); }
@@ -107,6 +112,8 @@
 .work-titles { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 4px; }
 .work-titles code { font-size: 11.5px; padding: 0 5px; }
 .project-actions { gap: 5px; justify-self: end; }
+/* The refresh icon ends where the actions below it end. */
+.project-list > .row > .icon { margin-right: -8px; }
 .project-lesson { grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .project-lesson strong { font-size: 13.5px; }
 .project-excerpt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -114,7 +121,7 @@
 .project-lesson:last-child, .work-entry:last-child { border-radius: 0 0 12px 12px; }
 .work-flag { font-size: 11.5px; padding: 3px 8px; border-radius: 6px; background: var(--soft); color: var(--deep); font-weight: 600; }
 .work-entry:hover, .project-lesson:hover { background: #f9f9ff; }
-.work-empty { padding: 24px; color: var(--muted); border-top: 1px solid var(--line); }
+.work-empty { padding: 18px 21px; color: var(--muted); border-top: 1px solid var(--line); }
 .work-more { border-top: 1px solid var(--line); padding: 14px; width: 100%; }
 .project-history { margin-top: 30px; }
 .project-history > .row { margin-bottom: 14px; }
@@ -261,7 +268,7 @@ dialog.wide:has(.project-form) { width: min(94vw, 780px); }
   .project-earlier { margin-inline: 14px; }
   .project-item > .work-titles:nth-child(2) { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 6px; }
   .work-overview, .work-check-body, .work-footer, .work-pending, .work-result > summary,
-  .project-item, .project-lesson, .work-entry { padding: 14px; }
+  .project-item, .project-lesson, .work-entry, .work-empty { padding: 14px; }
   .project-list > .row, .project-lessons h2 { min-height: 51px; padding-inline: 14px; }
   .project-refs, .project-links { grid-template-columns: minmax(0, 1fr); }
   .project-links { gap: 9px; }
@@ -287,7 +294,6 @@ dialog.wide:has(.project-form) { width: min(94vw, 780px); }
 .request-sweep small { color: var(--muted); line-height: 1.5; }
 
 /* Known faults exercise the tests separately from a project's status. */
-.fault-link { font-size: 13px; white-space: normal; }
 .fault-board > .link { margin-bottom: 14px; }
 .fault-board select { width: auto; max-width: 100%; }
 .fault-tally { margin: 20px 0 12px; font-size: 14px; }
@@ -330,7 +336,8 @@ dialog.wide:has(.project-form) { width: min(94vw, 780px); }
 .investigation > [role=alert] { color: #983337; }
 
 .proof-compare-link { margin-top: 16px; }
-.pair-picker { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.pair-picker { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; }
+.pair-picker .btn { width: var(--control); height: auto; }
 .proof-compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .proof-compare .segmented { flex-wrap: wrap; }
 .proof-compare .visual-scroll { margin: 0; }

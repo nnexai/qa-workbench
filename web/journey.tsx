@@ -17,6 +17,7 @@ import type { Catalog, Environment, Plan, Run } from "../src/model.ts"
 import { EnvironmentEditor } from "./environment.tsx"
 import { newStep, PageList, StepEditor, type Row } from "./journey-steps.tsx"
 import { api, Icon, message, Notice, type Refresh } from "./ui.tsx"
+import { revealPanel, sidebar } from "./sidebar.ts"
 
 type Saved = Catalog["cases"][number]
 type Props = { data: Catalog; name: string; test?: string; refresh: Refresh }
@@ -177,9 +178,10 @@ function Builder({
     else keepDraft(site.name, undefined, saved)
   }, [text])
   useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => sidebar(panel.current), [])
   useLayoutEffect(() => {
     if (!preview || !panel.current) return
-    panel.current.focus()
+    revealPanel(panel.current)
   }, [preview])
 
   function edited() {

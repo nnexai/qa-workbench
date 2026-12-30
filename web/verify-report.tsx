@@ -14,6 +14,7 @@ import { WindowPlan, WindowResult } from "./release-window.tsx"
 import { planLink } from "./stability-links.ts"
 import { PhoneCompareLinks } from "./phone-diff.tsx"
 import { home, link, runReport, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
+import { sidebar } from "./sidebar.ts"
 
 const projectLink = (id: string) => "#projects/" + id
 const phase = {
@@ -529,7 +530,7 @@ export function Report({ id, target }: { id: string; target?: string }) {
               />
             ))}
           </div>
-          <aside class="work-surface verify-download">
+          <aside class="work-surface verify-download" ref={sidebar}>
             <h2>Offline report</h2>
             <p>
               Extract the ZIP and open <b>index.html</b> to read the report and its supporting records.

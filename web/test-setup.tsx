@@ -240,7 +240,7 @@ export function TestSetup({
               </button>
             </div>
             {env.accounts.length ? (
-              <div class="row setup-account">
+              <div class="field-action setup-account">
                 <label>
                   Sign in as
                   <select value={account} onChange={(e) => setAccount(e.currentTarget.value)}>

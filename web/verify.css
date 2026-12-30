@@ -73,6 +73,7 @@
 .verify-confirm { margin-top:18px; justify-content:flex-end; }
 @media (max-width:880px) {
   .verify-columns { grid-template-columns:minmax(0,1fr); gap:15px; }
+  .verify-columns > aside { position:static; }
   .verify-actions { position:static; }
   .verify-download { grid-template-columns:1fr 1fr; }
   .verify-download>*:not(.btn) { grid-column:1/-1; }
@@ -107,9 +108,6 @@
 .deployment-test > .verify-issue { margin-bottom:8px; }
 .deployment-test b { font-size:15px; }
 .deployment-test .verify-option { font-weight:400; }
-@media (min-width:881px) {
-  .deploy-summary { position:sticky; top:20px; }
-}
 
 .deployment-heading { margin-bottom:13px; }
 .phone-choices { margin-top:32px; }

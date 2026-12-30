@@ -250,12 +250,13 @@ function Settings({ data, refresh, open }: Shared) {
           }
         }}
       >
-        <div class="row wrap spread defaults">
+        <div class="field-action defaults">
           <label>
             Runner default
             <input
               name="runnerModel"
               value={runner}
+              aria-describedby="runner-help"
               placeholder={data.piModel || "provider/model"}
               onInput={(e) => {
                 setRunner(e.currentTarget.value)
@@ -263,6 +264,7 @@ function Settings({ data, refresh, open }: Shared) {
               }}
             />
           </label>
+          <small id="runner-help">Applies to this workspace. Leave blank to use Pi’s default.</small>
           <button
             type="button"
             class="btn"
@@ -279,7 +281,6 @@ function Settings({ data, refresh, open }: Shared) {
           >
             Use for all roles
           </button>
-          <small>Applies to this workspace. Leave blank to use Pi’s default.</small>
         </div>
         {(Object.keys(roleText) as Role[]).map((r) => (
           <div class="role" key={r}>

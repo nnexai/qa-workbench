@@ -38,7 +38,8 @@
 .first-entry span > span { font-size: 14px; color: var(--muted); }
 @media (max-width: 540px) {
   .first-check .first-names { grid-template-columns: minmax(0, 1fr); }
-  .first-check :is(input:not([type="checkbox"], [type="radio"]), select, textarea, .btn) { min-height: 44px; font-size: 16px; }
+  .first-check :is(input:not([type="checkbox"], [type="radio"]), select, textarea, .btn) { min-height: 44px; }
+  .first-check :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { font-size: 16px; }
   .first-check .checkbox { min-height: 44px; padding-block: 11px; }
   .first-check .first-actions .btn { flex: 1 1 100%; justify-content: center; }
 }

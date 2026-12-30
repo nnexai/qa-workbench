@@ -5,6 +5,7 @@ import type { Progress } from "../src/verify/run.ts"
 import { api, Icon, message, Notice } from "./ui.tsx"
 import { historyLink } from "./deployment-history.tsx"
 import { count, Inspect, Layout, runReport } from "./verify-shared.tsx"
+import { sidebar } from "./sidebar.ts"
 
 export function AndroidChoices() {
   const [data, setData] = useState<ReturnType<typeof androidList>>()
@@ -128,7 +129,7 @@ export function Android({ name }: { name: string }) {
           </div>
           {scope ? <Inspect s={scope} /> : !error && <p class="verify-pad" role="status">Checking the phone setup…</p>}
         </div>
-        <aside class="work-surface verify-pad deploy-summary">
+        <aside class="work-surface verify-pad deploy-summary" ref={sidebar}>
           <h2>Android check</h2>
           <label>Report title <span class="muted">(optional)</span>
             <input maxLength={240} value={title} disabled={busy} onInput={(e) => setTitle(e.currentTarget.value)}

@@ -72,14 +72,6 @@
 .api-test .api-review li + li {
   margin-top: 7px;
 }
-@media (min-width: 881px) {
-  .api-test .api-review {
-    position: sticky;
-    top: 16px;
-    max-height: calc(100dvh - 32px);
-    overflow: auto;
-  }
-}
 @media (max-width: 880px) {
   .api-test .verify-columns {
     grid-template-columns: minmax(0, 1fr);
@@ -95,7 +87,9 @@
     gap: 10px;
   }
   .api-test :is(input, select, .btn) {
-    min-height: 43px;
+    min-height: 44px;
+  }
+  .api-test :is(input, select) {
     font-size: 16px;
   }
 }

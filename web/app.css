@@ -7,6 +7,8 @@
   --purple: #5843cc;
   --pale: #f1efff;
   --shadow: 0 2px 3px #1f265406, 0 1px 2px #1f265403;
+  /* Fields and the actions beside them share one height. */
+  --control: 40px;
   font:
     14px/1.5 -apple-system,
     BlinkMacSystemFont,
@@ -322,7 +324,11 @@ main.shell {
 aside {
   min-width: 0;
   position: sticky;
-  top: 24px;
+  top: var(--sidebar-top, 20px);
+}
+aside,
+.item {
+  scroll-margin-top: 20px;
 }
 aside h2 {
   font-size: 19px;
@@ -355,7 +361,8 @@ aside h2 {
 .search input:focus-visible {
   margin: 0;
   border: 0;
-  padding: 9px 0;
+  padding: 0;
+  min-height: calc(var(--control) - 2px);
   outline: none;
   min-width: 0;
   box-shadow: none;
@@ -367,17 +374,12 @@ aside h2 {
 .run-items {
   display: grid;
   gap: 9px;
-  overflow: auto;
-  max-height: calc(100vh - 196px);
-  padding: 4px;
-  margin: -4px;
-  scrollbar-width: thin;
 }
 .item {
   border: 1px solid var(--line);
   border-radius: 11px;
   width: 100%;
-  padding: 15px 16px;
+  padding: 12px 14px;
   box-shadow: var(--shadow);
   background: white;
   color: var(--text);
@@ -408,7 +410,7 @@ aside h2 {
   line-height: 1.38;
   letter-spacing: -0.014em;
   font-weight: 600;
-  margin: 11px 0 9px;
+  margin: 7px 0 6px;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -985,6 +987,9 @@ legend,
 .settings .card {
   padding: 4px 26px 20px;
 }
+.settings .footer {
+  margin-top: 16px;
+}
 .role {
   display: grid;
   grid-template-columns: minmax(200px, 1fr) minmax(150px, 0.8fr) minmax(100px, 0.42fr);
@@ -1106,7 +1111,7 @@ dialog.wide {
 .filmstrip {
   display: flex;
   gap: 9px;
-  padding: 6px 2px;
+  padding: 6px 0;
   margin: 2px 0 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -1316,21 +1321,32 @@ textarea,
 select {
   width: 100%;
   min-width: 0;
+  min-height: var(--control);
   background: white;
-  padding: 9px 10px;
+  padding: 8px 10px;
   border: 1px solid #d5dae5;
   border-radius: 7px;
   box-shadow: var(--shadow);
-  margin-top: 6px;
+  margin: 0;
   display: block;
   font-weight: 400;
   font-size: 14px;
   color: var(--ink);
 }
+/* Only a field under its label needs the space above it. */
+label :is(input, textarea, select) {
+  margin-top: 6px;
+}
+select {
+  padding-inline: 6px;
+}
+input:is([type="checkbox"], [type="radio"], [type="file"]) {
+  min-height: 0;
+}
 textarea {
   resize: vertical;
   min-height: 80px;
-  padding: 12px;
+  padding: 10px;
   line-height: 1.55;
 }
 input::placeholder,
@@ -1597,11 +1613,30 @@ legend small {
 .planchecks li > div > div + div {
   margin-top: 6px;
 }
-.savebox {
-  align-items: flex-end;
+/* A labeled field with the action that uses it. The action lines up with the
+   field, and any help stays under the field. */
+.field-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 6px 10px;
 }
-.savebox label {
-  flex: 1;
+.field-action > small {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+.field-action > :is(.btn, .link) {
+  min-height: var(--control);
+}
+@media (max-width: 480px) {
+  .field-action {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 10px;
+  }
+  .field-action > small {
+    grid-row: auto;
+    margin-top: -4px;
+  }
 }
 @media (max-width: 980px) {
   .workspace {
@@ -1614,9 +1649,6 @@ legend small {
   nav {
     margin-left: 5px;
     gap: 16px;
-  }
-  .item {
-    padding: 13px;
   }
   .finding-detail {
     padding-left: 17px;
@@ -1690,9 +1722,6 @@ legend small {
   }
   aside {
     position: static;
-  }
-  .run-items {
-    max-height: none;
   }
   .role {
     grid-template-columns: minmax(0, 1fr) 112px;
@@ -2006,14 +2035,6 @@ legend small {
   padding: 18px 0;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
-}
-.defaults small {
-  flex-basis: 100%;
-  color: var(--muted);
-}
-.defaults label {
-  flex: 1 1 270px;
-  min-width: 0;
 }
 .strategy small {
   display: block;
@@ -2339,8 +2360,24 @@ legend small {
 }
 
 .history-filters {
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   gap: 4px;
+}
+.history-pages {
+  margin-bottom: 10px;
+}
+.history-pages select {
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.history-open {
+  min-height: 32px;
+  margin-bottom: 8px;
+}
+.history-more {
+  width: 100%;
+  min-height: var(--control);
+  margin-top: 6px;
 }
 .history-filters button {
   padding: 5px 8px;
@@ -2438,10 +2475,7 @@ legend small {
   .top .short-nav { display: none; }
 }
 .collection-filter { margin: 0 0 10px; font-size: 13px; }
-aside .collection-filter { display: block; width: 100%; margin-top: -6px; padding-block: 8px; }
-@media (min-width: 801px) {
-  aside:has(.collection-filter) .run-items { max-height: max(160px, calc(100dvh - 228px)); }
-}
+.run-history .search { margin: 14px 0 9px; }
 .memberships {
   display: flex;
   flex-wrap: wrap;
@@ -2713,6 +2747,8 @@ aside .collection-filter { display: block; width: 100%; margin-top: -6px; paddin
   overflow-wrap: anywhere;
 }
 .card-bottom { align-items: center; }
+.cardgrid .card-bottom { gap: 7px; }
+.cardgrid .card-bottom .btn { padding-inline: 11px; }
 .card-bottom .reuse-link { margin-right: auto; font-size: 13px; }
 
 .brief-results { margin: 20px 0; border-top: 1px solid var(--line); }
@@ -2840,9 +2876,8 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
 .setup-saved-items .notice { margin-bottom: 12px; }
 .setup-conflict { margin-top: 10px; }
 .setup-conflict .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.setup-account { gap: 14px; align-items: flex-end; flex-wrap: wrap; }
-.setup-account label { flex: 1 1 170px; min-width: 0; }
-.setup-account .link { min-height: 40px; }
+.setup-account > .link { justify-self: start; }
+.setup-account > label:only-child { grid-column: 1 / -1; }
 .saved-choices { display: grid; gap: 8px; margin: 11px 0; }
 .saved-choice { padding-right: 7px; }
 .saved-choice.selected { background: #f7f6ff; border-color: #d3ccf7; }
@@ -2885,11 +2920,12 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
 .evaluation { gap: 22px; color: var(--text); }
 .evaluation section + section { padding-top: 21px; border-top: 1px solid var(--line); }
 .evaluation .row { gap: 8px; }
+.evaluation > .link { justify-self: start; }
 .evaluation p { margin: 0; }
 .evaluation h3, .review-stats h3 { color: var(--ink); margin: 0; }
 .lab-rate { border: 0; padding: 0; min-width: 0; }
 .lab-rate legend { font-weight: 600; padding: 0; margin-bottom: 8px; }
-.lab-choices, .lab-detail, .lab-picker, .lab-model, .lab-next {
+.lab-choices, .lab-detail, .lab-model, .lab-next {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
 }
 .lab-choices button[aria-pressed=true] {
@@ -2906,10 +2942,6 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
   padding: 10px; max-height: 270px; margin: 0; overflow: auto;
   font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.lab-picker { align-items: end; gap: 10px; }
-.lab-picker label { flex: 1 1 225px; min-width: 0; }
-.lab-picker select { min-width: 0; width: 100%; }
-.lab-picker > .btn { flex: 0 0 auto; justify-content: center; }
 .lab-opinion {
   border: 1px solid var(--line); border-radius: 12px; padding: clamp(12px,2vw,18px);
 }
@@ -2933,7 +2965,6 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
 .lab-model { border-top: 1px solid var(--line); padding-top: 12px; }
 .lab-model small { display: block; color: var(--muted); font-size: 13px; }
 @media (max-width: 460px) {
-  .lab-picker > .btn { flex-basis: 100%; }
   .lab-choices button { min-height: 34px; }
 }
 @media (max-width: 370px) {

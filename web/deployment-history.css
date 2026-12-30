@@ -1,8 +1,9 @@
 /* Compare matching checks across the reports of one deployment. */
-.history-filter { align-items: flex-end; gap: 12px; margin-bottom: 14px; }
-.history-filter label { display: grid; gap: 5px; flex: 0 1 340px; min-width: 0; margin: 0; font-size: 13px; }
-.history-filter select { width: 100%; min-width: 0; min-height: 40px; text-overflow: ellipsis; }
-.history-filter .btn { min-height: 40px; }
+.history-filter { margin-bottom: 14px; }
+.history-filter select { text-overflow: ellipsis; }
+@media (min-width: 481px) {
+  .history-filter { grid-template-columns: minmax(0, 340px) auto; justify-content: start; }
+}
 .history-status { color: var(--muted); font-size: 13px; }
 .history-status:not(:empty) { margin-bottom: 10px; }
 .history-answer { margin-bottom: 20px; }
@@ -59,6 +60,5 @@
 @media (max-width: 570px) {
   .history-answer h2 { font-size: 18px; align-items: flex-start; }
   .history-answer h2 .mark { margin-top: 3px; }
-  .history-filter label { flex-basis: 100%; }
   .history-links .link { min-height: 36px; }
 }

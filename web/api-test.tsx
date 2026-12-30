@@ -6,6 +6,7 @@ import { condition, probes } from "../src/scopes.ts"
 import { useSuggestions } from "./contract-suggestions.tsx"
 import { NewSource } from "./setup-sources.tsx"
 import { api, Icon, message, Notice, type Refresh } from "./ui.tsx"
+import { revealPanel, sidebar } from "./sidebar.ts"
 
 const comparisons = {
   type: "JSON type",
@@ -275,10 +276,10 @@ function Builder({ site, refresh }: { site: Environment; refresh?: Refresh }) {
   const binding = JSON.stringify([site.host, source])
   const preview = review?.binding === binding ? review : undefined
   const saveName = name ?? setupKey(site.name + "-" + endpoint + "-api", "api")
+  useEffect(() => sidebar(panel.current), [])
   useLayoutEffect(() => {
     if (!preview || !panel.current) return
-    panel.current.scrollTop = 0
-    panel.current.focus()
+    revealPanel(panel.current)
   }, [preview])
   useEffect(() => {
     if (error) panel.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: "nearest" })

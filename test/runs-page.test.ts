@@ -170,11 +170,13 @@ test("a busy history keeps new results, open problems and the open run in view",
     return run.top >= box.top && run.bottom <= box.bottom
   })
   assert.equal(await inside(), true)
-  assert.equal(await items.count(), 42)
-  await page.getByRole("button", { name: "Show 40 more runs" }).click()
-  assert.equal(await items.count(), 82)
-  await page.getByRole("button", { name: "Show all 12 pinned runs" }).click()
-  assert.equal(await page.locator(".item.pinned").count(), 12)
+  assert.equal(await items.count(), 10)
+  await page.getByRole("button", { name: "Pinned", exact: true }).click()
+  assert.equal(await page.locator(".item.pinned").count(), 10)
+  await page.getByRole("button", { name: "Next page" }).click()
+  assert.equal(await page.locator(".item.pinned").count(), 2)
+  await page.getByRole("button", { name: "Show the open run" }).click()
+  assert.equal(await inside(), true)
   // A direct link to a much older run finds its row without moving the page.
   await page.goto(ui.url + "/#runs/" + ids[190])
   await page.locator(".item.active").getByText("Release page 190").waitFor()

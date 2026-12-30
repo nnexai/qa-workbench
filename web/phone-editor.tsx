@@ -9,6 +9,7 @@ import { setupKey } from "../src/data-selection.ts"
 import { key as nameSchema } from "../src/keys.ts"
 import { api, Icon, message, Notice } from "./ui.tsx"
 import { count, Layout } from "./verify-shared.tsx"
+import { revealPanel, sidebar } from "./sidebar.ts"
 
 const actions: Record<Step["action"], string> = {
   tap: "Tap a control",
@@ -345,10 +346,10 @@ function Editor({ app, reload }: { app: EditorStart; reload: () => Promise<void>
     focus.current = undefined
     found.find((e) => e && !e.matches(":disabled"))?.focus()
   })
+  useEffect(() => sidebar(panel.current), [])
   useLayoutEffect(() => {
     if (!approved) return
-    panel.current!.focus({ preventScroll: true })
-    panel.current!.scrollIntoView({ block: "start" })
+    revealPanel(panel.current!)
   }, [approved])
 
   function store(next: Draft) {
@@ -531,7 +532,7 @@ function Editor({ app, reload }: { app: EditorStart; reload: () => Promise<void>
             </fieldset>
           </section>
         </fieldset>
-        <aside class={"work-surface verify-pad phone-review" + (approved ? "" : " phone-ready")} ref={panel} tabIndex={-1} aria-label="Journey review">
+        <aside class="work-surface verify-pad phone-review" ref={panel} tabIndex={-1} aria-label="Journey review">
           <h2>{approved ? "Review exact steps" : "Review"}</h2>
           {approved ? (
             <>

@@ -491,12 +491,16 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
           </div>
         )}
       </div>
-      <p class="lede">
-        Default checks run on private copies. Failures repeat once. <ReliabilityLink projects={projects} /> ·{" "}
-        <a class="link" href="#projects/verify">
-          Combined reports
-        </a>
-      </p>
+      <div class="lede page-intro">
+        <p>Default checks run on private copies. Failures repeat once.</p>
+        <div class="page-links">
+          <ReliabilityLink projects={projects} />
+          <a class="link" href="#projects/verify">
+            <Icon name="file" size={16} />
+            <span>Combined reports</span>
+          </a>
+        </div>
+      </div>
       {error && (
         <Notice kind="error">
           {error}{" "}
