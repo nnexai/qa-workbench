@@ -9,7 +9,8 @@ import { LaterWork } from "./work-followup.tsx"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
-import { api, Badge, displayDate, duration, Icon, jumpTo, message, Modal, Notice } from "./ui.tsx"
+import { windowNotes } from "../src/verify/release-window-notes.ts"
+import { api, Badge, displayDate, duration, Icon, jumpTo, message, Modal, Notice, statuses } from "./ui.tsx"
 import { WindowPlan, WindowResult } from "./release-window.tsx"
 import { planLink } from "./stability-links.ts"
 import { PhoneCompareLinks } from "./phone-diff.tsx"
@@ -106,6 +107,35 @@ function Live({ progress: p }: { progress: Listing }) {
 }
 
 const cardId = (s: Target) => "target-" + s.kind + "-" + s.id
+const urgency = (value: string) => value === "fail" ? 0 : value === "review" ? 1 : value === "pass" ? 3 : 2
+const urgent = (rows: Target["rows"]) => [...rows].sort((a, b) => urgency(a.status) - urgency(b.status))
+const kindLabel = (s: Target) => (s.kind === "android" ? "Android" : "Website or API")
+const testsLink = (s: Target) => (s.kind === "android" ? "#runs/android/" : "#runs/deployment/") + s.id
+const scope = (s: Target) =>
+  s.tests
+    ? [s.tests.passed + " passed", s.tests.failed + " failed", s.tests.skipped + " skipped"].join(" · ")
+    : s.rows.length
+      ? s.rows.filter((r) => r.status === "pass").length + " of " + count(s.rows.length, s.android ? "step" : "saved test") + " passed"
+      : "No recorded tests"
+// The first problem with evidence to open. A target that never ran has none,
+// so its tests are the place to resolve the blocker. Lost evidence offers
+// neither, since only a repeat can replace it.
+function firstStep(s: Target): { row?: Target["rows"][number] } | undefined {
+  if (!isDeployment(s) || s.verdict === "pass") return
+  const row = s.proof && urgent(s.rows).find((r) => r.status !== "pass" && (r.run || r.screen))
+  if (row) return { row }
+  if (s.verdict !== "cancelled" && !s.rows.some((r) => r.run || r.screen)) return {}
+}
+// Rechecking turns an unsupported pass into a gap but keeps other outcomes.
+// Say so, or a failure would look as if its evidence was still there.
+function Recorded({ item: s, row: r }: { item: Target; row: Target["rows"][number] }) {
+  if (r.recorded) return <small>Recorded outcome · {r.recorded}</small>
+  if (!isDeployment(s) || s.proof || !(r.run || r.screen)) return null
+  return <small>As recorded. Its evidence could not be verified.</small>
+}
+// A flagged observation or another issue says more than this general reminder.
+const reminder = "Review the outstanding evidence before accepting this result."
+
 // Give a suite one short list of verdicts, so a blocked site cannot sit
 // unnoticed below a long passing one. The cards below hold the evidence.
 function Contents({ items }: { items: Target[] }) {
@@ -116,12 +146,47 @@ function Contents({ items }: { items: Target[] }) {
         {items.map((s) => (
           <li key={cardId(s)}>
             <Badge value={s.verdict} />
-            <button class="link" onClick={() => jumpTo(cardId(s))}>{s.id}</button>
-            <span class="muted small">{s.kind === "android" ? "Android" : "Website or API"}</span>
+            <div>
+              <button class="link" onClick={() => jumpTo(cardId(s))}>{s.id}</button>
+              <small>{kindLabel(s)} · {scope(s)}</small>
+            </div>
           </li>
         ))}
       </ul>
     </nav>
+  )
+}
+
+function PhoneSteps({ report, item: s, lead }: { report: string; item: Target; lead?: Target["rows"][number] }) {
+  const image = (r: Target["rows"][number]) => screenPath(report, s.id, "images/" + r.screen!.file)
+  const shown = (r: Target["rows"][number]) => !!s.proof && !!r.screen
+  const name = (r: Target["rows"][number]) => Number(r.id.slice(5)) + ". " + r.title
+  return (
+    <>
+      <ol class="phone-proof">
+        {s.rows.filter(shown).map((r) => (
+          <li key={r.id} class={r.status}>
+            {status(r.status)}
+            <b>{name(r)}</b>
+            <Recorded item={s} row={r} />
+            {r.reason && r !== lead && <small>{r.reason}</small>}
+            <a class="phone-screen" href={image(r)} target="_blank" rel="noopener">
+              <img loading="lazy" src={image(r)} alt={"Open full screenshot · " + r.title} width="108" height="228" />
+            </a>
+          </li>
+        ))}
+      </ol>
+      {s.rows.filter((r) => !shown(r)).map((r) => (
+        <div class="verify-row" key={r.id}>
+          {status(r.status)}
+          <div>
+            <b>{name(r)}</b>
+            <Recorded item={s} row={r} />
+            {r.reason && <small>{r.reason}</small>}
+          </div>
+        </div>
+      ))}
+    </>
   )
 }
 
@@ -131,53 +196,66 @@ function TargetCard({
   previous,
   later,
   compare,
+  lead,
+  single,
 }: {
   report: string
   item: Target
   previous?: Verification["previous"]
   later?: Followup
-  // Set when the suite has several journeys, which are compared one by one.
-  compare?: { available: boolean; repeats: Detail["phoneRepeats"] }
+  compare: { name?: string; available: boolean; repeats: Detail["phoneRepeats"] }
+  // Only one card in the report offers the primary next step.
+  lead: boolean
+  // The page heading already names a report with one target.
+  single: boolean
 }) {
   const prior = previous?.targets.find((t) => t.kind === s.kind && t.id === s.id)
-  const rows = s.android ? s.rows : [...s.rows].sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
+  const deployment = isDeployment(s)
+  const rows = deployment ? urgent(s.rows) : [...s.rows].sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
+  const first = firstStep(s)
+  const action = "btn" + (lead ? " primary" : "")
+  const issues = s.issues.filter((text) => text !== reminder || (s.issues.length === 1 && !rows.some((r) => r.site?.attention.length)))
   // Repeat exactly what this report covered, including its release check.
   const release = s.release?.plan
   const stability = s.kind === "environment" && !!s.rows.length && planLink({
     environment: s.id, tests: s.rows.map((r) => r.id),
     release: release && { source: release.source, path: release.path, expected: release.expected },
   })
-  const summary = s.tests
-    ? [s.tests.passed + " passed", s.tests.failed + " failed", s.tests.skipped + " skipped"].join(" · ")
-    : s.rows.length
-      ? s.rows.filter((r) => r.status === "pass").length +
-        " of " +
-        count(s.rows.length, s.android ? "step" : "saved test") +
-        " passed"
-      : "No recorded tests"
+  const repeats = stability && (s.verdict === "fail" || s.verdict === "review") && (
+    <><a class="link" href={stability}>Measure stability</a> to see whether this result repeats.</>
+  )
+  const facts = [
+    !s.title.startsWith(s.id) && s.id, s.commit?.slice(0, 10), !single && scope(s),
+    s.proof && count(s.proof.verified, s.kind === "project" ? "file" : s.kind === "android" ? "screenshot" : "run") + " verified",
+  ].filter(Boolean).join(" · ")
   return (
     <article class="work-surface verify-result" id={cardId(s)} tabIndex={-1} aria-label={s.title}>
-      <div class="row wrap spread">
-        <h2>{s.title}</h2>
-        <Badge value={s.verdict} />
+      <div class="row spread verify-heading">
+        <h2>{single ? kindLabel(s) : s.title}</h2>
+        {!single && <Badge value={s.verdict} />}
       </div>
-      <p class="muted small">
-        {s.id} {s.commit && <>· {s.commit.slice(0, 10)} </>}· {summary}
-      </p>
+      {facts && <p class="muted small">{facts}</p>}
       {s.android && (
-        <div class="phone-build">
-          <b>{s.android.package} · {s.android.version}</b>
-          <small>{s.android.device}</small>
-          {s.android.guest && (
-            <small>Guest GET · {s.android.guest.environment} / {s.android.guest.source} · {s.android.guest.host}
-              {" · "}{s.android.guest.delivered}/{s.android.guest.requests} delivered · {s.android.guest.bytes} bytes</small>
-          )}
-          <small>APK SHA-256 · {s.android.sha256}</small>
-          {prior?.apk && <small>{prior.apk === s.android.sha256 ? "Same APK as before" : "Previous APK · " + prior.apk}</small>}
+        <p class="verify-build">
+          <b>{s.android.package} · {s.android.version}</b> <span>{s.android.device}</span>
+          {prior?.apk && <span>{prior.apk === s.android.sha256 ? "Same APK as before" : "New APK since the earlier result"}</span>}
+        </p>
+      )}
+      {s.android && first?.row && (
+        <div class="verify-lead">
+          {status(first.row.status)}
+          <div>
+            <h3>{Number(first.row.id.slice(5))}. {first.row.title}</h3>
+            {first.row.reason && <p>{first.row.reason}</p>}
+            <a class={action} href={screenPath(report, s.id, "images/" + first.row.screen!.file)} target="_blank" rel="noopener">
+              <Icon name="image" /> Open screenshot
+            </a>
+          </div>
         </div>
       )}
-      {compare && s.android && (
-        <PhoneCompareLinks id={report} journey={s.id} name={s.id} previous={compare.available && !!prior?.apk} later={compare.repeats} />
+      {s.android && (
+        <PhoneCompareLinks id={report} journey={s.id} name={compare.name}
+          previous={compare.available && (single || !!prior?.apk)} later={compare.repeats} />
       )}
       {s.release && (
         <div class="phone-build">
@@ -185,7 +263,7 @@ function TargetCard({
           {prior?.release && prior.release !== s.release.plan.expected && <small>Earlier release · {prior.release}</small>}
         </div>
       )}
-      {prior && (
+      {prior && (!single || prior.commit) && (
         <p class="row wrap verify-earlier">
           Earlier result {status(prior.verdict)}
           {prior.commit && (
@@ -224,15 +302,12 @@ function TargetCard({
         </div>
       )}
       {s.challenge && <FaultResults result={s.challenge} />}
-      {s.issues.map((issue) => (
+      {issues.map((issue) => (
         <p class="verify-issue">{issue}</p>
       ))}
-      {later ? <LaterWork item={later} /> : s.next && (
+      {later ? <LaterWork item={later} /> : s.next && !first?.row && (
         <p class="verify-next">
-          {s.next}
-          {stability && (s.verdict === "fail" || s.verdict === "review") && (
-            <> <a class="link" href={stability}>Measure stability</a> to see whether this result repeats.</>
-          )}
+          {s.next} {repeats}
         </p>
       )}
       {!!s.criteria?.length && (
@@ -252,12 +327,12 @@ function TargetCard({
       {!!rows.length && (
         <details open={s.verdict !== "pass" || s.kind === "environment" || s.kind === "android"}>
           <summary>{count(rows.length, s.kind === "android" ? "step" : s.kind === "project" ? "check" : "saved test")}</summary>
-          {rows.map((r) => (
+          {s.android ? <PhoneSteps report={report} item={s} lead={first?.row} /> : rows.map((r) => (
             <div class="verify-row" key={r.id}>
               {status(r.status)}
               <div>
-                <b>{s.android && Number(r.id.slice(5)) + ". "}{r.title}</b>
-                {r.recorded && <small>Recorded outcome · {r.recorded}</small>}
+                <b>{r.title}</b>
+                <Recorded item={s} row={r} />
                 {r.simulated && <small>Simulated environment</small>}
                 {r.reason && <small>{r.reason}</small>}
                 {r.site && (
@@ -265,13 +340,6 @@ function TargetCard({
                     {siteNotes(r.site).map((text) => <small>{text}</small>)}
                     {r.site.attention.map((text) => <p class="verify-issue">{text}</p>)}
                   </>
-                )}
-                {s.proof && r.screen && (
-                  <a class="phone-screen" href={screenPath(report, s.id, "images/" + r.screen.file)}
-                     target="_blank" rel="noopener">
-                    <img loading="lazy" src={screenPath(report, s.id, "images/" + r.screen.file)}
-                         alt={"Open full screenshot · " + r.title} width="108" height="228" />
-                  </a>
                 )}
                 {(r.confirmation || r.comparison) && (
                   <small>
@@ -288,7 +356,14 @@ function TargetCard({
                 ) : (
                   r.failures?.map((text) => <div class="verify-failure">Failed test · {text}</div>)
                 )}
-                {r.run && (
+                {r.run && r === first?.row ? (
+                  <div class="verify-first">
+                    <a class={action} href={"#runs/" + r.run}>
+                      {r.status === "fail" ? "Inspect failed run" : r.status === "review" ? "Review this run" : "Open run"}
+                    </a>
+                    {repeats && <small>{repeats}</small>}
+                  </div>
+                ) : r.run && (
                   <a class="link small" href={"#runs/" + r.run}>
                     {s.kind === "environment" ? "Open run" : "Open browser run"}
                   </a>
@@ -299,21 +374,30 @@ function TargetCard({
         </details>
       )}
       {!!s.omitted?.length && <p class="muted small">Outside this run · {s.omitted.join(", ")}</p>}
-      {s.view && (
-        <div class="row spread wrap verify-open">
-          <a class="link" href={s.view}>
-            {s.kind === "project" ? "Inspect project work" : s.kind === "android" ? "Review this journey" : s.kind === "environment" ? "Test this environment" : "Inspect collection"}{" "}
-            <Icon name="right" size={14} />
-          </a>
-          {(s.kind === "environment" || s.kind === "android") && (
-            <a class="link" href={historyLink(s.kind, s.id)}>Deployment history</a>
+      {s.android && (
+        <details class="verify-build-details">
+          <summary>Build details</summary>
+          {s.android.guest && (
+            <p>Guest GET · {s.android.guest.environment} / {s.android.guest.source} · {s.android.guest.host}
+              {" · "}{s.android.guest.delivered}/{s.android.guest.requests} delivered · {s.android.guest.bytes} bytes</p>
           )}
-          {stability && s.verdict !== "fail" && s.verdict !== "review" && <a class="link" href={stability}>Measure stability</a>}
-          {s.proof && (
-            <span class="muted small">
-              {count(s.proof.verified, s.kind === "project" ? "file" : s.kind === "android" ? "screenshot" : "run")} verified
-            </span>
+          <p>APK SHA-256 · {s.android.sha256}</p>
+          {prior?.apk && prior.apk !== s.android.sha256 && <p>Previous APK · {prior.apk}</p>}
+        </details>
+      )}
+      {(s.view || deployment) && (
+        <div class="row wrap verify-open">
+          {deployment ? (
+            <a class={first && !first.row ? action : "link"} href={testsLink(s)}>
+              Open app tests <Icon name="right" size={14} />
+            </a>
+          ) : (
+            <a class="link" href={s.view}>
+              {s.kind === "project" ? "Inspect project work" : "Inspect collection"} <Icon name="right" size={14} />
+            </a>
           )}
+          {deployment && <a class="link" href={historyLink(s.kind, s.id)}>Deployment history</a>}
+          {stability && !repeats && <a class="link" href={stability}>Measure stability</a>}
         </div>
       )}
     </article>
@@ -440,17 +524,40 @@ export function Report({ id, target }: { id: string; target?: string }) {
         !detail.followups?.some((f) => f.original === s.work && f.work !== s.work),
     )
   const phones = v?.items.filter((s) => s.kind === "android").length ?? 0
-  const sorted = [...(v?.items ?? [])].sort(
-    (a, b) => Number(a.verdict === "pass") - Number(b.verdict === "pass"),
+  const sorted = [...(v?.items ?? [])].sort((a, b) => urgency(a.verdict) - urgency(b.verdict))
+  const lead = sorted.find(firstStep)
+  const single = v?.items.length === 1 && isDeployment(v.items[0]) && v.items[0]!.title === p.title
+  // A confirmed release window needs no action, so it follows the problems.
+  const settled = !!v && v.verdict !== "pass" && !!windowNotes(v)?.verified
+  const remove = (
+    <button type="button" class={v ? "link verify-remove" : "btn"} onClick={() => setConfirm(true)}>
+      <Icon name="trash" size={15} /> Remove report
+    </button>
   )
   return (
     <Layout detail>
-      <div class="row wrap spread">
-        <h1>{p.title}</h1>
+      <div class="verify-head">
+        <div>
+          <h1>{p.title}</h1>
+          <p class="lede row wrap">
+            {v && (
+              <>
+                <Badge value={v.verdict} />
+                <strong>
+                  {visibleScope(v.items) ?? v.summary.passed + " of " + count(v.summary.targets, "target") + " passed"}
+                </strong>
+              </>
+            )}
+            <span>
+              {displayDate(p.started)}
+              {p.ended && " · " + duration(Date.parse(p.ended) - Date.parse(p.started))}
+            </span>
+          </p>
+        </div>
         {p.ended ? (
           <div class="row wrap">
             {p.repeatable && (
-              <button class="btn primary" disabled={!!busy} onClick={() => repeatRequest()}>
+              <button class={"btn" + (lead ? "" : " primary")} disabled={!!busy} onClick={() => repeatRequest()}>
                 <Icon name="play" />
                 Repeat verification
               </button>
@@ -461,15 +568,7 @@ export function Report({ id, target }: { id: string; target?: string }) {
                 Recheck evidence
               </button>
             )}
-            <button
-              type="button"
-              class="btn"
-              aria-label="Remove report"
-              title="Remove report"
-              onClick={() => setConfirm(true)}
-            >
-              <Icon name="trash" />
-            </button>
+            {!v && remove}
           </div>
         ) : (
           <button class="btn" disabled={!!busy || p.phase === "stopping"} onClick={() => action("stop")}>
@@ -478,20 +577,6 @@ export function Report({ id, target }: { id: string; target?: string }) {
           </button>
         )}
       </div>
-      <p class="lede row wrap">
-        {v && (
-          <>
-            <Badge value={v.verdict} />
-            <strong>
-              {visibleScope(v.items) ?? v.summary.passed + " of " + count(v.summary.targets, "target") + " passed"}
-            </strong>
-          </>
-        )}
-        <span>
-          {displayDate(p.started)}
-          {p.ended && " · " + duration(Date.parse(p.ended) - Date.parse(p.started))}
-        </span>
-      </p>
       {errorBox(error)}
       {emptyChallenge && (
         <div class="row wrap verify-earlier">
@@ -513,19 +598,15 @@ export function Report({ id, target }: { id: string; target?: string }) {
           {status(v.previous.verdict)} <span>As recorded at the time</span>
         </div>
       )}
-      {phones === 1 && v?.items[0]?.android && (
-        <PhoneCompareLinks id={id} journey={v.items[0].id} name={v.items.length > 1 ? "Android" : undefined}
-          previous={!!detail.previousAvailable && (v.items.length === 1 || !!v.previous?.targets[0]!.apk)}
-          later={detail.phoneRepeats} />
-      )}
       {notice && (
         <p role="status" class="verify-update">
           {notice}
         </p>
       )}
-      {v && p.recorded !== v.verdict && (
-        <Notice>
-          Originally recorded as {p.recorded}. This report reflects the evidence still available.
+      {v && p.recorded && p.recorded !== v.verdict && (
+        <Notice kind="warn">
+          Originally recorded as {statuses[p.recorded].toLowerCase()}. The evidence available now gives{" "}
+          {statuses[v.verdict].toLowerCase()}.
         </Notice>
       )}
       {!v ? (
@@ -533,25 +614,31 @@ export function Report({ id, target }: { id: string; target?: string }) {
       ) : (
         <div class="verify-columns">
           <div class="verify-results">
-            {v.items.length > 1 && isDeployment(v.items[0]) && <Contents items={v.items} />}
-            <WindowResult report={v} />
+            {v.items.length > 1 && isDeployment(v.items[0]) && <Contents items={sorted} />}
+            {!settled && <WindowResult report={v} />}
             {sorted.map((s) => (
               <TargetCard
                 report={p.id}
                 item={s}
                 previous={v.previous}
                 later={detail.followups?.find((f) => f.original === s.work)}
-                compare={phones > 1 ? { available: !!detail.previousAvailable, repeats: detail.phoneRepeats } : undefined}
+                compare={{
+                  name: phones > 1 ? s.id : v.items.length > 1 ? "Android" : undefined,
+                  available: !!detail.previousAvailable, repeats: detail.phoneRepeats,
+                }}
+                lead={s === lead}
+                single={single}
                 key={s.kind + "/" + s.id}
               />
             ))}
+            {settled && <WindowResult report={v} />}
           </div>
           <aside class="work-surface verify-download" ref={sidebar}>
             <h2>Offline report</h2>
             <p>
               Extract the ZIP and open <b>index.html</b> to read the report and its supporting records.
             </p>
-            <button class="btn primary" disabled={!!busy} onClick={() => download("summary.zip")}>
+            <button class="btn" disabled={!!busy} onClick={() => download("summary.zip")}>
               <Icon name="export" />
               {busy === "summary.zip" ? "Preparing…" : "Download summary"}
             </button>
@@ -559,15 +646,17 @@ export function Report({ id, target }: { id: string; target?: string }) {
               <Icon name="image" />
               {busy === "evidence.zip" ? "Preparing…" : "Include evidence"}
             </button>
-            <a class="link small" href={"/api/verify/" + id + "/result.json"} download>
-              Result JSON <Icon name="export" size={14} />
-            </a>
-            <a class="link small" href={"/api/verify/" + id + "/brief.md"} download>
-              Markdown handoff <Icon name="export" size={14} />
-            </a>
-            <a class="link small" href={"/api/verify/" + id + "/junit.xml"} download>
-              JUnit XML for CI <Icon name="export" size={14} />
-            </a>
+            <div class="row wrap verify-formats">
+              <a class="link small" href={"/api/verify/" + id + "/result.json"} download>
+                Result JSON <Icon name="export" size={14} />
+              </a>
+              <a class="link small" href={"/api/verify/" + id + "/brief.md"} download>
+                Markdown handoff <Icon name="export" size={14} />
+              </a>
+              <a class="link small" href={"/api/verify/" + id + "/junit.xml"} download>
+                JUnit XML for CI <Icon name="export" size={14} />
+              </a>
+            </div>
             <p class="muted small">
               Evidence may include screenshots and data files. Check names and private details before sharing.
             </p>
@@ -580,6 +669,7 @@ export function Report({ id, target }: { id: string; target?: string }) {
               {emptyChallenge && <code>qa verify --repeat {id} --add-controls --plan</code>}
               <code>qa verify --audit FILE.zip</code>
             </details>
+            {remove}
           </aside>
         </div>
       )}
