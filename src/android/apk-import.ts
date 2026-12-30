@@ -9,22 +9,25 @@ import { InputError } from "../model.ts"
 import { identity, live } from "../process-owner.ts"
 import { parseJson } from "../request-json.ts"
 import {
-  apkHeader, apkInput, apkLimit, filesInput, filesLimit, moveInput, openingProblem, readJourney, readPolicy, type ApkReview,
+  apkHeader, apkInput, apkLimit, filesInput, filesLimit, moveInput, openingProblem, readJourney, readPolicy, type ApkReview, type FilesInput,
 } from "./apk-input.ts"
+import { approval, searchInput, type discoveryApi } from "./discovery-api.ts"
 import { inspectApk } from "./driver.ts"
 import { openingCheck } from "./opening.ts"
 import { build, configFile, definition, editRegistry, registrations, revision, webProblem, type Definition } from "./registry.ts"
 import type { Journey } from "./spec.ts"
 import { bindStaging, checkStaging } from "./staging.ts"
 import type { StagingBinding } from "./staging-spec.ts"
-import { planUpdate, updateAndroid, type UpdatePlan, type UpdateResult } from "./update.ts"
+import { planUpdate, updateAndroid } from "./update.ts"
 
 const builds = join(dataDir, "android", "builds")
 const reviewed = (again: string) => ({ expect: z.string().regex(/^[0-9a-f]{64}$/, again) })
 const saveInput = apkInput.extend(reviewed("Review the app again."))
 const saveFilesInput = filesInput.extend(reviewed("Review the app again."))
 const applyInput = moveInput.extend(reviewed("Review the move again."))
-type Answer = ApkReview | UpdatePlan | UpdateResult
+const goalInput = searchInput.extend({ trusted: z.literal(true), staging: filesInput.shape.staging })
+const findInput = approval.extend({ input: goalInput })
+type Discovery = ReturnType<typeof discoveryApi>
 const taken = "That Android journey name is taken. Choose another name."
 const unreadable = "The app details could not be read. Refresh the page and try again."
 const interrupted = "The upload was interrupted. Nothing was saved."
@@ -128,15 +131,20 @@ async function add(save: boolean, req: IncomingMessage, signal: AbortSignal) {
   return register({ name, expect, journey: (apk) => ({ ...openingCheck({ [by]: value.trim() }), package: apk }) }, save, req, signal)
 }
 
+function fromPolicy(access: FilesInput["staging"]) {
+  if (!access) return
+  const policy = readPolicy(access.policy)
+  if (!policy.value) throw new InputError("Staging file. " + policy.problem)
+  return bindStaging({ environment: access.environment, staging: policy.value })
+}
+
 function fromFiles(raw: unknown, save: boolean): NewApp {
   const { name, expect, journey: text, staging: access } =
     save ? saveFilesInput.parse(raw) : { ...filesInput.parse(raw), expect: undefined }
   const journey = readJourney(text)
   if (!journey.value) throw new InputError("Journey file. " + journey.problem)
-  const policy = access && readPolicy(access.policy)
-  if (policy && !policy.value) throw new InputError("Staging file. " + policy.problem)
+  const staging = fromPolicy(access)
   if (existsSync(configFile(name))) throw new InputError(taken)
-  const staging = policy && bindStaging({ environment: access!.environment, staging: policy.value })
   const problem = webProblem(journey.value, staging)
   if (problem) throw new InputError(problem)
   return {
@@ -150,7 +158,7 @@ function fromFiles(raw: unknown, save: boolean): NewApp {
 
 // The body is one JSON object of exactly the declared size, then the APK. The
 // files are checked in memory before any part of the APK is stored.
-async function addFiles(save: boolean, req: IncomingMessage, signal: AbortSignal) {
+async function withFiles<T>(req: IncomingMessage, use: (raw: unknown, chunks: Chunks) => Promise<T>) {
   const count = req.headers[apkHeader.toLowerCase()]
   const size = typeof count === "string" && /^[1-9]\d{0,6}$/.test(count) ? Number(count) : 0
   if (!size || size > filesLimit) throw new InputError(unreadable)
@@ -170,7 +178,7 @@ async function addFiles(save: boolean, req: IncomingMessage, signal: AbortSignal
     } catch {
       throw new InputError(unreadable)
     }
-    return await register(fromFiles(raw, save), save, req, signal, (async function* () {
+    return await use(raw, (async function* () {
       if (start.length > size) yield start.subarray(size)
       yield* chunks
     })())
@@ -179,6 +187,25 @@ async function addFiles(save: boolean, req: IncomingMessage, signal: AbortSignal
     // A browser reads an early answer only after it has sent everything.
     req.resume()
   }
+}
+
+function addFiles(save: boolean, req: IncomingMessage, signal: AbortSignal) {
+  return withFiles(req, (raw, chunks) => register(fromFiles(raw, save), save, req, signal, chunks))
+}
+
+// Inspect the exact bytes on both requests. Only a confirmed path can publish
+// a registration. Closing a review or a failed search leaves no seed journey.
+function findRoute(discovery: Discovery, start: boolean, req: IncomingMessage, signal: AbortSignal) {
+  return withFiles(req, (raw, chunks) => {
+    const task = start ? findInput.parse(raw) : { input: goalInput.parse(raw) }
+    const staging = fromPolicy(task.input.staging)
+    if (existsSync(configFile(task.input.name))) throw new InputError(taken)
+    return received(req, signal, async (apk, sha256) => {
+      const info = await inspectApk(apk, signal)
+      if (info.sha256 !== sha256) throw new InputError("The APK changed while being inspected. Try again.")
+      return discovery.search(task, { apk, info, staging }, signal)
+    }, chunks)
+  })
 }
 
 // Any journey on the build names the same group and gives the same stamp.
@@ -204,19 +231,21 @@ async function move(apply: boolean, req: IncomingMessage, signal: AbortSignal) {
   })
 }
 
-const operations: Record<string, (req: IncomingMessage, signal: AbortSignal) => Promise<Answer>> = {
+const operations: Record<string, (req: IncomingMessage, signal: AbortSignal, discovery: Discovery) => Promise<unknown>> = {
   review: (req, signal) => add(false, req, signal),
   save: (req, signal) => add(true, req, signal),
   "review-files": (req, signal) => addFiles(false, req, signal),
   "save-files": (req, signal) => addFiles(true, req, signal),
+  "discovery/plan": (req, signal, discovery) => findRoute(discovery, false, req, signal),
+  "discovery/start": (req, signal, discovery) => findRoute(discovery, true, req, signal),
   "move/review": (req, signal) => move(false, req, signal),
   "move/apply": (req, signal) => move(true, req, signal),
 }
 
 // Only a server that was started with the import enabled creates this. Nothing
 // is remembered between a review and its approval. The browser sends the file twice.
-export function apkImporter() {
-  let active: Promise<Answer> | undefined
+export function apkImporter(discovery: Discovery) {
+  let active: Promise<unknown> | undefined
   // A killed server cannot clean up. Leave uploads of other live servers alone.
   if (existsSync(builds))
     for (const file of readdirSync(builds)) {
@@ -228,7 +257,7 @@ export function apkImporter() {
       const step = path.slice("/api/android/import/".length)
       if (!Object.hasOwn(operations, step)) throw new InputError("Unknown Android import operation.")
       if (active) throw new InputError("Another APK is being checked. Try again when it finishes.")
-      active = operations[step]!(req, signal)
+      active = operations[step]!(req, signal, discovery)
       try {
         return await active
       } finally {

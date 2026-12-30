@@ -181,7 +181,7 @@ export async function serve(port: number, signIn = new SignIn()) {
   const stability = stabilityApi()
   const discovery = discoveryApi()
   // Off unless the owner of this installation opts in when starting it.
-  const importer = process.env.QA_WORKBENCH_APK_IMPORT === "1" ? apkImporter() : undefined
+  const importer = process.env.QA_WORKBENCH_APK_IMPORT === "1" ? apkImporter(discovery) : undefined
   let url = ""
   let current: ReturnType<typeof start> | undefined
   let batch: Awaited<ReturnType<typeof beginBatch>> | undefined

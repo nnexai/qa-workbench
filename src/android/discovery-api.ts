@@ -9,14 +9,14 @@ import { permittedLabels } from "./explore-agent.ts"
 import { discoverOffline } from "./explore.ts"
 import { discoverOnStaging } from "./explore-staging.ts"
 import { openingCheck } from "./opening.ts"
-import { build, checkBuild, configFile, configured, describe, revision } from "./registry.ts"
+import {
+  build, checkBuild, configFile, configured, definition, describe, revision, saveInspectedJourney, type Definition,
+} from "./registry.ts"
 import { journeySchema } from "./spec.ts"
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/, "Refresh the app to review this build.")
-// The web app can use only a registration it displayed. No file paths,
-// raw policies, model settings, user scripts or replay approval.
-const request = z.strictObject({
-  source: z.strictObject({ name: key, sha256: digest, identity: digest }),
+// Neither form accepts file paths, model settings, user scripts or replay approval.
+export const searchInput = z.strictObject({
   name: key,
   label: z.string().optional(),
   id: z.string().optional(),
@@ -24,37 +24,38 @@ const request = z.strictObject({
   limit: z.int().min(1).max(12).default(6),
   mayTap: permittedLabels.optional(),
 })
-const start = z.strictObject({ input: request, expect: digest, allowCommit: z.literal(true).optional() })
+const request = searchInput.extend({ source: z.strictObject({ name: key, sha256: digest, identity: digest }) })
+export const approval = z.strictObject({ expect: digest, allowCommit: z.literal(true).optional() })
+const start = approval.extend({ input: request })
 
-async function discover({ input, expect, allowCommit }: {
-  input: z.infer<typeof request>; expect?: string; allowCommit?: true
-}, signal: AbortSignal) {
-  const { source, name, label, id, hint, limit, mayTap } = input
-  const app = configured(source.name)
-  const { info } = app
-  if (app.guest || info.sha256 !== source.sha256 || describe(app).identity !== source.identity)
-    throw new InputError("Choose an unchanged offline or staging build. Refresh the app to check its current settings.")
+type Search = { input: z.infer<typeof searchInput>; expect?: string; allowCommit?: true }
+type Subject = Pick<Definition, "info" | "staging"> & { apk: string; registered?: Definition }
+
+async function discover({ input, expect, allowCommit }: Search, subject: Subject, signal: AbortSignal) {
+  const { name, label, id, hint, limit, mayTap } = input
+  const { apk, info, staging, registered } = subject
   if (existsSync(configFile(name))) throw new InputError("That Android journey name is taken. Choose another name.")
-  if (!!app.staging !== !!mayTap) throw new InputError("List the permitted control labels for a staging build only.")
-  checkBuild(app)
+  if (!!staging !== !!mayTap) throw new InputError("List the permitted control labels for a staging build only.")
   const wanted = "Find " + (label ?? id ?? "")
   const check = openingCheck({ label, id, title: wanted.length <= 160 ? wanted : "Find the expected screen" })
   const journey = journeySchema.parse({ ...check, package: info.package })
   signal.throwIfAborted()
   const output = mkdtempSync(join(tmpdir(), "qa-find-"))
   try {
-    const apk = build(app)
-    if (app.staging && mayTap) return await discoverOnStaging(
-      { registered: app, apk, info, name, journey, hint, limit, output, signal },
-      { pin: app.staging, mayTap, expect, plan: expect === undefined, allowCommit: !!allowCommit },
-    )
+    if (staging && mayTap) {
+      const result = await discoverOnStaging(
+        { registered, apk, info, name, journey, hint, limit, output, signal },
+        { pin: staging, mayTap, expect, plan: expect === undefined, allowCommit: !!allowCommit },
+      )
+      return expect === undefined ? { ...result, size: info.size } : result
+    }
     if (allowCommit) throw new InputError("An offline journey cannot approve changes to a site.")
-    const { source: current } = editorStart(source.name)
-    if (current.identity !== source.identity || current.sha256 !== source.sha256)
+    const current = registered && editorStart(registered.name).source
+    if (current && registered && (current.identity !== describe(registered).identity || current.sha256 !== info.sha256))
       throw new InputError("The Android journey changed. Refresh the app.")
     const review = {
-      format: "qa.android.discovery/v1", source: app.name, revision: revision(app),
-      package: info.package, version: info.version, sha256: info.sha256,
+      format: "qa.android.discovery/v1", ...(registered && { source: registered.name, revision: revision(registered) }),
+      package: info.package, version: info.version, sha256: info.sha256, size: info.size,
       title: journey.title, goal: journey.steps[0]!, hint, limit, saveAs: name,
     }
     const stamp = hash(JSON.stringify(review))
@@ -66,29 +67,45 @@ async function discover({ input, expect, allowCommit }: {
     if ("error" in candidate || signal.aborted)
       return { status: signal.aborted ? "cancelled" : "inconclusive", saved: false,
         reason: signal.aborted ? "Discovery stopped." : "error" in candidate ? candidate.error : "No route was confirmed." }
-    const draft = { source: current, name, title: journey.title, steps: candidate.journey.steps }
-    const checked = reviewJourney(draft)
-    await saveJourney({ ...draft, expect: checked.expect }, signal)
+    if (current) {
+      const draft = { source: current, name, title: journey.title, steps: candidate.journey.steps }
+      const checked = reviewJourney(draft)
+      await saveJourney({ ...draft, expect: checked.expect }, signal)
+    } else {
+      await saveInspectedJourney(apk, definition.parse({ name, info, journey: candidate.journey }), signal)
+    }
     return { status: "saved", saved: true, name, journey: candidate.journey, view: "#runs/android/" + name }
   } finally {
     rmSync(output, { recursive: true, force: true })
   }
 }
 
-// The start request owns the phone. Disconnecting stops discovery, then
-// the staging gateway drains any accepted request and confirms cleanup.
+// Registered builds and new uploads share one discovery slot. Disconnecting
+// stops the phone, then the gateway drains requests and confirms cleanup.
 export function discoveryApi() {
   let active: Promise<unknown> | undefined
   const closing = new AbortController()
+  async function search(task: Search, subject: Subject, signal: AbortSignal) {
+    const stop = AbortSignal.any([signal, closing.signal])
+    stop.throwIfAborted()
+    if (task.expect === undefined) return discover(task, subject, stop)
+    if (active) throw new InputError("Workbench is already finding a route. Wait for it to finish.")
+    active = discover(task, subject, stop)
+    try { return await active }
+    finally { active = undefined }
+  }
   return {
+    search,
     async post(path: string, raw: unknown, signal: AbortSignal) {
-      const stop = AbortSignal.any([signal, closing.signal])
-      if (path === "/api/android/discovery/plan") return discover({ input: request.parse(raw) }, stop)
-      if (path !== "/api/android/discovery/start") throw new InputError("Unknown Android discovery operation.")
-      if (active) throw new InputError("Workbench is already finding a route. Wait for it to finish.")
-      active = discover(start.parse(raw), stop)
-      try { return await active }
-      finally { active = undefined }
+      const task = path === "/api/android/discovery/plan" ? { input: request.parse(raw) }
+        : path === "/api/android/discovery/start" ? start.parse(raw) : undefined
+      if (!task) throw new InputError("Unknown Android discovery operation.")
+      const { source } = task.input
+      const app = configured(source.name)
+      if (app.guest || app.info.sha256 !== source.sha256 || describe(app).identity !== source.identity)
+        throw new InputError("Choose an unchanged offline or staging build. Refresh the app to check its current settings.")
+      checkBuild(app)
+      return search(task, { registered: app, apk: build(app), info: app.info, staging: app.staging }, signal)
     },
     async close() {
       closing.abort()
