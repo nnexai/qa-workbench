@@ -113,9 +113,31 @@ function startingPoint(id: string, runs: Work[], context: Context) {
 // An ordinary pass at B or a B→C diff cannot close a missing A→B interval.
 export function projectUpdate(p: ProjectStatus, context: Context): Decision {
   const head = p.current!.commit
-  const runs = context.history(p.id).filter((w) => candidate(w, p))
-  const challenge = qualification(runs, p.profile!).values().next().value
-  if (challenge) throw new InputError([challenge.reason, challenge.repeat].filter(Boolean).join(" "))
+  const history = context.history(p.id)
+  const runs = history.filter((w) => candidate(w, p))
+  // Only complete project scopes can advance progress. A narrower challenge
+  // can still reveal a missed fault or prove recovery from a retained miss.
+  const challenges = history.filter(
+    (w) => w.challenge && !w.request && !w.plan.order.criteria && w.verdict !== "cancelled",
+  )
+  for (const [id, hold] of qualification(challenges, p.profile!, head)) {
+    if (hold.commit && hold.commit !== head && !context.later(p.id, hold.commit, head))
+      throw new InputError(
+        hold.reason + " Recheck " + id + " on a revision containing " + hold.commit.slice(0, 10) + ".",
+      )
+    const check = p.checks.find((c) => c.id === id)
+    // The failed product must be measurable before its fault can be tried.
+    if (hold.productFailed && (check?.outcome ?? check?.earlier?.outcome) === "fail") continue
+    if (hold.control) {
+      if (!p.controls.some((c) => c.id === hold.control && c.check === id))
+        throw new InputError("Restore control " + hold.control + " for " + id + " and recheck it. " + hold.reason)
+      const reason = hold.productFailed
+        ? "A product failure prevented testing control " + hold.control + "."
+        : hold.reason
+      throw new InputError(reason + " · qa verify " + p.id + " --checks " + id + " --challenge")
+    }
+    throw new InputError([hold.reason, hold.repeat].filter(Boolean).join(" "))
+  }
   runs.reverse()
   const check = (w: Work) => forSignoff(context.observe(w), context)
   const checks = new Set([...p.defaults, ...p.attention])
