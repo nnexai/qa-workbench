@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url"
 import { linux } from "../src/android/emulator/linux.ts"
 import { macos } from "../src/android/emulator/macos.ts"
 import { emulatorHost, hostIssue, platformEmulator } from "../src/android/emulator/profile.ts"
-import { inspectIssues, runReadiness, sdkTools } from "../src/android/emulator/tools.ts"
+import { inspectIssues, nativeLibraryIssue, runReadiness, sdkTools } from "../src/android/emulator/tools.ts"
 import type { CheckOptions, EmulatorBackend } from "../src/android/emulator/types.ts"
 import { root } from "../src/local.ts"
 
@@ -481,6 +481,29 @@ test("registering a signed APK on a Mac runs only its two inspectors on a privat
   assert.match(unreadable.err, /valid application ID and launcher activity/)
   for (const run of [unsigned, unreadable]) assert(!existsSync(run.started[0]!.cwd))
   assert.deepEqual(JSON.parse(qa(["list"], host).out).journeys.map((j: { name: string }) => j.name), ["notes"])
+})
+
+test("the image's supported ABIs decide whether a signed APK is clearly incompatible before boot", () => {
+  const host = mac()
+  const apk = join(host.home, "app.apk")
+  const manifest = "package: name='org.qa.notes' versionCode='1' versionName='1'\nlaunchable-activity: name='org.qa.notes.Main'\nsigned\n"
+  const arm = "native-code: 'arm64-v8a'"
+  const intel = "native-code: 'x86_64'"
+  assert.equal(nativeLibraryIssue(macos, host, intel), undefined, "missing metadata never blocks inspection")
+  const file = join(host.sdk, dirname(image), "build.prop")
+  writeFileSync(file, "ro.system.product.cpu.abilist=arm64-v8a\n")
+  writeFileSync(apk, manifest + intel + "\n")
+  const wrong = qa(["add", "notes", "--apk", apk, "--visible", "Welcome"], host, optIn)
+  assert.deepEqual([wrong.code, wrong.started.length], [2, 2])
+  assert.match(wrong.err, /universal APK or a build with arm64-v8a/)
+  assert.deepEqual(JSON.parse(qa(["list"], host).out).journeys, [])
+  for (const body of [manifest, arm, intel + " 'arm64-v8a'", "native-code: unsupported format"])
+    assert.equal(nativeLibraryIssue(macos, host, body), undefined)
+  const other = file.replace("/arm64-v8a/", "/x86_64/")
+  mkdirSync(dirname(other))
+  writeFileSync(other, "ro.system.product.cpu.abilist=x86_64,arm64-v8a\n")
+  assert.equal(nativeLibraryIssue(linux, host, arm), undefined, "this Play image supports translation")
+  assert.match(nativeLibraryIssue(linux, host, "native-code: 'x86' 'armeabi-v7a'")!, /x86_64/)
 })
 
 test("inspection commands are direct on a Mac and namespaced on Linux", (t) => {

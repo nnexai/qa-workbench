@@ -21,7 +21,7 @@ import { firstDevicePort, type StageProof } from "./staging-spec.ts"
 
 import { directPath, privateTemp } from "./emulator/files.ts"
 import { executePhone } from "./emulator/protocol.ts"
-import { inspectBackend, runBackend } from "./emulator/tools.ts"
+import { inspectBackend, nativeLibraryIssue, runBackend } from "./emulator/tools.ts"
 import { MiB, type ApkTool, type EmulatorBackend, type SdkTools } from "./emulator/types.ts"
 
 export { doctor } from "./emulator/tools.ts"
@@ -93,6 +93,8 @@ async function metadata(apk: string, backend: EmulatorBackend, tools: SdkTools, 
       "The Android SDK could not verify this APK's signature. Use an intact, signed build.",
     )
   }
+  const mismatch = nativeLibraryIssue(backend, tools, out)
+  if (mismatch) throw new InputError(mismatch)
   const version = /^[\w .+()-]{1,80}$/.test(info[3]!) ? info[3]! : info[2] || "unspecified"
   return { package: name.data, version, activity }
 }

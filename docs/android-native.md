@@ -69,7 +69,9 @@ node src/cli.ts verify --android notes --plan
 node src/cli.ts verify --android notes --expect STAMP
 ```
 
-For several steps, replace `--visible "New note"` with `--journey journey.json`. You can [find a route](android-exploration.md) and replay it, too. If the APK contains native libraries, include the image's ABI or use a universal APK. A journey stays portable. Review it on the new host before running. The workbench keeps results from the two platforms separate when checking regressions and comparing screenshots.
+For several steps, replace `--visible "New note"` with `--journey journey.json`. You can [find a route](android-exploration.md) and replay it, too. A journey stays portable. Review it on the new host before running. The workbench keeps results from the two platforms separate when checking regressions and comparing screenshots.
+
+If the APK contains native libraries, include the image's ABI or use a universal APK. Workbench checks the signed build against the installed image's list of supported ABIs during review and before boot. An x86_64-only APK won't run on the Apple Silicon image. When the SDK omits that list, the Android installer makes the final compatibility check.
 
 ## What the app can reach
 

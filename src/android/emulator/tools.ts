@@ -54,6 +54,22 @@ const needJava = (backend: EmulatorBackend) => backend.profile.id === "macos-hvf
   ? "Set JAVA_HOME to a native Apple Silicon JDK 21."
   : "Set JAVA_HOME to a local JDK 21."
 
+// A Play image may translate other ABIs. Only rule out an APK if the SDK
+// supplies both lists. Otherwise leave the decision to Android at install.
+export function nativeLibraryIssue({ profile }: EmulatorBackend, { sdk }: SdkTools, manifest: string) {
+  const declared = /^native-code:[ \t]+((?:'[-\w]+'[ \t]*)+)$/m.exec(manifest)?.[1]
+  if (!declared || declared.includes("'" + profile.abi + "'")) return
+  const file = join(sdk, imagePath(profile), "build.prop")
+  try {
+    if (!regular(file) || lstatSync(file).size > 256 * 1024) return
+    const abis = /^ro\.system\.product\.cpu\.abilist=([-\w,]+)$/m.exec(readFileSync(file, "utf8"))?.[1]?.split(",")
+    if (!abis?.includes(profile.abi) || abis.some((abi) => declared.includes("'" + abi + "'"))) return
+    return "This APK’s native libraries do not match the Android image. Use a universal APK or a build with " + profile.abi + "."
+  } catch {
+    // APK registration works even without a complete system image.
+  }
+}
+
 // Registration only needs signed package inspection. It can be done without
 // a bootable system image, a hypervisor or an existing AVD, and runs no probe.
 export function inspectIssues(backend: EmulatorBackend, { sdk, java }: SdkTools) {
