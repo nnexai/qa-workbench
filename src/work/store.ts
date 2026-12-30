@@ -150,6 +150,23 @@ export function patchFor(item: Work) {
   throw new InputError("The original patch is unavailable or changed.")
 }
 
+function newestRequest(project: string, request: string) {
+  const row = store()
+    .prepare(
+      "SELECT id FROM work WHERE project=? AND (id=? OR json_extract(detail,'$.request')=?) AND verdict!='cancelled' ORDER BY rowid DESC LIMIT 1",
+    )
+    .get(project, request, request)
+  return row ? String(row.id) : undefined
+}
+
+// Follow explicit request links only. Similar words or a matching project
+// name are never enough to inherit or close another request.
+export function latestLinked(id: string) {
+  const item = work(id)
+  const latest = item.request && newestRequest(item.plan.order.project, item.request)
+  return latest && latest !== id ? work(latest) : item
+}
+
 export function enqueue(
   plan: WorkPlan,
   previous?: string,
@@ -195,12 +212,8 @@ export function enqueue(
         )
           throw new InputError("A follow-up must keep the original project's complete list of criteria.")
         w.request = prior.request ?? prior.id
-        const latest = db
-          .prepare(
-            "SELECT id FROM work WHERE project=? AND (id=? OR json_extract(detail,'$.request')=?) AND verdict!='cancelled' ORDER BY rowid DESC LIMIT 1",
-          )
-          .get(project, w.request, w.request)
-        if (latest && latest.id !== (prior.verdict === "cancelled" ? prior.previous : prior.id))
+        const latest = newestRequest(project, w.request)
+        if (latest && latest !== (prior.verdict === "cancelled" ? prior.previous : prior.id))
           throw new InputError("A newer follow-up exists. Open the latest request before revising it.")
         if (
           prior.plan.source.commit !== plan.source.commit &&

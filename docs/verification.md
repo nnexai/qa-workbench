@@ -74,13 +74,30 @@ The list shows recorded outcomes. Opening a report, choosing **Recheck evidence*
 
 Stopping requests cancellation of the current attempt and skips later targets. If the coordinator itself disappears, the report is marked interrupted. Check the linked project queue and browser history before resubmitting. Removing a finished report leaves its project work, separate runs and previously exported files intact.
 
+## Check a fix
+
+Open the earlier report and choose **Repeat verification**. Review the resolved commits and checks and use **Run again**. From the terminal the same flow is available with the verification ID.
+
+```sh
+qa verify --repeat ID --plan
+qa verify --repeat ID --expect STAMP --background
+qa verify --result NEW_ID --wait --out after.zip
+```
+
+Repeating creates fresh work and fresh browser runs. The new report records the earlier verdict and commit for each target. This is a history of decisions. A result recorded as passing can subsequently lose its proof. Open the earlier report to check whether that evidence still holds.
+
+- Branches follow the current local ref. A pinned commit stays pinned. Existing comparison commits stay fixed. A ref that moved backwards or onto another line of development requires a new selection.
+- Every earlier project check remains in scope. An explicitly linked request carries its latest assignments and any added checks forward. Matching text alone cannot join two requests. Repeating an old report can thus verify an assignment you corrected later.
+- Changed profiles, removed predecessor work and changed saved test membership or definitions block those targets. Other authorized targets can proceed. Review a new selection to accept a different scope.
+- For a private change, use `qa work retry WORK_ID` from the project receipt to repeat the retained patch. To test newer edits, submit a fresh `qa verify --tracked` or `--patch FILE`.
+
 ## Read and audit the result
 
 - `ready: true` requires a fresh pass for all selected targets. Inspect the chosen scope and omitted checks. An unrelated open request is outside that claim.
 - `items[].rows` distinguishes observed failures, comparison results, skipped or unverified work and the browser runs created for this request. A previous pass cannot fill a blocked slot.
 - `items[].criteria` records which checks supplied each claim. Look for an uncovered criterion even if other checks on that project failed.
 - `items[].issues` and `next` explain missing proof, changed revisions or contradictory measurements. Follow `view` in the local app for the underlying result.
-- Evidence is checked again after the last target runs. Cancellation stops the active attempt and leaves later targets unstarted. It preserves completed measurements.
+- Evidence is checked again after the last target runs. The workbench compares a claimed pass with its original command output and cross-checks saved browser observations against the report written when the test finished. Cancellation stops the active attempt and leaves later targets unstarted. It preserves completed measurements.
 
 | Exit | Meaning |
 | --- | --- |

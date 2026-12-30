@@ -91,6 +91,7 @@ const manual: Record<string, string> = {
   qa verify [PROJECT ...] --background
   qa verify --list [--last N]
   qa verify --result ID|latest [--wait] [--out NEW.zip]
+  qa verify --repeat ID|latest [--plan | --expect STAMP] [--background]
   qa verify --stop ID
   qa verify --remove ID
   qa verify --schema
@@ -101,6 +102,7 @@ is the one containing this directory. --all selects the registered projects only
 Use --plan before execution to see the scope and --expect STAMP to pin it.
 Use --out NEW.zip [--include summary|evidence] for a verified offline report.
 Use --background to leave it running and --result ID --wait to collect it.
+Use --repeat ID to rerun the original checks at their current refs.
 Removing a report keeps its separate project work and browser runs.
 Saved browser tests run only if ready without a model or a submission.
 

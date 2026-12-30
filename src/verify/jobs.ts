@@ -4,12 +4,23 @@ import { setTimeout as delay } from "node:timers/promises"
 import { init, root } from "../local.ts"
 import { InputError, explain } from "../model.ts"
 import { workerEnvironment } from "../work/dispatch.ts"
-import type { Change } from "./plan.ts"
-import { finishRecord, startRecord, record, updateRecord, wasStopped } from "./records.ts"
+import { previewVerification, type Change } from "./plan.ts"
+import { finishRecord, startRecord, record, reportAvailable, updateRecord, wasStopped } from "./records.ts"
+import { capture, repeatRequest } from "./repeat.ts"
 import { reopen } from "./reopen.ts"
 import { verify, type Options, type Progress } from "./run.ts"
 
-export type Start = { input: unknown; expect?: string; change?: Change }
+export type Start = { input: unknown; expect?: string; change?: Change } | { repeat: string; expect?: string }
+
+function request(job: Start) {
+  return "repeat" in job
+    ? { ...repeatRequest(job.repeat), change: undefined }
+    : { input: job.input, change: job.change, history: undefined }
+}
+export function prepareJob(job: Start) {
+  const { input, change, history } = request(job)
+  return previewVerification(input, change, history)
+}
 
 export async function execute(
   job: Start,
@@ -30,13 +41,15 @@ export async function execute(
     }
   }
   try {
-    const measured = await verify(job.input, {
+    const { input, change, history } = request(job)
+    const measured = await verify(input, {
       expect: job.expect,
-      change: job.change,
+      change,
+      history,
       signal,
-      progress: (p) => {
+      progress: (p, preview) => {
         if (!id) {
-          startRecord(p)
+          startRecord(p, change ? undefined : capture(p.id, input, preview!, history))
           id = p.id
           timer = setInterval(check, 200)
           options.admitted?.(p)
@@ -93,5 +106,10 @@ export async function open(id: string, wait = false) {
     await delay(350)
     stored = record(stored.progress.id)
   }
-  return { progress: stored.progress, verified: stored.result ? reopen(stored.result) : undefined }
+  const previous = stored.result?.previous
+  return {
+    progress: stored.progress,
+    verified: stored.result ? reopen(stored.result) : undefined,
+    previousAvailable: previous ? reportAvailable(previous.id) : undefined,
+  }
 }

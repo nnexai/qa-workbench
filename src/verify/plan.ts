@@ -6,8 +6,9 @@ import { getCollection } from "../collections.ts"
 import { explain, InputError, key } from "../model.ts"
 import { draft } from "../work/intake.ts"
 import { fingerprint, hash, prepareWork, project, projectList } from "../work/projects.ts"
-import type { PatchInput } from "../work/git.ts"
+import { advances, type PatchInput } from "../work/git.ts"
 import { orderSchema, type WorkPlan } from "../work/types.ts"
+import type { Previous } from "./result.ts"
 
 const title = z
   .string()
@@ -59,8 +60,12 @@ export function currentProject(cwd = process.cwd()) {
   return matches[0]!.id
 }
 
+export type History = {
+  previous: Previous
+  links: { identity?: string; work?: string; commit?: string; blocked?: string }[]
+}
 export type Subject =
-  | { kind: "project"; id: string; title: string; plan: WorkPlan }
+  | { kind: "project"; id: string; title: string; plan: WorkPlan; previous?: string }
   | { kind: "collection"; id: string; title: string; plan: Awaited<ReturnType<typeof previewBatch>> }
   | { kind: "project" | "collection"; id: string; title: string; blocked: string }
 export type Preview = {
@@ -68,6 +73,10 @@ export type Preview = {
   title: string
   stamp: string
   subjects: Subject[]
+  previous?: Previous
+}
+export function savedIdentity(plan: Awaited<ReturnType<typeof previewBatch>>) {
+  return hash(JSON.stringify(plan.tests.map((t) => [t.name, t.updated])))
 }
 export function readyTests(plan: Awaited<ReturnType<typeof previewBatch>>) {
   return plan.tests.flatMap((t) =>
@@ -95,16 +104,32 @@ function projectPlan(request: Input["projects"][number], change?: Change) {
 
 // All mutable choices are identified here, before any work runs. Only
 // registered projects and previously saved tests may be named by a brief.
-export async function previewVerification(raw: unknown, change?: Change): Promise<Preview> {
+export async function previewVerification(
+  raw: unknown,
+  change?: Change,
+  history?: History,
+): Promise<Preview> {
   const input = verificationSchema.parse(raw)
   if (change && (input.projects.length !== 1 || input.collections.length))
     throw new InputError("Test tracked edits or a supplied patch on a single project.")
   const subjects: Subject[] = []
   for (const request of input.projects) {
     const id = request.project
+    const link = history?.links[subjects.length]
     try {
+      if (link?.blocked) throw new InputError(link.blocked)
       const plan = projectPlan(request, change)
-      subjects.push({ kind: "project", id, title: plan.title, plan })
+      if (link?.identity && link.identity !== plan.profile)
+        throw new InputError("The installed checks changed. Review this project in a new selection.")
+      if (
+        link?.commit &&
+        link.commit !== plan.source.commit &&
+        !advances(project(id).root, link.commit, plan.source.commit)
+      )
+        throw new InputError(
+          "The ref no longer follows the tested commit. Use a new selection for a different branch.",
+        )
+      subjects.push({ kind: "project", id, title: plan.title, plan, previous: link?.work })
     } catch (e) {
       subjects.push({ kind: "project", id, title: request.title ?? id, blocked: explain(e) })
     }
@@ -113,6 +138,11 @@ export async function previewVerification(raw: unknown, change?: Change): Promis
     try {
       const group = getCollection(id)
       const plan = await previewBatch(id, group.revision)
+      const link = history?.links[subjects.length]
+      if (link?.identity && link.identity !== savedIdentity(plan))
+        throw new InputError(
+          "The saved test list or a test definition changed. Review this collection in a new selection.",
+        )
       subjects.push({ kind: "collection", id, title: group.title, plan })
     } catch (e) {
       subjects.push({ kind: "collection", id, title: id, blocked: explain(e) })
@@ -124,8 +154,8 @@ export async function previewVerification(raw: unknown, change?: Change): Promis
   const binding = subjects.map((s) =>
     "blocked" in s || s.kind === "collection" ? s : { kind: s.kind, id: s.id, stamp: s.plan.stamp },
   )
-  const stamp = hash(JSON.stringify([input, title, binding]))
-  return { format: "qa.verify.plan/v1", title, stamp, subjects }
+  const stamp = hash(JSON.stringify([input, title, binding, ...(history ? [history] : [])]))
+  return { format: "qa.verify.plan/v1", title, stamp, subjects, previous: history?.previous }
 }
 export function previewGaps(preview: Preview) {
   return preview.subjects.some(

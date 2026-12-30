@@ -49,6 +49,15 @@ const subject = z.strictObject({
   ),
 })
 export type Target = z.infer<typeof subject>
+const previous = z.strictObject({
+  id: z.uuidv4(),
+  verdict,
+  targets: z
+    .array(subject.pick({ kind: true, id: true, verdict: true, commit: true }))
+    .min(1)
+    .max(40),
+})
+export type Previous = z.infer<typeof previous>
 const envelope = z.strictObject({
   format: z.literal("qa.verification/v1"),
   id: z.uuidv4(),
@@ -58,6 +67,7 @@ const envelope = z.strictObject({
   ended: z.iso.datetime(),
   verdict,
   ready: z.boolean(),
+  previous: previous.optional(),
   summary: z.strictObject({
     ...counts,
     targets: z.int().positive(),
@@ -96,6 +106,15 @@ export function totals(items: Pick<Target, "verdict">[]) {
 // recorded decision before a fresh evidence check can recalculate totals.
 export function checkedResult(input: unknown) {
   const v = envelope.parse(input)
+  const prior = v.previous
+  if (
+    prior &&
+    (prior.id === v.id ||
+      prior.targets.length !== v.items.length ||
+      prior.verdict !== overall(prior.targets.map((t) => t.verdict)) ||
+      prior.targets.some((t, i) => t.kind !== v.items[i]?.kind || t.id !== v.items[i]?.id))
+  )
+    throw new InputError("The previous report does not match these targets.")
   const expected = totals(v.items)
   if (expected.verdict !== v.verdict || expected.ready !== v.ready || !equal(expected.summary, v.summary))
     throw new InputError("The reported totals or verdict disagree with the individual results.")

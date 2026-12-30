@@ -4,7 +4,7 @@ import { collections } from "../collections.ts"
 import { InputError } from "../model.ts"
 import { projectList } from "../work/projects.ts"
 import { makeBundle, verifyPackage } from "./bundle.ts"
-import { background, open } from "./jobs.ts"
+import { background, open, prepareJob } from "./jobs.ts"
 import { previewVerification } from "./plan.ts"
 import { forget, latestRecords, requestStop } from "./records.ts"
 
@@ -37,8 +37,8 @@ export async function verificationGet(path: string, res: ServerResponse) {
   if (!match) throw new InputError("Unknown verification resource.")
   const id = z.uuidv4().parse(match[1]),
     asset = match[2]
-  const { progress, verified } = await open(id)
-  if (!asset) return json({ progress, result: verified?.result })
+  const { progress, verified, previousAvailable } = await open(id)
+  if (!asset) return json({ progress, result: verified?.result, previousAvailable })
   if (!verified) throw new InputError("A completed report is required for export.")
   const disposition = 'attachment; filename="qa-verify-' + id + "-" + asset + '"'
   if (asset === "result.json") {
@@ -55,9 +55,11 @@ export async function verificationGet(path: string, res: ServerResponse) {
 }
 export async function verificationPost(path: string, raw: unknown) {
   if (path === "/api/verify/plan") return previewVerification(raw)
+  if (path === "/api/verify/repeat") return prepareJob(z.strictObject({ repeat: z.uuidv4() }).parse(raw))
   if (path === "/api/verify/start") {
+    const expect = z.string().regex(/^[0-9a-f]{64}$/)
     const input = z
-      .strictObject({ input: z.unknown(), expect: z.string().regex(/^[0-9a-f]{64}$/) })
+      .union([z.strictObject({ input: z.unknown(), expect }), z.strictObject({ repeat: z.uuidv4(), expect })])
       .parse(raw)
     return background(input)
   }

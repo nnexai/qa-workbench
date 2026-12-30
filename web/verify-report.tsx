@@ -1,0 +1,432 @@
+import { useEffect, useRef, useState } from "preact/hooks"
+import type { Preview } from "../src/verify/plan.ts"
+import type { Listing } from "../src/verify/records.ts"
+import type { Progress, Target, Verification } from "../src/verify/run.ts"
+import { api, Badge, displayDate, duration, Icon, message, Modal, Notice } from "./ui.tsx"
+import { home, link, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
+
+const projectLink = (id: string) => "#projects/" + id
+const phase = {
+  pending: "Waiting",
+  running: "Running",
+  measured: "Measured",
+  blocked: "Blocked",
+  cancelled: "Cancelled",
+}
+function Live({ progress: p }: { progress: Listing }) {
+  const done = p.targets.filter((t) => !["running", "pending"].includes(t.phase)).length
+  return (
+    <section class="work-surface verify-main">
+      <div class="verify-pad">
+        <div class="row wrap spread">
+          <h2>
+            {p.error
+              ? "Interrupted"
+              : p.phase === "stopping"
+                ? "Stopping verification"
+                : done === p.targets.length
+                  ? "Checking evidence"
+                  : "Verification in progress"}
+          </h2>
+          <span class="muted small">
+            {done} of {p.targets.length} finished
+          </span>
+        </div>
+        {!p.error && <progress aria-label="Completed targets" max={p.targets.length} value={done} />}
+        {p.error ? (
+          <Notice kind="error">{p.error}</Notice>
+        ) : (
+          <p class="muted">You can close this page. The work continues locally.</p>
+        )}
+      </div>
+      {p.targets.map((t) => (
+        <div class="verify-inspect" key={t.kind + "/" + t.id}>
+          <div class="row spread wrap">
+            <b>{t.title}</b>
+            {t.phase === "running" && !p.error ? (
+              <Badge value="running" />
+            ) : (
+              <span class="muted">{p.error && t.phase === "running" ? "Interrupted" : phase[t.phase]}</span>
+            )}
+          </div>
+          {t.issue && <p class="verify-issue">{t.issue}</p>}
+          {t.work && (
+            <a class="link small" href={projectLink(t.work)}>
+              Open project work <Icon name="right" size={14} />
+            </a>
+          )}
+          {t.kind === "collection" && (
+            <a href={"#collections/" + t.id} class="link small">
+              Open collection <Icon name="right" size={14} />
+            </a>
+          )}
+        </div>
+      ))}
+    </section>
+  )
+}
+
+function TargetCard({ item: s, previous }: { item: Target; previous?: Verification["previous"] }) {
+  const prior = previous?.targets.find((t) => t.kind === s.kind && t.id === s.id)
+  const rows = [...s.rows].sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
+  const summary = s.tests
+    ? [s.tests.passed + " passed", s.tests.failed + " failed", s.tests.skipped + " skipped"].join(" · ")
+    : s.rows.length
+      ? s.rows.filter((r) => r.status === "pass").length +
+        " of " +
+        count(s.rows.length, "saved test") +
+        " passed"
+      : "No recorded tests"
+  return (
+    <article class="work-surface verify-result">
+      <div class="row wrap spread">
+        <h2>{s.title}</h2>
+        <Badge value={s.verdict} />
+      </div>
+      <p class="muted small">
+        {s.id} {s.commit && <>· {s.commit.slice(0, 10)} </>}· {summary}
+      </p>
+      {prior && (
+        <p class="row wrap verify-earlier">
+          Earlier result {status(prior.verdict)}
+          {prior.commit && (
+            <span>{prior.commit === s.commit ? "Same commit" : prior.commit.slice(0, 10)}</span>
+          )}
+        </p>
+      )}
+      {s.patch ? (
+        <p class="verify-issue">
+          Private {s.patchOrigin === "tracked" ? "tracked edits" : "patch"} · {s.patch.slice(0, 10)}. The base
+          commit is unchanged.
+        </p>
+      ) : (
+        s.trackedChanges && (
+          <p class="verify-issue">Only committed files were checked. Tracked edits were excluded.</p>
+        )
+      )}
+      {s.checkout && s.checkout !== s.commit && (
+        <p class="muted small">The local checkout was at {s.checkout.slice(0, 10)}.</p>
+      )}
+      {s.reference && !s.patch && <p class="muted small">Compared with {s.reference.slice(0, 10)}</p>}
+      {s.issues.map((issue) => (
+        <p class="verify-issue">{issue}</p>
+      ))}
+      {s.next && <p class="verify-next">{s.next}</p>}
+      {!!s.criteria?.length && (
+        <div class="verify-criteria">
+          <h3>Acceptance criteria</h3>
+          {s.criteria.map((c) => (
+            <div class="verify-row">
+              {status(c.outcome)}
+              <div>
+                <b>{c.text}</b>
+                <small>{c.checks.join(", ") || "No check assigned"}</small>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {!!rows.length && (
+        <details open={s.verdict !== "pass"}>
+          <summary>{count(rows.length, s.kind === "project" ? "check" : "saved test")}</summary>
+          {rows.map((r) => (
+            <div class="verify-row" key={r.id}>
+              {status(r.status)}
+              <div>
+                <b>{r.title}</b>
+                {r.recorded && <small>Recorded outcome · {r.recorded}</small>}
+                {r.simulated && <small>Simulated environment</small>}
+                {r.reason && <small>{r.reason}</small>}
+                {(r.confirmation || r.comparison) && (
+                  <small>
+                    {[
+                      r.confirmation === "reproduced" ? "Reproduced in a second clean copy" : r.confirmation,
+                      r.comparison,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                )}
+                {r.failures?.map((text) => (
+                  <div class="verify-failure">Failed test · {text}</div>
+                ))}
+                {r.run && (
+                  <a class="link small" href={"#runs/" + r.run}>
+                    Open browser run
+                  </a>
+                )}
+              </div>
+            </div>
+          ))}
+        </details>
+      )}
+      {!!s.omitted?.length && <p class="muted small">Outside this run · {s.omitted.join(", ")}</p>}
+      {s.view && (
+        <div class="row spread wrap verify-open">
+          <a class="link" href={s.view}>
+            {s.kind === "project" ? "Inspect project work" : "Inspect collection"}{" "}
+            <Icon name="right" size={14} />
+          </a>
+          {s.proof && (
+            <span class="muted small">
+              {count(s.proof.verified, s.kind === "project" ? "file" : "run")} verified
+            </span>
+          )}
+        </div>
+      )}
+    </article>
+  )
+}
+
+type Detail = { progress: Listing; result?: Verification; previousAvailable?: boolean }
+export function Report({ id }: { id: string }) {
+  const [detail, setDetail] = useState<Detail>()
+  const [error, setError] = useState("")
+  const [notice, setNotice] = useState("")
+  const [busy, setBusy] = useState("")
+  const [confirm, setConfirm] = useState(false)
+  const [repeat, setRepeat] = useState<Preview>()
+  const [repeatError, setRepeatError] = useState("")
+  const generation = useRef(0)
+  async function load(manual = false) {
+    const n = ++generation.current
+    try {
+      const latest = await api<Detail>("verify/" + id)
+      if (n === generation.current) {
+        setDetail(latest)
+        setError("")
+        if (manual) setNotice("Evidence checked again · " + new Date().toLocaleTimeString())
+      }
+    } catch (e) {
+      if (n === generation.current) setError(message(e))
+    }
+  }
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | undefined
+    const focus = () => void load()
+    if (!detail) void load()
+    if (!detail?.progress.ended)
+      timer = setInterval(() => {
+        if (!document.hidden) void load()
+      }, 1250)
+    addEventListener("focus", focus)
+    return () => {
+      clearInterval(timer)
+      removeEventListener("focus", focus)
+      generation.current++
+    }
+  }, [!!detail?.progress.ended])
+  async function repeatRequest(stamp?: string) {
+    if (busy) return
+    setBusy("repeat")
+    setRepeatError("")
+    setError("")
+    try {
+      if (stamp) {
+        const job = await api<Progress>("verify/start", { repeat: id, expect: stamp })
+        location.hash = link(job.id)
+      } else setRepeat(await api<Preview>("verify/repeat", { repeat: id }))
+    } catch (e) {
+      if (repeat) setRepeatError(message(e))
+      else setError(message(e))
+    } finally {
+      setBusy("")
+    }
+  }
+  async function action(op: "stop" | "remove") {
+    if (busy) return
+    setBusy(op)
+    setError("")
+    try {
+      await api("verify/" + op, { id })
+      if (op === "remove") location.hash = home
+      else await load()
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy("")
+      setConfirm(false)
+    }
+  }
+  async function download(asset: string) {
+    setBusy(asset)
+    setError("")
+    try {
+      const response = await fetch("/api/verify/" + id + "/" + asset)
+      if (!response.ok) throw new Error((await response.json()).error || "Could not export this result.")
+      const url = URL.createObjectURL(await response.blob())
+      const a = document.createElement("a")
+      a.href = url
+      a.download = "qa-verify-" + id + "-" + asset
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy("")
+    }
+  }
+  if (!detail)
+    return <Layout detail>{error ? errorBox(error) : <p role="status">Reading evidence…</p>}</Layout>
+  const { progress: p, result: v } = detail
+  const sorted = [...(v?.items ?? [])].sort(
+    (a, b) => Number(a.verdict === "pass") - Number(b.verdict === "pass"),
+  )
+  return (
+    <Layout detail>
+      <div class="row wrap spread">
+        <h1>{p.title}</h1>
+        {p.ended ? (
+          <div class="row wrap">
+            {p.repeatable && (
+              <button class="btn primary" disabled={!!busy} onClick={() => repeatRequest()}>
+                <Icon name="play" />
+                Repeat verification
+              </button>
+            )}
+            {v && (
+              <button class="btn" onClick={() => load(true)}>
+                <Icon name="refresh" />
+                Recheck evidence
+              </button>
+            )}
+            <button
+              type="button"
+              class="btn"
+              aria-label="Remove report"
+              title="Remove report"
+              onClick={() => setConfirm(true)}
+            >
+              <Icon name="trash" />
+            </button>
+          </div>
+        ) : (
+          <button class="btn" disabled={!!busy || p.phase === "stopping"} onClick={() => action("stop")}>
+            <Icon name="stop" />
+            Stop verification
+          </button>
+        )}
+      </div>
+      <p class="lede row wrap">
+        {v && (
+          <>
+            <Badge value={v.verdict} />
+            <strong>
+              {v.summary.passed} of {count(v.summary.targets, "target")} passed
+            </strong>
+          </>
+        )}
+        <span>
+          {displayDate(p.started)}
+          {p.ended && " · " + duration(Date.parse(p.ended) - Date.parse(p.started))}
+        </span>
+      </p>
+      {errorBox(error)}
+      {v?.previous && (
+        <div class="row wrap verify-earlier">
+          {detail.previousAvailable ? (
+            <a class="link" href={link(v.previous.id)}>
+              Previous report
+            </a>
+          ) : (
+            <span>Previous report removed</span>
+          )}
+          {status(v.previous.verdict)} <span>As recorded at the time</span>
+        </div>
+      )}
+      {notice && (
+        <p role="status" class="verify-update">
+          {notice}
+        </p>
+      )}
+      {v && p.recorded !== v.verdict && (
+        <Notice>
+          Originally recorded as {p.recorded}. This report reflects the evidence still available.
+        </Notice>
+      )}
+      {!v ? (
+        <Live progress={p} />
+      ) : (
+        <div class="verify-columns">
+          <div class="verify-results">
+            {sorted.map((s) => (
+              <TargetCard item={s} previous={v.previous} key={s.kind + "/" + s.id} />
+            ))}
+          </div>
+          <aside class="work-surface verify-download">
+            <h2>Offline report</h2>
+            <p>
+              Extract the ZIP and open <b>index.html</b> to read the report and its supporting records.
+            </p>
+            <button class="btn primary" disabled={!!busy} onClick={() => download("summary.zip")}>
+              <Icon name="export" />
+              {busy === "summary.zip" ? "Preparing…" : "Download summary"}
+            </button>
+            <button class="btn" disabled={!!busy} onClick={() => download("evidence.zip")}>
+              <Icon name="image" />
+              {busy === "evidence.zip" ? "Preparing…" : "Include evidence"}
+            </button>
+            <a class="link small" href={"/api/verify/" + id + "/result.json"} download>
+              Result JSON <Icon name="export" size={14} />
+            </a>
+            <p class="muted small">
+              Evidence may include screenshots and data files. Check names and private details before sharing.
+            </p>
+            <details>
+              <summary>Use from a terminal</summary>
+              <code>qa verify --result {id}</code>
+              {p.repeatable && <code>qa verify --repeat {id}</code>}
+              <code>qa verify --audit FILE.zip</code>
+            </details>
+          </aside>
+        </div>
+      )}
+      {repeat && (
+        <Modal title="Repeat verification" onClose={() => setRepeat(undefined)}>
+          <div class="verification verify-repeat">
+            <p>
+              Run a fresh check of the original selection. Branches follow their current commits. Linked
+              requests keep the latest check assignments.
+            </p>
+            {repeat.subjects.map((s) => (
+              <Inspect s={s} key={s.kind + "/" + s.id} />
+            ))}
+            <div class="verify-actions">
+              {errorBox(repeatError)}
+              <div class="row wrap spread">
+                <button class="link" disabled={!!busy} onClick={() => setRepeat(undefined)}>
+                  Cancel
+                </button>
+                {repeatError && (
+                  <button class="btn" disabled={!!busy} onClick={() => repeatRequest()}>
+                    Refresh preview
+                  </button>
+                )}
+                <button
+                  class="btn primary"
+                  disabled={!!busy || !runnable(repeat)}
+                  onClick={() => repeatRequest(repeat.stamp)}
+                >
+                  <Icon name="play" /> Run again
+                </button>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {confirm && (
+        <Modal title="Remove this report?" onClose={() => setConfirm(false)}>
+          <p>Project work, browser runs and their evidence will remain in the workspace.</p>
+          <div class="row wrap verify-confirm">
+            <button class="btn" onClick={() => setConfirm(false)}>
+              Keep report
+            </button>
+            <button class="btn" disabled={!!busy} onClick={() => action("remove")}>
+              Remove report
+            </button>
+          </div>
+        </Modal>
+      )}
+    </Layout>
+  )
+}

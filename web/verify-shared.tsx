@@ -1,0 +1,120 @@
+import type { ComponentChildren } from "preact"
+import type { Preview, Subject } from "../src/verify/plan.ts"
+import { Badge, Icon, Notice } from "./ui.tsx"
+
+export const home = "#projects/verify"
+export const link = (id: string) => home + "/" + id
+export const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s")
+export const status = (s: string) => {
+  if (
+    s === "pass" ||
+    s === "fail" ||
+    s === "review" ||
+    s === "inconclusive" ||
+    s === "cancelled" ||
+    s === "running"
+  )
+    return <Badge value={s} />
+  const names: Record<string, string> = {
+    separate: "Separate run",
+    agent: "Needs model",
+    withdrawn: "Withdrawn",
+    unavailable: "Unavailable",
+    ready: "Ready",
+  }
+  return <span class="badge cancelled">{names[s] ?? s}</span>
+}
+export const errorBox = (error: string) => error && <Notice kind="error">{error}</Notice>
+
+export function Layout({ children, detail = false }: { children: ComponentChildren; detail?: boolean }) {
+  return (
+    <section class="page verification">
+      <a class="link verification-back" href={detail ? home : "#projects"}>
+        <Icon name="back" size={15} />
+        {detail ? "Combined reports" : "Projects"}
+      </a>
+      {children}
+    </section>
+  )
+}
+
+export function Inspect({ s }: { s: Subject }) {
+  const failed = "blocked" in s
+  const p = !failed && s.kind === "project" ? s.plan : undefined
+  const saved = !failed && s.kind === "collection" ? s.plan : undefined
+  const excluded = saved?.tests.filter((t) => t.status !== "ready") ?? []
+  const issues = failed ? 1 : p ? p.gaps.length : excluded.length + Number(!saved?.tests.length)
+  return (
+    <div class="verify-inspect">
+      <div class="row wrap spread">
+        <b>{s.title}</b>
+        {issues > 0 ? (
+          <span class="verify-gap">{count(issues, "gap")}</span>
+        ) : (
+          <span class="muted small">{p ? p.source.commit.slice(0, 10) : "Saved tests"}</span>
+        )}
+      </div>
+      {failed && <p class="verify-issue">{s.blocked}</p>}
+      {p && (
+        <>
+          <p class="muted small">
+            {p.source.ref} · {count(p.checks.length, "check")} · {Math.ceil(p.order.budget / 60)} min limit
+          </p>
+          <p>{p.checks.map((c) => c.id).join(" · ")}</p>
+          {s.kind === "project" && "previous" in s && s.previous && (
+            <p class="muted small">
+              Follows{" "}
+              <a class="link" href={"#projects/" + s.previous}>
+                earlier work
+              </a>
+            </p>
+          )}
+          {p.source.trackedChanges && <p class="verify-issue">Local tracked edits will be left out.</p>}
+          {p.reference && <p>Compare with {p.reference.commit.slice(0, 10)}</p>}
+          {p.gaps.map((gap) => (
+            <p class="verify-issue">No check assigned · {gap}</p>
+          ))}
+          <details>
+            <summary>Inspect coverage</summary>
+            {p.checks.map((c) => (
+              <p>
+                <b>{c.id}</b> · {c.title}
+              </p>
+            ))}
+            {p.order.criteria?.map((c) => (
+              <p>
+                {c.text} · {c.checks?.join(", ") || "No check"}
+              </p>
+            ))}
+            {!!p.omitted.length && <p class="muted">Outside this run · {p.omitted.join(", ")}</p>}
+          </details>
+        </>
+      )}
+      {saved && (
+        <>
+          <p>
+            {saved.tests.length - excluded.length} of {saved.tests.length} saved tests ready
+          </p>
+          {!saved.tests.length && <p class="verify-issue">The collection has no saved tests.</p>}
+          {saved.tests.map((t) => (
+            <p class={t.status === "ready" ? "small muted" : "verify-issue"}>
+              {t.name}
+              {t.simulated ? " · simulated" : ""}
+              {t.status !== "ready" &&
+                " · " +
+                  (t.reason ??
+                    (t.status === "separate"
+                      ? "Run this submission separately."
+                      : "Requires a separate model run."))}
+            </p>
+          ))}
+        </>
+      )}
+    </div>
+  )
+}
+
+export const runnable = (plan: Preview) =>
+  plan.subjects.some(
+    (s) => !("blocked" in s) && (s.kind === "project" || s.plan.tests.some((t) => t.status === "ready")),
+  )

@@ -1,4 +1,9 @@
 /* One selection covers project work and saved tests. */
+.verify-earlier { color:var(--muted); font-size:13px; margin-bottom:12px; }
+.verify-earlier .badge { font-size:12px; }
+.verify-repeat > p { margin-bottom:16px; }
+.verify-repeat .verify-inspect, .verify-repeat .verify-actions { padding-inline:0; }
+.verify-repeat .verify-actions { position:sticky; padding-bottom:0; box-shadow:none; }
 .verification { overflow-wrap: anywhere; }
 .verification input[hidden] { display:none; }
 .verification .small:not(.link, .btn) { padding:0; min-height:0; }

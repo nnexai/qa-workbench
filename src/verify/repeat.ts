@@ -1,0 +1,114 @@
+import { z } from "zod"
+import { InputError, explain } from "../model.ts"
+import { parseJson } from "../request-json.ts"
+import { hash } from "../work/projects.ts"
+import { latestLinked } from "../work/store.ts"
+import { savedIdentity, verificationSchema, type History, type Preview } from "./plan.ts"
+import { record } from "./records.ts"
+
+const binding = z.strictObject({
+  identity: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+  work: z.uuidv4().optional(),
+})
+const stored = z.strictObject({
+  input: verificationSchema,
+  bindings: z.array(binding).min(1).max(40),
+})
+
+// Keep the actual checks, including any inferred assignments. Resolve the
+// candidate ref afresh next time, but keep the exact reference commit. A
+// blocked repeat must not forget a previously verified scope or predecessor.
+export function capture(id: string, raw: unknown, p: Preview, history?: History) {
+  const input = verificationSchema.parse(raw)
+  const bindings = p.subjects.map((s, i) => {
+    const earlier = history?.links[i]
+    if ("blocked" in s) return { identity: earlier?.identity, work: earlier?.work }
+    if (s.kind === "collection") return { identity: savedIdentity(s.plan) }
+    const { plan } = s
+    input.projects[i] = {
+      ...input.projects[i]!,
+      ref: plan.source.ref,
+      against: plan.reference?.commit,
+      checks: plan.checks.map((c) => c.id),
+      title: plan.order.title,
+      criteria: plan.order.criteria,
+    }
+    return { identity: plan.profile, work: s.previous }
+  })
+  const json = JSON.stringify(stored.parse({ input, bindings }))
+  return hash(id + "/" + p.stamp + "/" + json) + ":" + json
+}
+
+export function repeatRequest(id: string) {
+  const { result, selection, progress } = record(id)
+  if (!result) throw new InputError("Choose a completed verification to repeat.")
+  const trial = result.items.find((t) => t.patch)
+  if (trial)
+    throw new InputError(
+      "This was a private change. Replay the exact patch with qa work retry " + trial.work + ".",
+    )
+  if (!selection) throw new InputError("No reusable selection was saved. Start a new verification.")
+  const json = selection.slice(65)
+  const mismatch = () => {
+    throw new InputError("The saved selection no longer matches the original verification.")
+  }
+  if (hash(result.id + "/" + result.stamp + "/" + json) + ":" !== selection.slice(0, 65)) mismatch()
+  const { input, bindings } = stored.parse(parseJson(json))
+  if (
+    input.projects.length + input.collections.length !== result.items.length ||
+    bindings.length !== result.items.length
+  )
+    mismatch()
+  const history: History = {
+    previous: {
+      id: result.id,
+      verdict: result.verdict,
+      targets: result.items.map(({ kind, id, verdict, commit }) => ({ kind, id, verdict, commit })),
+    },
+    links: [],
+  }
+  for (const [i, target] of progress.targets.entries()) {
+    const link: History["links"][number] = { ...bindings[i] }
+    history.links.push(link)
+    const request = input.projects[i]
+    if (!request) {
+      if (
+        target.kind !== "collection" ||
+        input.collections[i - input.projects.length] !== target.id ||
+        link.work
+      )
+        mismatch()
+      continue
+    }
+    if (target.kind !== "project" || target.id !== request.project) mismatch()
+    link.work = target.work ?? link.work
+    if (!link.work) continue
+    try {
+      const current = latestLinked(link.work)
+      const w = current.plan
+      if (!current.ended) throw new InputError("A linked request is still in progress.")
+      if (
+        w.control ||
+        w.isolation ||
+        w.source.patch ||
+        w.order.project !== target.id ||
+        w.profile !== link.identity ||
+        w.order.brief !== request.brief ||
+        JSON.stringify(w.order.criteria?.map((c) => c.text)) !==
+          JSON.stringify(request.criteria?.map((c) => c.text))
+      )
+        throw new InputError("The linked project or its scope changed. Review it as a new request.")
+      request.criteria = w.order.criteria
+      request.checks = [...new Set([...(request.checks ?? []), ...w.checks.map((c) => c.id)])]
+      request.against = w.reference?.commit
+      link.work = current.id
+      link.commit = w.source.commit
+    } catch (e) {
+      link.blocked = explain(e) + " Check the linked project work before repeating."
+    }
+  }
+  return { input, history }
+}

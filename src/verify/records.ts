@@ -21,8 +21,21 @@ function db() {
   database.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF")
   database.exec(
     "CREATE TABLE IF NOT EXISTS verification (id TEXT PRIMARY KEY,stamp TEXT NOT NULL, owner TEXT," +
-      "progress TEXT NOT NULL, stopped INTEGER NOT NULL DEFAULT 0, ended TEXT, verdict TEXT, result TEXT, error TEXT)",
+      "progress TEXT NOT NULL, stopped INTEGER NOT NULL DEFAULT 0, ended TEXT, verdict TEXT, result TEXT, error TEXT, selection TEXT)",
   )
+  // Older reports have links and verdicts but no complete input to replay.
+  const columns = database.prepare("PRAGMA table_info(verification)")
+  const old = () => !columns.all().some(({ name }) => name === "selection")
+  if (old()) {
+    database.exec("BEGIN IMMEDIATE")
+    try {
+      if (old()) database.exec("ALTER TABLE verification ADD COLUMN selection TEXT")
+      database.exec("COMMIT")
+    } catch (e) {
+      database.exec("ROLLBACK")
+      throw e
+    }
+  }
   database.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS one_verification ON verification(stamp) WHERE ended IS NULL",
   )
@@ -49,11 +62,11 @@ function recover() {
   }
 }
 
-export function startRecord(p: Progress) {
+export function startRecord(p: Progress, selection?: string) {
   recover()
   const created = db()
-    .prepare("INSERT OR IGNORE INTO verification(id,stamp,owner,progress) VALUES(?,?,?,?)")
-    .run(p.id, p.stamp, owner(), JSON.stringify(p))
+    .prepare("INSERT OR IGNORE INTO verification(id,stamp,owner,progress,selection) VALUES(?,?,?,?,?)")
+    .run(p.id, p.stamp, owner(), JSON.stringify(p), selection ?? null)
   if (!created.changes)
     throw new InputError("This verification is already running. Open the existing request.")
 }
@@ -96,6 +109,7 @@ export type Listing = Progress & {
   ended?: string
   recorded?: Verification["verdict"]
   error?: string
+  repeatable?: true
 }
 type Row = {
   progress: string
@@ -103,6 +117,7 @@ type Row = {
   ended: string | null
   verdict: Verification["verdict"] | null
   error: string | null
+  repeatable?: number
 }
 function listing(raw: unknown): Listing {
   const r = raw as Row
@@ -113,6 +128,7 @@ function listing(raw: unknown): Listing {
     ended: r.ended ?? undefined,
     recorded: r.verdict ?? undefined,
     error: r.error ?? undefined,
+    repeatable: r.repeatable ? true : undefined,
   }
 }
 function matches(p: Progress, v: Verification) {
@@ -136,7 +152,9 @@ export function latestRecords(limit = 50) {
   if (!existsSync(file)) return []
   recover()
   return db()
-    .prepare("SELECT progress,stopped,ended,verdict,error FROM verification ORDER BY rowid DESC LIMIT ?")
+    .prepare(
+      "SELECT progress,stopped,ended,verdict,error,selection IS NOT NULL AND result IS NOT NULL AS repeatable FROM verification ORDER BY rowid DESC LIMIT ?",
+    )
     .all(limit)
     .map(listing)
 }
@@ -148,7 +166,7 @@ export function record(id: string) {
       ? db().prepare("SELECT * FROM verification ORDER BY rowid DESC LIMIT 1").get()
       : db().prepare("SELECT * FROM verification WHERE id=?").get(idSchema.parse(id))
   if (!raw) throw new InputError("Verification not found.")
-  const progress = listing(raw)
+  const progress = listing({ ...raw, repeatable: Number(!!(raw.selection && raw.result)) })
   const contents = raw.result && String(raw.result)
   const digest = parseJson(String(raw.progress)).digest
   if (digest && (!contents || digest !== hash(contents)))
@@ -163,7 +181,11 @@ export function record(id: string) {
       (!matches(progress, result) || result.ended !== progress.ended || result.verdict !== progress.recorded))
   )
     throw new InputError("The verification record could not be matched to its request.")
-  return { progress, result }
+  return { progress, result, selection: typeof raw.selection === "string" ? raw.selection : undefined }
+}
+
+export function reportAvailable(id: string) {
+  return !!db().prepare("SELECT 1 FROM verification WHERE id=? AND result IS NOT NULL").get(id)
 }
 export function requestStop(id: string) {
   const { progress } = record(idSchema.parse(id))

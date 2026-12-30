@@ -19,6 +19,8 @@ Run `qa verify` in a registered checkout for a fresh result. Use `qa verify --fi
 
 For long jobs use `--background` and keep the returned ID. Collect with `qa verify --result ID --wait`, adding `--out NEW.zip` if needed. A successful submission only means work was accepted. Check `qa verify --list` after an interruption and inspect any linked work before starting another run. Always open the result to recheck evidence before reporting success.
 
+When checking a fix for a completed selection, prefer `qa verify --repeat ID --plan` and `--repeat ID --expect STAMP`. Keep the new report ID. Repeat follows the earlier refs and preserves the latest linked coverage. Private patch trials have a separate exact replay through `qa work retry WORK_ID`.
+
 1. Use `qa project list` and `qa work board`. Inspect new trusted checkouts with `qa project inspect PATH`. Register with `qa project add PATH` and check setup using `qa project doctor ID`. Installation freezes local fixture scripts. It does not install dependencies.
 2. Read `qa work --schema`. Map each requirement to specific checks or leave it explicitly uncovered. A title alone never defines coverage. Use `qa work plan --file -` before submitting. Pin a commit when a ref might move. Untracked files are excluded. `--patch FILE` and `--tracked` store a private copy of the proposed change and compare it with its base.
 3. Use `qa work run --file - --summary` or `qa work submit --file -` with an idempotency key and `qa work wait ID --summary`. Keep the work ID. Inspect incomplete criteria and any failure, confirmation, comparison or changed evidence before making a claim.

@@ -10,7 +10,14 @@ import { prepareWork } from "../work/projects.ts"
 import { forSignoff, work } from "../work/store.ts"
 import { receipt } from "../work/summary.ts"
 import type { Work, WorkPlan } from "../work/types.ts"
-import { previewVerification, readyTests, type Change, type Subject } from "./plan.ts"
+import {
+  previewVerification,
+  readyTests,
+  type Change,
+  type History,
+  type Preview,
+  type Subject,
+} from "./plan.ts"
 
 import { overall, totals, type Target, type Verification } from "./result.ts"
 export type { Target, Verification } from "./result.ts"
@@ -41,7 +48,8 @@ export type Options = {
   expect?: string
   change?: Change
   signal?: AbortSignal
-  progress?: (p: Progress) => void
+  history?: History
+  progress?: (p: Progress, selection?: Preview) => void
 }
 type Measured = {
   subject: Subject
@@ -287,7 +295,7 @@ async function collectionResult(
 // while executing. Re-read all proof at the end so a file that disappeared
 // during another check cannot be reported as verified.
 export async function verify(raw: unknown, options: Options = {}): Promise<Verified> {
-  const preview = await previewVerification(raw, options.change)
+  const preview = await previewVerification(raw, options.change, options.history)
   if (options.expect !== undefined && preview.stamp !== options.expect)
     throw new InputError("The reviewed verification changed. Preview it again before submitting.")
   const id = randomUUID()
@@ -299,7 +307,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
     stamp: preview.stamp,
     targets: preview.subjects.map(({ kind, id, title }) => ({ kind, id, title, phase: "pending" })),
   }
-  options.progress?.(progress)
+  options.progress?.(progress, preview)
   const results: Measured[] = []
   let stopped = !!options.signal?.aborted
   let stop: (() => void) | undefined
@@ -336,7 +344,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
         if (subject.kind === "project") {
           const item = await submit(
             subject.plan.order,
-            undefined,
+            subject.previous,
             false,
             options.change,
             subject.plan.stamp,
@@ -397,6 +405,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
     stamp: preview.stamp,
     started,
     ended: new Date().toISOString(),
+    previous: preview.previous,
     ...totals(items),
     items,
   }

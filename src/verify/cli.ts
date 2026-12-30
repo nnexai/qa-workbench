@@ -9,8 +9,8 @@ import { code } from "../results.ts"
 import { patchLimit } from "../work/git.ts"
 import { projectList } from "../work/projects.ts"
 import { makeBundle, verifyPackage } from "./bundle.ts"
-import { currentProject, previewGaps, previewVerification, verificationSchema, type Change } from "./plan.ts"
-import { background, execute, open } from "./jobs.ts"
+import { currentProject, previewGaps, verificationSchema, type Change } from "./plan.ts"
+import { background, execute, open, prepareJob } from "./jobs.ts"
 import { latestRecords, forget, requestStop } from "./records.ts"
 import type { Verified } from "./run.ts"
 
@@ -45,6 +45,7 @@ export async function verifyCommand(args: string[]) {
       "expect",
       "audit",
       "result",
+      "repeat",
       "remove",
       "stop",
       "last",
@@ -93,7 +94,10 @@ export async function verifyCommand(args: string[]) {
   }
   let input: unknown
   let change: Change | undefined
-  if (v.file !== undefined) {
+  if (v.repeat !== undefined) {
+    only("repeat", ...reporting)
+    if (p.length) throw new InputError("Use --repeat with a completed report ID and no other targets.")
+  } else if (v.file !== undefined) {
     only("file", ...reporting)
     if (p.length) throw new InputError("Specify targets in the file or on the command line.")
     input = objectInput(v.file)
@@ -132,12 +136,13 @@ export async function verifyCommand(args: string[]) {
       collections,
     }
   }
+  const job =
+    v.repeat !== undefined ? { repeat: v.repeat, expect: v.expect } : { input, expect: v.expect, change }
   if (v.plan) {
-    const preview = await previewVerification(input, change)
+    const preview = await prepareJob(job)
     if (previewGaps(preview)) process.exitCode = 2
     return preview
   }
-  const job = { input, expect: v.expect, change }
   if (v.background) {
     const progress = await background(job)
     return { ...progress, view: view(progress.id) }

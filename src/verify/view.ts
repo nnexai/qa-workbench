@@ -53,6 +53,12 @@ const detail = (s: Target) =>
 const caution =
   "The report covers the listed checks and revisions. File hashes detect changes but cannot identify the author. Review private names and requirements before sharing."
 
+function earlier(v: Verification, i: number) {
+  const prior = v.previous?.targets[i]
+  return prior
+    ? "Earlier result · " + label(prior.verdict) + (prior.commit ? " · " + prior.commit.slice(0, 10) : "")
+    : ""
+}
 export function brief(v: Verification) {
   const lines = [
     "# " + md(v.title),
@@ -62,8 +68,11 @@ export function brief(v: Verification) {
     when(v.ended) + " · " + v.id,
     "",
   ]
-  for (const s of v.items) {
+  if (v.previous)
+    lines.push("Previous report · " + v.previous.id + " · " + label(v.previous.verdict) + " as recorded", "")
+  for (const [i, s] of v.items.entries()) {
     lines.push("## " + md(s.title), "", "**" + label(s.verdict) + "** · " + md(detail(s)), "")
+    if (v.previous) lines.push(earlier(v, i), "")
     if (s.commit) lines.push("Commit · " + s.commit, "")
     if (boundary(s)) lines.push(md(boundary(s)), "")
     if (s.patch) lines.push("Patch · " + s.patch, "")
@@ -103,7 +112,7 @@ export function brief(v: Verification) {
 const e = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 const badge = (status: string) => `<span class="badge ${e(status)}">${e(label(status))}</span>`
-function card(s: Target, i: number) {
+function card(s: Target, i: number, v: Verification) {
   const facts = (s.criteria ?? [])
     .map(
       (c) =>
@@ -130,6 +139,7 @@ function card(s: Target, i: number) {
   return `<section id="target-${i + 1}">
     <div class="line"><h2>${e(s.title)}</h2>${badge(s.verdict)}</div>
     <p class="meta">${e(detail(s))}</p>
+    ${v.previous ? `<p class="meta">${e(earlier(v, i))}</p>` : ""}
     ${boundary(s) ? `<p class="${s.trackedChanges || s.patch ? "issue" : "meta"}">${e(boundary(s))}</p>` : ""}
     ${s.issues.map((n) => `<p class="issue">${e(n)}</p>`).join("")}
     ${s.next ? `<p class="next">${e(s.next)}</p>` : ""}
@@ -176,8 +186,9 @@ li{display:grid;grid-template-columns:100px minmax(0,1fr);align-items:start;gap:
 <main><p class="meta">Verification · ${e(when(v.ended))}</p>
 <h1>${e(v.title)}</h1>
 <div class="summary">${badge(v.verdict)}<b>${v.summary.passed} of ${v.summary.targets} targets passed</b></div>
+${v.previous ? `<p class="meta">Previous report · ${e(v.previous.id)} · ${e(label(v.previous.verdict))} as recorded</p>` : ""}
 <div class="layout"><aside><strong>In this report</strong>
 ${ordered.map(({ s, i }) => `<a href="#target-${i + 1}" class="${s.verdict === "pass" ? "good" : s.verdict === "fail" ? "bad" : ""}">${e(s.id)}</a>`).join("")}
-</aside><div>${ordered.map(({ s, i }) => card(s, i)).join("")}</div></div></main>
+</aside><div>${ordered.map(({ s, i }) => card(s, i, v)).join("")}</div></div></main>
 <footer>${caution}<p>${e(v.id)}</p></footer></body></html>`
 }
