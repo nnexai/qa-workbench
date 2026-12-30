@@ -136,6 +136,8 @@ Removing a failed product receipt deletes its details, files and patch. While la
 
 ```sh
 qa work board
+qa work sweep --mode updates --plan
+qa work sweep --mode updates --expect STAMP
 qa work sweep --mode missing
 qa work sweep --project factory,timekeeper --mode attention
 qa work sweep --mode requests --plan
@@ -144,6 +146,8 @@ qa work sweep --background
 ```
 
 The default sweep runs all defaults in each registered project. `missing` selects defaults with no current measurement. `attention` also rechecks unresolved defaults and optional checks with a known problem. It leaves untouched optional checks alone. Preview the scope with `--plan`. A broken or already busy project is reported separately so the others can continue. Foreground results include final project status, even on a no-op sweep. Background results acknowledge the queued items. Each project runs in the same FIFO queue. A project test needs no live browser QA session.
+
+Use [`--mode updates`](updates.md) to check intervening changes, unresolved optional checks, open tickets and previously confirmed repairs in one pass. Each ticket keeps its own assignments and comparison. Recurring failures reopen the original request. Review the initial baseline, skipped projects, held ranges and blockers in the preview.
 
 The board and `qa state` show `defaultVerdict` for the default set and `verdict` for the project, including problems seen in optional checks. A default-only run can pass while the project still needs work. After a new commit, an earlier optional issue remains flagged for a recheck. The `attention` list gives the check IDs. A foreground project sweep reflects outstanding project issues in its exit status. Individual work and verification receipts measure only their requested scope.
 

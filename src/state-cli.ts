@@ -36,6 +36,7 @@ async function workspace(port?: string, full = false, last?: string) {
     view: "#projects", registered: projects.projects.map((p) => p.id), unavailable: projects.unavailable,
     active: projects.active, recent: projects.history, report: projects.report,
     requests: projects.requests.slice(0, limit),
+    repairs: projects.repairs.slice(0, limit),
     status: projects.projects.map(projectStatus),
   }
   const server = await connect(port, true)

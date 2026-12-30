@@ -150,7 +150,7 @@ isolation and selected bindings without running project commands or installing d
   qa work list [--project ID] [--last N] [--open]
   qa work revise ID --file FILE|- [--plan | --background | --summary]
   qa work board
-  qa work sweep [--project ID,...] [--mode all|missing|attention|requests]
+  qa work sweep [--project ID,...] [--mode all|missing|attention|requests|updates]
                 [--plan | --background] [--expect HASH]
   qa work calibrate [PROJECT] [--controls ID,...] [--again]
                     [--plan | --background] [--expect HASH]
@@ -185,7 +185,9 @@ a pass. Retry uses the original commit unless --ref is supplied. Resume picks
 up queued work only. Verify checks stored artifact hashes, independent of verdict.
 Board summarizes current defaults per commit. Sweep checks the default scope
 of each project. Missing selects unmeasured checks and attention adds unresolved
-results. The foreground exit code covers all selected projects' default checks.
+results. Requests follows open tickets. Updates also checks changed files since
+the last covered revision and keeps unresolved optional checks in scope.
+The foreground exit code covers the requested work and outstanding holds.
 Calibrate inserts registered faults in private copies. A control counts as caught
 only when its expected test fails twice and passes unchanged. Use --again to
 repeat verified controls. The modified copy keeps its separate failing verdict.

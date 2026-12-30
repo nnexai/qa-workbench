@@ -1,10 +1,9 @@
 import { explain, type Outcome } from "../model.ts"
 import { latestRecords } from "../verify/records.ts"
-import { assessed } from "./artifacts.ts"
 import { sensitivities } from "./calibrate.ts"
 import { source } from "./git.ts"
 import { fingerprint, project, projectList } from "./projects.ts"
-import { openRequests } from "./requests.ts"
+import { requestStatus } from "./requests.ts"
 import { selection as suite } from "./summary.ts"
 import { unresolved } from "./history.ts"
 import { pending, recent, reviewContext } from "./store.ts"
@@ -143,6 +142,39 @@ function sample(item: Work, id: string): CheckResult | undefined {
   }
 }
 
+// A raw pass can still be under review. Until this check runs at the tip,
+// look for a matching fix on the path to that tip, not on another branch.
+function stale(
+  earlier: Sample,
+  matches: Work[],
+  head: string | undefined,
+  context: Review,
+): Lesson | undefined {
+  const { item, result } = earlier
+  const concern =
+    result.outcome === "pass" &&
+    matches.some((w) => w.results.some((r) => r.id === result.id && r.outcome === "fail"))
+      ? unresolved(
+          matches.map(context.observe),
+          result.id,
+          context.failed(item.plan.order.project),
+          context.later,
+          head,
+        )[0]
+      : undefined
+  if (result.outcome === "pass" && !concern) return
+  return {
+    kind: "stale",
+    title: concern?.reason ?? result.title,
+    references: concern && !concern.removed && concern.id !== item.id ? [item.id, concern.id] : [item.id],
+    action: concern
+      ? "Run the matching tests on this revision before treating the failure as resolved."
+      : "This check needed attention at " +
+        item.plan.source.commit.slice(0, 9) +
+        ". Verify it on the current revision.",
+  }
+}
+
 function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work, context: Review) {
   const history = context.history(entry.id)
   const visible = history.filter((w) => !w.removed && !w.plan.control && !w.plan.isolation)
@@ -162,6 +194,7 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
       (w.ended || w.removed) &&
       !w.plan.source.patch &&
       !w.plan.isolation &&
+      !w.plan.control &&
       w.verdict !== "cancelled" &&
       w.plan.profile === profile,
   )
@@ -179,17 +212,16 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
     const previous = last ? matches.slice(currentIndex + 1).map(observe) : []
     const lesson: Lesson | undefined = last
       ? insight(last, previous, context)
-      : earlier && earlier.result.outcome !== "pass"
-        ? {
-            kind: "stale",
-            title: check.title,
-            references: [earlier.item.id],
-            action:
-              "This check needed attention at " +
-              earlier.item.plan.source.commit.slice(0, 9) +
-              ". Verify it on the current revision.",
-          }
-        : undefined
+      : earlier
+        ? stale(earlier, matches, commit, context)
+        : matches.some((w) => w.removed && w.results.some((r) => r.id === check.id && r.outcome === "fail"))
+          ? {
+              kind: "stale",
+              title: check.title,
+              action: "The earlier failure report was removed. Verify this check on the current revision.",
+              references: [],
+            }
+          : undefined
     const outcome: Outcome | undefined =
       (lesson?.kind === "inconsistent" || lesson?.kind === "changed") && last?.result.outcome === "pass"
         ? "review"
@@ -238,15 +270,10 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
   }
 }
 
-export function board(limit = 60) {
+export function board(limit = 60, context = reviewContext()) {
   const active = pending()
   const found = projectList()
-  const verified = new Map<string, Work>()
-  function read(w: Work) {
-    if (!verified.has(w.id)) verified.set(w.id, assessed(w))
-    return verified.get(w.id)!
-  }
-  const context = reviewContext(read)
+  const read = context.observe
   const history = recent(undefined, limit, read, false, context)
   const projects = found.projects.map((p) => inspect(p, active, read, context))
   return {
@@ -256,7 +283,7 @@ export function board(limit = 60) {
     active,
     history,
     report: latestRecords(1)[0],
-    requests: openRequests(undefined, read, context),
+    ...requestStatus(undefined, read, context),
   }
 }
 export type Board = ReturnType<typeof board>

@@ -43,11 +43,16 @@ function complete(w: Work) {
 // observations can disprove a pass at the same commit, never supply one.
 // With newest first, a supporting pass must also follow the failure in Git
 // and be on the path to the revision under review.
-export function unresolved(items: Work[], checkId?: string, independent: Work[] = [], later = ancestry()) {
+export function unresolved(
+  items: Work[],
+  checkId?: string,
+  independent: Work[] = [],
+  later = ancestry(),
+  head = items[0]!.plan.source.commit,
+) {
   const concerns: NonNullable<Work["concerns"]> = []
   const latest = items[0]!
   const projectId = latest.plan.order.project
-  const head = latest.plan.source.commit
   const samples = items.flatMap((item) =>
     item.results
       .filter((r) => !checkId || r.id === checkId)

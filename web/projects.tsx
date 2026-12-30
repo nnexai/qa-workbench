@@ -5,6 +5,7 @@ import type { Summary } from "../src/work/types.ts"
 import type { sweep } from "../src/work/sweep.ts"
 import { api, displayDate, duration, Icon, jumpTo, Mark, message, Notice } from "./ui.tsx"
 import { ProjectForm } from "./work-form.tsx"
+import { Updates } from "./updates.tsx"
 import { State, WorkReport } from "./work-report.tsx"
 import { Reliability, ReliabilityLink } from "./calibration.tsx"
 import { Verifications, verifyDefaults } from "./verify.tsx"
@@ -204,7 +205,9 @@ function Requests({ data, refresh }: { data: Board; refresh?: (message: string) 
           )}
           {r.candidate && (
             <a class="link project-earlier" href={r.candidate.view}>
-              Review tested patch · {r.candidate.recovered} {r.candidate.recovered === 1 ? "test now passes" : "tests now pass"} <Icon name="right" size={14} />
+              Review tested patch · {r.candidate.recovered}{" "}
+              {r.candidate.recovered === 1 ? "test now passes" : "tests now pass"}{" "}
+              <Icon name="right" size={14} />
             </a>
           )}
           {r.challenge?.view && (
@@ -227,7 +230,7 @@ function FollowUp({ data }: { data: Board }) {
   const signals = data.projects
     .flatMap((p) =>
       p.checks.flatMap((c) =>
-        c.lesson ? [{ p, c, evidence: c.lesson.references[0]!, lesson: c.lesson }] : [],
+        c.lesson ? [{ p, c, evidence: c.lesson.references[0], lesson: c.lesson }] : [],
       ),
     )
     .sort((a, b) => Number(a.lesson.kind === "recovered") - Number(b.lesson.kind === "recovered"))
@@ -242,16 +245,18 @@ function FollowUp({ data }: { data: Board }) {
       )}
       {signals.slice(0, more ? signals.length : 4).map(({ p, c, evidence, lesson }) => (
         <div class="project-follow" key={p.id + "/" + c.id}>
-          <a class="project-lesson" href={workLink(evidence) + "/" + c.id}>
+          <a class="project-lesson" href={evidence ? workLink(evidence) + "/" + c.id : undefined}>
             <span class="row spread wrap">
               <strong>{p.name}</strong>
               <span class={"work-flag " + (c.outcome ?? "review")}>{labels[lesson.kind]}</span>
             </span>
             <span>{lesson.title}</span>
             <small>{lesson.action}</small>
-            <span class="link">
-              View evidence <Icon name="right" size={14} />
-            </span>
+            {evidence && (
+              <span class="link">
+                View evidence <Icon name="right" size={14} />
+              </span>
+            )}
           </a>
           {lesson.references[1] && (
             <a class="link project-earlier" href={workLink(lesson.references[1]) + "/" + c.id}>
@@ -289,6 +294,7 @@ function Details({ project: p }: { project: ProjectStatus }) {
               <small>
                 {c.id} · {c.required ? "Default" : "Optional"}
                 {c.earlier && " · Previous result at " + c.earlier.commit.slice(0, 9)}
+                {!id && c.lesson?.kind === "stale" && " · Earlier failure report removed"}
               </small>
             </span>
             {id && <Icon name="right" size={15} />}
@@ -324,10 +330,15 @@ function OptionalIssues({ project, expand }: { project: ProjectStatus; expand: (
         : c.outcome === "review"
           ? "needs review"
           : "needs a recheck"
-  return (
-    <a class="link small" href={workLink(c.work ?? c.earlier!.id) + "/" + c.id}>
+  const id = c.work ?? c.earlier?.id
+  return id ? (
+    <a class="link small" href={workLink(id) + "/" + c.id}>
       Optional · {c.id} {label}
     </a>
+  ) : (
+    <button class="link small" onClick={expand}>
+      Optional · {c.id} {label}
+    </button>
   )
 }
 
@@ -373,6 +384,7 @@ function Overview({ data }: { data: Board }) {
 function ProjectBoard({ controls = false }: { controls?: boolean }) {
   const [data, setData] = useState<Board>()
   const [choose, setChoose] = useState<ProjectStatus | "new">()
+  const [updates, setUpdates] = useState(false)
   const [detail, setDetail] = useState("")
   const [busy, setBusy] = useState("")
   const [error, setError] = useState("")
@@ -460,6 +472,9 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
                 </button>
               )
             )}
+            <button class="btn" disabled={!!busy} onClick={() => setUpdates(true)}>
+              Review updates
+            </button>
             <button
               class="btn primary"
               disabled={!!busy || projects.every((p) => p.active.length)}
@@ -605,6 +620,17 @@ function ProjectBoard({ controls = false }: { controls?: boolean }) {
       )}
       {data && !projects.length && <Requests data={data} />}
       {data && <Timeline data={data} />}
+      {updates && (
+        <Updates
+          close={(result) => {
+            setUpdates(false)
+            if (result) {
+              setNotice(result)
+              void load()
+            }
+          }}
+        />
+      )}
       {choose && (
         <ProjectForm project={choose === "new" ? undefined : choose} close={() => setChoose(undefined)} />
       )}

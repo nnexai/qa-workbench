@@ -5,12 +5,14 @@ import { wake } from "./dispatch.ts"
 import { advances } from "./git.ts"
 import { board, projectStatus } from "./insights.ts"
 import { hash, planWork, project } from "./projects.ts"
+import type { RepairedRequest } from "./repairs.ts"
 import { revise } from "./requests.ts"
-import { enqueue, work } from "./store.ts"
+import { enqueue, reviewContext, work } from "./store.ts"
 import { summary, type Summary, type WorkPlan } from "./types.ts"
+import { projectUpdate, type UpdateHold, type UpdateScope } from "./updates.ts"
 
 const sweepSchema = z.strictObject({
-  mode: z.enum(["all", "missing", "attention", "requests"]).default("all"),
+  mode: z.enum(["all", "missing", "attention", "requests", "updates"]).default("all"),
   projects: z.array(key).min(1).max(100).optional(),
   plan: z.boolean().optional(),
   expect: z
@@ -18,26 +20,31 @@ const sweepSchema = z.strictObject({
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
 })
-type Notice = { id: string; reason: string; previous?: string; work?: string }
-type Choice = { plan: WorkPlan; previous?: string; from?: string }
+type Ticket = { previous?: string; repair?: RepairedRequest["repair"] }
+type Notice = { id: string; reason: string; work?: string } & Ticket & Partial<UpdateScope>
+type Choice = { plan: WorkPlan; from?: string; scope?: UpdateScope } & Ticket
 
 // A broken project must not prevent a second project from being checked.
 export async function sweep(input: unknown, background: boolean) {
   const { mode, projects, plan: preview, expect } = sweepSchema.parse(input)
   if (preview && expect) throw new InputError("Choose either a preview or a reviewed sweep.")
-  const data = board()
+  const context = reviewContext()
+  const data = board(0, context)
   const ids = new Set(projects ?? [...data.projects.map((p) => p.id), ...data.unavailable])
-  const tickets = mode === "requests"
-  if (tickets && !projects) for (const r of data.requests) ids.add(r.project)
+  const updates = mode === "updates"
+  const tickets = mode === "requests" || updates
+  const requests = updates ? [...data.requests, ...data.repairs] : data.requests
+  if (tickets && !projects) for (const r of requests) ids.add(r.project)
   if (!ids.size) throw new InputError("Register a project first with qa project add PATH.")
   let items: Summary[] = []
   const skipped: Notice[] = []
   const blocked: Notice[] = []
+  const held: UpdateHold[] = []
   const choices: Choice[] = []
   for (const id of ids) {
     const p = data.projects.find((p) => p.id === id)
-    const open = tickets ? data.requests.filter((r) => r.project === id) : []
-    if (tickets && !open.length && p) {
+    const linked = tickets ? requests.filter((r) => r.project === id) : []
+    if (mode === "requests" && !linked.length && p) {
       skipped.push({ id, reason: "No open requests." })
       continue
     }
@@ -49,21 +56,35 @@ export async function sweep(input: unknown, background: boolean) {
       continue
     }
     const { commit } = p.current
-    const add = (plan: WorkPlan, previous?: string, from?: string) => {
+    const add = (plan: WorkPlan, source: Omit<Choice, "plan"> = {}) => {
       if (commit !== plan.source.commit || p.profile !== plan.profile)
         throw new InputError("The project changed. Inspect it again.")
-      choices.push({ plan, previous, from })
+      choices.push({ plan, ...source })
+    }
+    if (updates) {
+      try {
+        const next = projectUpdate(p, context)
+        if ("held" in next) held.push(next.held)
+        else if ("skipped" in next) skipped.push(next.skipped)
+        else add(next.plan, { scope: next.scope })
+      } catch (e) {
+        blocked.push({ id, reason: explain(e) })
+      }
     }
     if (tickets) {
-      for (const r of open) {
+      for (const r of linked) {
+        const repair = "repair" in r ? r.repair : undefined
+        const ticket = { previous: r.id, repair }
         try {
           if (r.profile !== p.profile) throw new InputError("The profile changed. Review coverage first.")
-          if (r.challenge)
-            throw new InputError([r.challenge.reason, r.challenge.repeat].filter(Boolean).join(" "))
-          if (r.action === "assign" || r.action === "review" || r.action === "wait")
-            throw new InputError(r.reason)
+          if ("action" in r) {
+            if (r.challenge)
+              throw new InputError([r.challenge.reason, r.challenge.repeat].filter(Boolean).join(" "))
+            if (r.action === "assign" || r.action === "review" || r.action === "wait")
+              throw new InputError(r.reason)
+          }
           if (r.commit === commit) {
-            skipped.push({ id, previous: r.id, reason: "Already checked on this commit." })
+            skipped.push({ id, ...ticket, reason: "Already checked on this commit." })
             continue
           }
           if (!advances(project(id).root, r.commit, commit))
@@ -76,10 +97,16 @@ export async function sweep(input: unknown, background: boolean) {
             prior.results.some((c) => c.confirmation === "changed" || c.comparison === "uncertain")
           )
             throw new InputError("Review the earlier measurements before rechecking this request.")
-          const { order } = revise(r.id, { ref: p.ref, criteria: prior.plan.order.criteria })
-          add(planWork(order), r.id, r.commit)
+          // A repair's first follow-up pins the last known pass when the
+          // ticket did not already have a comparison. Retain it on repeats.
+          const { order } = revise(r.id, {
+            ref: p.ref,
+            criteria: prior.plan.order.criteria,
+            against: prior.plan.reference?.commit ?? (repair ? r.commit : undefined),
+          })
+          add(planWork(order), { ...ticket, from: r.commit })
         } catch (e) {
-          blocked.push({ id, previous: r.id, reason: explain(e) })
+          blocked.push({ id, ...ticket, reason: explain(e) })
         }
       }
       continue
@@ -95,29 +122,32 @@ export async function sweep(input: unknown, background: boolean) {
       blocked.push({ id, reason: explain(e) })
     }
   }
-  const plans = choices.map(({ plan, previous, from }) => ({
+  const plans = choices.map(({ plan, previous, from, scope, repair }) => ({
     project: plan.order.project,
     title: plan.title,
     previous,
+    repair,
     from,
     commit: plan.source.commit,
     against: plan.reference?.commit,
     checks: plan.checks.map((c) => c.id),
     budget: plan.order.budget,
     stamp: plan.stamp,
+    changes: plan.changes,
+    ...scope,
   }))
-  const stamp = hash(JSON.stringify([mode, plans]))
+  const stamp = hash(JSON.stringify(updates ? [mode, plans, skipped, held, blocked] : [mode, plans]))
   if (expect && expect !== stamp)
     throw new InputError("This sweep changed. Preview it again before submitting.")
   const admitted = new Set<string>()
   if (!preview)
-    for (const { plan, previous } of choices) {
+    for (const { plan, previous, repair } of choices) {
       try {
         const w = enqueue(plan, previous, admitted)
         admitted.add(w.id)
         items.push(summary(w))
       } catch (e) {
-        blocked.push({ id: plan.order.project, previous, reason: explain(e) })
+        blocked.push({ id: plan.order.project, previous, repair, reason: explain(e) })
       }
     }
   if (items.length) await wake()
@@ -127,7 +157,8 @@ export async function sweep(input: unknown, background: boolean) {
     )
   // An empty selection or a green subset cannot sign off a project whose
   // defaults are still failing. Re-read refs to catch movement while queued.
-  const final = preview || background ? undefined : board()
+  const finalContext = reviewContext()
+  const final = preview || background ? undefined : board(0, finalContext)
   const status = final?.projects.filter((p) => ids.has(p.id)).map(projectStatus)
   const remaining = tickets
     ? final?.requests
@@ -137,19 +168,34 @@ export async function sweep(input: unknown, background: boolean) {
   if (final)
     for (const id of ids) {
       if (
-        tickets &&
+        mode === "requests" &&
         !data.requests.some((r) => r.project === id) &&
         !remaining?.some((r) => r.project === id)
       )
         continue
-      const current = status!.find((p) => p.id === id)
+      const latest = final.projects.find((p) => p.id === id)
       const original = data.projects.find((p) => p.id === id)
       const changed =
-        !current?.commit ||
-        current.commit !== original?.current?.commit ||
-        original.profile !== final.projects.find((p) => p.id === id)?.profile
+        !latest?.current ||
+        latest.current.commit !== original?.current?.commit ||
+        original.profile !== latest.profile
       if (changed && !blocked.some((b) => b.id === id))
         blocked.push({ id, reason: "Project changed or disappeared during the sweep." })
+      if (updates && !changed && !blocked.some((b) => b.id === id && !b.previous)) {
+        try {
+          const next = projectUpdate(latest, finalContext)
+          if ("plan" in next)
+            blocked.push({ id, reason: "The evidence changed during the sweep. Preview the updates again." })
+          else if (
+            "held" in next &&
+            !held.some((h) => h.work === next.held.work) &&
+            !items.some((w) => w.id === next.held.work && w.verdict === next.held.verdict)
+          )
+            held.push(next.held)
+        } catch (e) {
+          blocked.push({ id, reason: explain(e) })
+        }
+      }
     }
   return {
     format: "qa.sweep/v1" as const,
@@ -160,6 +206,7 @@ export async function sweep(input: unknown, background: boolean) {
     items,
     skipped,
     blocked,
+    held: updates ? held : undefined,
     status,
     remaining,
   }

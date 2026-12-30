@@ -183,7 +183,9 @@ export async function workCommand(args: string[]) {
     )
     const statuses = [
       ...data.items,
-      ...(data.mode === "requests" ? (data.remaining ?? []) : (data.status ?? [])),
+      ...(data.mode === "requests" ? [] : (data.status ?? [])),
+      ...(data.remaining ?? []),
+      ...(data.held ?? []),
     ].map((w) => w.verdict)
     process.exitCode = statuses.includes("cancelled")
       ? 130

@@ -6,6 +6,7 @@ import { assignmentHold, qualification } from "./qualification.ts"
 import { requests, work, reviewed, reviewContext } from "./store.ts"
 import { acceptance } from "./summary.ts"
 import { proposal } from "./proposal.ts"
+import { repairedRequest } from "./repairs.ts"
 import { criterion, orderSchema, refName, type Work } from "./types.ts"
 
 const changes = z.strictObject({
@@ -103,7 +104,7 @@ function inspect(group: Work[], read: (w: Work) => Work, context: ReturnType<typ
   }
 }
 
-export function openRequests(project?: string, read = assessed, context = reviewContext()) {
+export function requestStatus(project?: string, read = assessed, context = reviewContext()) {
   const items = requests(project)
   // Older receipts predate explicit request IDs. Follow their recorded
   // predecessor links so a retained retry remains visible after an upgrade.
@@ -120,6 +121,19 @@ export function openRequests(project?: string, read = assessed, context = review
     if (group) group.push(item)
     else groups.set(id, [item])
   }
-  return [...groups.values()].map((g) => inspect(g, read, context)).filter((r) => r !== undefined)
+  const pending = [],
+    repairs = []
+  for (const group of groups.values()) {
+    const r = inspect(group, read, context)
+    if (r) pending.push(r)
+    else {
+      const fixed = repairedRequest(group, read)
+      if (fixed) repairs.push(fixed)
+    }
+  }
+  return { requests: pending, repairs }
+}
+export function openRequests(project?: string, read = assessed, context = reviewContext()) {
+  return requestStatus(project, read, context).requests
 }
 export type OpenRequest = ReturnType<typeof openRequests>[number]
