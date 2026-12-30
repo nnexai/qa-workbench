@@ -33,7 +33,7 @@ export function SourceList({ env, add, refresh }: { env: Environment; add: () =>
   }
   return (
     <details class="setup-advanced" open={env.localOnly || !!entries.length}>
-      <summary>Evidence sources{entries.length ? " (" + entries.length + ")" : ""}</summary>
+      <summary data-setup="source">Evidence sources{entries.length ? " (" + entries.length + ")" : ""}</summary>
       <p class="setup-hint">
         {env.localOnly
           ? "Describe what these sources should contain. The runner reads each selected source once."

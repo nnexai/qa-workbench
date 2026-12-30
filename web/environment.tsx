@@ -532,8 +532,8 @@ export function Environments({
           env={selected}
           refresh={refresh}
           close={closeSetup}
-          use={(values) => {
-            open({ describe: true, input: { target: selected.name, goal: "", ...values } })
+          start={(choose) => {
+            open({ describe: true, configureSetup: choose, input: { target: selected.name, goal: "" } })
             closeSetup()
           }}
         />

@@ -139,7 +139,7 @@ test("setup opened from an app keeps that app at hand", { timeout: 60000 }, asyn
   await page.keyboard.press("Escape")
   await row("orders-api").getByRole("button", { name: "Test setup" }).click()
   // Starting a test here and cancelling it does not lose the app either.
-  await setup.getByRole("button", { name: "Test a requirement" }).click()
+  await setup.getByRole("button", { name: "Start a test" }).click()
   const composer = page.getByRole("dialog", { name: "Test a requirement" })
   assert.equal(await composer.getByLabel("URL or environment").inputValue(), "orders-api")
   await composer.getByRole("button", { name: "Cancel" }).click()

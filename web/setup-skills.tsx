@@ -8,6 +8,7 @@ import { api, Icon, message, Modal, Notice } from "./ui.tsx"
 export function SkillList({
   env,
   edit,
+  draft,
   allow,
   selected,
   simulate,
@@ -15,6 +16,8 @@ export function SkillList({
 }: {
   env: Environment
   edit: (id?: string) => void
+  /** Choosing for one test, rather than managing the environment. */
+  draft: boolean
   allow: boolean
   selected: string[]
   simulate: boolean
@@ -26,7 +29,7 @@ export function SkillList({
     <section class="setup-saved-items">
       <div class="row spread wrap setup-section">
         <h3>Skills</h3>
-        <button type="button" class="btn small" onClick={() => edit()}>
+        <button type="button" class="btn small" data-setup="skill" onClick={() => edit()}>
           <Icon name="plus" size={15} /> Add skill
         </button>
       </div>
@@ -55,7 +58,9 @@ export function SkillList({
                     </small>
                     {allow && missing.length > 0 && (
                       <small class="skill-needs">
-                        Include {missing.map((id) => selectedTitle(env, id)).join(", ")} to use this skill.
+                        {draft ? "Include " : "Needs "}
+                        {missing.map((id) => selectedTitle(env, id)).join(", ")}
+                        {draft ? " to use this skill." : ". Choose it when you start a test."}
                       </small>
                     )}
                     {!!(inputs.length || s.data?.length) && (
@@ -81,6 +86,7 @@ export function SkillList({
                   <button
                     type="button"
                     class="icon"
+                    data-setup={"skill:" + s.name}
                     aria-label={(s.editable ? "Edit " : "Notes for ") + (s.title ?? s.name)}
                     title={s.editable ? "Edit skill" : "Read instructions and add notes"}
                     onClick={() => edit(s.name)}
@@ -93,7 +99,7 @@ export function SkillList({
           })}
         </div>
       )}
-      {entries.some((s) => s.kind === "simulated") && (
+      {draft && entries.some((s) => s.kind === "simulated") && (
         <label class="checkbox setup-allow">
           <input
             type="checkbox"

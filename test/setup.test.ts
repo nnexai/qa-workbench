@@ -416,7 +416,7 @@ test("phone setup saves generic data for later and includes restricted values on
   await page.waitForURL(/#environments\/preview$/)
   await page.reload()
   const direct = page.getByRole("dialog", { name: "Test setup · preview" })
-  await direct.getByRole("button", { name: "Test a requirement" }).click()
+  await direct.getByRole("button", { name: "Start a test" }).click()
   await page.getByRole("dialog", { name: "Test a requirement" }).getByRole("button", { name: "Cancel" }).click()
   await page.getByRole("link", { name: "Back to preview" }).click()
   await page.waitForURL(/#runs\/deployment\/preview$/)
@@ -426,7 +426,7 @@ test("phone setup saves generic data for later and includes restricted values on
   const goal = 'heading "Browse"'
   await description.fill(goal)
   await draft.getByRole("button", { name: /^Test setup/ }).click()
-  const choose = page.getByRole("dialog", { name: /^Test setup/ })
+  const choose = page.getByRole("dialog", { name: "Setup for this test · preview" })
   const layout = async () => {
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 820 })
@@ -515,16 +515,15 @@ test("phone setup saves generic data for later and includes restricted values on
   assert.doesNotMatch(catalog + (await review.innerText()), /Canary|42424242|private-canary|\.json/)
   const session = join(authDir, config().environments.preview!.accounts["weekend-driver"]!)
   await page.goto(ui.url + "/#environments/preview")
-  await choose.getByLabel("Sign in as").selectOption("weekend-driver")
-  await choose.getByRole("button", { name: "Manage sign-in" }).click()
+  await direct.getByRole("button", { name: "Manage sign-in for Weekend driver" }).click()
   const manage = page.getByRole("dialog", { name: "Manage sign-in" })
   await manage.getByRole("button", { name: "Forget sign-in" }).click()
   const forget = page.getByRole("dialog", { name: "Forget this sign-in?" })
   await forget.getByRole("button", { name: "Forget sign-in" }).click()
-  await choose.getByText("Sign-in forgotten on this computer.").waitFor()
+  await direct.getByText("Sign-in forgotten on this computer.").waitFor()
   assert(!existsSync(session))
-  await choose.getByText(/Tests start as a guest/).waitFor()
-  assert.equal(await choose.getByRole("combobox").count(), 0)
+  await direct.getByText(/Tests start as a guest/).waitFor()
+  assert.equal(await direct.getByRole("button", { name: /^Manage sign-in/ }).count(), 0)
   assert.deepEqual(errors, [])
 })
 

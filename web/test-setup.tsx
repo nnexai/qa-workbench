@@ -1,5 +1,5 @@
 import { SkillList, SkillEditor } from "./setup-skills.tsx"
-import { useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import type { DataSelection, Environment } from "../src/model.ts"
 import { availableNames, selectedNames, selectedTitle, selection, conflict } from "../src/data-selection.ts"
 import { AccountEntry } from "./setup-account.tsx"
@@ -36,6 +36,21 @@ export function selectionSummary(
     .join(" · ")
 }
 
+// Ordinary data needs no decision. These do, one test at a time.
+function needsChoice(env: Environment) {
+  return (
+    availableNames(env).length < env.fixtures.length ||
+    (!env.localOnly &&
+      (env.accounts.length > 0 || !!env.skills?.some((s) => s.kind === "simulated" && !s.unavailable)))
+  )
+}
+
+type Purpose =
+  /** Choose what one draft uses. Nothing applies to it until Done. */
+  | { initial: ChosenSetup; use: (value: ChosenSetup) => void; start?: undefined }
+  /** Manage what is saved for the environment. A test makes its own choices. */
+  | { initial?: undefined; use?: undefined; start: (choose: boolean) => void }
+
 export function TestSetup({
   env,
   dataOnly,
@@ -43,17 +58,28 @@ export function TestSetup({
   refresh,
   close,
   use,
+  start,
   removed,
 }: {
   env: Environment
   dataOnly?: boolean
-  initial?: ChosenSetup
   refresh: Refresh
   close: () => void
-  use: (value: ChosenSetup) => void
   removed?: (entry: RemovedEntry) => void
-}) {
+} & Purpose) {
   const [step, edit] = useState<Step>()
+  // Return to the entry someone just edited, or to its Add button.
+  const last = useRef<Step>()
+  const body = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (step) last.current = step
+    else if (last.current) {
+      const { kind, id } = last.current
+      const find = (key: string) => body.current?.querySelector<HTMLElement>(`[data-setup="${key}"]`)
+      ;((id && find(kind + ":" + id)) || find(kind))?.focus()
+      last.current = undefined
+    }
+  }, [step])
   const [chosen, setChosen] = useState(selectedNames(initial?.fixture))
   const [allow, setAllow] = useState(initial?.environmentData !== false)
   const [simulate, setSimulate] = useState(!!initial?.allowSimulation)
@@ -67,6 +93,7 @@ export function TestSetup({
     remove: () => setRemoving(true),
     saved: async (name: string) => {
       await refresh()
+      if (step) last.current = { kind: step.kind, id: name || step.id }
       if (step?.kind === "account") setAccount(name)
       setNotice(
         step?.kind === "skill"
@@ -119,31 +146,30 @@ export function TestSetup({
     account: account || undefined,
   }
   return (
-    <Modal title={"Test setup · " + env.name} onClose={close}>
-      <div class="modal-body setup-body">
+    <Modal title={(use ? "Setup for this test · " : "Test setup · ") + env.name} onClose={close}>
+      <div class="modal-body setup-body" ref={body}>
+        {use && (
+          <p class="setup-hint">
+            Your choices apply to this test only. Anything you add or edit stays saved for {env.name}.
+          </p>
+        )}
         <section>
           <div class="row spread wrap setup-section">
             <h3>Environment data</h3>
-            <button type="button" class="btn small" onClick={() => edit({ kind: "data" })}>
+            <button type="button" class="btn small" data-setup="data" onClick={() => edit({ kind: "data" })}>
               <Icon name="plus" size={15} /> Add data
             </button>
           </div>
           <p class="setup-hint">
             Save values or notes for this environment. Tests use them only when relevant.
           </p>
-          {notice && (
-            <p class="setup-saved" role="status">
-              <Icon name="ok" size={16} />
-              {notice}
-            </p>
-          )}
           {env.fixtures.length > 0 && (
             <div class="saved-choices">
               {env.fixtures.map((name) => {
                 const title = selectedTitle(env, name)
                 const info = env.dataInfo?.[name]
                 const included = chosen.includes(name)
-                const choose = !optional.includes(name) || included
+                const choose = !!use && (!optional.includes(name) || included)
                 const fields = env.fixtureFields[name]?.length ?? 0
                 const body = (
                   <span class="entry-text">
@@ -151,15 +177,19 @@ export function TestSetup({
                     {info?.note && <span class="entry-hint">{info.note}</span>}
                     <small>
                       {fields > 1 ? fields + " values · " : ""}
-                      {!optional.includes(name)
-                        ? included
-                          ? "Included for this test"
-                          : "Select to include for this test"
-                        : included
-                          ? "Selected for this test"
-                          : allow
-                            ? "Available when useful"
-                            : "Off for this test"}
+                      {!use
+                        ? optional.includes(name)
+                          ? "Available when useful"
+                          : "Only for tests you choose"
+                        : !optional.includes(name)
+                          ? included
+                            ? "Included for this test"
+                            : "Select to include for this test"
+                          : included
+                            ? "Selected for this test"
+                            : allow
+                              ? "Available when useful"
+                              : "Off for this test"}
                     </small>
                   </span>
                 )
@@ -187,6 +217,7 @@ export function TestSetup({
                     <button
                       type="button"
                       class="icon"
+                      data-setup={"data:" + name}
                       aria-label={"Edit " + title}
                       onClick={() => edit({ kind: "data", id: name })}
                     >
@@ -197,7 +228,7 @@ export function TestSetup({
               })}
             </div>
           )}
-          {(optional.length > 0 || (!dataOnly && !!env.skills?.length)) && (
+          {use && (optional.length > 0 || (!dataOnly && !!env.skills?.length)) && (
             <label class="checkbox setup-allow">
               <input type="checkbox" checked={allow} onChange={(e) => setAllow(e.currentTarget.checked)} />
               {!dataOnly && env.skills?.length
@@ -235,11 +266,50 @@ export function TestSetup({
           <section class="setup-saved-items">
             <div class="row spread wrap setup-section">
               <h3>Sign-in</h3>
-              <button type="button" class="btn small" onClick={() => edit({ kind: "account" })}>
+              <button
+                type="button"
+                class="btn small"
+                data-setup="account"
+                onClick={() => edit({ kind: "account" })}
+              >
                 <Icon name="plus" size={15} /> Add account
               </button>
             </div>
-            {env.accounts.length ? (
+            {env.accounts.length && !use ? (
+              <>
+                <p class="setup-hint">Tests start as a guest unless you choose an account.</p>
+                <div class="saved-choices">
+                  {env.accounts.map((name) => {
+                    const title = env.accountNames?.[name] || name
+                    return (
+                      <div key={name} class="saved-choice">
+                        <div class="entry-label">
+                          <Icon name="user" size={16} />
+                          <span class="entry-text">
+                            <b>{title}</b>
+                            <small>
+                              {env.automaticAccounts?.includes(name)
+                                ? "Signs in before each test"
+                                : "Saved browser session"}
+                            </small>
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          class="icon"
+                          data-setup={"account:" + name}
+                          aria-label={"Manage sign-in for " + title}
+                          title="Manage sign-in"
+                          onClick={() => edit({ kind: "account", id: name })}
+                        >
+                          <Icon name="edit" size={16} />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </>
+            ) : env.accounts.length ? (
               <div class="field-action setup-account">
                 <label>
                   Sign in as
@@ -254,7 +324,12 @@ export function TestSetup({
                   </select>
                 </label>
                 {account && (
-                  <button class="link" onClick={() => edit({ kind: "account", id: account })}>
+                  <button
+                    type="button"
+                    class="link"
+                    data-setup={"account:" + account}
+                    onClick={() => edit({ kind: "account", id: account })}
+                  >
                     <Icon name="refresh" size={15} /> Manage sign-in
                   </button>
                 )}
@@ -271,6 +346,7 @@ export function TestSetup({
         {!env.localOnly && !dataOnly && (
           <SkillList
             env={env}
+            draft={!!use}
             allow={allow}
             selected={chosen}
             simulate={simulate}
@@ -281,24 +357,44 @@ export function TestSetup({
         {!dataOnly && <SourceList env={env} add={() => edit({ kind: "source" })} refresh={refresh} />}
         {!env.localOnly && !dataOnly && (
           <details class="setup-advanced">
-            <summary>Advanced tools</summary>
+            <summary data-setup="journey">Advanced tools</summary>
             <button class="link" onClick={() => edit({ kind: "journey" })}>
               Import a journey from JSON
             </button>
           </details>
         )}
         <div class="footer">
-          <button class="btn ghost" onClick={close}>
-            {initial ? "Cancel" : "Close"}
-          </button>
-          <button
-            class="btn primary"
-            disabled={!!clash || chosen.length > 12}
-            onClick={() => use(selections)}
-          >
-            {initial ? "Done" : "Test a requirement"}
-            <Icon name="arrow" size={15} />
-          </button>
+          {/* Beside the actions, where it stays in view next to any section. */}
+          {notice && (
+            <p class="setup-saved" role="status">
+              <Icon name="ok" size={16} />
+              {notice}
+            </p>
+          )}
+          {use ? (
+            <>
+              <button type="button" class="btn ghost" onClick={close}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn primary"
+                disabled={!!clash || chosen.length > 12}
+                onClick={() => use(selections)}
+              >
+                Done
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" class="btn ghost" onClick={() => start(needsChoice(env))}>
+                Start a test
+              </button>
+              <button type="button" class="btn primary" onClick={close}>
+                Close
+              </button>
+            </>
+          )}
         </div>
       </div>
     </Modal>

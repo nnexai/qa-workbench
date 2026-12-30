@@ -283,7 +283,7 @@ test("web journey from a description through save, progress, evidence, replay, a
   await modal.getByRole("button", { name: "Save data" }).click()
   await modal.getByText("Archived drafts are read-only.").waitFor()
   assert.equal(await modal.getByText("Available when useful").count(), 2)
-  assert.equal(await modal.getByRole("button", { name: "Test a requirement" }).isEnabled(), true)
+  assert.equal(await modal.getByRole("button", { name: "Start a test" }).isEnabled(), true)
   assert.equal(config().environments.stage?.fixture, undefined)
   assert(!(await page.evaluate(async () => (await fetch("/api/catalog")).text())).includes("Private draft"))
   await modal.getByText("Advanced tools").click()

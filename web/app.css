@@ -2701,6 +2701,8 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
 }
 .setup-intro { justify-content: space-between; flex-wrap: wrap; }
 .setup-saved { color: #11684b; }
+.footer > .setup-saved { flex: 1 0 100%; margin: 0; }
+dialog:has(.footer > .setup-saved) { scroll-padding-bottom: 116px; }
 .setup-saved-items { border-top: 1px solid var(--line); padding-top: 16px; }
 .setup-saved-items .notice { margin-bottom: 12px; }
 .setup-conflict { margin-top: 10px; }
