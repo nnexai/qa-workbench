@@ -65,7 +65,9 @@ test(
   "one active request per stamp, stop reaches the current job and skips remaining targets",
   options,
   async () => {
-    register("waiting", "yes", 8000)
+    // The test stops this job. Keep it alive for the test's entire deadline
+    // so the intervening CLI calls cannot race a successful completion.
+    register("waiting", "yes", options.timeout)
     register("later")
     const args = ["waiting", "later", "--background"]
     const job = cli(args)
