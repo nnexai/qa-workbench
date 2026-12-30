@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { InputError } from "./model.ts"
+import { DuplicateField, parseJson } from "./request-json.ts"
 
 export function cliArgs<const S extends string, const B extends string>(
   args: string[],
@@ -42,8 +43,9 @@ export function readText(path: string) {
 export function jsonInput(path: string): unknown {
   const text = readText(path)
   try {
-    return JSON.parse(text)
-  } catch {
+    return parseJson(text)
+  } catch (e) {
+    if (e instanceof DuplicateField) throw new InputError(e.message)
     throw new InputError("Expected valid JSON. Check the command's --help for the input shape.")
   }
 }

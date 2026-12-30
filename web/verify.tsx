@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
+import { DuplicateField, parseJson } from "../src/request-json.ts"
 import type { Index } from "../src/verify/http.ts"
 import type { Preview, Subject } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
@@ -225,9 +226,9 @@ function Select() {
     if (file.current) file.current.value = ""
     if (f.size > 256 * 1024) return setError("Choose a JSON request smaller than 256 KiB.")
     try {
-      await preview(JSON.parse(await f.text()), f.name)
-    } catch {
-      setError("Choose a qa.verify/v1 request saved as JSON.")
+      await preview(parseJson(await f.text()), f.name)
+    } catch (e) {
+      setError(e instanceof DuplicateField ? e.message : "Choose a qa.verify/v1 request saved as JSON.")
     }
   }
   async function run() {

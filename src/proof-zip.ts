@@ -1,5 +1,6 @@
 import { unzipSync, zipSync } from "fflate"
 import { InputError } from "./model.ts"
+import { parseJson } from "./request-json.ts"
 
 export type Files = Record<string, Uint8Array>
 export const bundleLimit = 96 * 1024 * 1024
@@ -36,7 +37,7 @@ export function unpack(buffer: Buffer, safeName: (s: string) => boolean) {
       return true
     },
   })
-  const json = (path: string) => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(files[path]))
+  const json = (path: string) => parseJson(new TextDecoder("utf-8", { fatal: true }).decode(files[path]))
   function checkHeaders() {
     if (!buffer.equals(pack(files))) throw new InputError("The original ZIP headers or checksums changed.")
   }

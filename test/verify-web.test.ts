@@ -55,6 +55,8 @@ test(
       file.setInputFiles({ name: "scope.json", mimeType: "application/json", buffer: Buffer.from(text) })
     await load("hi")
     await page.getByText("Choose a qa.verify/v1 request saved as JSON.").waitFor()
+    await load('{"format":"qa.verify/v1","projects":[],"projects":[{"project":"ui"}]}')
+    await page.getByText(/A JSON field is repeated/).waitFor()
     await load(JSON.stringify({ format: "qa.verify/v1", projects: [{ project: "ui", checks: ["file"] }] }))
     await page.getByText(/Review selection · scope.json/).waitFor()
     await page.getByText("Inspect coverage").click()

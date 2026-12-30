@@ -2,6 +2,7 @@ import { isDeepStrictEqual as equal } from "node:util"
 import { z } from "zod"
 import { collectionFiles, savedTestsSchema } from "../collection-handoff.ts"
 import { InputError, key } from "../model.ts"
+import { parseJson } from "../request-json.ts"
 import { bundleLimit, fileLimit, maxFiles, pack, unpack, type Files } from "../proof-zip.ts"
 import { portableText, verifyBundle, workFiles } from "../work/export.ts"
 import { hash } from "../work/projects.ts"
@@ -162,7 +163,7 @@ function check(
 ): asserts assertion {
   if (!assertion) throw new InputError(message)
 }
-const parse = (data?: Uint8Array) => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data))
+const parse = (data?: Uint8Array) => parseJson(new TextDecoder("utf-8", { fatal: true }).decode(data))
 function checkProject(s: Subject, nested: Files, mode: Inclusion) {
   const audit = verifyBundle(pack(nested))
   check(audit.intact && audit.include === mode && audit.id === s.work)

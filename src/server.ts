@@ -1,4 +1,5 @@
 import { registerService } from "./live.ts"
+import { DuplicateField, parseJson } from "./request-json.ts"
 import { workGet, workPost } from "./work/http.ts"
 import { verificationGet, verificationPost } from "./verify/http.ts"
 import { supervise } from "./work/dispatch.ts"
@@ -61,7 +62,12 @@ async function body(req: IncomingMessage, limit = 65536): Promise<unknown> {
     if (size > limit) throw new InputError("Request too large.")
     chunks.push(chunk)
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"))
+  try {
+    return parseJson(Buffer.concat(chunks).toString("utf8"))
+  } catch (e) {
+    if (e instanceof DuplicateField) throw new InputError(e.message)
+    throw e
+  }
 }
 function attachment(
   res: ServerResponse,
