@@ -43,6 +43,19 @@ The app always calls `http://127.0.0.1:18766` inside the phone. The gateway forw
 
 [Bridge.java](Bridge.java) uses Android's `WebMessagePort`. The page's end is delivered only to a main document of the exact sandbox origin. No Java object is exposed to JavaScript. The page can send `sign-in`, `reserve` and `reserved`. Tokens stay in memory and are never logged or put in the page.
 
+## Test a rejected reservation
+
+Start the server with `--desk-taken` to return HTTP 409 for a valid reservation request. The app should show **Someone else reserved this desk.** in the catalog. For a separate copy of the test, make these changes.
+
+1. In the policy, set `"expectStatus": 409` on `POST /reserve`, remove the `GET /reservation` route and set `verify.equals` to 0. Keep the cleanup check.
+2. In the journey, replace the two steps after **Reserve this desk** with the following step.
+
+```json
+{ "action": "webVisible", "path": "/catalog", "id": "status", "label": "Someone else reserved this desk." }
+```
+
+Register the two new files under a different journey name. Review the plan before starting it. A pass requires the right status, the visible explanation, zero reservations and confirmed cleanup.
+
 ## Check it without a phone
 
 ```sh
@@ -59,4 +72,4 @@ After building the sample, run the following command. It starts its own temporar
 QA_TEST_HYBRID_APK="$sample/hybrid.apk" node --test test/android-hybrid-kvm.test.ts
 ```
 
-The first journey signs in, reserves the desk and confirms the result on the backend. The second deliberately expects the wrong confirmation after reserving the desk. Both tests inspect the evidence ZIP and check independently that the desk was released.
+The first journey signs in, reserves the desk and confirms the result on the backend. The second deliberately expects the wrong confirmation after reserving the desk. The third checks a rejected reservation. All three inspect the evidence ZIP and independently check that no reservation remains.

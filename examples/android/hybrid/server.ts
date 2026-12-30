@@ -55,7 +55,7 @@ function page(name: string, script = ""): Reply {
   }
 }
 
-function routes(): Record<string, Route> {
+function routes(deskTaken: boolean): Record<string, Route> {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
   const kid = randomBytes(8).toString("hex")
   const { n, e } = publicKey.export({ format: "jwk" })
@@ -122,6 +122,7 @@ function routes(): Record<string, Route> {
       json: ["item"], bearer: true,
       handle({ run, body }) {
         if (body.get("item") !== space.item) throw new Refused()
+        if (deskTaken) return { ...json({ error: "desk_taken" }), status: 409 }
         run.reservation ??= secret()
         return json({ reservation: run.reservation })
       },
@@ -184,8 +185,8 @@ async function payload(req: IncomingMessage, route: Route) {
 }
 
 /** Start on 127.0.0.1. Port 0 picks a free one. */
-export async function start(port = 0) {
-  const table = routes()
+export async function start(port = 0, { deskTaken = false } = {}) {
+  const table = routes(deskTaken)
   const runs = new Map<string, Run>()
   let hosts: string[] = []
 
@@ -244,10 +245,10 @@ export async function start(port = 0) {
 }
 
 if (import.meta.main) {
-  const { values } = parseArgs({ options: { port: { type: "string", default: "0" } } })
+  const { values } = parseArgs({ options: { port: { type: "string", default: "0" }, "desk-taken": { type: "boolean" } } })
   const port = Number(values.port)
   if (!/^\d+$/.test(values.port) || port > 65535) throw new Error("Use --port with a number from 0 to 65535.")
-  const service = await start(port)
+  const service = await start(port, { deskTaken: values["desk-taken"] })
   console.log(service.origin)
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void service.close())
 }

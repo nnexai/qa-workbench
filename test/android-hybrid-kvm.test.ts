@@ -17,10 +17,12 @@ const apk = process.env.QA_TEST_HYBRID_APK
 const fixture = (name: string) =>
   JSON.parse(readFileSync(new URL("../examples/android/hybrid/" + name + ".json", import.meta.url), "utf8"))
 
-if (apk) for (const outcome of ["pass", "fail"] as const) {
-  test("Quiet Hours on a real emulator releases its desk after a " + outcome, { timeout: 660_000 }, async (t) => {
+if (apk) for (const scenario of ["pass", "fail", "declined"] as const) {
+  test("Quiet Hours on a real emulator checks state and cleans up · " + scenario, { timeout: 660_000 }, async (t) => {
     init()
-    const sandbox = await start(0)
+    const deskTaken = scenario === "declined"
+    const outcome = scenario === "fail" ? "fail" : "pass"
+    const sandbox = await start(0, { deskTaken })
     t.after(() => sandbox.close())
     saveConfig(configSchema.parse({ environments: {
       demo: { url: sandbox.origin, screenshots: true, agentCommitPaths: ["/authorize", "/token", "/reserve", "/release"] },
@@ -28,8 +30,15 @@ if (apk) for (const outcome of ["pass", "fail"] as const) {
     const journey = fixture("journey")
     // Break only the final assertion, after a real reservation has been made.
     if (outcome === "fail") journey.steps.at(-1).label = "Nothing was reserved"
-    const android = "quiet-" + outcome
-    await registerAndroid(android, apk, journey, false, { environment: "demo", staging: fixture("policy") })
+    const staging = fixture("policy")
+    if (deskTaken) {
+      journey.steps.splice(-2, 2, { action: "webVisible", id: "status", path: "/catalog", label: "Someone else reserved this desk." })
+      staging.routes = staging.routes.filter((r: { path: string }) => r.path !== "/reservation")
+      staging.routes.at(-1).expectStatus = 409
+      staging.verify.equals = 0
+    }
+    const android = "quiet-" + scenario
+    await registerAndroid(android, apk, journey, false, { environment: "demo", staging })
     const input = { format: "qa.verify/v1", android }
     const { stamp } = await prepareJob({ input })
     const { result } = await execute({ input, expect: stamp, allowCommit: true }, { signal: t.signal })
@@ -37,12 +46,12 @@ if (apk) for (const outcome of ["pass", "fail"] as const) {
     const stage = item.android?.staging
     assert.ok(stage, item.issues.join(", "))
     assert.equal(result.verdict, outcome, item.issues.join(", "))
-    assert.equal(item.rows.length, 11)
+    assert.equal(item.rows.length, deskTaken ? 10 : 11)
     assert.ok(item.rows.slice(0, -1).every((row) => row.status === "pass"))
     assert.equal(item.rows.at(-1)?.status, outcome)
     assert.ok(item.rows.every((row) => row.screen))
     assert.ok(completeTraffic(stage))
-    assert.equal(stage.traffic.reduce((count, row) => count + row.delivered, 0), 9)
+    assert.equal(stage.traffic.reduce((count, row) => count + row.delivered, 0), deskTaken ? 8 : 9)
     assert.equal(stage.verification, outcome === "pass" ? "matched" : "not run")
     assert.equal(stage.cleanup, "verified")
     const response = await fetch(sandbox.origin + "/state", { headers: { "X-QA-Run-Id": stage.run }, signal: t.signal })

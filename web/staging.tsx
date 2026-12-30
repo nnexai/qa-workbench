@@ -51,6 +51,7 @@ function Rule({ rule: r }: { rule: StageRule }) {
   const facts = [
     r.required ? "Required" : "Optional",
     "up to " + plural(r.limit, "request"),
+    r.expectStatus && "expects HTTP " + r.expectStatus + " every time",
     r.query.length && "query: " + r.query.join(", "),
     r.fields.length && (r.body === "json" ? "JSON: " : "form: ") + r.fields.join(", "),
   ].filter(Boolean).join(" · ")
@@ -71,11 +72,13 @@ function AllowedRoutes({ routes }: { routes: StageRule[] }) {
   if (routes.length <= 3) return list
   const posts = routes.filter((r) => r.method === "POST").length
   const credentials = routes.filter((r) => r.bearer).length
+  const expected = routes.filter((r) => r.expectStatus).length
   return (
     <details>
       <summary>
         Review {routes.length} routes · {posts ? posts + " POST" : "GET only"}
         {credentials > 0 && " · " + credentials + " with Bearer credentials"}
+        {expected > 0 && " · " + expected + " with an expected status"}
       </summary>
       {list}
     </details>
@@ -224,7 +227,7 @@ export function StagingOutcome({ stage }: { stage: StageProof }) {
                 <b>{r.method}</b>
                 <div>
                   <code>{r.origin ?? origins[0]}{r.path}</code>
-                  <small>{received ? delivered + " of " + received + " delivered" : r.required ? "Required, not sent" : "Optional, not sent"} · limit {r.limit}</small>
+                  <small>{received ? delivered + " of " + received + " delivered" : r.required ? "Required, not sent" : "Optional, not sent"}{r.expectStatus && " · expected HTTP " + r.expectStatus} · limit {r.limit}</small>
                 </div>
               </li>
             )

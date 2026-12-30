@@ -133,9 +133,13 @@ export async function exchange(pin: StagingBinding, run: string, call: Outbound,
 
 // A redirect goes back to the app through another registered device port.
 // The follow-up has to satisfy the same policy and its own request budget.
+// A route with an expected status passes on that one status and nothing else.
 export function reply(pin: StagingBinding, call: Outbound, res: Awaited<ReturnType<typeof exchange>>) {
   const headers: Headers = { "Cache-Control": "no-store", Connection: "close" }
-  if (res.status >= 200 && res.status <= 299) {
+  const at = routeAt(pin, pin.origins.indexOf(call.url.origin), call.method, call.url.pathname)
+  const expected = pin.policy.routes[at]?.expectStatus
+  if (expected !== undefined && res.status !== expected) throw bad("status", { status: res.status })
+  if (res.status === expected || (res.status >= 200 && res.status <= 299)) {
     headers["Content-Type"] = res.headers["content-type"] || "application/octet-stream"
     for (const name of ["content-security-policy", "x-content-type-options", "x-frame-options"]) {
       const field = res.headers[name]

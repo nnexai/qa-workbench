@@ -34,6 +34,9 @@ const rule = z.strictObject({
   bearer: z.boolean().default(false).describe("Permit a test app's own Bearer header on this endpoint only."),
   required: z.boolean().default(true),
   limit: z.int().min(1).max(64).default(1),
+  // No default, so earlier policies keep their exact form and binding.
+  expectStatus: z.union([z.int().min(200).max(299), z.int().min(400).max(499)]).optional()
+    .describe("Pass on only this exact 2xx or 4xx status, on every call. Omit to allow any 2xx or a reviewed redirect."),
 }).superRefine((r, ctx) => {
   if (r.method === "GET" && r.body !== "none")
     ctx.addIssue({ code: "custom", message: "Only a POST can have a body." })
@@ -130,7 +133,9 @@ export function stageProblem({ problem: p, policy }: StageProof): string | undef
     permissions: name + " was not sent because the environment's staging permissions changed during the run. Review them and register the journey again.",
     transport: name + " got no complete response from staging. Check that the site is running and reachable from this computer, its certificate, and that it answers within 12 seconds.",
     response: name + " returned a response the gateway cannot pass on. It has to be complete, uncompressed and within 2 MiB, or 16 MiB for the whole run.",
-    status: name + " returned " + status + ". Check the staging service's logs for this run ID." +
+    status: name + " returned " + status + (rule?.expectStatus === undefined ? ""
+      : ", but this route expects exactly HTTP " + rule.expectStatus + " on every call") +
+      ". Check the staging service's logs for this run ID." +
       (p.status === 401 || p.status === 403 ? " The gateway forwards only a reviewed Bearer token, not cookies or other app headers." : ""),
     redirect: name + " returned a redirect (" + status + ") that the policy does not allow. Its exact destination and query keys need a route, and a POST or Bearer request cannot move to another origin.",
     disconnected: name + " was closed by the phone before its response arrived. Check for an app timeout, or add a step that waits for the result.",

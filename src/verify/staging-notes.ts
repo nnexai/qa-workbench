@@ -119,6 +119,7 @@ export function stagingNotes(s: Target) {
       met,
       text: [
         r.method + " " + (r.origin ?? "") + r.path,
+        ...(r.expectStatus === undefined ? [] : ["expected HTTP " + r.expectStatus]),
         "expected " + (least === r.limit ? r.limit : least + " to " + r.limit),
         received + " received",
         delivered + " delivered",

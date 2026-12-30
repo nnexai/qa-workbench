@@ -413,3 +413,132 @@ test("a phone that leaves before the response is told apart from a failed site",
   assert.deepEqual([staging!.problem, staging!.errors], [{ kind: "disconnected", route: 0 }, 1])
   assert.match(stageProblem(staging!)!, /closed by the phone/)
 })
+
+test("an expected status is one exact 2xx or 4xx, and its absence leaves a policy unchanged", () => {
+  site("https://demo.example")
+  for (const expectStatus of [200, 299, 400, 409, 499])
+    assert.equal(select([{ ...get, expectStatus }]).policy.routes[0]!.expectStatus, expectStatus)
+  for (const expectStatus of [100, 199, 300, 302, 399, 500, 503, 409.5, "409", [409], null])
+    assert.throws(() => select([{ ...get, expectStatus }]), /Invalid Android staging policy/)
+  const plain = select()
+  assert.equal("expectStatus" in plain.policy.routes[0]!, false)
+  // The binding of a policy from before this field existed.
+  assert.equal(JSON.stringify(plain.policy.routes[0]),
+    '{"method":"GET","path":"/catalog","query":[],"body":"none","fields":[],"bearer":false,"required":true,"limit":1}')
+  const pin = select([{ ...get, expectStatus: 409 }])
+  assert.notEqual(pin.binding, plain.binding)
+  assert.throws(() => checkStaging({ ...pin, policy: plain.policy }), /changed/)
+})
+
+test("an expected rejection reaches the app, completes the journey and still verifies and cleans up", async (t) => {
+  let orders = 0
+  const { origin, calls } = await service(t, (req, res) => {
+    res.setHeader("Content-Type", "application/json")
+    if (req.url === "/state") return res.end(JSON.stringify({ orders }))
+    if (req.url === "/release") { orders = 0; return res.end("{}") }
+    res.writeHead(req.url === "/orders" ? 409 : req.url === "/session" ? 401 : 403, {
+      "Set-Cookie": "hidden=" + secret, "WWW-Authenticate": "Basic realm=" + secret, "X-Reason": secret,
+      "Retry-After": "1", Location: "/catalog", "X-Content-Type-Options": "nosniff",
+    })
+    res.end(JSON.stringify({ reason: secret }))
+  })
+  site(origin)
+  const pin = select([
+    { ...change, expectStatus: 409 }, { path: "/session", method: "GET", bearer: true, expectStatus: 401 },
+    { path: "/account", method: "GET", expectStatus: 403 },
+  ], { verify: { ...verify, equals: 0 }, cleanup })
+  await assert.rejects(stagedJourney(pin, false, async () => passed, busy), /approve/)
+  const result = await stagedJourney(pin, true, async (gate) => {
+    const headers = { Cookie: "hidden=" + secret }
+    for (const [path, options, status] of [
+      ["/orders", { ...order, headers }, 409],
+      ["/session", { headers: { ...headers, Authorization: "Bearer " + secret } }, 401],
+      ["/account", { headers }, 403],
+    ] as const) {
+      const answer = await visit(gate, path, options)
+      assert.equal(answer.status, status)
+      assert.deepEqual(JSON.parse(answer.text), { reason: secret })
+      const { date: _, "content-length": _length, "transfer-encoding": _encoding, ...sent } = answer.headers
+      assert.deepEqual(sent, {
+        "cache-control": "no-store", connection: "close", "content-type": "application/json", "x-content-type-options": "nosniff",
+      })
+    }
+    return passed
+  }, busy)
+  const proof = result.staging!
+  assert.deepEqual(proof.traffic, Array(3).fill({ received: 1, delivered: 1 }))
+  assert.deepEqual([proof.blocked, proof.errors, proof.problem], [0, 0, undefined])
+  assert.equal(completeTraffic(proof), true)
+  assert.deepEqual([proof.verification, proof.cleanup], ["matched", "verified"])
+  assert.ok(calls.every(({ headers }) => headers.cookie === undefined))
+  assert.deepEqual(calls.map(({ headers }) => headers.authorization), [undefined, "Bearer " + secret, ...Array(4).fill(undefined)])
+  assert.deepEqual(stagingProof.parse(JSON.parse(JSON.stringify(proof))), proof)
+  assert.doesNotMatch(JSON.stringify(result), /synthetic-private-value/)
+})
+
+test("any other status on that route stops the pass and forwards nothing, including on a later call", async (t) => {
+  let answers: number[] = []
+  const { origin, calls } = await service(t, (req, res) => {
+    if (req.url === "/state" || req.url === "/release") {
+      res.setHeader("Content-Type", "application/json")
+      return res.end('{"orders":0}')
+    }
+    res.writeHead(answers.shift()!, { Location: "/next", "Content-Type": "text/plain" })
+    res.end(secret)
+  })
+  site(origin)
+  const next = { path: "/next", method: "GET", required: false }
+  // The last row in each list differs from the expectation. A reviewed
+  // redirect destination does not make a redirect acceptable here.
+  for (const [expectStatus, statuses] of [
+    [409, [200]], [409, [201]], [409, [410]], [409, [401]], [409, [500]], [409, [302]], [201, [200]], [200, [409]],
+    [204, [303]], [409, [409, 200]],
+  ] as const) {
+    answers = [...statuses]
+    calls.length = 0
+    const wrong = statuses.at(-1)!
+    const pin = select([{ ...change, expectStatus, limit: 2 }, next], { verify: { ...verify, equals: 0 }, cleanup })
+    const { staging } = await stagedJourney(pin, true, async (gate) => {
+      for (const status of statuses) {
+        const answer = await visit(gate, "/orders", order)
+        assert.equal(answer.status, status === expectStatus ? status : 502)
+        assert.equal(answer.text, status === expectStatus ? secret : "")
+        if (status !== expectStatus)
+          assert.deepEqual([answer.headers.location, answer.headers["content-type"]], [undefined, undefined])
+      }
+      return passed
+    }, busy)
+    const proof = staging!
+    assert.deepEqual(proof.problem, { kind: "status", route: 0, status: wrong })
+    assert.deepEqual(proof.traffic[0], { received: statuses.length, delivered: statuses.length - 1 })
+    assert.deepEqual([proof.errors, completeTraffic(proof), proof.verification, proof.cleanup], [1, false, "not run", "verified"])
+    assert.ok(stageProblem(proof)!.includes("POST /orders returned HTTP " + wrong +
+      ", but this route expects exactly HTTP " + expectStatus + " on every call."))
+    assert.doesNotMatch(JSON.stringify(proof) + stageProblem(proof), /synthetic-private-value/)
+    assert.deepEqual(calls.map(({ path }) => path), [...statuses.map(() => "/orders"), "/release", "/state"])
+  }
+})
+
+test("an expected rejection keeps the response limits and does not change another route", async (t) => {
+  const { origin } = await service(t, (req, res) => {
+    if (req.url === "/zipped") res.setHeader("Content-Encoding", "gzip")
+    res.statusCode = 409
+    res.end(req.url === "/large" ? Buffer.alloc(2 * 1024 * 1024 + 1) : secret)
+  })
+  site(origin)
+  const pin = select([
+    { ...get, path: "/large", expectStatus: 409, required: false }, { ...get, path: "/zipped", expectStatus: 409, required: false }, get,
+  ])
+  for (const [path, problem] of [
+    ["/large", { kind: "response", route: 0 }], ["/zipped", { kind: "response", route: 1 }],
+    ["/catalog", { kind: "status", route: 2, status: 409 }],
+  ] as const) {
+    const { staging } = await stagedJourney(pin, false, async (gate) => {
+      const answer = await visit(gate, path)
+      assert.deepEqual([answer.status, answer.text], [502, ""])
+      return passed
+    }, busy)
+    assert.deepEqual(staging!.problem, problem)
+    assert.doesNotMatch(stageProblem(staging!)!, /expects exactly/)
+  }
+})

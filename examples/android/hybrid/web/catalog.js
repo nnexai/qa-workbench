@@ -34,6 +34,10 @@ async function reserve(token) {
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify({ item: "window-desk" }),
     })
+    if (response.status === 409 && (await response.json()).error === "desk_taken") {
+      say("Someone else reserved this desk.")
+      return
+    }
     if (!response.ok) throw new Error()
     const { reservation } = await response.json()
     app.postMessage(JSON.stringify({ type: "reserved", reservation }))

@@ -159,7 +159,7 @@ test("a staging journey shows its exact access and needs a new approval for each
 
 test("a long policy folds its route details while changes and exact WebView targets stay visible", { timeout: 60000 }, async (t) => {
   staged("desk", { ...changes, routes: [
-    ...changes.routes, { method: "GET", path: "/terms" }, { method: "GET", path: "/availability" },
+    ...changes.routes, { method: "GET", path: "/terms", expectStatus: 404 }, { method: "GET", path: "/availability" },
   ] })
   const app = configured("desk")
   app.journey.steps[0] = { action: "webTap", title: "Choose a desk", id: "reserve", path: "/catalog" }
@@ -167,7 +167,7 @@ test("a long policy folds its route details while changes and exact WebView targ
   const { page, open, look, allow, button } = await start(t)
   await open("#runs/android/desk")
   const review = page.getByRole("group", { name: "Staging access on demo" })
-  const summary = review.getByText("Review 4 routes · 1 POST · 1 with Bearer credentials")
+  const summary = review.getByText("Review 4 routes · 1 POST · 1 with Bearer credentials · 1 with an expected status")
   await summary.waitFor()
   await page.getByText(/WebView https:\/\/demo\.example\/catalog#reserve/).waitFor()
   const terms = review.getByText("/terms", { exact: true })
@@ -180,6 +180,7 @@ test("a long policy folds its route details while changes and exact WebView targ
   await look("staging-compact")
   await summary.press("Enter")
   await terms.waitFor()
+  await review.getByText("Required · up to 1 request · expects HTTP 404 every time").waitFor()
   await summary.press("Enter")
   assert.ok(await terms.isHidden())
   assert.ok(await run.isDisabled())
@@ -349,5 +350,32 @@ test("refused traffic, hidden screens and unconfirmed cleanup stay visible with 
   await button("Recheck evidence").click()
   await page.getByText(/Android evidence is missing or changed/).waitFor()
   assert.equal(await page.getByText(/screenshots off/).count(), 0)
+  assert.deepEqual(errors, [])
+})
+
+test("an expected rejection is visible before a run and beside its route afterwards", { timeout: 60000 }, async (t) => {
+  staged("declined", { ...changes, routes: [changes.routes[0], { ...changes.routes[1], expectStatus: 409 }] })
+  const passed = await report("declined", ["pass", "pass"])
+  const surprised = await report("declined", ["pass", "pass"], {
+    errors: 1, verification: "not run", traffic: [{ received: 1, delivered: 1 }, { received: 1, delivered: 0 }],
+    problem: { kind: "status", route: 1, status: 200 },
+  })
+  assert.deepEqual([passed.result.verdict, surprised.result.verdict], ["pass", "inconclusive"])
+  const { page, look, open, errors } = await start(t)
+  await open("#runs/android/declined")
+  const review = page.getByRole("group", { name: "Staging access on demo" })
+  assert.match((await review.innerText()).replace(/\s+/g, " "),
+    /GET \/catalog Required · up to 3 requests · query: page POST \/orders Required · up to 1 request · expects HTTP 409 every time · JSON/)
+  await look("staging-expected-review")
+  const outcome = page.getByRole("region", { name: "Staging result on demo" })
+  await open("#runs/report/" + passed.id)
+  await outcome.getByText("Requests by route").click()
+  await outcome.getByText("1 of 1 delivered · limit 3", { exact: true }).waitFor()
+  await outcome.getByText("1 of 1 delivered · expected HTTP 409 · limit 1", { exact: true }).waitFor()
+  await look("staging-expected-result")
+  await open("#runs/report/" + surprised.id)
+  await outcome.getByText(/POST \/orders returned HTTP 200, but this route expects exactly HTTP 409 on every call/).waitFor()
+  await outcome.getByText("Requests by route").click()
+  await outcome.getByText("0 of 1 delivered · expected HTTP 409 · limit 1", { exact: true }).waitFor()
   assert.deepEqual(errors, [])
 })
