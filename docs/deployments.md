@@ -2,13 +2,19 @@
 
 Starting with a new address? Use [Test a URL](test-a-url.md).
 
-Select **Runs → Test a deployment**. Choose a registered website. The list includes every saved test bound to that environment, even if it belongs to several collections or none. Review the host, account, screen widths and any [independent API checks](independent-checks.md). Save a test with **New web test** or [**Build a journey**](journeys.md) if the list is empty. For APIs, you can also [import tests from an OpenAPI document](openapi.md).
+Select **Runs → Test a deployment**. Start with a URL, a release suite or an Android app at the top, or choose a registered website. Each website shows its web and API tests, how many failed and when they last ran. With more than eight, search by name or host, or filter to the ones that need attention.
+
+Open a website to see its tests. The list includes every saved test bound to that environment, even if it belongs to several collections or none. Review the host, account, screen widths and any [independent API checks](independent-checks.md). Choose **Add test** for **New web test**, [**Build a journey**](journeys.md), **New API test** or a page and API comparison. An empty site shows these choices directly. For APIs, you can also [import tests from an OpenAPI document](openapi.md).
 
 To check that a list on the page agrees with its data, choose [Compare page with API](independent-checks.md#compare-a-page-with-its-api). The saved test joins this list and runs in the same report.
 
-All tests are selected initially. **Ready only** excludes tests that need attention. Individual selections are useful for a smoke test. The report shows the selected scope. A pass for a subset covers that subset only. A test needing a model, a submission, a simulated setup, a withdrawn expectation or a stale plan cannot count as a deployment pass. Open **Review test** to check an individual plan.
+All tests are selected initially. **Select all** clears or restores the list. **Ready only** excludes tests that need attention. Individual selections are useful for a smoke test. The report shows the selected scope. A pass for a subset covers that subset only. A test needing a model, a submission, a simulated setup, a withdrawn expectation or a stale plan cannot count as a deployment pass. Choose **Review** beside a test to check its plan, or **Edit** to change the steps of a journey.
 
-Choose **Run checks** and leave the page if needed. The local worker runs fresh checks in order. **Runs** shows the report and the underlying browser and API attempts. A report links to its own evidence even when a newer test exists. Open [Deployment history](release-history.md) to see what regressed or recovered since earlier reports.
+### Work with a long list
+
+With more than eight tests, search by name or requirement, or filter by last result, type, blocked tests or a collection. A filter changes what you see, not what is selected. Hidden tests keep their selection and still run. **Select only these** narrows the check to the filtered tests. For example, filter to **Failed last run** and choose **Select only these** to repeat only the failures.
+
+Choose **Run checks** and leave the page if needed. On a phone or narrow window the button stays at the bottom of the screen, and **Options** jumps to the report title, release ID and stability check. The local worker runs fresh checks in order. **Runs** shows the report and the underlying browser and API attempts. A report links to its own evidence even when a newer test exists. Open [Deployment history](release-history.md) to see what regressed or recovered since earlier reports.
 
 To check several sites and Android journeys in one report, build a [release suite](release-suites.md). A suite can also [confirm every release ID](release-suites.md#confirm-every-release-around-the-whole-suite) before its first test and after its last.
 
@@ -35,7 +41,7 @@ The list shows what was recorded. It checks each saved record but opens no scree
 
 An environment can name a [ready selector](configuration.md). Browser tests start only after its first match is visible. If a redesign removes that element, every browser test is held even though the site works.
 
-1. Open the site under **Runs → Test a deployment** and choose **Check page readiness**. This page reads local settings only.
+1. Open the site under **Runs → Test a deployment** and choose **Check page readiness**. The link is below the test list, or at the top when a browser test could not finish. This page reads local settings only.
 2. Choose **Diagnose page**. Workbench opens the site as a guest at each environment width and at the widths of its current saved tests, up to eight. The usual origin and write limits apply. It clicks nothing and saves no page content.
 3. Choose a suggestion or enter your own CSS selector, then **Test replacement**. Fresh guest pages use the same wait as a test run. The selector must match one visible element at every width and stay after the page settles.
 4. Review the current and new selector and the affected tests, then approve.

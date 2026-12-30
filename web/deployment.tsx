@@ -1,75 +1,181 @@
+import type { ComponentChildren } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Deployment as Scope } from "../src/batch.ts"
+import { fromRequest } from "../src/journey.ts"
 import type { Catalog, Environment } from "../src/model.ts"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Progress } from "../src/verify/run.ts"
-import { api, Icon, message, Notice, statuses, type Open } from "./ui.tsx"
+import { api, displayDate, Icon, jumpTo, Mark, message, Notice, statuses, type IconName, type Open } from "./ui.tsx"
 import { newRelease, ReleaseFields, releaseInput } from "./release-fields.tsx"
 import { Layout, count, runReport, testFacts } from "./verify-shared.tsx"
 import { AndroidChoices } from "./android.tsx"
 import { historyLink } from "./deployment-history.tsx"
-import { EditJourney } from "./journey.tsx"
-import { FirstCheckEntry } from "./first-check.tsx"
+import { firstCheckRoute } from "./first-check.tsx"
 import { planLink } from "./stability-links.ts"
 import { StrengthLink } from "./api-strength.tsx"
 import { reuseLink } from "./reuse.tsx"
 import { sidebar } from "./sidebar.ts"
 
 type Props = { data: Catalog; name?: string; tests?: string; open: Open }
+type Saved = Catalog["cases"][number]
 const route = (id: string) => "#runs/deployment/" + id
+// Short lists stay plain. Longer ones get a search and a filter.
+const long = 8
 
 export function Deployment({ data, name, tests, open }: Props) {
   const sites = data.environments.filter((e) => !e.localOnly && !e.builtin)
   const site = sites.find((e) => e.name === name)
   return (
     <Layout>
-      <div class="row wrap spread">
-        <h1>Test a deployment</h1>
-        {site ? (
-          <span class="row wrap">
-            <a class="link" href={historyLink("environment", site.name)}>Deployment history</a>
-            <a class="link" href="#runs/deployment">Change environment</a>
-          </span>
-        ) : (
-          <a class="link" href="#environments">Manage environments <Icon name="right" /></a>
-        )}
-      </div>
-      {name && !site && <Notice kind="error">This website is unavailable. Choose a configured environment.</Notice>}
       {site ? (
         <Site key={site.name} site={site} data={data} tests={tests} open={open} />
       ) : (
-        <>
-          <p class="lede">
-            Choose a website, API or Android app to preview the checks before starting. To cover several in one report,{" "}
-            <a class="link" href="#runs/suite">build a release suite</a>.
-          </p>
-          <FirstCheckEntry />
-          <h2 class="deployment-heading">Websites and APIs</h2>
-          <div class="deployment-sites">
-            {sites.map((s) => {
-              const tests = data.cases.filter((t) => t.request.target === s.name)
-              const failed = tests.filter((t) => t.latest?.verdict === "fail").length
-              return (
-                <a class="work-surface" key={s.name} href={route(s.name)}>
-                  <span class="row spread"><strong>{s.name}</strong><Icon name="right" /></span>
-                  <span class="muted">{s.host}</span>
-                  <span class="row wrap small">
-                    {count(tests.length, "saved test")}
-                    {!!failed && <span class="deployment-fail">{failed} last failed</span>}
-                  </span>
-                </a>
-              )
-            })}
-          </div>
-          {!sites.length && (
-            <p class="work-surface verify-pad">
-              <a class="link" href="#environments">Add a website environment</a> to keep its tests together.
-            </p>
-          )}
-          <AndroidChoices />
-        </>
+        <Overview sites={sites} data={data} missing={!!name} />
       )}
     </Layout>
+  )
+}
+
+function StartLabel({ icon, title, end = "right", children }: {
+  icon: IconName
+  title: string
+  end?: IconName
+  children: ComponentChildren
+}) {
+  return (
+    <>
+      <Icon name={icon} size={19} />
+      <span><b>{title}</b><small>{children}</small></span>
+      <Icon name={end} size={15} />
+    </>
+  )
+}
+
+function Filters({ label, query, setQuery, show, setShow, shown, children }: {
+  label: string
+  query: string
+  setQuery: (value: string) => void
+  show: string
+  setShow: (value: string) => void
+  shown: number
+  children: ComponentChildren
+}) {
+  return (
+    <div class="deploy-filters">
+      <label class="search">
+        <Icon name="find" size={16} />
+        <input type="search" aria-label={"Search " + label} placeholder={"Search " + label} value={query}
+          onInput={(e) => setQuery(e.currentTarget.value)} />
+        <span class="count" aria-live="polite" aria-label={shown + " shown"}>{shown}</span>
+      </label>
+      <select aria-label={"Filter " + label} value={show} onChange={(e) => setShow(e.currentTarget.value)}>{children}</select>
+    </div>
+  )
+}
+
+const finder = (query: string) => {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return (...text: (string | undefined)[]) => {
+    const all = text.join(" ").toLowerCase()
+    return words.every((word) => all.includes(word))
+  }
+}
+
+function siteFacts(tests: Saved[]) {
+  const ran = tests.filter((t) => t.latest)
+  const having = (...verdicts: string[]) => ran.filter((t) => verdicts.includes(t.latest!.verdict)).length
+  // A test without a plan has no widths yet, but it is still a web test.
+  const api = tests.filter((t) => t.request.responseOnly || (!t.request.widths?.length && t.request.probes?.length)).length
+  return {
+    failed: having("fail"),
+    attention: having("review", "inconclusive", "cancelled"),
+    passed: having("pass"),
+    last: ran.map((t) => t.latest!.started).sort().at(-1),
+    kinds: [tests.length - api && tests.length - api + " web", api && api + " API"].filter(Boolean).join(" · "),
+  }
+}
+
+function Overview({ sites, data, missing }: { sites: Environment[]; data: Catalog; missing: boolean }) {
+  const [query, setQuery] = useState("")
+  const [show, setShow] = useState("")
+  const found = finder(query)
+  const rows = sites.map((site) => {
+    const tests = data.cases.filter((t) => t.request.target === site.name)
+    return { site, tests, ...siteFacts(tests) }
+  })
+  const filters = {
+    attention: rows.filter((r) => r.failed || r.attention),
+    tests: rows.filter((r) => r.tests.length),
+    empty: rows.filter((r) => !r.tests.length),
+  }
+  const shown = (filters[show as keyof typeof filters] ?? rows).filter((r) => found(r.site.name, r.site.host))
+  return (
+    <div class="deploy-home">
+      <h1>Test a deployment</h1>
+      <p class="lede">Choose what to test and preview it before it runs.</p>
+      {missing && <Notice kind="error">This website is unavailable. Choose a configured environment.</Notice>}
+      <div class="work-surface deploy-start">
+        <a href={firstCheckRoute}>
+          <StartLabel icon="globe" title="Test a URL">A new page or JSON endpoint</StartLabel>
+        </a>
+        <a href="#runs/suite">
+          <StartLabel icon="list" title="Build a release suite">Sites and apps in one report</StartLabel>
+        </a>
+        <button onClick={() => jumpTo("android-apps")}>
+          <StartLabel icon="phone" title="Test an Android app" end="down">An APK on a fresh emulator</StartLabel>
+        </button>
+      </div>
+      <section aria-labelledby="deploy-sites">
+        <div class="deploy-title">
+          <h2 id="deploy-sites">Websites and APIs</h2>
+          <a class="deploy-quiet" href="#environments">Manage environments</a>
+        </div>
+        {sites.length > long && (
+          <Filters label="environments" query={query} setQuery={setQuery} show={show} setShow={setShow} shown={shown.length}>
+            <option value="">All environments</option>
+            <option value="attention">Needs attention ({filters.attention.length})</option>
+            <option value="tests">With saved tests ({filters.tests.length})</option>
+            <option value="empty">No tests yet ({filters.empty.length})</option>
+          </Filters>
+        )}
+        {!!shown.length && (
+          <ul class="work-surface deploy-sites">
+            {shown.map(({ site, tests, failed, attention, passed, last, kinds }) => (
+              <li key={site.name}>
+                <a href={route(site.name)}>
+                  <span class="deploy-name"><b>{site.name}</b> <small>{site.host}</small></span>
+                  <span class={"deploy-count" + (tests.length ? "" : " muted")}>
+                    {tests.length ? count(tests.length, "saved test") : "No tests yet"}
+                    {" "}{!!tests.length && <small>{kinds}</small>}
+                  </span>
+                  {!!tests.length && (
+                    <span class="deploy-health">
+                      {!!failed && <span class="deployment-fail">{failed} failed</span>}{" "}
+                      {!!attention && <span class="deploy-held">{attention} {attention === 1 ? "needs" : "need"} attention</span>}
+                      {!failed && !attention && (passed ? passed + " of " + tests.length + " passed" : "Not run yet")}
+                      {" "}{last && <small>Last run {displayDate(last)}</small>}
+                    </span>
+                  )}
+                  <Icon name="right" size={16} />
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!!sites.length && !shown.length && (
+          <p class="work-surface verify-pad row wrap" role="status">
+            No environments match.
+            <button class="link" onClick={() => { setQuery(""); setShow("") }}>Clear filters</button>
+          </p>
+        )}
+        {!sites.length && (
+          <p class="work-surface verify-pad">
+            <a class="link" href="#environments">Add a website environment</a> to keep its tests together.
+          </p>
+        )}
+      </section>
+      <div id="android-apps" tabIndex={-1}><AndroidChoices /></div>
+    </div>
   )
 }
 
@@ -80,6 +186,43 @@ const reasons = {
   unavailable: "The saved test is unavailable.",
   withdrawn: "This expectation was withdrawn.",
 }
+
+/** Every way to add a test. An empty site shows them in place of a list. */
+function AddTests({ site, open }: { site: string; open: Open }) {
+  const choices = [
+    ["New web test", "Describe what a page should show or do.", ""],
+    ["Build a journey", "Click, type and check, step by step.", "#runs/journey/"],
+    ["New API test", "Check the status, fields and speed of an endpoint.", "#runs/api/"],
+    ["Compare page with API", "Confirm that a list matches its data.", "#runs/page-api/"],
+  ] as const
+  return (
+    <ul class="deploy-add" id="deploy-add">
+      {choices.map(([title, about, path], i) => {
+        const describes = "deploy-about-" + i
+        return (
+          <li key={title}>
+            {path ? <a href={path + site} aria-describedby={describes}>{title}</a>
+              : <button onClick={() => open({ input: { target: site, goal: "" }, describe: true })} aria-describedby={describes}>{title}</button>}
+            <small id={describes}>{about}</small>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function LastRun({ test }: { test: Saved }) {
+  if (!test.latest) return <span class="deploy-last muted">Not run yet</span>
+  const { id, verdict, started } = test.latest
+  return (
+    <a class="deploy-last" href={"#runs/" + id}
+      aria-label={statuses[verdict] + " " + displayDate(started) + ", last run of " + test.name}>
+      <Mark value={verdict} decorative />
+      <span>{statuses[verdict]} <small>{displayDate(started)}</small></span>
+    </a>
+  )
+}
+
 type Review = { payload: string; scope: Scope; stamp: string }
 
 function Site({ data, site, tests, open }: Props & { site: Environment }) {
@@ -95,6 +238,9 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [query, setQuery] = useState("")
+  const [show, setShow] = useState("")
   const saved = new Map(data.cases.filter((t) => t.request.target === site.name).map((t) => [t.name, t]))
   const payload = JSON.stringify({
     format: "qa.verify/v1", environment: site.name, tests: selected, title: title.trim() || undefined,
@@ -151,10 +297,32 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
   const browserTests = items.filter((t) => t.widths.length)
   const held = browserTests.filter((t) => saved.get(t.name)?.latest?.verdict === "inconclusive").length
   const readiness = <a class="link" href={"#runs/ready/" + site.name}>Check page readiness</a>
+  const groups = data.collections.filter((g) => g.tests.some((name) => names.includes(name)))
+  const filters: Record<string, { label: string; has: (t: (typeof items)[number]) => boolean }> = {
+    failed: { label: "Failed last run", has: (t) => saved.get(t.name)?.latest?.verdict === "fail" },
+    unrun: { label: "Not run yet", has: (t) => !saved.get(t.name)?.latest },
+    blocked: { label: "Blocked", has: (t) => t.status !== "ready" },
+    web: { label: "Web tests", has: (t) => !!t.widths.length },
+    api: { label: "API tests", has: (t) => !t.widths.length },
+  }
+  const group = groups.find((g) => "collection/" + g.id === show)
+  const found = finder(query)
+  const shown = items.filter((t) =>
+    (group ? group.tests.includes(t.name) : filters[show]?.has(t) ?? true) && found(t.name, saved.get(t.name)?.request.goal))
+  const filtered = shown.length < items.length
+  const picked = shown.filter((t) => chosen.includes(t.name)).length
+  const blocked = scope ? scope.tests.length - ready : 0
+  // Say why the check cannot start instead of leaving a disabled button.
+  const waiting = !all ? "" : !chosen.length ? "Choose a test to run"
+    : pin && (!release.path || !release.expected) ? "Enter the release ID"
+    : error || unavailable ? "" : "Checking…"
   function choose(names: string[]) {
     setUnavailable(false)
     setSelected(names.length === items.length ? undefined : names)
   }
+  // Tests hidden by a filter keep their selection.
+  const pick = (some: string[], on: boolean) =>
+    choose(names.filter((n) => (some.includes(n) ? on : chosen.includes(n))))
   async function run() {
     if (!review || !ready || !scope || changed || busy) return
     setBusy(true)
@@ -169,85 +337,121 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
       setBusy(false)
     }
   }
+  const refresh = (
+    <button class="link small" disabled={busy} onClick={() => {setUnavailable(false); setSelected(undefined); setAttempt(attempt + 1)}}>
+      <Icon name="refresh" size={14} /> Refresh selection
+    </button>
+  )
+  const stuck = !!changed || !!error
+  // An empty site has nothing to run. Keep the choice of a first test alone.
+  const runnable = !!saved.size || !!items.length || !!error
   return (
-    <>
-      <p class="lede row wrap">
-        <b>{site.name}</b> {site.host}
-        <a class="link" href={"#environments/" + site.name}>Test setup</a>
-        {!held && (!items.length || !!browserTests.length) && readiness}
-      </p>
+    <div class="deploy-site">
+      <header class="deploy-title">
+        <div>
+          <h1>{site.name}</h1>
+          <p class="muted">{site.host} <a class="link" href="#runs/deployment">Change environment</a></p>
+        </div>
+        <nav aria-label="Environment">
+          <a class="deploy-quiet" href={historyLink("environment", site.name)}>Deployment history</a>
+          <a class="deploy-quiet" href={"#environments/" + site.name}>Test setup</a>
+        </nav>
+      </header>
       {held > 0 && (
         <p class="verify-next readiness-hint">
           {count(held, "browser test")} could not finish last time. If the site itself looks right, its ready
           selector may be out of date. {readiness}
         </p>
       )}
-      <div class="verify-columns deployment">
-        <section class="work-surface verify-main">
-          <div class="row wrap spread verify-pad">
-            <h2>Saved tests</h2>
-            <div class="row wrap">
-              <button class="link small" onClick={() => open({ input: { target: site.name, goal: "" } })}>
-                <Icon name="plus" size={14} /> New web test
+      <div class={runnable ? "verify-columns" : ""}>
+        <section class="work-surface verify-main" aria-labelledby="deploy-tests">
+          <div class="deploy-title verify-pad">
+            <h2 id="deploy-tests">Saved tests</h2>
+            {!!items.length && (
+              <button class="btn" aria-expanded={adding} aria-controls="deploy-add" onClick={() => setAdding(!adding)}>
+                <Icon name={adding ? "cross" : "plus"} size={15} /> {adding ? "Close" : "Add test"}
               </button>
-              <a class="link small" href={"#runs/journey/" + site.name}>
-                <Icon name="plus" size={14} /> Build a journey
-              </a>
-              <a class="link small" href={"#runs/api/" + site.name}>
-                <Icon name="plus" size={14} /> New API test
-              </a>
-              <a class="link small" href={"#runs/page-api/" + site.name}>
-                <Icon name="plus" size={14} /> Compare page with API
-              </a>
-              {!!items.length && (
-                <a class="link small" href={reuseLink(site.name, selected)}>
-                  <Icon name="copy" size={14} /> Reuse on another site
-                </a>
-              )}
-            </div>
+            )}
           </div>
           {!all && !error && <p class="verify-pad" role="status">Checking saved plans…</p>}
-          {all && !items.length && <p class="verify-pad muted">Save a test for this site to include it here.</p>}
+          {all && !items.length && <p class="deploy-empty muted">No tests yet. Choose how to add the first one.</p>}
+          {(adding || (all && !items.length)) && <AddTests site={site.name} open={open} />}
+          {items.length > long && (
+            <Filters label="tests" query={query} setQuery={setQuery} show={show} setShow={setShow} shown={shown.length}>
+              <option value="">All tests</option>
+              {Object.entries(filters).map(([id, f]) => <option key={id} value={id}>{f.label} ({items.filter(f.has).length})</option>)}
+              {!!groups.length && (
+                <optgroup label="Collections">
+                  {groups.map((g) => <option key={g.id} value={"collection/" + g.id}>{g.title}</option>)}
+                </optgroup>
+              )}
+            </Filters>
+          )}
           {!!items.length && (
-            <div class="deployment-choices row wrap">
-              <span class="muted small">{chosen.length} of {items.length} selected</span>
-              <button class="link small" disabled={busy || !selected} onClick={() => choose(names)}>Select all</button>
-              <button class="link small" disabled={busy || !chosen.length} onClick={() => choose([])}>Clear</button>
-              {items.some((t) => t.status !== "ready") && (
-                <button class="link small" disabled={busy} onClick={() => choose(items.filter((t) => t.status === "ready").map((t) => t.name))}>
+            <div class="deploy-bulk">
+              {!!shown.length && (
+                <label>
+                  <input type="checkbox" checked={picked === shown.length} indeterminate={picked > 0 && picked < shown.length}
+                    disabled={busy} onChange={(e) => pick(shown.map((t) => t.name), e.currentTarget.checked)} />
+                  {filtered ? "Select " + shown.length + " shown" : "Select all"}
+                </label>
+              )}
+              <span class="muted">{chosen.length} of {items.length} selected</span>
+              {filtered && !!shown.length && (picked < shown.length || chosen.length > picked) && (
+                <button class="link" disabled={busy} onClick={() => choose(shown.map((t) => t.name))}>Select only these</button>
+              )}
+              {!filtered && items.some((t) => t.status !== "ready") && (
+                <button class="link" disabled={busy} onClick={() => choose(items.filter((t) => t.status === "ready").map((t) => t.name))}>
                   Ready only
                 </button>
               )}
             </div>
           )}
-          {items.map((base) => {
-            const t = scope?.tests.find((t) => t.name === base.name) ?? base
-            const current = saved.get(t.name)
-            const reason = t.status === "ready" ? undefined : t.reason ?? reasons[t.status]
-            return (
-              <div class="deployment-test" key={t.name}>
-                <label class="verify-option">
-                  <input type="checkbox" aria-label={t.name} checked={chosen.includes(t.name)} disabled={busy}
-                    onChange={(e) => choose(names.filter((n) => n === t.name ? e.currentTarget.checked : chosen.includes(n)))} />
-                  <span>
-                    <b>{t.name}</b>
-                    {current && current.updated === t.updated && <small>{current.request.goal}</small>}
-                    <small>{testFacts(t)}</small>
-                  </span>
-                </label>
-                {reason && <p class="verify-issue">{reason}</p>}
-                <div class="row spread wrap">
-                  {current?.latest && <a class="link small" href={"#runs/" + current.latest.id}>Last run · {statuses[current.latest.verdict]}</a>}
-                  {current && <button class="link small" aria-label={"Review test " + t.name} onClick={() => open({ saved: t.name })}>Review test</button>}
-                  {current && <EditJourney test={current} />}
-                  <StrengthLink test={t} />
-                </div>
-              </div>
-            )
-          })}
+          {!!items.length && !shown.length && (
+            <p class="verify-pad row wrap" role="status">
+              No tests match.
+              <button class="link" onClick={() => { setQuery(""); setShow("") }}>Clear filters</button>
+            </p>
+          )}
+          {!!shown.length && (
+            <ul class="deploy-tests">
+              {shown.map((base) => {
+                const t = scope?.tests.find((t) => t.name === base.name) ?? base
+                const current = saved.get(t.name)
+                const reason = t.status === "ready" ? undefined : t.reason ?? reasons[t.status]
+                return (
+                  <li key={t.name}>
+                    <label class="deploy-pick">
+                      <input type="checkbox" aria-label={t.name} checked={chosen.includes(t.name)} disabled={busy}
+                        onChange={(e) => pick([t.name], e.currentTarget.checked)} />
+                      <span>
+                        <b>{t.name}</b>
+                        {current && current.updated === t.updated && <small class="deploy-goal">{current.request.goal}</small>}
+                        <small>{testFacts(t)}</small>
+                      </span>
+                    </label>
+                    {reason && <p class="verify-issue">{reason}</p>}
+                    {current && <LastRun test={current} />}
+                    {current && (
+                      <div class="deploy-actions">
+                        {fromRequest(current.request) && (
+                          <a class="deploy-quiet" href={"#runs/journey/" + site.name + "/" + t.name} aria-label={"Edit journey " + t.name}>Edit</a>
+                        )}
+                        <button class="deploy-quiet" aria-label={"Review test " + t.name} onClick={() => open({ saved: t.name })}>Review</button>
+                      </div>
+                    )}
+                    {current && <StrengthLink test={t} />}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          {!held && all && (!items.length || !!browserTests.length) && (
+            <p class="deploy-help muted">Browser tests not starting? {readiness}</p>
+          )}
         </section>
-        <aside class="work-surface verify-pad deploy-summary" ref={sidebar}>
-          <h2>Deployment check</h2>
+        {runnable && <aside class="work-surface verify-pad deploy-summary" ref={sidebar} aria-labelledby="deploy-options">
+          <h2 id="deploy-options" tabIndex={-1}>Deployment check</h2>
           <label>Report title <span class="muted">(optional)</span>
             <input maxLength={240} value={title} disabled={busy}
               onInput={(e) => setTitle(e.currentTarget.value)} placeholder="Release or build name" />
@@ -261,20 +465,23 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
               <ReleaseFields sources={site.sources} value={release} disabled={busy} onChange={setRelease} />
             )}
           </div>
-          {scope && (
-            <div role="status">
-              <strong>{ready} of {scope.tests.length} ready</strong>
-              {ready < scope.tests.length && <p class="verify-issue">Blocked tests stay in the report and prevent a pass.</p>}
-              {selected && <p class="muted small">Only the selected tests count toward this verdict.</p>}
-              {scope.unreadable > 0 && <p class="verify-issue">Some saved definitions are unreadable. Check Saved tests.</p>}
+          {scope && selected && <p class="muted small">Only the selected tests count toward this verdict.</p>}
+          {/* On a phone this block stays at the bottom of the screen. */}
+          <div class="deploy-run">
+            {blocked > 0 && <p class="verify-issue">{count(blocked, "blocked test")} will prevent a pass.</p>}
+            {!!scope?.unreadable && <p class="verify-issue">Some saved definitions are unreadable. Check Saved tests.</p>}
+            {changed && <Notice kind="warn">Saved tests or the host changed. Refresh the selection.</Notice>}
+            {unavailable && <Notice kind="warn">Some requested tests are no longer available. Choose the tests to run.</Notice>}
+            {error && <Notice kind="error">{error}</Notice>}
+            {stuck && refresh}
+            <div class="deploy-go">
+              <strong role="status">{scope ? ready + " of " + scope.tests.length + " ready" : waiting}</strong>
+              <button class="btn deploy-jump" onClick={() => jumpTo("deploy-options")}>Options</button>
+              <button class="btn primary" onClick={run} disabled={!ready || !!changed || busy}>
+                <Icon name="play" />{busy ? "Starting…" : "Run checks"}
+              </button>
             </div>
-          )}
-          {changed && <Notice kind="warn">Saved tests or the host changed. Refresh the selection.</Notice>}
-          {unavailable && <Notice kind="warn">Some requested tests are no longer available. Choose the tests to run.</Notice>}
-          {error && <Notice kind="error">{error}</Notice>}
-          <button class="btn primary" onClick={run} disabled={!ready || !!changed || busy}>
-            <Icon name="play" />{busy ? "Starting…" : "Run checks"}
-          </button>
+          </div>
           {!!ready && !changed && !busy && (
             <a class="btn" href={planLink({
               environment: site.name, tests: scope!.tests.map((t) => t.name), title: title.trim() || undefined,
@@ -282,11 +489,14 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
             })}>Measure stability</a>
           )}
           <p class="muted small">Uses saved accounts and setup. Runs in the background without submissions or model calls.</p>
-          <button class="link small" disabled={busy} onClick={() => {setUnavailable(false); setSelected(undefined); setAttempt(attempt + 1)}}>
-            <Icon name="refresh" size={14} /> Refresh selection
-          </button>
-        </aside>
+          {!stuck && refresh}
+          {!!items.length && (
+            <a class="link small" href={reuseLink(site.name, selected)}>
+              <Icon name="copy" size={14} /> Reuse on another site
+            </a>
+          )}
+        </aside>}
       </div>
-    </>
+    </div>
   )
 }

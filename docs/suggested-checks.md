@@ -4,7 +4,7 @@
 
 ## Add suggested checks
 
-1. Open **Runs → Test a deployment**, choose a website and select **New API test**.
+1. Open **Runs → Test a deployment**, choose a website and select **Add test → New API test**.
 2. Choose an endpoint. Use **Add endpoint** first if it is not registered.
 3. Select **Suggest checks**. Workbench sends one guest GET to that endpoint. Opening the form or changing the endpoint sends nothing.
 4. Review each rule and its evidence. Clear the ones you do not want to enforce, or choose **Discard suggestions**.

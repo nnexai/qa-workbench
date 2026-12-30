@@ -46,13 +46,6 @@ function keepDraft(site: string, journey?: Journey, saved?: Saved) {
   }
 }
 
-export function EditJourney({ test }: { test: Saved }) {
-  return fromRequest(test.request) ? (
-    <a class="link small" href={route(test.request.target, test.name)} aria-label={"Edit journey " + test.name}>
-      <Icon name="edit" size={14} /> Edit journey
-    </a>
-  ) : null
-}
 /** Return from a result to the steps behind it, saved or not. */
 export function EditRunJourney({ run, data }: { run: Run; data: Catalog }) {
   const journey = fromRequest(run.plan.request)

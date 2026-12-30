@@ -15,19 +15,6 @@ type Problem = { text: string; field?: "url" | "site" | "test"; suggestion?: str
 // Every deliberate refusal arrives as an ordinary error message.
 const lost = (e: unknown) => e instanceof TypeError || e instanceof SyntaxError
 
-export function FirstCheckEntry() {
-  return (
-    <a class="work-surface first-entry" href={firstCheckRoute}>
-      <Icon name="globe" size={20} />
-      <span>
-        <strong>Test a URL</strong>
-        <span>Check a new page or JSON endpoint and keep the test. No site setup needed.</span>
-      </span>
-      <Icon name="right" />
-    </a>
-  )
-}
-
 function Option({ name, checked, choose, title, children }: {
   name: string
   checked: boolean

@@ -4,7 +4,7 @@ A release suite checks several deployed sites and up to four Android journeys in
 
 ## Build a suite in the app
 
-1. Open **Runs → Test a deployment** and choose **build a release suite**.
+1. Open **Runs → Test a deployment** and choose **Build a release suite**.
 2. Select up to 10 websites or APIs. Nothing is selected for you. Sites run in the order you select them.
 3. Open the test list on a site to narrow it. The report covers only the tests you keep.
 4. Select **Check the release ID** on each site that publishes one. **Use ID for every release check** copies one value to the others.
