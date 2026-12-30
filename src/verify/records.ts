@@ -7,6 +7,7 @@ import { identity, live } from "../process-owner.ts"
 import { parseJson } from "../request-json.ts"
 import { workDir } from "../work/artifacts.ts"
 import { hash } from "../work/projects.ts"
+import { selections } from "./deployments.ts"
 import { releaseConfirmed } from "./release-window-types.ts"
 import { checkedResult, type Verification } from "./result.ts"
 import type { Progress } from "./run.ts"
@@ -179,11 +180,15 @@ export type Recorded = {
   // False if the report or its saved selection changed since it was written.
   intact: boolean
   planned?: (Planned | undefined)[]
+  // The app file or named release each target was meant to test.
+  builds?: (string | undefined)[]
   items?: (Pick<Item, "verdict"> & {
     journey?: string
-    rows: { id: string; status: Status; answer: Status; definition?: string }[]
+    build?: string
+    rows: { id: string; status: Status; answer: Status; definition?: string; run?: string }[]
   })[]
 }
+const siteBuild = (id: string, expected?: string) => expected && id + "@" + expected
 function answer(v: Verification, item: Item, row: Item["rows"][number]): Status {
   if (row.status !== "pass" && row.status !== "review") return row.status
   if (!releaseConfirmed(v, item)) return "inconclusive"
@@ -200,10 +205,12 @@ function outcome(raw: Stored): Recorded {
     return { intact: false }
   }
   let planned: Recorded["planned"]
+  let builds: Recorded["builds"]
   let intact = true
   if (typeof raw.selection === "string")
     try {
-      const { bindings } = JSON.parse(unseal(String(raw.id), String(raw.stamp), raw.selection) ?? "")
+      const { input, bindings } = JSON.parse(unseal(String(raw.id), String(raw.stamp), raw.selection) ?? "")
+      builds = selections(input).map((s) => ("environment" in s ? siteBuild(s.environment, s.release?.expected) : undefined))
       planned = z.array(z.object({ tests: plannedSchema.optional() })).parse(bindings).map((b) => b.tests)
     } catch {
       intact = false
@@ -213,15 +220,19 @@ function outcome(raw: Stored): Recorded {
     return {
       verdict: item.verdict,
       journey: item.android?.identity,
+      build: item.android
+        ? item.android.package + "@" + item.android.sha256
+        : siteBuild(item.id, item.release?.plan.expected),
       rows: item.rows.map((row) => ({
         id: row.id,
         status: row.status,
         answer: answer(result, item, row),
         definition: definitions.get(row.id),
+        run: row.run,
       })),
     }
   })
-  return { intact, planned, items }
+  return { intact, planned, builds, items }
 }
 // The index is polled. Hash each ended record every time, but validate it only
 // when its contents are new. Keep nothing beyond the reports just requested.

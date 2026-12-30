@@ -48,32 +48,37 @@ test("a report holds its own runs and every other run keeps a row", () => {
 })
 
 test("only the same saved test or an exact repeat settles a failed run", () => {
-  const failed = run(1, "fail", { saved: "checkout" })
+  const checkout = { saved: "checkout", definition: "original" }
+  const failed = run(1, "fail", checkout)
   const settledBy = (newer: Listing, older = failed) => newerRuns([newer, older]).get(older.id)?.status
-  assert.equal(settledBy(run(2, "pass", { saved: "checkout" })), "pass")
-  assert.equal(settledBy(run(2, "fail", { saved: "checkout" })), "fail")
-  assert.equal(settledBy(run(2, "pass", { previous: failed.id })), "pass")
+  assert.equal(settledBy(run(2, "pass", checkout)), "pass")
+  assert.equal(settledBy(run(2, "fail", checkout)), "fail")
+  assert.equal(settledBy(run(2, "pass", { previous: failed.id, definition: "original" })), "pass")
   for (const other of [
-    {}, { saved: "checkout-guest" }, { saved: "checkout", widths: [390] }, { saved: "checkout", target: "staging" },
-    { saved: "checkout", goal: "Open the page" }, { saved: "checkout", started: at(0) },
-    { saved: "checkout", coverage: { reached: 1, required: 1, missing: [] } },
-    { saved: "checkout", mark: { title: "", note: "", pinned: false, revision: randomUUID(), correction: { reason: "wrong-expectation" as const } } },
-    { previous: failed.id, widths: [1280] },
+    {}, { ...checkout, saved: "checkout-guest" }, { ...checkout, widths: [390] }, { ...checkout, target: "staging" },
+    { ...checkout, goal: "Open the page" }, { ...checkout, started: at(0) },
+    // The test was edited, or its evidence can no longer say what it checked.
+    { ...checkout, definition: "edited" }, { saved: "checkout" },
+    { ...checkout, coverage: { reached: 1, required: 1, missing: [] } },
+    { ...checkout, mark: { title: "", note: "", pinned: false, revision: randomUUID(), correction: { reason: "wrong-expectation" as const } } },
+    { previous: failed.id }, { previous: failed.id, definition: "new-setup" },
+    { previous: failed.id, definition: "original", widths: [1280] },
   ])
     assert.equal(settledBy(run(2, "pass", other)), undefined, JSON.stringify(other))
   for (const verdict of ["inconclusive", "cancelled", "running"] as const)
-    assert.equal(settledBy(run(2, verdict, { saved: "checkout" })), undefined, verdict)
+    assert.equal(settledBy(run(2, verdict, checkout)), undefined, verdict)
+  assert.equal(settledBy(run(2, "pass", { saved: "checkout" }), run(1, "fail", { saved: "checkout" })), undefined)
 
   // Follow repeats of repeats and report the latest answer.
-  const first = run(1, "fail")
-  const second = run(2, "inconclusive", { previous: first.id })
-  const third = run(3, "pass", { previous: second.id })
+  const first = run(1, "fail", { definition: "first" })
+  const second = run(2, "inconclusive", { previous: first.id, definition: "first" })
+  const third = run(3, "pass", { previous: second.id, definition: "first" })
   const { entries } = mergeResults([], [third, second, first])
   assert.deepEqual(entries.map((e) => [e.attention, e.newer?.id]), [[false, undefined], [false, third.id], [false, third.id]])
   // A withdrawn expectation needs no attention and a loop cannot hang the page.
   const withdrawn = run(1, "fail", { mark: { title: "", note: "", pinned: true, revision: randomUUID(), correction: { reason: "wrong-expectation" } } })
   assert.equal(mergeResults([], [withdrawn]).entries[0]!.attention, false)
-  const [a, b] = [run(1, "pass"), run(2, "pass")]
+  const [a, b] = [run(1, "pass", checkout), run(2, "pass", checkout)]
   a.previous = b.id
   b.previous = a.id
   assert.equal(newerRuns([a, b]).size, 1)

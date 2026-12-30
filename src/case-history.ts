@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { getRun, caseInventory, config, read, runPath } from "./local.ts"
+import { needsAttention } from "./history-view.ts"
 import type { Collection, Config, Listing, Plan, SavedCase } from "./model.ts"
 import { frozen, resolve, revision } from "./plan.ts"
 
@@ -65,6 +66,33 @@ function recorded(r: Listing, unreadable?: (r: Listing) => void) {
 // Two runs with the same definition used the same request, prepared files,
 // trusted code and environment setup, including the host.
 export const definition = (r: Listing) => recorded(r, () => {})?.key
+
+// Name the definition of each result that is still open, and of any later one
+// that could answer for it. Finished runs are read once and then cached.
+export function withDefinitions(runs: Listing[]) {
+  const name = (r: Listing) => JSON.stringify([r.target, r.saved])
+  const open = new Map<string, string>()
+  const repeated = new Set<string>()
+  for (const r of runs) {
+    if (!r.ended || r.verdict === "cancelled") continue
+    // Run again can require a new plan if the environment changed. Link
+    // both ends for comparison, even if neither was a saved test.
+    if (r.previous) {
+      repeated.add(r.previous)
+      repeated.add(r.id)
+    }
+    if (!r.saved || !needsAttention(r.verdict) || r.mark?.correction) continue
+    const key = name(r)
+    const first = open.get(key)
+    if (!first || r.started < first) open.set(key, r.started)
+  }
+  return runs.map((r) => {
+    if (!r.ended || r.verdict === "cancelled") return r
+    const first = r.saved && open.get(name(r))
+    if (!repeated.has(r.id) && (!first || r.started < first)) return r
+    return { ...r, definition: recorded(r)?.key }
+  })
+}
 
 function result(r?: Listing) {
   if (r)

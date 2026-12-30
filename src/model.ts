@@ -677,6 +677,9 @@ export type Listing = Pick<
   durationMs?: number
   effect: Effect
   widths: number[]
+  // Used to compare repeats and later results of the same saved test.
+  // It covers the steps, checks, data and setup.
+  definition?: string
 }
 export type SavedCase = {
   // Preview a submitting case as such. Starting it always needs fresh approval.

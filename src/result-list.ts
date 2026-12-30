@@ -30,15 +30,17 @@ export const resultTime = (e: Pick<Shared, "started" | "ended" | "status">) =>
 const usable = (r: Listing) =>
   !!r.ended && !r.mark?.correction && (r.verdict === "pass" || r.verdict === "fail" || r.verdict === "review")
 
-// A newer run answers for an older one only when it is the same saved test or
-// an exact repeat, with at least the same widths and checks. The same wording
-// is not enough. Two tests can describe one goal and check different things.
+// A newer run answers for an older one only when it is the same saved test with
+// the same definition or a repeat of that run, with at least the same widths and
+// checks. The same name and wording are not enough. A saved test can be edited,
+// and two tests can describe one goal and check different things.
 export function newerRuns(runs: Listing[]) {
   const byId = new Map(runs.map((r) => [r.id, r]))
   const found = new Map<string, Newer>()
   const saved = new Map<string, Listing[]>()
   const settles = (newer: Listing, older: Listing) =>
     newer.started > older.started &&
+    !!older.definition && older.definition === newer.definition &&
     newer.target === older.target &&
     newer.goal === older.goal &&
     newer.effect === older.effect &&

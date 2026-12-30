@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { caseHistory } from "./case-history.ts"
+import { caseHistory, withDefinitions } from "./case-history.ts"
 import { collections } from "./collections.ts"
 import { config, configPath, saveConfig, withLocalEdit } from "./local.ts"
 import { modelsSchema, roleSchema, type Catalog, type Config } from "./model.ts"
@@ -51,7 +51,7 @@ export function catalog(planning?: Catalog["planning"], pi = hasPi()): Catalog {
     unavailableCases: saved.unavailable,
     collections: collections().map((group) => ({ ...group, status: saved.status(group) })),
     planning,
-    runs,
+    runs: withDefinitions(runs),
     active: active(),
     exampleRequest: sampleRequest,
   }

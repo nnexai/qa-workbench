@@ -27,14 +27,17 @@ const stored = z.strictObject({
   bindings: z.array(binding).min(1).max(40),
 })
 
-// Name what this target will run and how each test is defined now. A test that
-// cannot run as saved is left out, because its definition is never measured.
+// Name what this target covers and how each test is defined now. A test that
+// cannot run as saved has no definition, because it is never measured.
 function planned(s: Subject, named?: string[]): Planned | undefined {
   if (s.kind === "android") return [{ id: "journey", definition: "blocked" in s ? undefined : s.plan.identity }]
   if ("blocked" in s) return named?.map((id) => ({ id }))
   if (s.kind === "project") return
-  if (s.kind === "collection") return readyTests(s.plan).map((t) => ({ id: t.name, definition: hash(t.updated) }))
-  return s.plan.tests.flatMap((t) => (t.status === "ready" ? [{ id: t.name, definition: t.identity }] : []))
+  if (s.kind === "collection") {
+    const ready = new Map(readyTests(s.plan).map((t) => [t.name, hash(t.updated)]))
+    return s.plan.tests.map((t) => ({ id: t.name, definition: ready.get(t.name) }))
+  }
+  return s.plan.tests.map((t) => ({ id: t.name, definition: t.status === "ready" ? t.identity : undefined }))
 }
 
 // Keep the actual checks, including any inferred assignments. Resolve the

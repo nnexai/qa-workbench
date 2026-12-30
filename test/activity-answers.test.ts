@@ -8,8 +8,13 @@ import { DatabaseSync } from "node:sqlite"
 import { beforeEach, test } from "node:test"
 import { PNG } from "pngjs"
 import { phoneDir, phoneResult } from "../src/android/evidence.ts"
-import { runPath } from "../src/local.ts"
-import { editCollection } from "../src/collections.ts"
+import { loadCase, runPath } from "../src/local.ts"
+import { editCollection, storeTest } from "../src/collections.ts"
+import { editMarker } from "../src/marker.ts"
+import { plan as planRun } from "../src/plan.ts"
+import { newerRuns } from "../src/result-list.ts"
+import { start } from "../src/run.ts"
+import { catalog } from "../src/workspace.ts"
 import { execute, prepareJob } from "../src/verify/jobs.ts"
 import { previewVerification } from "../src/verify/plan.ts"
 import { finishRecord, forget, record, recordedOutcomes, startRecord } from "../src/verify/records.ts"
@@ -122,18 +127,18 @@ test("a collection test that was saved again starts over in that collection", as
 })
 
 // Use the real receipt, screenshots and ledger. Only the emulator is absent.
-function phone(ago: number, journey: string, status: "pass" | "fail") {
+function phone(ago: number, journey: string, status: "pass" | "fail", build?: string, stopped = false) {
   const id = randomUUID()
   const at = (n: number) => new Date(Date.now() - n).toISOString()
   mkdirSync(phoneDir(id), { recursive: true })
   writeFileSync(join(phoneDir(id), "01.png"), PNG.sync.write(new PNG({ width: 540, height: 1140 })))
   const plan = {
-    name: "first-launch", title: "First launch", package: "com.example.app", version: "1.0", sha256: hash(id),
+    name: "first-launch", title: "First launch", package: "com.example.app", version: "1.0", sha256: hash(build ?? id),
     size: 100, identity: hash(journey), steps: [{ action: "visible" as const, title: "See Welcome" }],
   }
   const { target } = phoneResult(id, plan, {
     observations: [{ index: 0, title: "See Welcome", status, reason: "Observed.", image: "01.png" }],
-  }, "proof/01/")
+  }, "proof/01/", stopped)
   const base = { id, title: "Phone", stamp: hash(id), started: at(ago) }
   startRecord({ ...base, targets: [{ kind: "android", id: plan.name, title: plan.title, phase: "measured" }] })
   const items = [JSON.parse(JSON.stringify(target))]
@@ -228,6 +233,15 @@ test("an interrupted or blocked report waits for the tests it was going to run",
   sql("UPDATE verification SET selection=replace(selection,'shop-health','shop-other') WHERE id=?", full.id)
   assert.deepEqual(state(whole), open)
   assert.deepEqual([entry(full.id).attention, entry(full.id).unreadable, entry(full.id).checks?.total], [false, undefined, 2])
+
+  // A test that cannot run as saved is still one that the report set out to run.
+  storeTest(["shop-cart", loadCase("shop-cart").request, "0".repeat(64)])
+  const partly = await stopped({ environment: "shop" })
+  await run({ environment: "shop", tests: ["shop-health"] })
+  assert.deepEqual(state(partly), open)
+  await saveCheck("shop", "shop-cart")
+  const cart = await run({ environment: "shop", tests: ["shop-cart"] })
+  assert.deepEqual(state(partly), settled(cart.id))
 })
 
 test("polling validates each saved record once and forgets reports it no longer lists", () => {
@@ -239,4 +253,188 @@ test("polling validates each saved record once and forgets reports it no longer 
   assert.notEqual(recordedOutcomes(ids).get(ids[0]!), first.get(ids[0]!))
   assert.deepEqual(recordedOutcomes(ids).get(ids[0]!), first.get(ids[0]!))
   assert.equal(recordedOutcomes([]).size, 0)
+})
+
+test("partial reruns settle a report only once they answer every check between them", () => {
+  const shop = (ago: number, checks: Record<string, "pass" | "fail" | "review" | "inconclusive">, id = "shop") =>
+    report({ ago: ago * hours, sites: [{ id, checks }] })
+  const failed = shop(20, { cart: "fail", login: "fail", search: "review", home: "pass" })
+  shop(19, { cart: "pass" })
+  shop(18, { login: "pass", home: "pass" })
+  // The same names on another site and a check without a result fill no gap.
+  shop(17, { search: "pass" }, "admin")
+  shop(16, { search: "inconclusive" })
+  assert.deepEqual(state(failed), open)
+  const last = shop(15, { search: "pass" })
+  assert.deepEqual(entry(failed).newer, { id: last, status: "pass" })
+
+  // Each check has its own latest result. The report that broke it again is named.
+  const broken = shop(14, { cart: "fail" })
+  shop(13, { login: "pass" })
+  assert.deepEqual(entry(failed).newer, { id: broken, status: "fail" })
+  assert.deepEqual(state(broken), open)
+  const fixed = shop(12, { cart: "pass" })
+  assert.deepEqual(state(broken), settled(fixed))
+  assert.equal(entry(failed).newer?.status, "pass")
+
+  // Losing one of the partial reports opens the check that only it answered.
+  forget(last)
+  assert.deepEqual(state(failed), open)
+})
+
+test("a partial rerun of an edited test leaves only that check open", async (t) => {
+  const { state: site } = await sites(t, "shop")
+  await saveCheck("shop", "shop-cart")
+  site.shop!.healthy = false
+  const failed = await run({ environment: "shop" })
+  site.shop!.healthy = true
+  await saveCheck("shop", "shop-health", "Healthy after the redesign")
+  const edited = await run({ environment: "shop", tests: ["shop-health"] })
+  await run({ environment: "shop", tests: ["shop-cart"] })
+  assert.deepEqual(state(failed.id), { ...open, changed: edited.id })
+  await saveCheck("shop", "shop-health")
+  const original = await run({ environment: "shop", tests: ["shop-health"] })
+  assert.deepEqual(state(failed.id), settled(original.id))
+})
+
+test("a pass on an older Android build cannot settle a failure on a newer one", () => {
+  phone(9 * hours, "original", "pass", "v1")
+  const failed = phone(8 * hours, "original", "fail", "v2")
+  phone(7 * hours, "original", "pass", "v1")
+  assert.deepEqual(state(failed), open)
+  // The reverse is an ordinary fix, even if the old build failed again later.
+  const old = phone(6 * hours, "original", "fail", "v1")
+  const same = phone(5 * hours, "original", "pass", "v2")
+  assert.deepEqual([state(failed), state(old)], [settled(same), settled(same)])
+  forget(same)
+  const fixed = phone(4 * hours, "original", "pass", "v3")
+  assert.deepEqual([state(failed), state(old)], [settled(fixed), settled(fixed)])
+})
+
+test("a named release is not settled by an older one or by a check that names none", async (t) => {
+  const { state: site } = await sites(t, "shop")
+  const shop = site.shop!
+  const tests = ["shop-health"]
+  const on = async (build: string) => {
+    shop.build = build
+    return run({ environment: "shop", tests, release: { ...release, expected: build } })
+  }
+  // This one waited for a release that was not deployed yet. It tested nothing.
+  shop.build = "rc-1"
+  const early = await run({ environment: "shop", tests, release: { ...release, expected: "rc-3" } })
+  assert.equal(early.verdict, "inconclusive")
+  assert.equal((await on("rc-1")).verdict, "pass")
+  shop.healthy = false
+  const failed = await on("rc-2")
+  assert.equal(failed.verdict, "fail")
+  shop.healthy = true
+  await on("rc-1")
+  assert.deepEqual(state(failed.id), open)
+  // It might be any build.
+  assert.equal((await run({ environment: "shop", tests })).verdict, "pass")
+  assert.deepEqual(state(failed.id), open)
+  const fixed = await on("rc-3")
+  assert.deepEqual([state(failed.id), state(early.id)], [settled(fixed.id), settled(fixed.id)])
+
+  // A check that named no release accepts any later one.
+  shop.healthy = false
+  const plain = await run({ environment: "shop", tests })
+  shop.healthy = true
+  const again = await on("rc-3")
+  assert.deepEqual(state(plain.id), settled(again.id))
+})
+
+test("a withdrawn expectation neither answers for a failure nor keeps one open", async (t) => {
+  const { state: site } = await sites(t, "shop")
+  await saveCheck("shop", "shop-cart")
+  const withdraw = (id: string, on = true) => editMarker({ id, correction: on ? { reason: "wrong-expectation" } : null })
+  site.shop!.healthy = false
+  const failed = await run({ environment: "shop" })
+  site.shop!.healthy = true
+  const passed = await run({ environment: "shop" })
+  assert.deepEqual(state(failed.id), settled(passed.id))
+  const [cart, health] = passed.items[0]!.rows
+  withdraw(cart!.run!)
+  assert.deepEqual(state(failed.id), open)
+  withdraw(cart!.run!, false)
+  assert.deepEqual(state(failed.id), settled(passed.id))
+
+  // The reviewer withdraws one wrong expectation, then the other.
+  forget(passed.id)
+  const rows = new Map(failed.items[0]!.rows.map((r) => [r.id, r.run!]))
+  withdraw(rows.get(cart!.id)!)
+  assert.deepEqual(state(failed.id), open)
+  withdraw(rows.get(health!.id)!)
+  assert.deepEqual(state(failed.id), { attention: false, newer: undefined, changed: undefined })
+  assert.equal(entry(failed.id).status, "fail")
+  writeFileSync(join(runPath(rows.get(cart!.id)!), "marker.json"), "{")
+  assert.deepEqual(state(failed.id), open)
+})
+
+test("stopping a suite does not hide a failure it already measured", async (t) => {
+  const { state: site } = await sites(t, "shop", "api")
+  site.shop!.healthy = false
+  const stop = new AbortController()
+  site.api!.hold = () => stop.abort()
+  const input = suite({ environment: "shop", tests: ["shop-health"] }, { environment: "api" })
+  const { result } = await execute({ input }, { signal: stop.signal })
+  assert.deepEqual([result.verdict, result.items[0]!.verdict], ["cancelled", "fail"])
+  assert.deepEqual(state(result.id), open)
+  // Only the failure needs an answer. Nobody asked for the rest any more.
+  site.shop!.healthy = true
+  site.api!.hold = undefined
+  const passed = await run({ environment: "shop", tests: ["shop-health"] })
+  assert.deepEqual(state(result.id), settled(passed.id))
+
+  const cut = new AbortController()
+  site.shop!.hold = () => cut.abort()
+  const { result: clean } = await execute({ input }, { signal: cut.signal })
+  assert.equal(clean.verdict, "cancelled")
+  assert.equal(entry(clean.id).attention, false)
+  assert.equal(entry(phone(hours, "original", "fail", "v1", true)).attention, true)
+  assert.equal(entry(phone(hours, "original", "pass", "v1", true)).attention, false)
+})
+
+test("a single run of an edited saved test cannot answer for the version that failed", async (t) => {
+  const { state: site } = await sites(t, "shop")
+  const single = async () => start(await planRun(loadCase("shop-health").request), { saved: "shop-health" }).done
+  const newer = (id: string) => newerRuns(catalog(undefined, false).runs).get(id)?.id
+  site.shop!.healthy = false
+  const failed = await single()
+  assert.equal(failed.verdict, "fail")
+  site.shop!.healthy = true
+  await saveCheck("shop", "shop-health", "Healthy after the redesign")
+  const edited = await single()
+  assert.equal(edited.verdict, "pass")
+  // Both have the same name, goal, site, widths and number of checks.
+  assert.equal(edited.plan.goal, failed.plan.goal)
+  assert.deepEqual([edited.plan.widths, edited.coverage.required], [failed.plan.widths, failed.coverage.required])
+  assert.equal(newer(failed.id), undefined)
+
+  // Replanning a repeat keeps its link to the previous run. A changed
+  // definition must not settle that failure through the link either.
+  const changed = await start(await planRun(loadCase("shop-health").request), { previous: failed.id }).done
+  assert.equal(changed.verdict, "pass")
+  assert.equal(newer(failed.id), undefined)
+
+  await saveCheck("shop", "shop-health")
+  const passed = await single()
+  assert.equal(newer(failed.id), passed.id)
+})
+
+test("repeating an unsaved run can settle only the original checks", async (t) => {
+  const { state: site } = await sites(t, "shop")
+  const check = () => planRun(loadCase("shop-health").request)
+  site.shop!.healthy = false
+  const failed = await start(await check()).done
+  assert.equal(failed.verdict, "fail")
+  site.shop!.healthy = true
+  await saveCheck("shop", "shop-health", "Healthy after the redesign")
+  const again = () => newerRuns(catalog(undefined, false).runs).get(failed.id)
+  const changed = await start(await check(), { previous: failed.id }).done
+  assert.equal(changed.verdict, "pass")
+  assert.equal(again(), undefined)
+  await saveCheck("shop", "shop-health")
+  const repeated = await start(await check(), { previous: failed.id }).done
+  assert.equal(again()?.id, repeated.id)
 })

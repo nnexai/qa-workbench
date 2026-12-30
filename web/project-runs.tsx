@@ -80,6 +80,7 @@ function detail(e: Entry) {
   const item = e.report
   if (item.progress) return item.progress
   if (item.unreadable) return "Saved report could not be verified"
+  if ("withdrawn" in item && item.withdrawn) return "Expectation withdrawn"
   if (item.changed) return "A newer report ran a changed test"
   if (newer) return newer + "report"
   if (item.status === "interrupted") return "No final result"
