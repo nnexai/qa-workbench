@@ -436,7 +436,7 @@ export function ResultsPage({ data, open }: { data: Catalog; open: Open }) {
   const available = types.filter(([, , test]) => entries.some(test))
 
   return (
-    <section class="results" aria-label="Results">
+    <section class="page results" aria-label="Results">
       <div class="results-head">
         <h1>Results</h1>
         <div>

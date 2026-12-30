@@ -8,7 +8,7 @@ Open a website to see its tests. The list includes every saved test bound to tha
 
 To check that a list on the page agrees with its data, choose [Compare page with API](independent-checks.md#compare-a-page-with-its-api). The saved test joins this list and runs in the same report.
 
-All tests are selected initially. **Select all** clears or restores the list. **Ready only** excludes tests that need attention. Individual selections are useful for a smoke test. The report shows the selected scope. A pass for a subset covers that subset only. A test needing a model, a submission, a simulated setup, a withdrawn expectation or a stale plan cannot count as a deployment pass. Choose **Review** beside a test to check its plan, or **Edit** to change the steps of a journey.
+All tests are selected initially. **Select all** clears or restores the list. **Ready only** excludes tests that need attention. Individual selections are useful for a smoke test. The report shows the selected scope. A pass for a subset covers that subset only. A test needing a model, a submission, a simulated setup, a withdrawn expectation or a stale plan cannot count as a deployment pass. Choose **Preview** beside a test to check its plan, or **Edit** to change the steps of a journey.
 
 ### Work with a long list
 

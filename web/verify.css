@@ -225,7 +225,7 @@
 
 .deploy-site > header { margin-bottom:20px; }
 .deploy-site > header p { display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:4px; font-size:14px; }
-.deploy-site > header nav { align-self:center; margin:0; gap:20px; min-height:0; }
+.deploy-site > header nav { display:flex; flex-wrap:wrap; align-items:center; gap:4px 20px; }
 .deploy-site > header nav a { color:var(--text); padding:0; }
 .deploy-site .verify-main > .deploy-title { padding-block:15px; }
 .deploy-empty { padding:0 clamp(16px,2.4vw,25px) 14px; font-size:14px; }
@@ -243,7 +243,7 @@
 .deploy-bulk .muted { font-size:13px; }
 .deploy-bulk .link { margin-left:auto; min-height:28px; }
 .deploy-bulk input, .deploy-pick input { flex:none; width:17px; height:17px; margin:0; accent-color:var(--purple); }
-.deploy-tests li { display:grid; grid-template-columns:minmax(0,1fr) 128px 88px; column-gap:14px; align-items:center; padding-right:clamp(16px,2.4vw,25px); }
+.deploy-tests li { display:grid; grid-template-columns:minmax(0,1fr) 128px 98px; column-gap:14px; align-items:center; padding-right:clamp(16px,2.4vw,25px); }
 .deploy-tests li:hover { background:#fafaff; }
 .deploy-pick { display:flex; gap:11px; padding:11px 0 11px clamp(16px,2.4vw,25px); font-weight:400; cursor:pointer; }
 .deploy-pick input { margin-top:2px; }

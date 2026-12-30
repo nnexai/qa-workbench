@@ -113,10 +113,19 @@ function Overview({ sites, data, missing, reviewAddress }: {
   const [query, setQuery] = useState("")
   const [show, setShow] = useState("")
   const found = finder(query)
+  // Put the most recently tested sites within reach when opening Apps.
+  // Keep the order stable while the user is reading or choosing a site.
+  const [recency] = useState(() => {
+    const dates = new Map<string, string>()
+    for (const { request, latest } of data.cases)
+      if (latest && latest.started > (dates.get(request.target) ?? ""))
+        dates.set(request.target, latest.started)
+    return dates
+  })
   const rows = sites.map((site) => {
     const tests = data.cases.filter((t) => t.request.target === site.name)
     return { site, tests, ...siteFacts(tests) }
-  })
+  }).sort((a, b) => (recency.get(b.site.name) ?? "").localeCompare(recency.get(a.site.name) ?? ""))
   const filters = {
     attention: rows.filter((r) => r.failed || r.attention),
     tests: rows.filter((r) => r.tests.length),
@@ -453,7 +462,7 @@ function Site({ data, site, tests, open }: Pick<Props, "data" | "tests" | "open"
                         {fromRequest(current.request) && (
                           <a class="deploy-quiet" href={"#runs/journey/" + site.name + "/" + t.name} aria-label={"Edit journey " + t.name}>Edit</a>
                         )}
-                        <button class="deploy-quiet" aria-label={"Review test " + t.name} onClick={() => open({ saved: t.name })}>Review</button>
+                        <button class="deploy-quiet" aria-label={"Preview test " + t.name} onClick={() => open({ saved: t.name })}>Preview</button>
                       </div>
                     )}
                     {current && <StrengthLink test={t} />}

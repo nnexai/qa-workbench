@@ -289,7 +289,7 @@ test("the deployment page leads from a held test to an approved repair on a smal
   await done.waitFor()
   assert(await done.evaluate((e) => e === document.activeElement))
   assert.equal(config().environments.store!.ready, grid)
-  await button("Review test member-lamps").waitFor()
+  await button("Preview test member-lamps").waitFor()
   await accessible(page)
   await shot("done-small")
   await fits(page)

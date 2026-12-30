@@ -75,6 +75,15 @@ test("a phone keeps the run in reach and every row lines up", { timeout: 60000 }
     return y >= 0 && y + height <= 740
   }
   assert(await inView(), "No scrolling is needed to start")
+  // The global navigation styles must not be needed to separate site tools.
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 740 })
+    const links = page.getByRole("navigation", { name: "Environment" }).getByRole("link")
+    const history = await box(links.first())
+    const setup = await box(links.last())
+    assert(setup.x >= history.x + history.width + 12 || setup.y >= history.y + history.height + 4)
+  }
+  await page.setViewportSize({ width: 320, height: 740 })
   await sound(page)
 
   // The last control must scroll clear of the bar, not behind it.
@@ -104,7 +113,7 @@ test("a phone keeps the run in reach and every row lines up", { timeout: 60000 }
   assert.equal(await button("New web test").count(), 0)
 
   await page.setViewportSize({ width: 1280, height: 800 })
-  for (const actions of [page.getByRole("button", { name: /^Review test / }), page.locator(".deploy-last")]) {
+  for (const actions of [page.getByRole("button", { name: /^Preview test / }), page.locator(".deploy-last")]) {
     const edges = await actions.evaluateAll((all) => all.map((e) => {
       const r = e.getBoundingClientRect()
       return Math.round(e.matches("button") ? r.right : r.left)

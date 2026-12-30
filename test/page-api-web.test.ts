@@ -63,7 +63,7 @@ test("author, save, fail and retest a comparison from the deployment page", { ti
   await page.getByText(/View only.*API items-api/).waitFor()
   assert.equal(site.reads, 1)
   assert.doesNotMatch(JSON.stringify(loadCase("catalog-match")), /ApiOnlyCanary|Amber/)
-  await button("Review test catalog-match").click()
+  await button("Preview test catalog-match").click()
   await page.getByRole("dialog").getByText(/API field \/items → \/name/).waitFor()
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).click()
 
