@@ -19,6 +19,7 @@ import { environments, frozen, isSample, plan, resolvePlan, revision } from "./p
 import { address, pageSmokeGoal, smokeGoal } from "./request.ts"
 import { active } from "./run.ts"
 import { condition, probes } from "./scopes.ts"
+import { privateValue } from "./sensitive.ts"
 import { smokeTitles } from "./smoke.ts"
 import { background } from "./verify/jobs.ts"
 import { previewVerification } from "./verify/plan.ts"
@@ -158,6 +159,25 @@ function reads(input: Extract<Input, { kind: "json" }>) {
   return list
 }
 
+// Results and saved tests are listed by goal. Quote the exact field, so that its
+// spaces, punctuation or invisible characters can't be read as part of the
+// sentence. Goals are shown and exported more widely than checks, so never
+// repeat a name there that looks like a credential, address or card number.
+function fieldGoal(field: string) {
+  if (!field) return ""
+  const name = field.replaceAll("~1", "/").replaceAll("~0", "~")
+  if (looksPrivate(name) || privateValue(name)) return " with a field whose name looks private"
+  const quoted = JSON.stringify(field).replace(
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    (c) => "\\u{" + c.codePointAt(0)!.toString(16) + "}",
+  )
+  return " with field " + quoted
+}
+function endpointGoal({ status, body, field }: Extract<Input, { kind: "json" }>, path?: string) {
+  const reply = { json: " and valid JSON", object: " and a JSON object", array: " and a JSON list", none: "" }[body]
+  return "The guest endpoint " + (path === undefined ? "" : path + " ") + "returns HTTP " + status + reply + fieldGoal(field) + "."
+}
+
 async function prepare(input: Input, cfg: Config) {
   const url = guestAddress(input.url)
   if (input.kind === "page" && !input.screens.length) throw new InputError("Choose at least one screen size.")
@@ -179,12 +199,7 @@ async function prepare(input: Input, cfg: Config) {
         }
       : {
           target,
-          goal:
-            "The guest endpoint " +
-            (path === undefined ? "" : path + " ") +
-            "returns HTTP " +
-            input.status +
-            (input.body === "none" ? "." : " and " + { json: "valid JSON", object: "a JSON object", array: "a JSON list" }[input.body] + "."),
+          goal: endpointGoal(input, path),
           path,
           responseOnly: true,
           environmentData: false,
