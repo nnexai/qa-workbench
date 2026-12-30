@@ -14,6 +14,12 @@ To try the whole flow with a disposable backend, follow [Quiet Hours](../example
 
 Staging keeps the emulator in its private network namespace. ADB reverse connections inside that namespace carry requests from the device loopback ports to private Unix sockets. The runner sends approved requests to the configured origins. There is no host ADB connection, general-purpose proxy or new host TCP listener for this gateway. Workbench never installs a CA or intercepts production TLS. Android's [emulator proxy documentation](https://developer.android.com/studio/run/emulator-networking-proxy) explains why a transparent HTTPS tunnel would not provide the method and path checks this mode needs.
 
+### Private HTTPS certificates
+
+If staging uses a private certificate authority, start the Workbench server or CLI with [Node's `NODE_EXTRA_CA_CERTS`](https://nodejs.org/api/cli.html#node_extra_ca_certsfile) pointing to your trusted public CA certificates in PEM format. Node reads the file at startup. Keep it available for background jobs. The file stays on the runner. For example, start the private web app with `NODE_EXTRA_CA_CERTS=/path/to/staging-ca.pem qa ui`.
+
+The [two-site sample](../examples/android/hybrid/two-sites.md) tests a separate HTTPS sign-in service, a consent redirect back to the app and the final reservation. It includes a test for a runner that lacks the required certificate.
+
 ## Configure the app and service
 
 1. Give the app a test-only API base of `http://127.0.0.1:18766`. Keep paths relative to that base. See the sample's [loopback network configuration](../examples/android/hybrid/res/xml/network.xml) and Android's [network security configuration](https://developer.android.com/privacy-and-security/security-config). Leave the shipping build unchanged.

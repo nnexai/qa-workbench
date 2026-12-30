@@ -3,7 +3,8 @@
 import { createHash, generateKeyPairSync, randomBytes, sign, timingSafeEqual } from "node:crypto"
 import { once } from "node:events"
 import { readFileSync } from "node:fs"
-import { createServer, type IncomingMessage } from "node:http"
+import { createServer, type IncomingMessage, type RequestListener } from "node:http"
+import { createServer as createSecureServer } from "node:https"
 import { parseArgs } from "node:util"
 
 // What the app sees through the Workbench gateway, whatever port this runs on.
@@ -17,7 +18,7 @@ const codeLife = 60_000
 const tokenLife = 300_000
 
 type Pending = { state: string; nonce: string; challenge: string }
-type Run = {
+export type Run = {
   released: boolean
   pending?: Pending
   code?: Pending & { value: string; until: number }
@@ -26,9 +27,9 @@ type Run = {
 }
 type Reply = { status?: number; type?: string; body?: string; headers?: Record<string, string> }
 type Call = { run: Run; query: Map<string, string>; body: Map<string, unknown>; bearer?: string }
-type Route = { query?: string[]; form?: string[]; json?: string[]; bearer?: true; handle: (call: Call) => Reply }
+export type Route = { query?: string[]; form?: string[]; json?: string[]; bearer?: true; handle: (call: Call) => Reply }
 
-class Refused extends Error {
+export class Refused extends Error {
   status: number
   constructor(status = 400) {
     super("Refused.")
@@ -44,8 +45,8 @@ const json = (value: unknown): Reply => ({ type: "application/json", body: JSON.
 // style and script, so nothing else can run there and nothing else is loaded.
 const asset = (name: string) => readFileSync(new URL("web/" + name, import.meta.url), "utf8")
 const style = asset("style.css")
-function page(name: string, script = ""): Reply {
-  const allow = ["default-src 'none'", "img-src data:", "connect-src 'self'", "form-action 'self'", "base-uri 'none'",
+function page(name: string, script = "", forms = "'self'"): Reply {
+  const allow = ["default-src 'none'", "img-src data:", "connect-src 'self'", "form-action " + forms, "base-uri 'none'",
     "frame-ancestors 'none'", "style-src 'sha256-" + sha256(style, "base64") + "'",
     "script-src " + (script ? "'sha256-" + sha256(script, "base64") + "'" : "'none'")]
   return {
@@ -55,25 +56,27 @@ function page(name: string, script = ""): Reply {
   }
 }
 
-function routes(deskTaken: boolean): Record<string, Route> {
+/**
+ * The sign-in half. A separate issuer passes its own name as the app sees it,
+ * and the primary site's address here and in the app. The answer goes nowhere else.
+ */
+export function issuerRoutes(name = issuer, primary?: { here: string; app: string }): Record<string, Route> {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
   const kid = randomBytes(8).toString("hex")
   const { n, e } = publicKey.export({ format: "jwk" })
   const jwks = json({ keys: [{ kty: "RSA", use: "sig", alg: "RS256", kid, n, e }] })
-  const catalog = page("catalog.html", asset("catalog.js"))
-  const consent = page("authorize.html")
-  const finishing = page("callback.html")
+  // Browsers apply form-action to the redirect after the form as well.
+  const consent = page("authorize.html", "", primary && "'self' " + primary.app)
 
   function identity(nonce: string) {
     const now = Math.floor(Date.now() / 1000)
     const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
     const signed = part({ alg: "RS256", typ: "JWT", kid }) + "." +
-      part({ iss: issuer, aud: client, sub: "sample-user", name: "Sam Sample", iat: now, exp: now + tokenLife / 1000, nonce })
+      part({ iss: name, aud: client, sub: "sample-user", name: "Sam Sample", iat: now, exp: now + tokenLife / 1000, nonce })
     return signed + "." + sign("sha256", Buffer.from(signed), privateKey).toString("base64url")
   }
 
   return {
-    "GET /catalog": { handle: () => catalog },
     "GET /authorize": {
       query: ["response_type", "client_id", "redirect_uri", "scope", "state", "nonce", "code_challenge", "code_challenge_method"],
       handle({ run, query }) {
@@ -98,10 +101,9 @@ function routes(deskTaken: boolean): Record<string, Route> {
           run.code = { ...pending, value: secret(), until: Date.now() + codeLife }
           answer.set("code", run.code.value)
         } else answer.set("error", "access_denied")
-        return { status: 303, headers: { Location: "/callback?" + answer } }
+        return { status: 303, headers: { Location: (primary?.here ?? "") + "/callback?" + answer } }
       },
     },
-    "GET /callback": { query: ["code", "state", "error"], handle: () => finishing },
     "GET /jwks": { handle: () => jwks },
     "POST /token": {
       form: ["grant_type", "client_id", "redirect_uri", "code", "code_verifier"],
@@ -118,6 +120,15 @@ function routes(deskTaken: boolean): Record<string, Route> {
         return json({ access_token: run.token.value, token_type: "Bearer", expires_in: tokenLife / 1000, scope, id_token: identity(code.nonce) })
       },
     },
+  }
+}
+
+export function deskRoutes(deskTaken = false): Record<string, Route> {
+  const catalog = page("catalog.html", asset("catalog.js"))
+  const finishing = page("callback.html")
+  return {
+    "GET /catalog": { handle: () => catalog },
+    "GET /callback": { query: ["code", "state", "error"], handle: () => finishing },
     "POST /reserve": {
       json: ["item"], bearer: true,
       handle({ run, body }) {
@@ -184,23 +195,17 @@ async function payload(req: IncomingMessage, route: Route) {
   return body
 }
 
+export function runId(req: IncomingMessage) {
+  const id = req.headers["x-qa-run-id"]
+  if (typeof id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw new Refused()
+  return id
+}
+
 /** Start on 127.0.0.1. Port 0 picks a free one. */
 export async function start(port = 0, { deskTaken = false } = {}) {
-  const table = routes(deskTaken)
   const runs = new Map<string, Run>()
-  let hosts: string[] = []
-
-  async function answer(req: IncomingMessage): Promise<Reply> {
-    if (!hosts.includes(req.headers.host ?? "")) throw new Refused(421)
-    const url = new URL(req.url ?? "", issuer)
-    const key = req.method + " " + url.pathname
-    const route = Object.hasOwn(table, key) ? table[key]! : undefined
-    if (!route) throw new Refused(404)
-    const id = req.headers["x-qa-run-id"]
-    if (typeof id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw new Refused()
-    const query = exact([...url.searchParams], route.query ?? [])
-    const body = await payload(req, route)
-
+  return serve({ ...issuerRoutes(), ...deskRoutes(deskTaken) }, (req, key) => {
+    const id = runId(req)
     let run = runs.get(id)
     if (!run) {
       run = { released: false }
@@ -210,6 +215,26 @@ export async function start(port = 0, { deskTaken = false } = {}) {
         runs.set(id, run)
       }
     }
+    return run
+  }, port)
+}
+
+/** Serve these routes only. `find` picks the run a request belongs to, or refuses it. */
+export async function serve(
+  table: Record<string, Route>, find: (req: IncomingMessage, key: string) => Run,
+  port = 0, tls?: { key: string; cert: string },
+) {
+  let hosts: string[] = []
+
+  async function answer(req: IncomingMessage): Promise<Reply> {
+    if (!hosts.includes(req.headers.host ?? "")) throw new Refused(421)
+    const url = new URL(req.url ?? "", issuer)
+    const key = req.method + " " + url.pathname
+    const route = Object.hasOwn(table, key) ? table[key]! : undefined
+    if (!route) throw new Refused(404)
+    const query = exact([...url.searchParams], route.query ?? [])
+    const body = await payload(req, route)
+    const run = find(req, key)
     // A late request cannot bring back what cleanup released.
     if (run.released && key !== "GET /state" && key !== "POST /release") throw new Refused(409)
     if (route.bearer) {
@@ -219,7 +244,7 @@ export async function start(port = 0, { deskTaken = false } = {}) {
     return route.handle({ run, query, body })
   }
 
-  const server = createServer((req, res) => {
+  const listener: RequestListener = (req, res) => {
     answer(req).catch((e: unknown): Reply => ({ ...json({ error: "refused" }), status: e instanceof Refused ? e.status : 500 }))
       .then(({ status = 200, type, body = "", headers }) => {
         res.writeHead(status, {
@@ -228,14 +253,15 @@ export async function start(port = 0, { deskTaken = false } = {}) {
         })
         res.end(body)
       })
-  })
+  }
+  const server = tls ? createSecureServer(tls, listener) : createServer(listener)
   server.listen(port, "127.0.0.1")
   await once(server, "listening")
   const address = server.address()
   if (!address || typeof address === "string") throw new Error("No local port.")
   hosts = ["127.0.0.1:" + address.port, "localhost:" + address.port]
   return {
-    origin: "http://127.0.0.1:" + address.port,
+    origin: (tls ? "https" : "http") + "://127.0.0.1:" + address.port,
     async close() {
       server.close()
       server.closeAllConnections()

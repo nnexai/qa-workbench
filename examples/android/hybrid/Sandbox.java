@@ -13,37 +13,51 @@ import java.util.Set;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** The one origin this test build can talk to. There is no setting for another. */
+/** The only origins this test build can talk to. They are fixed when it is built. */
 final class Sandbox {
     static final String ORIGIN = "http://127.0.0.1:18766";
-    private static final Set<String> PAGES = Set.of("/catalog", "/authorize", "/callback");
+    /** build.sh --two-sites sets this in its own copy of the source. */
+    private static final boolean TWO_SITES = false;
+    /** Signs the user in. The same site as the desks, unless this is a two-site build. */
+    static final String ISSUER = TWO_SITES ? "http://127.0.0.1:18767" : ORIGIN;
+    private static final Set<String> PAGES = Set.of("/catalog", "/callback");
     private static final int MAX = 64 * 1024;
 
     private Sandbox() {}
 
     static boolean owns(Uri uri) {
-        return "http".equals(uri.getScheme()) && "127.0.0.1:18766".equals(uri.getEncodedAuthority());
+        return at(ORIGIN, uri);
+    }
+
+    private static boolean at(String origin, Uri uri) {
+        return origin.equals(uri.getScheme() + "://" + uri.getEncodedAuthority());
     }
 
     static boolean isPage(Uri uri) {
-        return owns(uri) && PAGES.contains(uri.getEncodedPath());
+        String path = uri.getEncodedPath();
+        return "/authorize".equals(path) ? at(ISSUER, uri) : owns(uri) && PAGES.contains(path);
     }
 
+    /** Read from the primary site. This is the only call that carries an access token. */
     static JSONObject get(String path, String token) throws IOException, JSONException {
-        return call(path, token, null);
+        return call(ORIGIN + path, token, null);
     }
 
-    static JSONObject post(String path, Map<String, String> form) throws IOException, JSONException {
+    static JSONObject issuerGet(String path) throws IOException, JSONException {
+        return call(ISSUER + path, null, null);
+    }
+
+    static JSONObject issuerPost(String path, Map<String, String> form) throws IOException, JSONException {
         StringBuilder body = new StringBuilder();
         for (Map.Entry<String, String> field : form.entrySet()) {
             if (body.length() > 0) body.append('&');
             body.append(Uri.encode(field.getKey())).append('=').append(Uri.encode(field.getValue()));
         }
-        return call(path, null, body.toString().getBytes(StandardCharsets.UTF_8));
+        return call(ISSUER + path, null, body.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    private static JSONObject call(String path, String token, byte[] body) throws IOException, JSONException {
-        HttpURLConnection http = (HttpURLConnection) new URL(ORIGIN + path).openConnection(Proxy.NO_PROXY);
+    private static JSONObject call(String address, String token, byte[] body) throws IOException, JSONException {
+        HttpURLConnection http = (HttpURLConnection) new URL(address).openConnection(Proxy.NO_PROXY);
         try {
             http.setInstanceFollowRedirects(false);
             http.setUseCaches(false);

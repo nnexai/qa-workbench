@@ -46,7 +46,7 @@ final class SignIn {
 
     String address() throws GeneralSecurityException {
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(ascii(verifier));
-        return Uri.parse(Sandbox.ORIGIN + "/authorize").buildUpon()
+        return Uri.parse(Sandbox.ISSUER + "/authorize").buildUpon()
             .appendQueryParameter("response_type", "code")
             .appendQueryParameter("client_id", CLIENT)
             .appendQueryParameter("redirect_uri", CALLBACK)
@@ -72,11 +72,11 @@ final class SignIn {
         form.put("redirect_uri", CALLBACK);
         form.put("code", only(answer, "code"));
         form.put("code_verifier", verifier);
-        JSONObject tokens = Sandbox.post("/token", form);
+        JSONObject tokens = Sandbox.issuerPost("/token", form);
         String token = tokens.getString("access_token");
         if (!"Bearer".equals(tokens.getString("token_type")) || !token.matches("[A-Za-z0-9_-]{20,200}"))
             throw new GeneralSecurityException("token");
-        JSONObject claims = verify(tokens.getString("id_token"), Sandbox.get("/jwks", null).getJSONArray("keys"));
+        JSONObject claims = verify(tokens.getString("id_token"), Sandbox.issuerGet("/jwks").getJSONArray("keys"));
         return new Account(claims.getString("name"), token);
     }
 
@@ -93,7 +93,7 @@ final class SignIn {
 
         JSONObject claims = json(parts[1]);
         long now = System.currentTimeMillis() / 1000;
-        if (!Sandbox.ORIGIN.equals(claims.getString("iss")) || !CLIENT.equals(claims.getString("aud"))
+        if (!Sandbox.ISSUER.equals(claims.getString("iss")) || !CLIENT.equals(claims.getString("aud"))
                 || !nonce.equals(claims.getString("nonce")) || claims.getString("sub").isEmpty()
                 || claims.getLong("exp") <= now - LEEWAY || claims.getLong("iat") > now + LEEWAY)
             throw new GeneralSecurityException("claims");

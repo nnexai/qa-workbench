@@ -39,6 +39,10 @@ After building the APK and creating the environment, open **Apps → Add an Andr
 
 Use a new name. After the search, review the route and start it on a fresh phone. This short test checks the final confirmation, the requests, the backend and cleanup. The supplied 11-step journey also checks intermediate screens such as the exact desk and time.
 
+## Separate sign-in service
+
+Use the [two-site build](two-sites.md) to test a separate HTTPS issuer. The consent page, authorization request, token exchange and signing keys move to a second site. The app returns to the original site for its callback, desk and reservation.
+
 ## What the policy allows
 
 The app always calls `http://127.0.0.1:18766` inside the phone. The gateway forwards the routes in [policy.json](policy.json) to the server and adds `X-QA-Run-Id`. Each route is allowed once, except `/catalog`, which loads before and after sign-in. A second attempt in the same run is therefore refused.
