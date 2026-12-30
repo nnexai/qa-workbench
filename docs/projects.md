@@ -31,7 +31,7 @@ These recipes target particular applications. Each needs its source and normal d
 | [Dynamite Deluxe](../examples/projects/dynamite/README.md) | Input replay, relay outcomes, local two-seat controls, types and Vitest rules | Matching npm install, Chrome |
 | [Pointtake](../examples/projects/pointtake/README.md) | Generated footage, replay frames, drawings, speech links and export timing | Python, Chrome, FFmpeg, ffprobe and eSpeak NG. The fixture supplies transcript timings. Add `--numpy VENV` with an existing compatible Parakeet environment to exercise the optional audio test. A skip leaves a review |
 | [md-search](../examples/projects/md-search/README.md) | Ranking, filters, passage lines, edits, renames and deletions in a generated corpus | Bun with a matching hoisted install. A local fixture supplies fixed vectors. Model quality is outside this check |
-| [QA Workbench](../examples/projects/workbench/project.json) | Types, coverage and browser smoke checks | Matching npm install, Chrome |
+| [QA Workbench](../examples/projects/workbench/README.md) | Types, evidence, receipts, intake, recovery, saved tests and browser checks. Additional checks cover batches, history and browser interactions | Matching npm install, Chrome. Host-only worker tests run separately |
 
 For example, `qa project add ../game/onlink-v5 --ref origin/main` uses the locally stored remote-tracking ref. No fetch is performed. `qa project add ../todo --id family-week-planner` supplies a meaningful short ID when the directory has a different name. `--node EXECUTABLE`, `--flutter SDK` and `--pub CACHE` override tool discovery. The Flutter SDK and cache paths should be dedicated tool directories without private data.
 

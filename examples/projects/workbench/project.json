@@ -1,7 +1,8 @@
 {
   "format": "qa.project/v1",
   "name": "QA Workbench",
-  "description": "Check the evidence engine and browser itself on a committed revision. Uses a fresh local workspace.",
+  "description": "Check a committed workbench with local fixtures. The defaults cover test reports, intake, interrupted work, saved browser proof and verification. Host-only worker scenarios need a separate run.",
+  "defaults": ["types", "proof", "intake", "evidence", "saved", "verify", "browser"],
   "checks": [
     {
       "id": "types",
@@ -11,30 +12,283 @@
       "report": "exit"
     },
     {
-      "id": "evidence",
-      "browser": true,
-      "title": "Coverage and recheck rules",
+      "id": "proof",
+      "title": "Test reports, offline receipts, control definitions and ambiguous input",
       "modules": ["."],
-      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", "test/requirements.test.ts", "test/recheck.test.ts"],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/work-reports.test.ts",
+        "test/work-export.test.ts",
+        "test/work-interop.test.ts",
+        "test/work-controls.test.ts",
+        "test/request-json.test.ts"
+      ],
       "report": "tap",
-      "minimum": 7
+      "minimum": 33,
+      "cases": [
+        {
+          "id": "skips",
+          "title": "Skipped, cancelled or incomplete TAP results prevent a pass",
+          "test": "TAP directives and cancellation cannot turn incomplete coverage green"
+        },
+        {
+          "id": "exit",
+          "title": "Only explicit command checks can use the exit code alone",
+          "test": "Only explicit command checks use the exit code by itself"
+        },
+        {
+          "id": "inventory",
+          "title": "A rehashed receipt must still match its original evidence inventory",
+          "test": "the receipt must agree with the inventory even if a damaged receipt has a fresh file hash"
+        },
+        {
+          "id": "identity",
+          "title": "Calibration matches the failed case by its exact path",
+          "test": "a control matches the actual case path even when display labels look identical"
+        },
+        {
+          "id": "repeated-fields",
+          "title": "Ambiguous request fields cannot start work through the CLI or API",
+          "test": "ambiguous request files never start work in the CLI or local API"
+        }
+      ]
     },
     {
-      "id": "proof",
-      "title": "Project measurements, evidence integrity and handoff contract",
+      "id": "intake",
+      "title": "Ticket scope, delivery keys and recovery after an interrupted worker",
       "modules": ["."],
-      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", "test/work-reports.test.ts", "test/work-export.test.ts", "test/work-interop.test.ts"],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "--test-name-pattern=^(?:intake recognizes ticket headings,|an additive heading keeps|suggestions select relevant default|one final period can|six pasted tickets distinguish|delivery keys belong to|wake, stop and removal)",
+        "test/work-intake.test.ts",
+        "test/work-queue.test.ts"
+      ],
       "report": "tap",
-      "minimum": 25
+      "minimum": 7,
+      "cases": [
+        {
+          "id": "ticket-lists",
+          "title": "Preserve repeated acceptance criteria across ticket formats",
+          "test": "intake recognizes ticket headings, numbered items, ACs and plain text without silently dropping repeats"
+        },
+        {
+          "id": "headings",
+          "title": "Keep the previous list when more criteria follow a new heading",
+          "test": "an additive heading keeps the earlier list without promoting background prose"
+        },
+        {
+          "id": "suggestions",
+          "title": "Suggest a check without claiming that it covers the ticket",
+          "test": "suggestions select relevant default checks without claiming text coverage"
+        },
+        {
+          "id": "title",
+          "title": "Only a unique title can match despite punctuation",
+          "test": "one final period can match a unique title without changing the saved words or merging collisions"
+        },
+        {
+          "id": "scope",
+          "title": "Distinguish a measured assertion from a related or unsupported claim",
+          "test": "six pasted tickets distinguish a measured assertion from a related check or unsupported request"
+        },
+        {
+          "id": "redelivery",
+          "title": "A delivery key stays with its project and cannot reopen cancelled work",
+          "test": "delivery keys belong to one project and redelivery cannot reopen cancelled work"
+        },
+        {
+          "id": "recovery",
+          "title": "Recover the last interrupted job without waiting for a status read",
+          "test": "wake, stop and removal recover an interrupted last item without a status read"
+        }
+      ]
+    },
+    {
+      "id": "evidence",
+      "title": "Coverage, recheck scope and links to previous measurements",
+      "browser": true,
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/requirements.test.ts",
+        "test/recheck.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 7,
+      "cases": [
+        {
+          "id": "latest",
+          "title": "A narrower fix cannot revive an earlier failure",
+          "test": "history filters current evidence without reviving an earlier failure after a narrower fix"
+        },
+        {
+          "id": "comparable",
+          "title": "Rechecks require matching evidence, test data and expectations",
+          "test": "rechecks require matching evidence, the same test data, and the same expectation at each width"
+        }
+      ]
+    },
+    {
+      "id": "saved",
+      "title": "Saved test exports, original measurements, missing proof and unresolved feedback",
+      "browser": true,
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/saved-export.test.ts",
+        "test/saved-consistency.test.ts",
+        "test/lab-feedback.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 10,
+      "cases": [
+        {
+          "id": "same-goal",
+          "title": "Keep separate cases with identical goals and preserve gaps",
+          "test": "saved export keeps different checks with identical goals, missing cases and private details separate"
+        },
+        {
+          "id": "withdrawn",
+          "title": "Empty, withdrawn or stale tests cannot sign off earlier results",
+          "test": "an empty suite, a withdrawn expectation or changed setup cannot sign off earlier results"
+        },
+        {
+          "id": "damaged",
+          "title": "Missing or damaged evidence prevents a fresh pass",
+          "test": "shared proof is bundled once and fresh checks reject damaged or missing evidence"
+        },
+        {
+          "id": "original",
+          "title": "A saved test still needs the original observation when it has no screenshot",
+          "test": "saved proof requires the original observation even without screenshots"
+        },
+        {
+          "id": "edited-result",
+          "title": "A changed result and summary cannot override the measured failure",
+          "test": "replacing a failed result and its summary with a pass cannot certify the saved test"
+        },
+        {
+          "id": "feedback",
+          "title": "Unresolved judgments hold a measured pass without exposing private notes",
+          "test": "open judgments hold saved proof without exposing feedback or rewriting recorded verdicts"
+        }
+      ]
+    },
+    {
+      "id": "verify",
+      "title": "Verification requests, saved browser attempts and interrupted reports",
+      "browser": true,
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "--test-name-pattern=^(?:a verification only accepts|saved tests with one|detached browser evidence leaves|an interrupted coordinator leaves|saved reports retain their)",
+        "test/verify.test.ts",
+        "test/verify-jobs.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 5,
+      "cases": [
+        {
+          "id": "scope",
+          "title": "Accept only distinct, bounded targets and fresh confirmed work",
+          "test": "a verification only accepts bounded, distinct registered targets and fresh confirmed work"
+        },
+        {
+          "id": "fresh",
+          "title": "A prior pass cannot fill a gap in a new verification",
+          "test": "saved tests with one goal receive fresh, distinct runs and no prior pass fills a missing test"
+        },
+        {
+          "id": "detached",
+          "title": "Keep the measured failure if a browser result is detached",
+          "test": "detached browser evidence leaves the measured failure visible, without reusing another run"
+        },
+        {
+          "id": "interrupted",
+          "title": "Record coordinator interruption without claiming or resubmitting work",
+          "test": "an interrupted coordinator leaves one explicit record without claiming results or resubmitting work"
+        },
+        {
+          "id": "reopen",
+          "title": "Recheck original browser proof, corrections and missing images when reopening",
+          "test": "saved reports retain their original browser attempt and honor evidence concerns, withdrawn expectations and lost images"
+        }
+      ]
     },
     {
       "id": "browser",
-      "title": "Browser smoke measurements",
+      "title": "Browser smoke measurements and blocked startup",
       "browser": true,
       "modules": ["."],
-      "command": ["node", "--test", "--test-reporter=tap", "test/smoke.test.ts"],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/smoke.test.ts"
+      ],
       "report": "tap",
-      "minimum": 6
+      "minimum": 6,
+      "cases": [
+        {
+          "id": "read-only",
+          "title": "Smoke loads one document per width without taking actions",
+          "test": "CLI smoke loads one document per width, takes no actions and needs no provider"
+        },
+        {
+          "id": "blocked",
+          "title": "A blocked startup cannot pass readiness",
+          "test": "a blocked startup with only a short message cannot pass readiness or produce misleading secondary audits"
+        }
+      ]
+    },
+    {
+      "id": "batch",
+      "title": "Collection preview, remaining work, withdrawals, rechecks and cancellation",
+      "browser": true,
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/batch.test.ts",
+        "test/batch-preview.test.ts",
+        "test/batch-recheck.test.ts",
+        "test/collections.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 28,
+      "timeout": 300
+    },
+    {
+      "id": "history",
+      "title": "Saved case recovery, private reviews, metrics, comparisons and handoffs",
+      "browser": true,
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/case-recovery.test.ts",
+        "test/feedback.test.ts",
+        "test/handoff.test.ts",
+        "test/lab.test.ts",
+        "test/review.test.ts",
+        "test/metrics.test.ts",
+        "test/collections-evidence.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 26
+    },
+    {
+      "id": "browser-extra",
+      "title": "Browser operands, downloads, screenshots, focus, regions and visual comparisons",
+      "browser": true,
+      "modules": ["."],
+      "command": [
+        "node", "--test", "--test-reporter=tap", "--test-concurrency=1",
+        "test/browser-operands.test.ts",
+        "test/download.test.ts",
+        "test/visual.test.ts",
+        "test/focus.test.ts",
+        "test/review-targets.test.ts",
+        "test/regions.test.ts"
+      ],
+      "report": "tap",
+      "minimum": 18
     }
   ]
 }

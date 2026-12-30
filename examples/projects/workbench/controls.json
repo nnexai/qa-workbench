@@ -7,5 +7,23 @@
     "before": "return exit === 0",
     "after": "return exit === 0 || exit === 1",
     "failure": "Only explicit command checks use the exit code by itself"
+  },
+  {
+    "id": "accept-interrupted-work",
+    "title": "Pass an unfinished job when its worker disappears",
+    "check": "intake",
+    "path": "src/work/store.ts",
+    "before": "w.verdict = w.stopped ? \"cancelled\" : w.results.some((c) => c.outcome === \"fail\") ? \"fail\" : \"inconclusive\"",
+    "after": "w.verdict = w.stopped ? \"cancelled\" : w.results.some((c) => c.outcome === \"fail\") ? \"fail\" : \"pass\"",
+    "failure": "wake, stop and removal recover an interrupted last item without a status read"
+  },
+  {
+    "id": "pass-empty-suite",
+    "title": "Report success for an empty saved collection",
+    "check": "saved",
+    "path": "src/collection-handoff.ts",
+    "before": "ready: tests.length > 0 && !missingSummaries",
+    "after": "ready: !missingSummaries",
+    "failure": "an empty suite, a withdrawn expectation or changed setup cannot sign off earlier results"
   }
 ]
