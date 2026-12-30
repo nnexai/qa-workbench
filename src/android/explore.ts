@@ -77,8 +77,13 @@ export async function exploreCommand(args: string[]) {
     mkdirSync(output, { mode: 0o700 })
     if (access) {
       const result = await discoverOnStaging({ apk, info, registered, name, journey, hint, limit: Number(limit), output, signal }, access)
-      if ("status" in result && (result.status === "inconclusive" || result.status === "cancelled"))
+      if ("reason" in result) {
         process.exitCode = result.status === "cancelled" ? 130 : 2
+        if (result.staging.cleanup === "unconfirmed") {
+          const next = " Before trying again, review the pending cleanup with qa android cleanup " + result.staging.run + " --plan."
+          return { ...result, reason: result.reason + next }
+        }
+      }
       return result
     }
     const attempt = await discoverOffline({ apk, sha256: info.sha256, journey, output, signal }, Number(limit), goal, v.model)

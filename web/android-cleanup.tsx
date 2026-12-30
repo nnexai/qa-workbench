@@ -140,7 +140,7 @@ function Review({ run, onDone, onClose }: { run: string; onDone: () => void; onC
                 onChange={(e) => setApproved(e.currentTarget.checked ? review : undefined)} />
               <span>
                 <b>Send this cleanup to {plan.origin}</b>
-                <small>One submission. The original report stays unchanged.</small>
+                <small>One submission. Only this run’s cleanup and its check will be sent.</small>
               </span>
             </label>
           </div>

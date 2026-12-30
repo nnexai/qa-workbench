@@ -107,6 +107,7 @@ for index, step in enumerate`))
     calls.push(req.method + " " + req.url)
     if (req.url === "/reserve") reserved = true
     if (req.url === "/release" && release) reserved = false
+    if (req.url === "/release" && !release && mismatch) res.statusCode = 503
     res.setHeader("Content-Type", "application/json")
     res.end(JSON.stringify({ reserved: reserved && !mismatch }))
   }).listen(0, "127.0.0.1")
@@ -163,9 +164,24 @@ for index, step in enumerate`))
   assert.equal(dirty.staging.cleanup, "unconfirmed")
   assert.equal(reserved, true)
   const { run: id } = pendingCleanups().outstanding[0]!
+  assert.match(dirty.reason, /reached the goal.+unconfirmed/)
   assert.ok(dirty.reason.includes("qa android cleanup " + id + " --plan"))
   assert.equal(androidList().journeys.length, 1)
   release = true
   await retryCleanup(id, cleanupPlan(id).stamp)
   assert.equal(reserved, false)
+  // Preserve the cause of the stop beside the command to recover this run.
+  release = false
+  mismatch = true
+  const both = await run()
+  assert.equal(both.saved, false)
+  assert.equal(both.staging.verification, "mismatch")
+  assert.equal(both.staging.cleanup, "unconfirmed")
+  assert.match(both.reason, /expected backend result was not confirmed/i)
+  assert.ok(both.reason.includes("qa android cleanup " + both.staging.run + " --plan"))
+  release = true
+  mismatch = false
+  await retryCleanup(both.staging.run, cleanupPlan(both.staging.run).stamp)
+  assert.equal(reserved, false)
+  assert.deepEqual(pendingCleanups().outstanding, [])
 })

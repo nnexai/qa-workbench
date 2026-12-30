@@ -5,6 +5,7 @@ import { targetName, type Journey } from "../src/android/spec.ts"
 import { stageProblem, type StageProof, type StagingBinding } from "../src/android/staging-spec.ts"
 import { setupKey } from "../src/data-selection.ts"
 import { key as nameSchema } from "../src/keys.ts"
+import { useCleanupReview } from "./android-cleanup.tsx"
 import { apkSize, sendApk, Unanswered } from "./apk-upload.ts"
 import { Field } from "./phone-editor.tsx"
 import { StagingChanges, StagingReview } from "./staging.tsx"
@@ -120,7 +121,7 @@ function Review({ preview: p, approved, approve }: { preview: Preview; approved:
 const titles = { saved: "Route saved", inconclusive: "No route saved", cancelled: "Search cancelled" }
 const leftover = (stage?: StageProof) => stage?.cleanup === "unconfirmed" || stage?.cleanup === "pending"
 
-function Result({ outcome, name }: { outcome?: Outcome; name: string }) {
+function Result({ outcome, name, recovered }: { outcome?: Outcome; name: string; recovered: boolean }) {
   if (!outcome) return (
     <div class="apk-review">
       <h3 tabIndex={-1}>Result unknown</h3>
@@ -131,16 +132,16 @@ function Result({ outcome, name }: { outcome?: Outcome; name: string }) {
   const problem = staging && stageProblem(staging)
   return (
     <div class="apk-review">
-      <h3 tabIndex={-1}>{titles[saved ? "saved" : status === "cancelled" ? status : "inconclusive"]}</h3>
+      <h3 tabIndex={-1} autoFocus>{titles[saved ? "saved" : status === "cancelled" ? status : "inconclusive"]}</h3>
       {reason && reason !== problem && <p>{reason}</p>}
-      {saved
-        ? <p>Review the steps in <b>{name}</b>, then run the saved journey on a fresh phone to verify it.</p>
-        : <p>Nothing was saved.</p>}
-      {problem && <><p>{problem}</p><p class="muted small">Run ID · {staging.run}</p></>}
+      {saved && <p>Review the steps in <b>{name}</b>, then run the saved journey on a fresh phone to verify it.</p>}
+      {!saved && status === "cancelled" && <p>Nothing was saved.</p>}
+      {problem && <p>{problem}</p>}
+      {staging && (problem || leftover(staging)) && <p class="muted small">Run ID · {staging.run}</p>}
       {staging?.cleanup === "verified" && <p class="muted">Cleanup was confirmed on the backend.</p>}
-      {leftover(staging) && (
+      {recovered ? <p role="status">Cleanup is now confirmed on the backend. The search was not repeated.</p> : leftover(staging) && (
         <Notice kind="warn">
-          <b>Test data may remain on {staging!.environment}.</b> Its cleanup is unconfirmed. Review it in Apps before another run.
+          <b>Test data may remain on {staging!.environment}.</b> Review the cleanup for this search before another run.
           {saved && <p><a href={apps + "/" + name}>Review the saved journey</a></p>}
         </Notice>
       )}
@@ -173,6 +174,7 @@ export function FindRoute({ phone, draft = blank, onClose }: {
   // Holds the review itself, so an equal later review never inherits it.
   const [approved, setApproved] = useState<Reviewed>()
   const [done, setDone] = useState<{ name: string; outcome?: Outcome }>()
+  const cleanup = useCleanupReview()
   const request = useRef<AbortController>()
   const body = useRef<HTMLDivElement>(null)
   const problem = useRef<HTMLDivElement>(null)
@@ -274,8 +276,12 @@ export function FindRoute({ phone, draft = blank, onClose }: {
     onClose(busy === "start", { by, goal, taps, hint, name: ownName, limit })
   }
 
+  // Replace the search dialog during review. Never stack two modal scrollers.
+  if (cleanup.dialog) return cleanup.dialog
   const searching = busy === "start" && reviewed
-  const toApps = !!done && (!done.outcome || leftover(done.outcome.staging))
+  const stage = done?.outcome?.staging
+  const recovered = !!stage && cleanup.done.includes(stage.run)
+  const recovery = stage && leftover(stage) && !recovered ? stage.run : undefined
   return (
     <Modal title="Find a route" onClose={close}>
       <div ref={body}>
@@ -289,11 +295,13 @@ export function FindRoute({ phone, draft = blank, onClose }: {
           </div>
         ) : done ? (
           <div class="modal-body phone-find">
-            <Result {...done} />
+            <Result {...done} recovered={recovered} />
             <div class="footer">
-              {toApps ? <a class="btn primary" href={apps} onClick={file && close}>Open Apps</a>
-                : done.outcome!.saved ? <a class="btn primary" href={apps + "/" + done.name}>Review saved journey <Icon name="right" /></a>
-                : <button class="btn primary" onClick={() => edit()}>Change search</button>}
+              {(!done.outcome || recovery) && <a class={recovery ? "btn" : "btn primary"} href={apps} onClick={file && close}>Open Apps</a>}
+              {recovery ? <button class="btn primary" aria-haspopup="dialog" onClick={() => cleanup.open(recovery)}>Review cleanup</button>
+                : done.outcome && (done.outcome.saved
+                  ? <a class="btn primary" href={apps + "/" + done.name}>Review saved journey <Icon name="right" /></a>
+                  : <button class="btn primary" onClick={() => edit()}>Change search</button>)}
             </div>
           </div>
         ) : reviewed ? (

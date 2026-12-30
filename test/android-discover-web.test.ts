@@ -233,7 +233,7 @@ test("a staging search has its own approval for one start of one review", { time
   await heading("Review before anything starts")
   assert(!(await allow.isChecked()) && await go.isDisabled())
 
-  // The first problem and a leftover cleanup lead to Apps, not to a retry.
+  // Keep the first problem and offer cleanup before retrying the search.
   const staging = {
     ...plan("orders").staging!, run: randomUUID(), traffic: [{ received: 1, delivered: 1 }, { received: 1, delivered: 0 }],
     blocked: 0, errors: 1, problem: { kind: "status", route: 1, status: 500 }, verification: "not run", cleanup: "unconfirmed",
@@ -242,7 +242,7 @@ test("a staging search has its own approval for one start of one review", { time
   await allow.check()
   await go.click()
   await heading("No route saved")
-  for (const part of [/The goal did not appear/, /Nothing was saved/, /POST \/orders returned HTTP 500/, /Test data may remain on demo/])
+  for (const part of [/The goal did not appear/, /POST \/orders returned HTTP 500/, /Test data may remain on demo/])
     await dialog.getByText(part).waitFor()
   assert.equal(await button("Change search").count(), 0)
   await look("discover-unconfirmed")
@@ -278,6 +278,64 @@ test("a staging search has its own approval for one start of one review", { time
   assert(!("allowCommit" in calls.start.at(-1)!))
   await button("Change search").click()
   assert.equal(await dialog.getByLabel("Text to reach").inputValue(), "Catalog")
+  assert.equal(calls.verify, 0)
+  assert.deepEqual(errors, [])
+})
+
+test("a failed search can release just its own data without submitting another search", { timeout: 60000 }, async (t) => {
+  staged("orders", changes)
+  const { page, look, dialog, button, heading, calls, answer, errors, opener, open, allow } = await start(t)
+  const run = randomUUID()
+  const stamp = "b".repeat(64)
+  const sends: unknown[] = []
+  await page.route("**/api/android/cleanup/" + run, (r) => r.fulfill({ json: { state: "ready", plan: {
+    run, stamp, environment: "demo", origin: "https://demo.example", cleanup: changes.cleanup,
+  } } }))
+  await page.route("**/api/android/cleanup", (r) => {
+    if (r.request().method() !== "POST") return r.continue()
+    sends.push(r.request().postDataJSON())
+    return r.fulfill({ json: { run, cleanup: "verified", originalReport: "unchanged" } })
+  })
+  answer.start = (r) => r.fulfill({ json: { status: "inconclusive", saved: false, reason: "The app reached the goal.", staging: {
+    ...plan("orders").staging!, run, cleanup: "unconfirmed", blocked: 0, errors: 0, verification: "matched",
+    traffic: [{ received: 1, delivered: 1 }, { received: 1, delivered: 1 }],
+  } } })
+  await open("orders")
+  await opener.click()
+  await dialog.getByLabel("Text to reach").fill("Order placed")
+  await dialog.getByLabel("Labels it may tap").fill("Place order")
+  await button("Review search").click()
+  await allow.check()
+  await button("Find and save").click()
+  await heading("No route saved")
+  await dialog.getByText("Run ID · " + run).waitFor()
+  await dialog.getByText("The app reached the goal.").waitFor()
+  const review = page.getByRole("dialog", { name: "Review cleanup" })
+  const send = review.getByRole("button", { name: "Send cleanup" })
+  for (const cancel of [true, false]) {
+    await button("Review cleanup").click()
+    await review.getByText(run, { exact: true }).waitFor()
+    assert.equal(await page.locator("dialog").count(), 1)
+    assert(await send.isDisabled())
+    await review.getByRole("checkbox").check()
+    assert.deepEqual(sends, [])
+    if (cancel) {
+      await page.keyboard.press("Escape")
+      await heading("No route saved")
+      assert.equal(await button("Change search").count(), 0)
+    } else await send.click()
+  }
+  await dialog.getByText(/Cleanup is now confirmed/).waitFor()
+  assert.equal(await button("Review cleanup").count(), 0)
+  assert.equal(await dialog.getByText(/Test data may remain/).count(), 0)
+  assert.deepEqual(sends, [{ run, expect: stamp, allowCommit: true }])
+  await look("discover-recovered")
+  await button("Change search").click()
+  assert.equal(await dialog.getByLabel("Text to reach").inputValue(), "Order placed")
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  assert(!(await allow.isChecked()) && await button("Find and save").isDisabled())
+  assert.equal(calls.start.length, 1)
   assert.equal(calls.verify, 0)
   assert.deepEqual(errors, [])
 })

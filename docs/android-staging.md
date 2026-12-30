@@ -115,6 +115,8 @@ The sample uses a synthetic authorization-code exchange with PKCE, state, a nonc
 
 ## Read the result and recover cleanup
 
+If **Find a route** stops with unconfirmed cleanup, choose **Review cleanup** in the search result. Check the run ID and destination, then approve **Send cleanup**. Workbench checks the backend again without repeating the search. Even after a successful cleanup the original search stays unverified. If you have closed the result, look under **Android apps** for that run ID.
+
 When a request fails, **First staging problem** explains the first obstacle Workbench observed, including the reviewed route and HTTP status when available. Start with that problem, then check the service logs for this run ID. Unlisted URLs, submitted values, credentials and response bodies stay out of the report. With parallel requests, the first failure may come from a later request.
 
 Without an exact status, the gateway delivers 2xx responses and the reviewed redirects above. Unexpected HTTP responses prevent a pass. Browser cross-origin API calls that require CORS are unsupported. Use a same-origin API for page scripts. Separate reviewed origins can serve page navigations and native requests.

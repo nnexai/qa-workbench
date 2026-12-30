@@ -62,12 +62,12 @@ export async function discoverOnStaging(
   const proof = attempt.staging
   const path = agent.path
   const result = { stamp, sha256: info.sha256, staging: proof }
-  const reason = proof.cleanup === "unconfirmed"
-    ? "Cleanup is unconfirmed. Before trying again, review qa android cleanup " + proof.run + " --plan."
-    : signal.aborted ? "Discovery was cancelled."
+  // Keep the cause of the original stop even if release also needs attention.
+  const reason = signal.aborted ? "Discovery was cancelled."
     : stageProblem(proof) ?? attempt.error ?? (!path ? "The goal was not confirmed."
       : !completeTraffic(proof) ? "The app did not complete the required staging requests."
       : staging.policy.verify && proof.verification !== "matched" ? "The expected backend result was not confirmed."
+      : proof.cleanup === "unconfirmed" ? "The app reached the goal. Cleanup was still unconfirmed when the search ended."
       : undefined)
   if (reason || !path) {
     return { ...result, status: signal.aborted ? "cancelled" : "inconclusive", reason: reason ?? "No route was confirmed.", saved: false }
