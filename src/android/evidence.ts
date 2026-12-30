@@ -126,10 +126,15 @@ export function phoneResult(
       const bytes = evidence(id, folder, observed.image, 3 * 1024 * 1024)
       screen = { file: observed.image, sha256: hash(bytes), size: bytes.length }
     } else if (observed.status !== "inconclusive" && (!staging || staging.policy.screenshots)) throw invalid()
+    // A denied or undelivered request can itself explain a missing
+    // confirmation. Preserve the observation but don't blame the build.
+    if (observed.status === "fail" && staging && (staging.blocked || staging.errors))
+      return { ...row, status: "inconclusive",
+        reason: observed.reason + " A staging request was blocked or failed during this journey.", screen }
     return { ...row, status: observed.status, reason: observed.reason, screen }
   })
   const verdict = cancelled ? "cancelled" : overall([
-    ...observations.map((step) => step.status),
+    ...rows.map((step) => step.status),
     ...(staging?.verification === "mismatch" ? ["fail" as const] : []),
     ...(issues.length || rows.length !== observations.length ? ["inconclusive" as const] : []),
   ])
@@ -145,6 +150,10 @@ export function phoneResult(
     proof: { folder, verified: rows.filter((r) => r.screen).length },
     next: staging?.cleanup === "unconfirmed" ? "Recover the pending cleanup before repeating this journey." :
       staging?.verification === "mismatch" ? "Compare the expected backend state with the app result." :
+      staging && (staging.blocked || staging.errors)
+      ? "Review the staging routes and backend availability before repeating the journey." :
+      staging && !staging.policy.screenshots && verdict === "fail"
+      ? "Compare the first failing step with the expected app behavior, then repeat against the next APK." :
       verdict === "pass" ? undefined : verdict === "fail"
       ? "Compare the first failing step with its screen, then repeat against the next APK."
       : "Check the emulator setup and repeat the unfinished journey.",

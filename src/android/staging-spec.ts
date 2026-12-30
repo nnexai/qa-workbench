@@ -50,6 +50,9 @@ export const stagingPolicy = z.strictObject({
   }).optional(),
   screenshots: z.boolean().default(false).describe("Only for synthetic data on sites with screenshots enabled."),
 }).refine((p) => p.routes.some((r) => r.required), "Require at least one request from the app.")
+  // The full binding goes into the phone receipt alongside up to 24
+  // observations. Refuse an oversized policy before it can run.
+  .refine((p) => JSON.stringify(p, null, 2).length <= 48 * 1024, "Keep the staging policy under 48 KiB.")
 export type StageRule = z.infer<typeof rule>
 export type StageAssertion = z.infer<typeof assertion>
 export type StagePolicy = z.infer<typeof stagingPolicy>

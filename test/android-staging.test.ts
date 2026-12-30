@@ -68,6 +68,10 @@ test("Android staging binds literal paths, counts, destinations and privileges t
   site(url, { agentWritePaths: ["/actions/"], commitOrigins: ["https://auth.example"],
     resources: ["https://cdn.example"], readPaths: ["/lookup", "/orders"] })
   assert.equal(select().requiresCommit, false)
+  const many = Array.from({ length: 32 }, (_, i) => "parameter" + i + "a".repeat(48))
+  assert.throws(() => select(Array.from({ length: 40 }, (_, i) => ({
+    path: "/screen/" + i, method: "GET", query: many,
+  }))), /Invalid Android staging policy/)
   assert.equal(select([{ path: "/lookup", method: "POST" }]).requiresCommit, false)
   for (const route of [change, { ...change, path: "/actions/add" }, { ...change, origin: "https://auth.example" }]) {
     assert.throws(() => select([route]), /cleanup/)

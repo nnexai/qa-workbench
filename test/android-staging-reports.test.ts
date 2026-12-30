@@ -149,6 +149,20 @@ test("incomplete traffic names the endpoint locally and gives CI one cause", () 
   assert.match(junit(refused).xml, /staging\.refused" value="2"/)
 })
 
+test("a missing screen after a refused or failed delivery does not establish a product failure", () => {
+  for (const reason of [{ blocked: 1 }, { errors: 1 }]) {
+    const report = staged({ traffic: [once, none, none], cleanup: "verified", ...reason },
+      { steps: ["pass", "fail"] })
+    assert.equal(report.result.verdict, "inconclusive")
+    const item = report.result.items[0]!
+    assert.equal(item.rows[0]!.status, "pass")
+    assert.equal(item.rows[1]!.status, "inconclusive")
+    assert.match(item.rows[1]!.reason!, /staging request was blocked or failed/)
+    assert.equal(junit(report).failures, 0)
+    assert.equal(verifyPackage(makeBundle(report)).verdict, "inconclusive")
+  }
+})
+
 test("JUnit has counts and fixed states without staging, run or APK details", () => {
   const reports = [
     staged(good),
