@@ -10,7 +10,7 @@ import { bindGuest, endpoint, guestBinding, type GuestSelection, type GuestBindi
 import { journeySchema, packageSchema, stepTitle } from "./spec.ts"
 
 const registry = join(configDir, "android")
-const apps = join(dataDir, "android", "builds")
+const builds = join(dataDir, "android", "builds")
 const digest = z.string().regex(/^[0-9a-f]{64}$/)
 export const definition = z.strictObject({
   name: key,
@@ -25,10 +25,41 @@ export const definition = z.strictObject({
   guest: guestBinding.optional(),
 })
 export type Definition = z.infer<typeof definition>
+export const revision = (app: Definition) => hash(JSON.stringify(app))
 export const configFile = (name: string) => join(registry, key.parse(name) + ".json")
-export const build = (app: Definition) => join(apps, key.parse(app.name) + "-" + digest.parse(app.info.sha256) + ".apk")
+export const build = (app: Definition) => join(builds, key.parse(app.name) + "-" + digest.parse(app.info.sha256) + ".apk")
 
-export function configured(name: string) {
+// The commit point for one APK shared by several journeys. While this record
+// exists, a registration it names by its exact earlier revision already uses
+// the new build. Readers therefore see every journey change at once, and the
+// next registry edit can finish the individual files after an interruption.
+const switchFile = join(configDir, "android-update.json")
+const switchSchema = z.strictObject({
+  format: z.literal("qa.android.update/v1"),
+  info: definition.shape.info,
+  journeys: z.record(key, digest),
+})
+
+function pendingSwitch() {
+  if (!existsSync(switchFile)) return
+  try {
+    return switchSchema.parse(read(switchFile))
+  } catch (e) {
+    // It can be completed by another process between these two reads.
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return
+  }
+  throw new InputError("The Android update record cannot be read. See Recover an update in docs/android-updates.md.")
+}
+
+export function configured(name: string): Definition {
+  // Read the registration first. If the record disappears afterward, this is
+  // still the complete registration from before the update.
+  const app = stored(name)
+  const pending = pendingSwitch()
+  return pending?.journeys[name] === revision(app) ? { ...app, info: pending.info } : app
+}
+
+function stored(name: string) {
   const file = configFile(name)
   if (!existsSync(file)) throw new InputError("Register an Android journey with qa android add first.")
   try {
@@ -57,8 +88,8 @@ export function describe({ name, info, journey, guest }: Definition) {
 }
 export type AndroidPlan = ReturnType<typeof describe>
 
-export function androidList() {
-  const journeys: AndroidPlan[] = []
+export function registrations() {
+  const apps: Definition[] = []
   const unavailable: string[] = []
   if (existsSync(registry)) {
     for (const file of readdirSync(registry).sort()) {
@@ -66,13 +97,86 @@ export function androidList() {
       const name = file.slice(0, -5)
       if (!key.safeParse(name).success) continue
       try {
-        journeys.push(describe(configured(name)))
+        apps.push(configured(name))
       } catch {
         unavailable.push(name)
       }
     }
   }
-  return { journeys, unavailable }
+  return { apps, unavailable }
+}
+
+export function androidList() {
+  const { apps, unavailable } = registrations()
+  return { journeys: apps.map(describe), unavailable }
+}
+
+// Includes a copy left behind when an update stopped just before its switch.
+function clearBuilds(name: string, keep?: string) {
+  for (const file of readdirSync(builds)) {
+    const [, owner] = /^(.+)-[0-9a-f]{64}\.apk$/.exec(file) ?? []
+    if (owner === name && join(builds, file) !== keep) rmSync(join(builds, file), { force: true })
+  }
+}
+
+function settleSwitch() {
+  const pending = pendingSwitch()
+  if (!pending) return
+  for (const [name, before] of Object.entries(pending.journeys)) {
+    let app: Definition
+    try {
+      app = stored(name)
+    } catch {
+      continue // Removed or damaged by hand. It must not block the others.
+    }
+    if (revision(app) === before) write(configFile(name), (app = { ...app, info: pending.info }))
+    clearBuilds(name, build(app))
+  }
+  rmSync(switchFile)
+}
+
+// One short lock covers every registration, so the set of journeys on a build
+// cannot change while an update is published. Imports and copies run outside.
+export function editRegistry<T>(fn: () => T): T {
+  for (let tries = 40; ; tries--) {
+    let busy = false
+    const wait = () => {
+      busy = true
+      return undefined as T
+    }
+    const result = withLocalEdit(registry, "the Android journeys", () => {
+      settleSwitch()
+      return fn()
+    }, tries ? wait : undefined)
+    if (!busy) return result
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
+  }
+}
+
+// Call inside editRegistry with verified private copies. Returns false when the
+// switch took effect but its files still need the next edit to finish them.
+export function switchBuild(info: Definition["info"], targets: { app: Definition; copy: string }[]) {
+  const placed: string[] = []
+  try {
+    for (const { app, copy } of targets) {
+      const dest = build({ ...app, info })
+      renameSync(copy, dest)
+      placed.push(dest)
+    }
+    write(switchFile, switchSchema.parse({
+      format: "qa.android.update/v1", info,
+      journeys: Object.fromEntries(targets.map(({ app }) => [app.name, revision(app)])),
+    }))
+  } catch {
+    for (const file of placed) rmSync(file, { force: true })
+    throw new InputError("The new APK could not be stored. No journey was changed. Check disk space and permissions.")
+  }
+  try {
+    settleSwitch()
+    return true
+  } catch {
+    return false
+  }
 }
 
 export const changedBuild = "The private APK is missing or changed. Replace it with qa android add --replace."
@@ -113,15 +217,15 @@ export async function registerAndroid(
     connect === undefined ? prior?.guest : connect === null ? undefined : bindGuest(connect)
   if (guest) endpoint(guest)
   mkdirSync(registry, { recursive: true, mode: 0o700 })
-  mkdirSync(apps, { recursive: true, mode: 0o700 })
-  const temp = join(apps, randomUUID() + ".apk")
+  mkdirSync(builds, { recursive: true, mode: 0o700 })
+  const temp = join(builds, randomUUID() + ".apk")
   try {
     await snapshotApk(apk, temp)
     const info = await inspectApk(temp)
     if (info.package !== journey.package || (prior && prior.info.package !== info.package))
       throw new InputError("The APK application ID must match the journey and the registered package.")
     const next = definition.parse({ name, info, journey, ...(guest && { guest }) })
-    return withLocalEdit(file, "the Android journey", () => {
+    return editRegistry(() => {
       if (guest) endpoint(guest)
       const current = existsSync(file) ? configured(name) : undefined
       if (JSON.stringify(current) !== JSON.stringify(prior))
@@ -130,7 +234,7 @@ export async function registerAndroid(
       // A runner that already copied the last APK continues on that exact build.
       renameSync(temp, build(next))
       write(file, next)
-      if (prior && build(prior) !== build(next)) rmSync(build(prior), { force: true })
+      clearBuilds(name, build(next))
       return describe(next)
     })
   } finally {
@@ -141,14 +245,14 @@ export async function registerAndroid(
 export function removeAndroid(name: string, confirm?: string) {
   const file = configFile(name)
   const app = configured(name)
-  const revision = hash(JSON.stringify(app))
-  if (!confirm) return { ...describe(app), revision, keeps: "Existing verified results and screenshots" }
-  if (confirm !== revision) throw new InputError("Preview the current Android journey before removing it.")
-  return withLocalEdit(file, "the Android journey", () => {
-    if (hash(JSON.stringify(configured(name))) !== revision)
+  const current = revision(app)
+  if (!confirm) return { ...describe(app), revision: current, keeps: "Existing verified results and screenshots" }
+  if (confirm !== current) throw new InputError("Preview the current Android journey before removing it.")
+  return editRegistry(() => {
+    if (revision(configured(name)) !== current)
       throw new InputError("The Android journey changed. Preview removal again.")
     rmSync(file)
-    rmSync(build(app), { force: true })
+    if (existsSync(builds)) clearBuilds(name)
     return { name, removed: true }
   })
 }

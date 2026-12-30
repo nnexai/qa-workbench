@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { existsSync, renameSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { z } from "zod"
-import { withLocalEdit, write } from "../local.ts"
+import { write } from "../local.ts"
 import { InputError, key } from "../model.ts"
 import { hash } from "../work/projects.ts"
 import { snapshotApk } from "./driver.ts"
@@ -26,6 +26,7 @@ import {
   configured,
   definition,
   describe,
+  editRegistry,
   type Definition,
 } from "./registry.ts"
 import { journeySchema, packageSchema } from "./spec.ts"
@@ -127,7 +128,7 @@ export async function saveJourney(raw: unknown, signal?: AbortSignal) {
     // The same bytes were inspected on import. A matching digest keeps those
     // facts valid without asking the Android SDK to read the APK again.
     if (copy.sha256 !== app.info.sha256 || copy.size !== app.info.size) throw new InputError(changedBuild)
-    return withLocalEdit(file, "the Android journey", () => {
+    return editRegistry(() => {
       signal?.throwIfAborted()
       if (existsSync(file)) throw new InputError(taken)
       current(input.source)

@@ -90,6 +90,7 @@ const manual: Record<string, string> = {
   qa android --schema
   qa android add NAME --apk FILE.apk --journey FILE.json|- [--environment ENV --source NAME]
   qa android add NAME --apk FILE.apk --replace [--journey FILE.json|-] [--environment ENV --source NAME | --offline]
+  qa android update NAME --apk FILE.apk --plan | --expect STAMP
   qa android remove NAME [--confirm REVISION]
   qa verify --android NAME [--plan | --expect STAMP] [--background]
   qa android compare REPORT_ID|latest
@@ -99,8 +100,10 @@ The package must match the application ID. Finish with a visible check.
 Test on a fresh Android emulator, offline by default. To let a debug app
 read one approved JSON endpoint via http://10.0.2.2:18765/qa-data, specify
 --environment and --source together. Use --offline to remove this binding.
-Use --replace to test the same application at another build. Leave out
---journey to keep its steps. Removing a journey retains earlier reports.
+Use update to move NAME and every other journey on its exact current build to
+a new APK. Review --plan, then repeat with its stamp. All of them change or none.
+Use add --replace to change the build of one journey. Leave out --journey to
+keep its steps. Removing a journey retains earlier reports.
 Compare a report made with qa verify --repeat to the report it repeated.
 It reads the saved evidence without starting a phone. The exit code follows
 the later report, or is 2 if the two cannot be compared.

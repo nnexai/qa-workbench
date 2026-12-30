@@ -9,7 +9,7 @@ qa verify --android timer --plan
 qa verify --android timer
 ```
 
-The [Timekeeper journey](../examples/android/timekeeper.json) creates a synthetic project, starts a timer and checks it after a cold launch. It stops the timer and looks for the saved project. Use `qa android add timer --apk /path/to/new.apk --replace` to check a different build with the same steps. Registration keeps a private copy of the APK. Supply trusted builds only.
+The [Timekeeper journey](../examples/android/timekeeper.json) creates a synthetic project, starts a timer and checks it after a cold launch. It stops the timer and looks for the saved project. Use `qa android add timer --apk /path/to/new.apk --replace` to check a different build with the same steps. When several journeys share that build, [update them together](android-updates.md). Registration keeps a private copy of the APK. Supply trusted builds only.
 
 ## Write a journey
 

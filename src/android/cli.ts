@@ -6,9 +6,10 @@ import { phonePixels } from "../verify/phone-pixels.ts"
 import { doctor } from "./driver.ts"
 import { androidList, previewAndroid, registerAndroid, removeAndroid } from "./registry.ts"
 import { journeySchema } from "./spec.ts"
+import { planUpdate, updateAndroid } from "./update.ts"
 
 export async function androidCommand(args: string[]) {
-  const { p, v, only } = cliArgs(args, ["apk", "journey", "confirm", "environment", "source"], ["replace", "schema", "offline"])
+  const { p, v, only } = cliArgs(args, ["apk", "journey", "confirm", "environment", "source", "expect"], ["replace", "plan", "schema", "offline"])
   const [op, name] = p
   if (v.schema && !p.length) {
     only("schema")
@@ -33,6 +34,16 @@ export async function androidCommand(args: string[]) {
       return registerAndroid(name, v.apk, v.journey === undefined ? undefined : objectInput(v.journey), v.replace,
         live ? { environment: v.environment!, source: v.source! } : v.offline ? null : undefined)
     }
+    if (op === "update") {
+      only("apk", "plan", "expect")
+      if (!v.apk) throw new InputError("Specify the new build with --apk FILE.apk.")
+      if (Boolean(v.plan) === (v.expect !== undefined))
+        throw new InputError("Preview the update with --plan. Then apply it with --expect STAMP.")
+      if (v.expect !== undefined) return updateAndroid(name, v.apk, v.expect)
+      const plan = await planUpdate(name, v.apk)
+      if ("blocked" in plan) process.exitCode = 2
+      return plan
+    }
     if (op === "show") {
       only()
       return previewAndroid(name)
@@ -49,5 +60,5 @@ export async function androidCommand(args: string[]) {
       return removeAndroid(name, v.confirm)
     }
   }
-  throw new InputError("Use qa android doctor, list, add, show, compare or remove. See qa android --help.")
+  throw new InputError("Use qa android doctor, list, add, update, show, compare or remove. See qa android --help.")
 }

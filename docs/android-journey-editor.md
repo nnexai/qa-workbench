@@ -35,4 +35,4 @@ Unfinished work stays in the current browser tab. Reloading or closing the tab d
 - Existing names are refused, including unreadable registrations. The web app cannot edit, replace or remove a journey.
 - A journey has 1–24 steps and must end with a visible check. The review also points out checks that could pass without proving the outcome.
 
-A new APK does not update every journey for the same app. Run `qa android add NAME --apk new.apk --replace` for each journey that should use it. Only offline Android journeys can be used in the editor.
+Use `qa android add NAME --apk new.apk --replace` for one journey. To [update every journey on the same APK](android-updates.md), preview `qa android update NAME --apk new.apk --plan`. Only offline Android journeys can be used in the editor.
