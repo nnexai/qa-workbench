@@ -169,6 +169,20 @@ test("SDK and JDK roots follow the Mac layout, including spaces, and explicit se
   assert.equal(find({ ANDROID_HOME: other, ANDROID_SDK_ROOT: sdk }).sdk, other)
   assert.equal(find({ ANDROID_SDK_ROOT: other }).sdk, other)
 
+  // Zulu links whole folders into its bundle. Homebrew links single commands
+  // and has no release file beside them. Both are what JAVA_HOME names there.
+  const zulu = join(home, ".sdkman/candidates/java/21.0.7-zulu")
+  const nested = jdk(join(zulu, "zulu-21.jdk/Contents/Home"))
+  for (const name of ["bin", "release"]) symlinkSync(join("zulu-21.jdk/Contents/Home", name), join(zulu, name))
+  const keg = join(home, "homebrew/opt/openjdk@21")
+  const brewed = jdk(join(keg, "libexec/openjdk.jdk/Contents/Home"))
+  mkdirSync(join(keg, "bin"))
+  for (const name of ["java", "javac", "jar", "keytool"])
+    symlinkSync(join("../libexec/openjdk.jdk/Contents/Home/bin", name), join(keg, "bin", name))
+  assert.deepEqual([zulu, keg].map((JAVA_HOME) => find({ JAVA_HOME }).java), [nested, brewed])
+  assert.equal(find().java, nested, "SDKMAN is searched without JAVA_HOME")
+  rmSync(join(home, ".sdkman"), { recursive: true })
+
   // Without Android Studio, an installed JDK 21 is preferred to JDK 17.
   rmSync(join(home, "Applications"), { recursive: true })
   const intelOnly = find({ JAVA_HOME: x64 })

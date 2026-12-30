@@ -129,7 +129,7 @@ const parcel = (() => {
 
 test("register sends three local files in one connection under fixed private names", async () => {
   runner(`printf '%s\\n' "$@"
-d=$(dirname "$5"); ls "$d"; stat -c %a "$d" "$d"/*; cat; cp -r "$d" "$HOME/seen"; exit 3`)
+d=$(dirname "$5"); ls "$d"; stat -c %a "$d" "$d"/* 2>/dev/null || stat -f %Lp "$d" "$d"/*; cat; cp -r "$d" "$HOME/seen"; exit 3`)
   const { apk, journey, policy } = parcel
   const shells = ["sh", ...(spawnSync("fish", ["--version"]).status === 0 ? ["fish"] : [])]
   for (const FAKE_SHELL of shells) for (const staged of [true, false]) {
@@ -201,7 +201,7 @@ test("register refuses unsuitable input before it connects", async () => {
 const goal = ["--may-tap", "Browse spaces,Don't \\ $HOME `id` \"x\" ; *", "--visible", "ünï  = 1"]
 test("explore sends a build and policy, then passes the reviewed options unchanged", async () => {
   runner(`printf '%s\\n' "$@"
-d=$(dirname "$4"); ls "$d"; stat -c %a "$d" "$d"/*; cat; rm -rf "$HOME/seen"; cp -r "$d" "$HOME/seen"; exit 3`)
+d=$(dirname "$4"); ls "$d"; stat -c %a "$d" "$d"/* 2>/dev/null || stat -f %Lp "$d" "$d"/*; cat; rm -rf "$HOME/seen"; cp -r "$d" "$HOME/seen"; exit 3`)
   const { apk, policy } = parcel
   const shells = ["sh", ...(spawnSync("fish", ["--version"]).status === 0 ? ["fish"] : [])]
   for (const FAKE_SHELL of shells) for (const more of [

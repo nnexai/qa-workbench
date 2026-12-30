@@ -11,6 +11,7 @@ import { test, type TestContext } from "node:test"
 import axe from "axe-core"
 import { PNG } from "pngjs"
 import { phoneDir, phoneResult } from "../src/android/evidence.ts"
+import { emulatorId } from "../src/android/emulator/profile.ts"
 import type { AndroidPlan } from "../src/android/registry.ts"
 import { journeySchema, stepTitle } from "../src/android/spec.ts"
 import { launch } from "../src/browser.ts"
@@ -78,7 +79,9 @@ const steps = [
 const journeyOf = (extra: object[] = []) =>
   journeySchema.parse({ title: "First launch", package: "com.example.app", steps: [...steps, ...extra] })
 function phonePlan(version: string, journey = journeyOf()): AndroidPlan {
+  const emulator = emulatorId()
   return {
+    ...(emulator && { emulator }),
     name: "first-launch",
     title: journey.title,
     package: journey.package,

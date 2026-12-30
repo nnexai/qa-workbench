@@ -8,7 +8,7 @@ import { unzipSync, zipSync } from "fflate"
 import { PNG } from "pngjs"
 import { InputError } from "../src/model.ts"
 import { collect, evidenceDir } from "../src/work/artifacts.ts"
-import { exportBundle, verifyBundle } from "../src/work/export.ts"
+import { exportBundle, portableText, verifyBundle } from "../src/work/export.ts"
 import { hash } from "../src/work/projects.ts"
 import type { Attempt, CheckSpec, Work } from "../src/work/types.ts"
 
@@ -252,4 +252,10 @@ test("the receipt must agree with the inventory even if a damaged receipt has a 
   receipt.bundle.files[0].kind = "candidate"
   receipt.bundle.attempts.shift()
   assert.equal(update().intact, false)
+})
+
+test("exports hide temporary folders on Linux and macOS but keep app routes", () => {
+  for (const path of ["/tmp/qa-1/a.png", "/private/tmp/qa-phone-abc123/tmp", "/var/folders/zz/zyx_n0/T/qa-1", "/private/var/folders/zz/zyx_n0/T/qa-1"])
+    assert.equal(portableText("Stopped at " + path + " early"), "Stopped at [local path] early")
+  for (const route of ["/private/orders", "/var/items", "https://app.example/tmp/a"]) assert.equal(portableText(route), route)
 })

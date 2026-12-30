@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
-import { isAbsolute, join, resolve } from "node:path"
+import { dirname, isAbsolute, join, resolve } from "node:path"
 import { InputError } from "../../model.ts"
 import { directories, regular } from "./files.ts"
 import { emulatorHost, hostIssue } from "./profile.ts"
@@ -16,7 +16,9 @@ const backends = { "linux-kvm": linux, "macos-hvf": macos }
 function installedJdk(dir: string | undefined, apple: boolean) {
   if (!dir || !isAbsolute(dir)) return
   try {
-    const root = realpathSync(dir)
+    // Zulu for macOS, also from SDKMAN, and Homebrew link bin and release into
+    // a nested Contents/Home. Follow java to the installation it belongs to.
+    const root = dirname(dirname(realpathSync(join(dir, "bin/java"))))
     const release = join(root, "release")
     if (root === "/" || root === homedir() || !regular(release) || lstatSync(release).size > 65536) return
     const metadata = readFileSync(release, "utf8")

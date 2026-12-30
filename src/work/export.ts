@@ -219,7 +219,7 @@ const pretty = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2) + 
 const privacy = "Test names and results can contain private text. Review before sharing."
 const limits = "File hashes detect changes. They do not authenticate the author."
 const localPath =
-  /(?<![\w./-])(?:file:\/\/)?\/(?:home|Users|tmp|var\/(?:tmp|home)|run\/user|root)\/[^\s<>"']+/g
+  /(?<![\w./-])(?:file:\/\/)?\/(?:home|Users|(?:private\/)?(?:tmp|var\/(?:tmp|folders))|var\/home|run\/user|root)\/[^\s<>"']+/g
 
 export const portableText = (value: string) => value.replace(localPath, "[local path]")
 

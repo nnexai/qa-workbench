@@ -1,7 +1,7 @@
 import { temp } from "./support.ts"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { journeySchema } from "../src/android/spec.ts"
@@ -26,7 +26,7 @@ esac`,
 }
 
 function setup() {
-  const root = mkdtempSync(join(temp, "sample build "))
+  const root = realpathSync(mkdtempSync(join(temp, "sample build ")))
   const at = (...path: string[]) => join(root, ...path)
   const put = (path: string, body = "") => {
     mkdirSync(dirname(at(path)), { recursive: true })
