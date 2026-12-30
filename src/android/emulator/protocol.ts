@@ -23,6 +23,7 @@ function setupProblem(log: string, profile: EmulatorProfile) {
     abi: "Use a signed APK compatible with " + profile.abi + ".",
     install: "Android could not install this APK. Check the signature and use a standalone build.",
     settle: "Android did not finish setting up the installed app. Retry the journey on a fresh phone.",
+    busy: "Android was still processing the installation after 90 seconds. Try again when the host is less busy.",
     adb: "Could not start a dedicated ADB server. Check Android SDK Platform-Tools.",
     ports: "No free emulator port pair is available. Close an unused emulator and try again.",
     device: "Android did not confirm the expected test emulator. No app was installed.",
@@ -80,12 +81,22 @@ export async function executePhone(
   if (signal?.aborted) abort()
   const timer = setTimeout(() => stop("The Android journey exceeded ten minutes."), 600_000)
 
+  // These two messages can only occur during setup. They help distinguish
+  // a slow installation from a slow boot and never count as observations.
+  let setup: "install" | "settle" | undefined = "install"
   function event(raw: string) {
     const record = JSON.parse(raw)
     const index = observations.length
     const step = journey.steps[index]
     const finished = !step || (index > 0 && observations.at(-1)?.status !== "pass")
     if (done || raw.length > 4 * MiB) throw new Error()
+    if ("setup" in record) {
+      if (!setup || record.setup !== setup || Object.keys(record).length !== 1) throw new Error()
+      progress?.(setup === "install" ? "Installing the APK on the virtual phone" : "Waiting for Android to finish setup")
+      setup = setup === "install" ? "settle" : undefined
+      return
+    }
+    setup = undefined
     if (explore) {
       if (record.done === true && explore.ended && Object.keys(record).length === 1) done = true
       else explore.receive(record, (reply) => child.stdin!.write(reply), stop)

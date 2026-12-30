@@ -289,13 +289,18 @@ def run(abi, manifest, directory, stage):
             problem = "network"
             phone.offline()
             problem = "install"
+            print('{"setup":"install"}', flush=True)
             phone.install(apk, test=True)
             phone.install(root / "app.apk")
             # Package broadcasts can still change resources after adb install
             # returns. Starting early can recreate the first activity and
             # duplicate its startup requests before the first user action.
             problem = "settle"
-            barrier = phone.device("shell", "cmd activity wait-for-broadcast-barrier", timeout=25)
+            print('{"setup":"settle"}', flush=True)
+            try:
+                barrier = phone.device("shell", "cmd activity wait-for-broadcast-barrier", timeout=90)
+            except subprocess.TimeoutExpired:
+                raise SetupError("busy") from None
             if "Test barrier passed" not in barrier.splitlines():
                 raise SetupError(problem)
         except (OSError, ValueError, subprocess.SubprocessError):

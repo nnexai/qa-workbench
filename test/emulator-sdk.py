@@ -108,6 +108,8 @@ elif action == "shell":
             print("default via 10.0.2.2 dev wlan0")
     elif cmd == "cmd activity wait-for-broadcast-barrier":
         note("barrier")
+        if scenario == "settling":
+            time.sleep(30)
         if scenario != "unsettled":
             print("Test barrier passed")
     elif cmd.startswith("pidof "):
@@ -124,6 +126,10 @@ elif action == "shell":
     elif cmd.startswith("am instrument "):
         owner = "example.app"
         nodes = [dict(pkg=owner, text="Ready", desc="", id="example.app:id/main", enabled=True)]
+        if scenario == "unresponsive":
+            owner = "android"
+            nodes = [dict(pkg=owner, text="private diagnostic", desc="", id="android:id/aerr_" + action, enabled=True)
+                     for action in ("close", "wait")]
         for field, value in (("owner", owner), ("nodes", json.dumps(nodes))):
             print("INSTRUMENTATION_STATUS: " + field + "=" + base64.b64encode(value.encode()).decode())
         print("INSTRUMENTATION_CODE: -1")

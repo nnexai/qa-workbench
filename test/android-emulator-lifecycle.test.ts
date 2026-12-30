@@ -73,14 +73,29 @@ async function drained(events: string[]) {
 test("native Android checks the AVD and network before install and routes staging by private socket",
   { skip: !unix, timeout: 30_000 }, async (t) => {
     const { command, events, options } = fixture("pass")
-    const result = await executePhone(command, macos.profile, { ...options, signal: t.signal })
+    const progress: string[] = []
+    const result = await executePhone(command, macos.profile, { ...options, signal: t.signal, progress: (msg) => progress.push(msg) })
     assert.equal(result.error, undefined)
+    assert.deepEqual(progress.slice(0, 2), ["Installing the APK on the virtual phone", "Waiting for Android to finish setup"])
+    assert.match(progress[2]!, /^Step 1 of 1/)
     assert.deepEqual(result.observations.map((o) => [o.status, o.image]), [["pass", "01.png"]])
     const log = events()
     assert.deepEqual(log.filter((e) => /^(network|install|barrier|reverse)\b/.test(e)), [
       "network", "install signed.apk", "install app.apk", "barrier",
       ...[0, 1].map((i) => "reverse tcp:" + (18766 + i) + " localfilesystem:" + join(options.gateway!.directory, String(i))),
     ])
+    await drained(log)
+  })
+
+test("an Android not responding dialog is inconclusive, never dismissed or attributed to the app",
+  { skip: !unix, timeout: 30_000 }, async (t) => {
+    const { command, events, options } = fixture("unresponsive")
+    const result = await executePhone(command, macos.profile, { ...options, signal: t.signal })
+    assert.match(result.error!, /unresponsive app or system process/)
+    assert.equal(result.observations[0]?.status, "inconclusive")
+    assert.doesNotMatch(JSON.stringify(result), /private diagnostic/)
+    const log = events()
+    assert(!log.some((e) => e.includes("input tap")))
     await drained(log)
   })
 
@@ -105,14 +120,17 @@ test("native guest JSON reaches only the approved source through a private socke
 
 for (const [scenario, reason] of [
   ["wrong-avd", /expected test emulator/], ["network", /offline device/], ["abi", /arm64-v8a/], ["abort", /cancelled/],
-  ["unsettled", /finish setting up/],
+  ["unsettled", /finish setting up/], ["settling", /cancelled/],
 ] as const)
   test("native launcher stops safely on " + scenario, { skip: !unix, timeout: 30_000 }, async (t) => {
     const { command, events, options } = fixture(scenario)
     const controller = new AbortController()
     const result = await executePhone(command, macos.profile, {
       ...options, signal: AbortSignal.any([controller.signal, t.signal]),
-      progress: () => { if (scenario === "abort") controller.abort() },
+      progress: (msg) => {
+        if (scenario === "abort" && msg.startsWith("Step ")) controller.abort()
+        if (scenario === "settling" && msg.startsWith("Waiting for Android")) controller.abort()
+      },
     })
     assert.match(result.error!, reason)
     assert.doesNotMatch(result.error!, /private diagnostic/)
@@ -121,6 +139,7 @@ for (const [scenario, reason] of [
     if (scenario === "network" || scenario === "wrong-avd") assert(!log.some((e) => e.startsWith("install")))
     if (scenario === "wrong-avd") assert.equal(log.length, 2)
     if (scenario === "unsettled") assert.equal(log.at(-1), "barrier")
+    if (scenario === "settling") assert(!log.some((e) => e.startsWith("reverse ")))
     await drained(log)
   })
 

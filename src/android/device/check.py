@@ -78,7 +78,14 @@ def instrument(names, *args):
 
 
 def owned(owner, data):
-    return [node for node in json.loads(data) if node["pkg"] == owner]
+    nodes = [node for node in json.loads(data) if node["pkg"] == owner]
+    # A busy emulator can show this system dialog over a completely healthy
+    # app. Identify the Android controls, never labels supplied by the APK.
+    if owner == "android" and {"android:id/aerr_wait", "android:id/aerr_close"}.issubset(
+            node.get("id") for node in nodes):
+        raise Unavailable("Android reported an unresponsive app or system process. "
+                          "The test stopped without dismissing the dialog. Try again on a less busy host.")
+    return nodes
 
 
 def inspect():
