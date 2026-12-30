@@ -13,6 +13,7 @@ import { doctor } from "../src/android/driver.ts"
 import { launch } from "../src/browser.ts"
 import { init } from "../src/local.ts"
 import { serve } from "../src/server.ts"
+import { maxPhones } from "../src/verify/deployments.ts"
 import { latestRecords } from "../src/verify/records.ts"
 
 simulatedPhone()
@@ -61,7 +62,7 @@ test("several journeys are selected, reviewed, saved and run from the builder", 
   assert(await box("five").isEnabled())
   await box("four").uncheck()
   await page.getByRole("checkbox", { name: /^shop/ }).check()
-  assert.deepEqual(await page.locator(".suite-order li").allInnerTexts(), ["two Android", "one Android", "shop"])
+  assert.deepEqual(await page.locator(".suite-order li").allInnerTexts(), ["two\nAndroid", "one\nAndroid", "shop\n1 test + later"])
   await check("builder")
   await button("Review suite").click()
   const targets = page.locator(".suite-plan > li")
@@ -91,6 +92,25 @@ test("several journeys are selected, reviewed, saved and run from the builder", 
   assert(await gone.isChecked())
   await gone.click()
   assert.equal(await gone.count(), 0)
+  // Both builds are already named while choosing.
+  await group.getByText(/one 1\.1, two 1\.0 use different builds of org\.qa\.notes/).waitFor()
+
+  // A file with one journey too many can be corrected instead of retyped.
+  const names = ["two", "three", "four", "five", "one"]
+  assert.equal(names.length, maxPhones + 1)
+  await page.getByLabel("Selection JSON file").setInputFiles({
+    name: "suite.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ format: "qa.verify/v1", deployments: names.map((android) => ({ android })) })),
+  })
+  await page.getByRole("alert").getByText(/up to 4 Android journeys and this selection has 5/).waitFor()
+  await page.getByText("Remove 1 Android journey to continue.").waitFor()
+  assert(await button("Review suite").isDisabled())
+  await check("too-many")
+  await button("Remove one").click()
+  assert.equal(await page.getByRole("alert").count(), 0)
+  assert(await button("Review suite").isEnabled())
+  await button("Restore it").click()
+  assert.deepEqual(await page.locator(".suite-order li").allInnerTexts(), ["two\nAndroid", "one\nAndroid"])
   assert.deepEqual(calls, [])
   assert.equal(latestRecords().length, 0)
 

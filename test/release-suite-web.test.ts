@@ -1,4 +1,4 @@
-import { saveCheck, sites, suite } from "./suite-fixture.ts"
+import { release, saveCheck, sites, suite } from "./suite-fixture.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -51,14 +51,28 @@ test("a suite is assembled by keyboard and touch sizes, reviewed, downloaded and
   await page.getByRole("checkbox", { name: /^api/ }).check()
   const shop = page.getByRole("group", { name: "Options for shop" })
   const api = page.getByRole("group", { name: "Options for api" })
-  await api.getByText("2 of 2 tests selected").click()
+  // Starting from every saved test, a reselected list stays exact until the
+  // user asks for later tests again.
+  await api.getByText("2 saved tests, and any saved later").click()
+  const follow = api.getByRole("checkbox", { name: /Every saved test, including later ones/ })
+  assert(await follow.isChecked())
+  await api.getByRole("checkbox", { name: /api-extra/ }).uncheck()
+  await api.getByRole("checkbox", { name: /api-extra/ }).check()
+  assert.equal(await follow.isChecked(), false)
+  await api.getByText("2 of 2 tests selected").waitFor()
+  const order = page.locator(".suite-order li")
+  assert.deepEqual(await order.locator("small").allInnerTexts(), ["1 test + later", "2 of 2 tests"])
+  await follow.check()
+  await api.getByText("2 saved tests, and any saved later").waitFor()
   await api.getByRole("button", { name: "Clear" }).click()
   await page.getByText("Select at least one test for api.").waitFor()
   assert(await review.isDisabled())
   await api.getByRole("checkbox", { name: /api-health/ }).check()
-  await api.getByText("Only these tests count for this site.").waitFor()
+  await api.getByText("1 of 2 tests selected").waitFor()
   await shop.getByLabel("Check the release ID on shop").check()
   await page.getByText("Enter the expected release ID for shop.").waitFor()
+  await button("Show shop").click()
+  assert(await shop.getByLabel("Expected release ID").evaluate((e) => e === document.activeElement))
   await shop.getByLabel("Release endpoint").selectOption("build")
   await shop.getByLabel("Expected release ID").fill("rc-2")
   // A second release check starts from the first ID and can be aligned later.
@@ -86,13 +100,18 @@ test("a suite is assembled by keyboard and touch sizes, reviewed, downloaded and
   const download = await downloading
   assert.equal(download.suggestedFilename(), "qa-suite.json")
   const saved = JSON.parse(readFileSync(await download.path(), "utf8"))
-  const release = { source: "build", path: "/version", expected: "rc-2" }
   assert.deepEqual(saved, {
     ...suite({ environment: "shop", release }, { environment: "api", tests: ["api-health"], release }), title: "Release 2",
   })
   // The file reproduces exactly the scope and stamp under review.
   const { stamp } = await previewVerification(saved)
   assert((await page.locator("aside code").allTextContents()).some((text) => text.includes("--expect " + stamp)))
+  await page.getByText(/also covers tests saved later, except on api\./).waitFor()
+  // Back closes the review and keeps every choice.
+  await page.goBack()
+  await page.getByRole("heading", { name: "Release suite", exact: true }).waitFor()
+  assert.deepEqual(await order.locator("small").allInnerTexts(), ["1 test + later · rc-2", "1 of 2 tests · rc-2"])
+  await review.click()
   await button("Run in background").click()
   await page.waitForURL(/#runs\/report\//)
   await page.getByText("2 of 2 targets passed").waitFor()
@@ -100,6 +119,91 @@ test("a suite is assembled by keyboard and touch sizes, reviewed, downloaded and
   await layout()
   await page.getByRole("link", { name: "All results" }).click()
   await page.getByText("Suite report · shop, api").waitFor()
+  // The same choices are still there for the next release, also after a reload.
+  await page.goto(base + "/#runs/suite")
+  await page.reload()
+  await page.getByText("2 targets selected").waitFor()
+  assert.equal(await page.getByLabel(/Report title/).inputValue(), "Release 2")
+  await shop.waitFor()
+  assert.equal(await shop.getByLabel("Expected release ID").inputValue(), "rc-2")
+  assert.equal(calls.length, 6)
+  assert.deepEqual(errors, [])
+})
+
+test("replacing, clearing and correcting a selection never loses it or runs anything", { timeout: 60000 }, async (t) => {
+  const { calls } = await sites(t, "shop", "api", "spare")
+  const { page, base, button, layout, load, errors } = await open(t)
+  const earlier = latestRecords().length
+  const rows = async () => (await page.locator(".suite-order li").allInnerTexts()).map((s) => s.split("\n")[0])
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent)
+  await page.goto(base + "/#runs/suite")
+  await button("Review suite").waitFor()
+  await page.evaluate(() => sessionStorage.setItem("qa-suite-draft-1",
+    JSON.stringify({ sites: ["shop"], phones: [], title: "", window: false, settings: { shop: { pin: true } } })))
+  await page.reload()
+  await page.getByText("Select an Android app or a website to begin.").waitFor()
+  for (const name of ["shop", "api", "spare"]) await page.getByRole("checkbox", { name: new RegExp("^" + name) }).check()
+  await button("Remove api").focus()
+  await page.keyboard.press("Enter")
+  assert.deepEqual(await rows(), ["shop", "spare"])
+  assert.equal(await focused(), "Remove spare")
+  assert.equal(await page.getByRole("checkbox", { name: /^api/ }).isChecked(), false)
+  await button("Clear all").click()
+  assert.deepEqual(await rows(), [])
+  assert.equal(await focused(), "Selected")
+  await button("Restore it").click()
+  assert.deepEqual(await rows(), ["shop", "spare"])
+
+  // A refused file leaves the choices alone and says so beside its button.
+  await load("not json")
+  const alert = page.getByRole("alert")
+  await alert.getByText("Choose a release suite saved as JSON.").waitFor()
+  assert((await alert.boundingBox())!.y < 400)
+  assert.deepEqual(await rows(), ["shop", "spare"])
+
+  // An explicit list that names every test today is not a dynamic one.
+  const expected = "2026.12.30-candidate-2"
+  await load(suite({ environment: "api", tests: ["api-health"], release: { ...release, expected } }, { environment: "gone" }))
+  await page.getByRole("heading", { name: "Review release suite" }).waitFor()
+  await page.getByText(/1 target cannot pass as selected/).waitFor()
+  await button("gone").click()
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "suite-target-environment-gone")
+  await layout()
+  await button("Leave out gone").click()
+  await page.getByText(/cannot pass as selected/).waitFor({ state: "detached" })
+  await page.getByText("The file always covers exactly these tests.").waitFor()
+  await button("Change selection").click()
+  await page.getByText(/^1 of \d tests? selected$/).waitFor()
+  await page.getByText("Your earlier selection had 2 targets.").waitFor()
+  // A long release ID goes below the name and never squeezes it.
+  const name = page.locator(".suite-name")
+  for (const width of [320, 900, 1280]) {
+    await page.setViewportSize({ width, height: 760 })
+    assert((await name.boundingBox())!.height < 32)
+    assert((await name.boundingBox())!.y < (await page.locator(".suite-order small").boundingBox())!.y)
+  }
+  await layout()
+  await button("Restore it").click()
+  assert.deepEqual(await rows(), ["shop", "spare"])
+
+  // A link opens its own review and does not replace a selection in progress.
+  await page.goto(base + "/#runs/suite/api:api-health/shop:shop-health/spare:spare-health")
+  await page.getByRole("heading", { name: "Review release suite" }).waitFor()
+  assert.equal(await page.locator(".suite-plan > li").count(), 3)
+  await page.goto(base + "/#runs/suite/api:api-health")
+  await page.getByRole("heading", { name: "Review release suite" }).waitFor()
+  assert.equal(await page.locator(".suite-plan > li").count(), 1)
+  await page.goto(base + "/#runs/suite")
+  await page.getByRole("heading", { name: "Release suite", exact: true }).waitFor()
+  assert.deepEqual(await rows(), ["shop", "spare"])
+  await page.goto(base + "/#runs/suite/api:api-health")
+  await button("Change selection").click()
+  assert.deepEqual(await rows(), ["api"])
+  assert.match(page.url(), /#runs\/suite$/)
+  await button("Restore it").click()
+  assert.deepEqual(await rows(), ["shop", "spare"])
+  assert.deepEqual(calls, [])
+  assert.equal(latestRecords().length, earlier)
   assert.deepEqual(errors, [])
 })
 

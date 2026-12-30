@@ -258,7 +258,7 @@ function App() {
               }}
             />
           ) : section === "runs" && selected === "suite" ? (
-            <Suite key={report + "/" + detail} data={catalog} preset={suitePreset(report, detail)} />
+            <Suite key={hash} data={catalog} preset={suitePreset(...hash.split("/").slice(2))} />
           ) : section === "runs" && selected === "reuse" && report ? (
             <Reuse key={report + "/" + detail} data={catalog} name={report} tests={detail} refresh={refresh} />
           ) : section === "runs" && selected === "stability" ? (
