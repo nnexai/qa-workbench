@@ -1,0 +1,54 @@
+/* Repeat the same saved tests and compare every result. */
+.stability ul, .stability ol { margin: 0; padding: 0; list-style: none; }
+.stability .btn { justify-content: center; }
+.stability-plan li { display: grid; gap: 3px; border-top: 1px solid var(--line); padding: 14px clamp(16px, 2.4vw, 25px); }
+.stability-plan small { font-size: 13px; }
+.stability-plan p, .stability-blocker { margin-top: 5px; }
+.stability-blocker { margin: 0 clamp(16px, 2.4vw, 25px) 14px; }
+.stability .stability-runs { width: 100%; margin-top: 10px; }
+.stability-runs button { flex: 1; min-height: 36px; font-size: 14px; }
+.stability .stability-terms { padding-left: 18px; list-style: disc; }
+.stability-terms, .stability-limits { color: var(--muted); font-size: 13px; }
+.stability-terms li + li { margin-top: 6px; }
+.stability-compare { margin-top: 22px; }
+.stability-compare form { display: grid; justify-items: start; gap: 12px; margin-top: 14px; }
+.stability-compare form .notice { margin: 0; }
+.stability-compare label { display: block; width: 100%; font-size: 14px; font-weight: 600; }
+.stability-compare textarea { display: block; width: 100%; min-width: 0; margin-top: 6px; border: 1px solid #bec5d4; border-radius: 8px; padding: 10px 12px; background: white; font-weight: 400; resize: vertical; }
+
+.stability-notice { color: var(--muted); font-size: 13px; }
+.stability-notice:not(:empty) { margin-bottom: 10px; }
+.stability-finding { margin-bottom: 22px; }
+.stability-finding h2 { display: flex; align-items: center; gap: 10px; font-size: 21px; }
+.stability-finding progress { width: 100%; height: 12px; margin-top: 12px; accent-color: var(--purple); }
+.stability-finding .link, .verify-next .link { display: inline; white-space: normal; font-size: inherit; text-decoration: underline; }
+.stability-finding .stability-next, .stability .stability-next { margin-top: 12px; padding: 11px 14px; list-style: none; }
+.stability-next li + li { margin-top: 6px; }
+.stability-test { border-top: 1px solid var(--line); padding: 16px clamp(16px, 2.4vw, 25px); }
+.stability-test h3 { margin: 0; font-size: 15px; }
+.stability-test > .verify-issue { margin-top: 8px; }
+.stability-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.stability-test .stability-steps { margin-top: 10px; }
+.stability-steps .badge { min-height: 28px; }
+.stability-steps a.badge { text-decoration: underline; text-underline-offset: 3px; }
+.stability-steps a.badge:hover { box-shadow: 0 0 0 1px currentColor; }
+.stability-readings li { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 2px 12px; padding: 7px 0; }
+.stability-readings li + li { border-top: 1px solid var(--line); }
+.stability-readings .link { justify-self: start; }
+.stability > aside { display: grid; gap: 16px; position: static; }
+.stability-reports li { padding: 12px 0; }
+.stability-reports li + li { border-top: 1px solid var(--line); }
+.stability-reports li:last-child { padding-bottom: 0; }
+.stability-reports small { display: block; margin-top: 5px; }
+.stability-reports > .link { margin-top: 14px; white-space: normal; }
+.stability-share { display: grid; gap: 11px; }
+.stability-share p, .stability-share details { margin: 0; }
+.stability-share code { display: block; margin-top: 8px; padding: 8px; font-size: 12px; }
+.stability-limits { margin-top: 18px; }
+@media (min-width: 881px) {
+  .stability > .deploy-summary { position: sticky; }
+}
+@media (max-width: 570px) {
+  .stability-readings li { grid-template-columns: minmax(0, 1fr); }
+  .stability-steps .badge { min-height: 32px; }
+}

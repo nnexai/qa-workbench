@@ -10,6 +10,7 @@ import { AndroidChoices } from "./android.tsx"
 import { historyLink } from "./deployment-history.tsx"
 import { EditJourney } from "./journey.tsx"
 import { FirstCheckEntry } from "./first-check.tsx"
+import { planLink } from "./stability-links.ts"
 
 type Props = { data: Catalog; name?: string; tests?: string; open: Open }
 const route = (id: string) => "#runs/deployment/" + id
@@ -265,6 +266,12 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
           <button class="btn primary" onClick={run} disabled={!ready || !!changed || busy}>
             <Icon name="play" />{busy ? "Starting…" : "Run checks"}
           </button>
+          {!!ready && !changed && !busy && (
+            <a class="btn" href={planLink({
+              environment: site.name, tests: scope!.tests.map((t) => t.name), title: title.trim() || undefined,
+              release: pin ? releaseInput(release).release : undefined,
+            })}>Measure stability</a>
+          )}
           <p class="muted small">Uses saved accounts and setup. Runs in the background without submissions or model calls.</p>
           <button class="link small" disabled={busy} onClick={() => {setUnavailable(false); setSelected(undefined); setAttempt(attempt + 1)}}>
             <Icon name="refresh" size={14} /> Refresh selection

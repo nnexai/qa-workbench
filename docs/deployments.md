@@ -65,7 +65,7 @@ The final command that collects the result exits 0 for pass, 1 for a measured fa
 
 ## Diagnose an unstable result
 
-If a check passes and fails on the same deployment, [measure it a fixed number of times](stability.md) with `qa stability` instead of repeating it until it passes.
+If a check passes and fails on the same deployment, [measure it a fixed number of times](stability.md) with **Measure stability** or `qa stability` instead of repeating it until it passes.
 
 ## Check the deployed release
 

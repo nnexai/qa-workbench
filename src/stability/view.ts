@@ -1,43 +1,12 @@
 import { code, count, parts } from "../brief-text.ts"
 import { md } from "../handoff.ts"
-import type { CheckReadings, Finding, Measurement, Outside, Reading, Stability, TestAgreement } from "./types.ts"
+import {
+  agreement, checkTitle, findings, label, measurementNotes, measurementStatus, ordered, tones,
+} from "./labels.ts"
+import type { Outside, Reading, Stability, TestAgreement } from "./types.ts"
 
-const findings: Record<Finding, string> = {
-  stable: "Stable in this series",
-  failing: "Fails consistently",
-  review: "Needs a decision",
-  unstable: "Unstable",
-  unconfirmed: "Unconfirmed",
-}
-const labels: Record<string, string> = {
-  pass: "Passed",
-  fail: "Failed",
-  review: "Review",
-  inconclusive: "Inconclusive",
-  cancelled: "Cancelled",
-  missing: "No result",
-  absent: "Not observed",
-  running: "Running",
-  interrupted: "Interrupted",
-}
-const label = (s: string) => labels[s] ?? s
 const when = (iso?: string) => iso && iso.replace("T", " ").replace(/\.\d{3}Z$/, " UTC")
 
-function agreement(t: TestAgreement) {
-  const total = t.results.length
-  const missing = t.counts.missing + t.counts.inconclusive + t.counts.cancelled
-  const tally = (["pass", "fail", "review"] as const)
-    .filter((s) => t.counts[s])
-    .map((s) => t.counts[s] + " " + { pass: "passed", fail: "failed", review: "to review" }[s])
-  if (missing) tally.push(missing + " without a result")
-  return parts(
-    { same: "Same result " + total + " of " + total + " times", contradictory: "Contradictory", incomplete: "Incomplete" }[
-      t.agreement
-    ],
-    tally.join(", "),
-  )
-}
-const checkTitle = (c: CheckReadings) => parts(c.title, !!c.width && c.width + " px")
 const reading = (r: Reading) =>
   parts(
     r.measurement + " " + label(r.status),
@@ -45,23 +14,9 @@ const reading = (r: Reading) =>
     r.ms !== undefined && r.ms + " ms",
     r.status !== "pass" && r.actual,
   )
-function measurementNotes(m: Measurement) {
-  return [
-    m.recorded && "Recorded as " + label(m.recorded).toLowerCase() + " when it finished.",
-    m.release && "Release before · " + m.release.before.reason,
-    m.release && "Release after · " + (m.release.after?.reason ?? "No final reading."),
-    ...m.issues,
-  ].filter((s): s is string => !!s)
-}
-const status = (m: Measurement) => (m.state === "finished" ? label(m.verdict) : m.state === "not-run" ? "Not run" : label(m.state === "unavailable" ? "missing" : m.state))
 const outsideTitle = (o: NonNullable<Stability["outside"]>) =>
   count(o.total, "other local report") + " of this exact scope" + (o.failed ? ", " + o.failed + " failed" : "")
 const outsideLine = (r: Outside) => parts(label(r.verdict) + " when recorded", when(r.started))
-const ordered = (tests: TestAgreement[]) =>
-  tests
-    .map((t, i) => ({ t, i, rank: t.agreement === "contradictory" ? 0 : t.outcome === "fail" ? 1 : t.agreement === "incomplete" ? 2 : t.outcome === "review" ? 3 : 4 }))
-    .sort((a, b) => a.rank - b.rank || a.i - b.i)
-    .map(({ t }) => t)
 
 export function brief(s: Stability) {
   const lines = [
@@ -97,7 +52,7 @@ export function brief(s: Stability) {
   lines.push("", "## Measurements", "")
   for (const m of s.measurements) {
     lines.push(
-      "- " + parts(m.number + " **" + status(m) + "**", when(m.started), !!m.id && code("qa verify --result " + m.id + " --brief")),
+      "- " + parts(m.number + " **" + measurementStatus(m) + "**", when(m.started), !!m.id && code("qa verify --result " + m.id + " --brief")),
     )
     for (const note of measurementNotes(m)) lines.push("  - " + md(note))
   }
@@ -142,10 +97,9 @@ ${runs ? `<details${quiet ? "" : " open"}><summary>Original runs<span class="hid
 }
 
 export function page(s: Stability) {
-  const tone = { stable: "pass", failing: "fail", unstable: "fail", review: "review", unconfirmed: "inconclusive" }[s.finding]
   const measurements = s.measurements
     .map(
-      (m) => `<li><b>Measurement ${m.number}</b> ${badge(m.verdict, status(m))}
+      (m) => `<li><b>Measurement ${m.number}</b> ${badge(m.verdict, measurementStatus(m))}
 ${m.started ? `<p class="meta">${e(when(m.started)!)}</p>` : ""}${items(measurementNotes(m))}
 ${m.id ? `<code>qa verify --result ${e(m.id)} --brief</code>` : ""}</li>`,
     )
@@ -178,7 +132,7 @@ footer{margin-top:26px}@media print{body{background:white}section,.measurements>
 </style></head><body><main>
 <p class="meta">Stability report${s.started ? " · " + e(when(s.started)!) : ""}</p>
 <h1>${e(s.title)}</h1>
-${badge(tone, findings[s.finding])}
+${badge(tones[s.finding], findings[s.finding])}
 <p class="lead">${e(s.headline)}</p>
 ${s.release ? `<p class="meta">Expected release ${e(s.release.expected)}</p>` : ""}
 ${items(s.issues, "issues")}${items(s.next, "next")}

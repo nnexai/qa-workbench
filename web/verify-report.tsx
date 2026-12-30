@@ -11,6 +11,7 @@ import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
 import { api, Badge, displayDate, duration, Icon, jumpTo, message, Modal, Notice } from "./ui.tsx"
 import { WindowPlan, WindowResult } from "./release-window.tsx"
+import { planLink } from "./stability-links.ts"
 import { PhoneCompareLinks } from "./phone-diff.tsx"
 import { home, link, runReport, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 
@@ -136,6 +137,12 @@ function TargetCard({
 }) {
   const prior = previous?.targets.find((t) => t.kind === s.kind && t.id === s.id)
   const rows = s.android ? s.rows : [...s.rows].sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
+  // Repeat exactly what this report covered, including its release check.
+  const release = s.release?.plan
+  const stability = s.kind === "environment" && !!s.rows.length && planLink({
+    environment: s.id, tests: s.rows.map((r) => r.id),
+    release: release && { source: release.source, path: release.path, expected: release.expected },
+  })
   const summary = s.tests
     ? [s.tests.passed + " passed", s.tests.failed + " failed", s.tests.skipped + " skipped"].join(" · ")
     : s.rows.length
@@ -213,7 +220,14 @@ function TargetCard({
       {s.issues.map((issue) => (
         <p class="verify-issue">{issue}</p>
       ))}
-      {later ? <LaterWork item={later} /> : s.next && <p class="verify-next">{s.next}</p>}
+      {later ? <LaterWork item={later} /> : s.next && (
+        <p class="verify-next">
+          {s.next}
+          {stability && (s.verdict === "fail" || s.verdict === "review") && (
+            <> <a class="link" href={stability}>Measure stability</a> to see whether this result repeats.</>
+          )}
+        </p>
+      )}
       {!!s.criteria?.length && (
         <div class="verify-criteria">
           <h3>Acceptance criteria</h3>
@@ -287,6 +301,7 @@ function TargetCard({
           {(s.kind === "environment" || s.kind === "android") && (
             <a class="link" href={historyLink(s.kind, s.id)}>Deployment history</a>
           )}
+          {stability && s.verdict !== "fail" && s.verdict !== "review" && <a class="link" href={stability}>Measure stability</a>}
           {s.proof && (
             <span class="muted small">
               {count(s.proof.verified, s.kind === "project" ? "file" : s.kind === "android" ? "screenshot" : "run")} verified

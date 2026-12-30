@@ -12,6 +12,7 @@ import { Projects } from "./projects.tsx"
 import { Deployment } from "./deployment.tsx"
 import { DeploymentHistory } from "./deployment-history.tsx"
 import { Suite } from "./suite.tsx"
+import { Stability } from "./stability.tsx"
 import { ApiTest } from "./api-test.tsx"
 import { Readiness } from "./readiness.tsx"
 import { PageApiTest } from "./page-api.tsx"
@@ -475,6 +476,14 @@ function App() {
             />
           ) : section === "runs" && selected === "suite" ? (
             <Suite data={catalog} />
+          ) : section === "runs" && selected === "stability" ? (
+            <Stability
+              hash={hash}
+              select={(next) => {
+                window.history.replaceState(null, "", next)
+                setHash(next)
+              }}
+            />
           ) : section === "runs" && selected === "test-url" ? (
             <FirstCheck refresh={refresh} />
           ) : section === "runs" && selected === "api" && report ? (

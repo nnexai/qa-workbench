@@ -3,6 +3,7 @@ import { DuplicateField, parseJson } from "./request-json.ts"
 import { workGet, workPost } from "./work/http.ts"
 import { hasProjects } from "./work/projects.ts"
 import { verificationGet, verificationPost } from "./verify/http.ts"
+import { stabilityApi } from "./stability/http.ts"
 import { editorGet, editorPost } from "./android/editor.ts"
 import { firstCheckPost } from "./first-check.ts"
 import { readinessGet, readinessPost } from "./readiness.ts"
@@ -139,11 +140,12 @@ export async function serve(port: number, signIn = new SignIn()) {
       readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
     ],
     "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
-    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey", "first-check", "readiness", "page-api"]
+    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey", "first-check", "readiness", "page-api", "stability"]
       .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }
   const previews = new Map<string, Pending>()
+  const stability = stabilityApi()
   let url = ""
   let current: ReturnType<typeof start> | undefined
   let batch: Awaited<ReturnType<typeof beginBatch>> | undefined
@@ -216,6 +218,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         return json(res, editorGet(path))
       if (path.startsWith("/api/readiness/")) return json(res, await readinessGet(path))
       if (path === "/api/verify" || path.startsWith("/api/verify/")) return await verificationGet(path, res)
+      if (path.startsWith("/api/stability/")) return await stability.get(path, res)
       if (path === "/api/work" || path.startsWith("/api/work/")) return workGet(path, res)
       if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))
       if (path === "/api/lab") {
@@ -356,6 +359,7 @@ export async function serve(port: number, signIn = new SignIn()) {
     const bodyLimit = path === "/api/work/trial" ? 3 * 1024 * 1024 : verificationInput ? 260 * 1024 : undefined
     const raw = await body(req, bodyLimit)
     if (path.startsWith("/api/verify/")) return json(res, await verificationPost(path, raw))
+    if (path.startsWith("/api/stability/")) return json(res, await stability.post(path, raw))
     if (path.startsWith("/api/first-check/")) return json(res, await firstCheckPost(path, raw))
     if (path.startsWith("/api/android/editor/")) {
       const request = new AbortController()
@@ -682,6 +686,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       await Promise.allSettled([...reviews].map((task) => task.done))
       await signIn.close()
       await preparations.close()
+      await stability.close()
       if (group) {
         group.stop()
         await group.done.catch(() => {})

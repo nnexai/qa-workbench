@@ -2,6 +2,22 @@
 
 A deployed check that failed once and passed on the next run has not been fixed. `qa stability` measures the same saved tests two to five times in order and compares every result. It never stops early on a pass or a failure, and it never averages or replaces a result.
 
+## Use the app
+
+Open **Runs → Test a deployment**, choose the site and tests, then select **Measure stability**. A deployment report has the same link. It keeps the exact tests and release check of that report.
+
+1. Choose 2 to 5 runs and review the tests. Nothing is sent before **Start**. If a test or the site changes after the preview, the start is refused and you review it again.
+2. Follow the current run. Finished results appear as they arrive, and unfinished ones stay marked as waiting. **Stop series** keeps what it has.
+3. Read the finding. Each result opens its original run, each check opens the matching observation, and every run is also an ordinary report under **Runs**.
+
+You can leave the page. The series runs inside the open app, one at a time, and quitting Workbench stops it. The address of the results page lists its reports and the planned number of runs. Open it again after a restart to see the finished results and the gaps.
+
+Another test that is already running blocks the start. If you start one during a series, a run that cannot get the browser is reported without a result.
+
+Select **Compare saved reports** on the same page to paste 2 to 5 report links or IDs. This reads saved evidence only. Reports of other tests, sites or releases are refused. If other reports of the same scope exist, a link adds them to the comparison, up to 5 in total.
+
+## Use the command line
+
 ```sh
 qa stability --environment staging --tests checkout,service-status --runs 3 --plan
 qa stability --environment staging --tests checkout,service-status --runs 3 \
@@ -32,7 +48,7 @@ A stable series cannot rule out a rare failure. A test that fails one time in fi
 
 ## When a series ends early
 
-- You stop it with Ctrl+C, `qa verify --stop ID` or **Runs**.
+- You stop it with **Stop series**, Ctrl+C, `qa verify --stop ID` or **Runs**.
 - A saved test, the site or its settings change.
 - The expected release is not confirmed before and after a measurement.
 
