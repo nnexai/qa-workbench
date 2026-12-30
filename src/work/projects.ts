@@ -189,6 +189,7 @@ export function inspectProject(
   options: {
     id?: string
     profile?: unknown
+    controls?: unknown
     ref?: string
     node?: string
     bun?: string
@@ -218,6 +219,13 @@ export function inspectProject(
       throw new InputError("The Android phone is available only for the built-in Timekeeper recipe.")
     profile.checks.push(notificationCheck)
     profile.controls = [...(profile.controls ?? []), ignoredPause]
+  }
+  if (options.controls !== undefined) {
+    if (!Array.isArray(options.controls) || !options.controls.length)
+      throw new InputError("Supply a nonempty JSON array of deliberate faults with --controls.")
+    // Keep auto-detection, fixture bytes and drift checks. The complete
+    // profile below validates names, check links and source substitutions.
+    profile.controls = [...(profile.controls ?? []), ...options.controls]
   }
   const usesFlutter = profile.checks.some((c) => c.flutter)
   const tool = usesFlutter && executableOnPath("flutter")

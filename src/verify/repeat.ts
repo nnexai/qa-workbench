@@ -1,7 +1,8 @@
 import { z } from "zod"
 import { InputError, explain } from "../model.ts"
 import { parseJson } from "../request-json.ts"
-import { hash } from "../work/projects.ts"
+import { hash, project } from "../work/projects.ts"
+import { controlIdentity } from "./challenge.ts"
 import { pinnedBase } from "../work/change-types.ts"
 import { latestLinked } from "../work/store.ts"
 import { savedIdentity, verificationSchema, type History, type Preview } from "./plan.ts"
@@ -49,7 +50,7 @@ export function capture(id: string, raw: unknown, p: Preview, history?: History)
   return hash(id + "/" + p.stamp + "/" + json) + ":" + json
 }
 
-export function repeatRequest(id: string) {
+export function repeatRequest(id: string, addControls = false) {
   const { result, selection, progress } = record(id)
   if (!result) throw new InputError("Choose a completed verification to repeat.")
   const trial = result.items.find((t) => t.patch)
@@ -77,6 +78,7 @@ export function repeatRequest(id: string) {
     },
     links: [],
   }
+  let additions = 0
   for (const [i, target] of progress.targets.entries()) {
     const link: History["links"][number] = { ...bindings[i] }
     history.links.push(link)
@@ -111,11 +113,34 @@ export function repeatRequest(id: string) {
       request.criteria = w.order.criteria
       request.checks = [...new Set([...(request.checks ?? []), ...w.checks.map((c) => c.id)])]
       request.against = w.reference?.commit
+      // Only a genuinely empty challenge can adopt a new control set.
+      // Repeating another target must never drop an inconvenient fault.
+      const original = result.items[i]!
+      if (addControls && request.challenge && original.challenge?.faults.length === 0) {
+        if (
+          !link.controls ||
+          !original.proof ||
+          current.id !== target.work ||
+          current.challenge?.verification !== result.id
+        )
+          throw new InputError("Choose the latest intact verification with an empty challenge.")
+        const installed = project(target.id)
+        const checks = current.challenge.checks
+        if (!installed.profile.controls?.some((c) => checks.includes(c.check)))
+          throw new InputError("Install a control for an original check first.")
+        link.controls = controlIdentity(installed)
+        additions++
+      }
       link.work = current.id
       link.commit = w.source.commit
     } catch (e) {
       link.blocked = explain(e) + " Check the linked project work before repeating."
     }
   }
+  if (addControls && !additions)
+    throw new InputError(
+      history.links.find((l) => l.blocked)?.blocked ??
+        "Use --add-controls only for a verification that requested a challenge but had no matching controls.",
+    )
   return { input, history }
 }

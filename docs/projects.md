@@ -205,6 +205,8 @@ For a custom profile, add a `controls` array. An entry names an existing check w
 
 Review the change and choose a narrow test. A detection shows sensitivity to this particular change on this commit. It cannot establish complete coverage or rule out an unrelated reason for the same assertion to fail.
 
+To extend a detected or custom profile, put one or more entries like the one above in a JSON array. Add `--controls faults.json` to both `qa project inspect` and `qa project add`. Keep the same registration flags and use `--replace` to update an existing project. Each registration starts from the proposed profile, so include all of your additions in the file. The detected commands, fixtures and checks for changes to the test layout still apply. If the original request had no applicable controls, [retry that challenge](verification.md#when-the-original-challenge-had-no-matching-controls) to preserve its ticket and evidence.
+
 ## Compare a change
 
 For [additional checks selected from the diff](changes.md), run `qa work plan PROJECT --affected` or `qa verify PROJECT --since REF`. Plain patch trials include this selection when available. Named check or criterion scopes can opt in with `--affected`.

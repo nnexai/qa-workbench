@@ -61,6 +61,19 @@ The original product run keeps its own result. A pending, missed or incomplete c
 
 This option works on committed snapshots. You can combine it with change selection or a comparison. Private patches need their own verification. Preview the extra time limits before running a large group. A request can cover up to 40 faults. A repeat makes fresh measurements and will stop for review if the registered fault definitions change. To reuse earlier measurements of the same controls on an unchanged commit, use `qa work calibrate` separately.
 
+### When the original challenge had no matching controls
+
+Install a [reviewed control](projects.md#check-that-the-tests-can-catch-faults) for one of the **original** checks. Reuse the same path, profile and registration options. Then choose **Review new controls** on the report or preview a fresh challenge on the linked request.
+
+```sh
+qa project inspect ../billing --id billing --controls faults.json
+qa project add ../billing --id billing --controls faults.json --replace
+qa verify --repeat ID --add-controls --plan
+qa verify --repeat ID --add-controls --expect STAMP --background
+```
+
+The preview names each fault, its check and any uncovered checks. A successful challenge can now settle the open request. The earlier report still records the gap. This exception applies only to a challenge that originally tried zero faults and remains the latest linked measurement. A real miss or blocked fault stays pinned. Adding a different test, dropping a missed control or changing project commands cannot certify the original challenge.
+
 ## Find a regression in the same run
 
 Select **Find where a test started failing**, pass `--investigate` or set `"investigate": true` for a project. Use a committed revision. For example, to test the last nine commits and investigate one regression on the same checks, run the following from the registered checkout.

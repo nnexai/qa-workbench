@@ -12,11 +12,13 @@ import { capture, repeatRequest } from "./repeat.ts"
 import { reopen } from "./reopen.ts"
 import { verify, type Options, type Progress } from "./run.ts"
 
-export type Start = { input: unknown; expect?: string; change?: Change } | { repeat: string; expect?: string }
+export type Start =
+  | { input: unknown; expect?: string; change?: Change }
+  | { repeat: string; expect?: string; addControls?: boolean }
 
 function request(job: Start) {
   return "repeat" in job
-    ? { ...repeatRequest(job.repeat), change: undefined }
+    ? { ...repeatRequest(job.repeat, job.addControls), change: undefined }
     : { input: job.input, change: job.change, history: undefined }
 }
 export async function prepareJob(job: Start) {

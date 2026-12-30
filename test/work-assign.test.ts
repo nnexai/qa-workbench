@@ -83,5 +83,6 @@ test("an empty challenge recommends getting a control before repeating the same 
   const text = run(3, ["verify", "nocontrol", "--challenge", "--brief"])
   assert.match(text, /No deliberate faults registered/)
   assert.match(text, /Install a reviewed profile with controls/)
-  assert.doesNotMatch(text, /--repeat|Inspect the deliberate faults/)
+  assert.match(text, /qa verify --repeat [a-f0-9-]+ --add-controls --plan/)
+  assert.doesNotMatch(text, /--repeat [a-f0-9-]+ --plan|Inspect the deliberate faults/)
 })

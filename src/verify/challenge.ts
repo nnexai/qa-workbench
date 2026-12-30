@@ -19,13 +19,13 @@ type Planned = Pick<Fault, "id" | "check" | "title" | "fingerprint" | "patch"> &
 export type ChallengePlan = { identity: string; faults: Planned[]; uncovered: string[] }
 export type Challenging = { id: string; trial: number; total: number; work?: string }
 
-function identity(p: Project) {
+export function controlIdentity(p: Project) {
   return hash(JSON.stringify(p.profile.controls ?? []))
 }
 
 function sameProfile(plan: WorkPlan, expected?: string) {
   const p = project(plan.order.project)
-  if (fingerprint(p) !== plan.profile || (expected && identity(p) !== expected))
+  if (fingerprint(p) !== plan.profile || (expected && controlIdentity(p) !== expected))
     throw new InputError("The installed checks or deliberate faults changed. Review a new selection.")
   return p
 }
@@ -53,7 +53,7 @@ export function previewChallenge(plan: WorkPlan, expected?: string): ChallengePl
       }
     })
   return {
-    identity: identity(p),
+    identity: controlIdentity(p),
     faults,
     uncovered: checks.filter((id) => !faults.some((c) => c.check === id)),
   }

@@ -63,6 +63,7 @@ export async function verifyCommand(args: string[]) {
       "background",
       "affected",
       "challenge",
+      "add-controls",
       "investigate",
       "brief",
     ],
@@ -125,7 +126,7 @@ export async function verifyCommand(args: string[]) {
   let input: unknown
   let change: Change | undefined
   if (v.repeat !== undefined) {
-    only("repeat", ...reporting)
+    only("repeat", "add-controls", ...reporting)
     if (p.length) throw new InputError("Use --repeat with a completed report ID and no other targets.")
   } else if (v.file !== undefined) {
     only("file", ...reporting)
@@ -187,7 +188,9 @@ export async function verifyCommand(args: string[]) {
     }
   }
   const job =
-    v.repeat !== undefined ? { repeat: v.repeat, expect: v.expect } : { input, expect: v.expect, change }
+    v.repeat !== undefined
+      ? { repeat: v.repeat, expect: v.expect, addControls: v["add-controls"] }
+      : { input, expect: v.expect, change }
   if (v.plan) {
     const preview = await prepareJob(job)
     if (previewGaps(preview)) process.exitCode = 2

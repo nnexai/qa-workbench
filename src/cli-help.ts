@@ -95,7 +95,7 @@ const manual: Record<string, string> = {
   qa verify [PROJECT ...] --brief             Compact Markdown with evidence and next actions
   qa verify --list [--last N]
   qa verify --result ID|latest [--wait] [--out NEW.zip] [--brief]
-  qa verify --repeat ID|latest [--plan | --expect STAMP] [--background]
+  qa verify --repeat ID|latest [--add-controls] [--plan | --expect STAMP] [--background]
   qa verify --stop ID
   qa verify --remove ID
   qa verify --schema
@@ -108,6 +108,8 @@ Use --out NEW.zip [--include summary|evidence] for a verified offline report.
 Use --background to leave it running and --result ID --wait to collect it.
 Use --brief for a Markdown handoff instead of JSON. Exit status is unchanged.
 Use --repeat ID to rerun the original checks at their current refs.
+After installing a control for a previously empty challenge, preview the
+linked retry with --repeat ID --add-controls --plan.
 Use --affected to add checks for changed files. --since REF looks across
 several commits. --since :empty inspects the whole tree. Uncovered test
 changes require review. Plain patch trials include change selection when available.
@@ -122,8 +124,8 @@ Saved browser tests run only if ready without a model or a submission.
 Exit codes are 0 for pass, 1 for failure, 2 for gaps or a blocked export, 3 for
 review and 130 for cancellation. An audit exits 0 for an intact archive, even
 when the recorded checks failed. See docs/verification.md.`,
-  project: `  qa project inspect PATH [--file PROFILE.json] [--ref REF] [--id ID]
-  qa project add PATH [--file PROFILE.json] [--fixtures DIR] [--ref REF] [--id ID] [--replace]
+  project: `  qa project inspect PATH [--file PROFILE.json] [--ref REF] [--id ID] [--controls FILE]
+  qa project add PATH [--file PROFILE.json] [--fixtures DIR] [--ref REF] [--id ID] [--controls FILE] [--replace]
   qa project add PATH --android                 Enable the isolated Timekeeper virtual phone
   qa project add PATH --numpy VENV              Bind NumPy for the Pointtake audio tests
   qa project list
@@ -132,8 +134,9 @@ when the recorded checks failed. See docs/verification.md.`,
   qa project remove ID
   qa project --schema
 
-Inspect the commands before registering trusted local code. Add and inspect also
-accept --node EXECUTABLE, --bun EXECUTABLE, --flutter SDK and --pub CACHE. Registration and removal
+Inspect the commands before registering trusted local code. Add and inspect can
+append a JSON array of faults to the proposed profile with --controls FILE.
+They also accept --node EXECUTABLE, --bun EXECUTABLE, --flutter SDK and --pub CACHE. Registration and removal
 leave the checkout and existing work receipts alone. Doctor checks Git snapshots,
 isolation and selected bindings without running project commands or installing dependencies.`,
   work: `  qa work draft PROJECT --requirement FILE|- [--ref REF]

@@ -55,6 +55,8 @@ The first sweep for an unmeasured profile uses the registered defaults and the c
 
 Workbench reconstructs these ranges from retained receipts. If an earlier report is damaged, restore its evidence or use `qa work retry ID --summary` to remeasure the pinned scope. If a surviving range identifies a missing start, measure the defaults there with `qa work run PROJECT --ref COMMIT`. Preview again before continuing. When no relevant history survives, the next baseline is limited to the initial scope described above.
 
+Even a challenge of one optional check can reveal a missed fault. The sweep keeps that issue visible across ordinary passes. The same check must catch the missed control on the current line of development. If a product failure prevented a trial, the sweep can remeasure the repaired product first. The control still needs a fresh challenge. For an [empty challenge](verification.md#when-the-original-challenge-had-no-matching-controls), register a control for an original check and repeat the linked verification with `--add-controls`.
+
 An unresolved whole-tree review at the initial revision requires an explicit decision before another whole-tree run. Inspect `qa work plan PROJECT --since :empty` first. Use `qa work run PROJECT --since :empty` only if that broader measurement is appropriate. A renamed test or a pass on a sibling branch cannot settle an earlier failure.
 
 The file rules compare the two Git trees. They cannot see an edit fully reverted between them or prove an unmeasured requirement. Use [specific work orders](projects.md#use-a-ticket-or-agreement) for acceptance criteria and [other sweep modes](projects.md#work-across-projects) to rerun unchanged work deliberately.

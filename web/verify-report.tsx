@@ -241,7 +241,7 @@ export function Report({ id }: { id: string }) {
   const [notice, setNotice] = useState("")
   const [busy, setBusy] = useState("")
   const [confirm, setConfirm] = useState(false)
-  const [repeat, setRepeat] = useState<Preview>()
+  const [repeat, setRepeat] = useState<Preview & { addControls?: true }>()
   const [repeatError, setRepeatError] = useState("")
   const generation = useRef(0)
   async function load(manual = false) {
@@ -272,16 +272,17 @@ export function Report({ id }: { id: string }) {
       generation.current++
     }
   }, [!!detail?.progress.ended])
-  async function repeatRequest(stamp?: string) {
+  async function repeatRequest(stamp?: string, addControls = repeat?.addControls) {
     if (busy) return
     setBusy("repeat")
     setRepeatError("")
     setError("")
     try {
+      const request = { repeat: id, addControls }
       if (stamp) {
-        const job = await api<Progress>("verify/start", { repeat: id, expect: stamp })
+        const job = await api<Progress>("verify/start", { ...request, expect: stamp })
         location.hash = link(job.id)
-      } else setRepeat(await api<Preview>("verify/repeat", { repeat: id }))
+      } else setRepeat({ ...(await api<Preview>("verify/repeat", request)), addControls })
     } catch (e) {
       if (repeat) setRepeatError(message(e))
       else setError(message(e))
@@ -325,6 +326,14 @@ export function Report({ id }: { id: string }) {
   if (!detail)
     return <Layout detail>{error ? errorBox(error) : <p role="status">Reading evidence…</p>}</Layout>
   const { progress: p, result: v } = detail
+  const emptyChallenge =
+    p.repeatable &&
+    v?.items.some(
+      (s) =>
+        s.challenge?.faults.length === 0 &&
+        s.proof &&
+        !detail.followups?.some((f) => f.original === s.work && f.work !== s.work),
+    )
   const sorted = [...(v?.items ?? [])].sort(
     (a, b) => Number(a.verdict === "pass") - Number(b.verdict === "pass"),
   )
@@ -378,6 +387,14 @@ export function Report({ id }: { id: string }) {
         </span>
       </p>
       {errorBox(error)}
+      {emptyChallenge && (
+        <div class="row wrap verify-earlier">
+          <span>After registering a control for an untested check, review it with the original request.</span>
+          <button class="btn" disabled={!!busy} onClick={() => repeatRequest(undefined, true)}>
+            Review new controls
+          </button>
+        </div>
+      )}
       {v?.previous && (
         <div class="row wrap verify-earlier">
           {detail.previousAvailable ? (
@@ -441,18 +458,28 @@ export function Report({ id }: { id: string }) {
               <code>qa verify --result {id}</code>
               <code>qa verify --result {id} --brief</code>
               {p.repeatable && <code>qa verify --repeat {id}</code>}
+              {emptyChallenge && <code>qa verify --repeat {id} --add-controls --plan</code>}
               <code>qa verify --audit FILE.zip</code>
             </details>
           </aside>
         </div>
       )}
       {repeat && (
-        <Modal title="Repeat verification" onClose={() => setRepeat(undefined)}>
+        <Modal
+          title={repeat.addControls ? "Repeat with new controls" : "Repeat verification"}
+          onClose={() => setRepeat(undefined)}
+        >
           <div class="verification verify-repeat">
             <p>
               Run a fresh check of the original selection. Branches follow their current commits. Linked
               requests keep the latest check assignments.
             </p>
+            {repeat.addControls && (
+              <p>
+                New controls apply only to challenges that previously had none. The other fault selections
+                stay fixed.
+              </p>
+            )}
             {repeat.excludedTrials?.map((t) => (
               <p key={t.work}>
                 {t.project} · This repeat excludes the{" "}

@@ -70,11 +70,12 @@ export async function verificationGet(path: string, res: ServerResponse) {
 }
 export async function verificationPost(path: string, raw: unknown) {
   if (path === "/api/verify/plan") return previewVerification(raw)
-  if (path === "/api/verify/repeat") return prepareJob(z.strictObject({ repeat: z.uuidv4() }).parse(raw))
+  const repeat = z.strictObject({ repeat: z.uuidv4(), addControls: z.literal(true).optional() })
+  if (path === "/api/verify/repeat") return prepareJob(repeat.parse(raw))
   if (path === "/api/verify/start") {
     const expect = z.string().regex(/^[0-9a-f]{64}$/)
     const input = z
-      .union([z.strictObject({ input: z.unknown(), expect }), z.strictObject({ repeat: z.uuidv4(), expect })])
+      .union([z.strictObject({ input: z.unknown(), expect }), repeat.extend({ expect })])
       .parse(raw)
     return background(input)
   }

@@ -3,9 +3,11 @@ import { linux, git, gitOnly } from "./work-fixture.ts"
 import { register, cli, setup, update } from "./verify-fixture.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { execFileSync } from "node:child_process"
 import { join } from "node:path"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { unzipSync } from "fflate"
+import { root } from "../src/local.ts"
 import { makeBundle, verifyPackage } from "../src/verify/bundle.ts"
 import { execute, open, prepareJob } from "../src/verify/jobs.ts"
 import { finishRecord, forget, startRecord, updateRecord } from "../src/verify/records.ts"
@@ -141,6 +143,75 @@ test(
     replace([wrong])
     const changed = await prepareJob({ repeat: result.id })
     assert.match((changed.subjects[0] as { blocked: string }).blocked, /deliberate faults changed/)
+    assert.match(cli(["--repeat", result.id, "--add-controls", "--plan"], 2).error, /no matching controls/)
+  },
+)
+
+test(
+  "add the first matching control to an empty challenge without losing the ticket or its scope",
+  opts,
+  async () => {
+    const id = "first-control"
+    const { dir } = register(id)
+    const checks = ["persist", "file"]
+    const criteria = [{ text: "Save the change", checks: ["persist"] }]
+    const input = { format: "qa.verify/v1", projects: [{ project: id, checks, criteria, challenge: true }] }
+    const first = (await execute({ input })).result
+    assert.equal(first.verdict, "review")
+    assert.equal(openRequests(id).length, 1)
+    const repeat = ["--repeat", first.id]
+    const add = [...repeat, "--add-controls"]
+    assert.match(cli([...add, "--plan"], 2).error, /original check/)
+    assert.match(cli([id, "--add-controls", "--plan"], 2).error, /Unexpected/)
+    const profile = join(temp, "first-control.profile.json")
+    const faults = join(temp, "first-control.faults.json")
+    writeFileSync(profile, JSON.stringify(project(id).profile))
+    const install = (op: "add" | "inspect", controls: Control[]) => {
+      writeFileSync(faults, JSON.stringify(controls))
+      const command = [
+        join(root, "src/cli.ts"),
+        "project",
+        op,
+        dir,
+        "--id",
+        id,
+        "--file",
+        profile,
+        "--controls",
+        faults,
+        "--json",
+      ]
+      if (op === "add") command.push("--replace")
+      return JSON.parse(execFileSync(process.execPath, command, { encoding: "utf8", timeout: 10000 }))
+    }
+    assert.equal(install("inspect", [noEffect]).registered, false)
+    assert.equal(project(id).profile.controls, undefined)
+    assert.equal(install("add", [noEffect]).registered, true)
+    assert.match(cli([...repeat, "--plan"], 2).subjects[0].blocked, /deliberate faults changed/)
+    const stale = cli([...add, "--plan"])
+    assert.equal(stale.subjects[0].challenge.faults[0].id, noEffect.id)
+    install("add", [wrong])
+    assert.match(cli([...add, "--expect", stale.stamp], 2).error, /changed/)
+    assert.equal(recent(id).length, 1)
+    const reviewed = cli([...add, "--plan"])
+    assert.equal(reviewed.subjects[0].challenge.faults[0].id, wrong.id)
+    assert.deepEqual(reviewed.subjects[0].challenge.uncovered, ["file"])
+    const queued = cli([...add, "--expect", reviewed.stamp, "--background"])
+    const out = join(temp, "first-control.zip")
+    const result = cli(["--result", queued.id, "--wait", "--out", out])
+    assert.equal(result.ready, true)
+    const next = work(result.items[0].work)
+    assert.equal(next.request, work(first.items[0]!.work!).request)
+    assert.deepEqual(
+      next.plan.checks.map((c) => c.id),
+      checks,
+    )
+    assert.deepEqual(next.plan.order.criteria, criteria)
+    assert.equal(result.items[0].challenge.faults[0].state, "caught")
+    assert.equal(verifyPackage(readFileSync(out)).ready, true)
+    assert.deepEqual(openRequests(id), [])
+    assert.equal((await open(first.id)).verified!.result.verdict, "review")
+    assert.match(cli([...add, "--plan"], 2).error, /latest intact verification/)
   },
 )
 
@@ -152,6 +223,7 @@ test(
     const { input, replace, commit } = setupFaults(id)
     const none = cli([id, "--challenge", "--checks", "file"], 3)
     assert.deepEqual(none.items[0].challenge.uncovered, ["file"])
+    assert.match(cli(["--repeat", none.id, "--add-controls", "--plan"], 2).error, /original check/)
     const plan = await prepareJob({ input })
     replace([{ ...wrong, before: "absent" }])
     await assert.rejects(execute({ input, expect: plan.stamp }), /changed/)

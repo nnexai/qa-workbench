@@ -15,6 +15,7 @@ import { latestRecords } from "../src/verify/records.ts"
 import { execute } from "../src/verify/jobs.ts"
 import { evidenceDir } from "../src/work/artifacts.ts"
 import { project, installProject } from "../src/work/projects.ts"
+import { openRequests } from "../src/work/requests.ts"
 import { recent, work } from "../src/work/store.ts"
 
 test(
@@ -225,5 +226,71 @@ test(
     assert.equal(await probe.count(), 0)
     await page.getByText("0 of 1 target passed").waitFor()
     await page.getByRole("link", { name: "Inspect project work" }).waitFor()
+  },
+)
+
+test(
+  "review new controls for an empty challenge, refresh stale proof and keep the original ticket",
+  { ...linux, timeout: 60000 },
+  async (t) => {
+    const id = "uncovered-ui"
+    register(id)
+    const item = { project: id, criteria: [{ text: "I can save", checks: ["persist"] }], challenge: true }
+    const { result } = await execute({ input: { format: "qa.verify/v1", projects: [item] } })
+    assert.equal(result.verdict, "review")
+    const ui = await serve(0)
+    t.after(() => ui.close())
+    const browser = await launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 320, height: 820 } })
+    page.setDefaultTimeout(18000)
+    const button = (name: string) => page.getByRole("button", { name, exact: true })
+    const url = ui.url + "/#projects/verify/" + result.id
+    await page.goto(url)
+    await button("Review new controls").click()
+    await page.getByText(/Install a control for an original check/).waitFor()
+    const install = (title: string) => {
+      const p = project(id)
+      p.profile.controls = [
+        {
+          id: "deny",
+          check: "persist",
+          title,
+          path: "input",
+          before: "yes",
+          after: "no",
+          failure: "The reviewer <can> save",
+        },
+      ]
+      installProject(p, true)
+    }
+    install("Deny the save")
+    await button("Review new controls").click()
+    await page
+      .getByRole("dialog")
+      .getByText(/1 deliberate fault/)
+      .waitFor()
+    await page.evaluate(axe.source)
+    await fits(page)
+    await accessible(page)
+    install("Prevent the save")
+    await button("Run again").click()
+    await button("Refresh preview").waitFor()
+    assert.equal(recent(id).length, 1)
+    await button("Refresh preview").click()
+    await button("Refresh preview").waitFor({ state: "detached" })
+    await page
+      .getByRole("dialog")
+      .getByText(/1 deliberate fault/)
+      .click()
+    await page.getByText(/Prevent the save/).waitFor()
+    await button("Run again").click()
+    await page.getByText(/1 of 1 deliberate fault caught twice/).waitFor()
+    assert.deepEqual(openRequests(id), [])
+    assert.notEqual(page.url(), url)
+    await page.goto(url)
+    await page.getByText(/No deliberate faults are registered/).waitFor()
+    assert.equal(await button("Review new controls").count(), 0)
+    await fits(page)
   },
 )

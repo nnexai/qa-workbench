@@ -197,6 +197,15 @@ export function brief(v: VerificationResult) {
     lines.push("- " + parts(title, source, history, measure(s), proof))
     const later = v.followups?.find((f) => f.original === s.work)
     for (const item of details(s, later)) lines.push("  - " + item)
+    if (
+      s.challenge?.faults.length === 0 &&
+      s.proof &&
+      (!later || later.original === later.work) &&
+      !v.items.some((i) => i.patch)
+    )
+      lines.push(
+        "  - After registering controls · " + code("qa verify --repeat " + v.id + " --add-controls --plan"),
+      )
     if (s.work && (!pass || !v.bundle?.intact)) lines.push("  - " + show(s.work))
   }
   const rest = indexed.slice(8)

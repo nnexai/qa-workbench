@@ -63,13 +63,31 @@ test(
   linux,
   async () => {
     const project = "python-basic"
-    const { put, probe, commit, inspect } = fixture(project)
+    const { dir, put, probe, commit, inspect } = fixture(project)
     probe("tests/test_price.py")
     put("tests/rules/__init__.py")
     probe("tests/rules/test_price.py")
     commit()
     const p = inspect()
     assert.equal(p.detectedUnittest, true)
+    const fault = {
+      id: "boundary",
+      title: "Exclude the boundary",
+      check: "test",
+      path: "pricing.py",
+      before: ">= 50",
+      after: "> 50",
+      failure: "test_boundary (test_price.Shipping.test_boundary)",
+    }
+    const customized = (controls: unknown) => inspectProject(dir, { id: project, controls }).project
+    const proposed = customized([fault])
+    assert.equal(proposed.detectedUnittest, true)
+    assert.deepEqual(proposed.profile.checks, p.profile.checks)
+    assert.deepEqual(proposed.profile.controls, [fault])
+    assert.throws(() => customized(fault), /nonempty JSON array/)
+    assert.throws(() => customized([]), /nonempty JSON array/)
+    assert.throws(() => customized([fault, fault]))
+    assert.throws(() => customized([{ ...fault, check: "other" }]))
     assert.match(p.profile.description!, /unittest only.*pytest/)
     assert.equal(p.profile.checks[0]!.title, "Python unittest only")
     assert.deepEqual(

@@ -1,6 +1,6 @@
 import { saveFile, localFile } from "../cli-files.ts"
 import { z } from "zod"
-import { cliArgs, count, csv, objectInput, readText } from "../cli-input.ts"
+import { cliArgs, count, csv, jsonInput, objectInput, readText } from "../cli-input.ts"
 import { init } from "../local.ts"
 import { InputError, key } from "../model.ts"
 import { code } from "../results.ts"
@@ -36,7 +36,7 @@ import { orderSchema, refName, summary, type Work } from "./types.ts"
 export function projectCommand(args: string[]) {
   const { p, v, only } = cliArgs(
     args,
-    ["id", "file", "ref", "node", "bun", "flutter", "pub", "fixtures", "numpy"],
+    ["id", "file", "ref", "node", "bun", "flutter", "pub", "fixtures", "numpy", "controls"],
     ["replace", "schema", "android"],
   )
   if (!p.length && v.schema) {
@@ -75,6 +75,7 @@ export function projectCommand(args: string[]) {
         "fixtures",
         "numpy",
         "android",
+        "controls",
         ...(op === "add" ? ["replace" as const] : []),
       )
       const inspected = inspectProject(dir, {
@@ -87,6 +88,7 @@ export function projectCommand(args: string[]) {
         fixtures: v.fixtures,
         numpy: v.numpy,
         android: v.android,
+        controls: v.controls === undefined ? undefined : jsonInput(v.controls),
         profile: v.file === undefined ? undefined : objectInput(v.file),
       })
       if (op === "add") {
