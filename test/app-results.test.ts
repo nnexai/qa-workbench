@@ -200,6 +200,8 @@ test("Results for one Android app hold every report on its package and keep that
   assert(await row(suite).locator(".result-scope").evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1))
   assert.match(await row(pair).innerText(), /^Failed\s+when recorded[\s\S]*Suite report · timekeeper passed, timekeeper-cancel failed/)
   assert.doesNotMatch(await row(pair).innerText(), /also covers/)
+  assert.equal(await row(pair).locator(".result-note").count(), 0)
+  assert.match(await row(suite).locator(".result-note").innerText(), /notes failed/)
   assert.match(await row(moved).innerText(), /^Passed\s+when recorded/)
   assert.match(await row(moved).innerText(), /APK 0\.2\.0 \([0-9a-f]{10}\)/)
   assert.doesNotMatch(await row(pair).innerText(), /APK 0\.2\.0/)

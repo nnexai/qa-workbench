@@ -71,6 +71,7 @@ test("Results for one site hold its runs and reports and keep that scope until s
   await results.getByText("6 results.").waitFor()
   // A suite answers for more than this site, and its status is not the site's.
   assert.match(await row(suite.id).innerText(), /Failed when recorded[\s\S]*Suite report · shop passed · also covers docs/)
+  assert.equal(await row(suite.id).locator(".result-note").innerText(), "docs failed")
   assert.match(await row(live.id).innerText(), /Running[\s\S]*Suite report · also covers docs/)
   assert.doesNotMatch(await row(own.id).innerText(), /also covers/)
   const matching = results.getByRole("list", { name: "Matching runs in Every health check" }).getByRole("link")

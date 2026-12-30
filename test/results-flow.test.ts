@@ -43,7 +43,7 @@ test("a tester follows a failure from the list to its proof, back to its report 
   assert.deepEqual(await rows.evaluateAll((a) => a.slice(4).map((x) => x.getAttribute("href"))), ["#runs/" + alone.id, "#runs/report/" + result.id])
   // The later single pass is a row of its own. The report stays failed.
   assert.match(await rows.nth(4).innerText(), /Passed[\s\S]*Single run · api/)
-  assert.match(await rows.nth(5).innerText(), /Failed when recorded[\s\S]*Suite report · shop, api[\s\S]*did not pass/)
+  assert.match(await rows.nth(5).innerText(), /Failed when recorded[\s\S]*Suite report · shop, api[\s\S]*api failed/)
 
   // A collection finds the report through the one run it holds.
   await results.getByRole("button", { name: "2 runs in Release 7" }).waitFor()

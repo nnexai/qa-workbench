@@ -120,7 +120,7 @@ test("one list holds a busy history of reports and single runs", { timeout: 6000
   // Runs 120 to 122 and one pin belong to the broken report.
   const broken = report({ title: long, ago: 2 * hours, sites: [
     { id: "shop", checks: { ...all, browse: "pass" }, runs: [ids[120]!, ids[121]!, ids[0]!] },
-    { id: "admin", checks: { users: "fail" }, runs: [ids[122]!] },
+    { id: "admin", title: "admin · 1 of 3 selected", checks: { users: "fail" }, runs: [ids[122]!] },
     { id: "a-long-regional-environment-name-for-this-test", checks: all },
   ] })
   const { page, results, rows, errors, ui } = await open(t, { width: 1320, height: 900 })
@@ -149,7 +149,8 @@ test("one list holds a busy history of reports and single runs", { timeout: 6000
   // Of all the older failures, only the one nothing repeated is still open.
   await button("Needs attention 1").click()
   assert.deepEqual(await rows.evaluateAll((a) => a.map((x) => x.getAttribute("href"))), ["#runs/report/" + broken])
-  assert.match(await rows.first().innerText(), /Failed\s+when recorded[\s\S]*admin did not pass/)
+  assert.match(await rows.first().innerText(), /Failed\s+when recorded[\s\S]*admin failed/)
+  assert.doesNotMatch(await rows.first().innerText(), /selected did not pass/)
 
   // The filter and the open rows survive a visit to the report.
   await rows.first().click()

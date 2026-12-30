@@ -80,13 +80,15 @@ function buildLabel(e: Entry, subject = "") {
   return ""
 }
 
+const targetAnswer = (t: Target) => t.status ? t.id + " " + state(t.status).toLowerCase() : t.id
+
 // The status of a wider report is not the answer for one site or app in it. An
 // app can have several journeys there, and each one has its own answer.
 function subjectScope(e: Entry, subject: string) {
   const own = ownTargets(e, subject)
   const others = targetsOf(e).filter((t) => !own.includes(t)).map((t) => (t.kind === "collection" ? t.title : t.id))
   if (!("report" in e) || !own.length || own.length + others.length < 2) return scope(e)
-  const answers = own.flatMap((t) => t.status ? t.id + " " + state(t.status).toLowerCase() : t.kind === "android" ? t.id : [])
+  const answers = own.filter((t) => t.status || t.kind === "android").map(targetAnswer)
   return [reportKind(e.report), answers.join(", "), others.length && "also covers " + others.join(", ")]
     .filter(Boolean)
     .join(" · ")
@@ -134,7 +136,7 @@ function passed({ counts }: Listing) {
   return total > 1 || (total && !counts.pass) ? counts.pass + " of " + count(total, "check") + " passed" : ""
 }
 const repeats = { pass: "Passed", fail: "Failed", review: "Needs review" }
-function detail(e: Entry) {
+function detail(e: Entry, subject = "") {
   const newer = e.newer && repeats[e.newer.status] + " in a newer "
   if ("run" in e) {
     if (e.run.mark?.correction) return "Expectation withdrawn"
@@ -149,9 +151,16 @@ function detail(e: Entry) {
   if (newer) return newer + "report"
   if (item.status === "interrupted") return "No final result"
   if ("targets" in item && item.targets.length > 1) {
-    const open = item.targets.filter((t) => t.status && t.status !== "pass").map((t) => t.title)
-    if (open.length)
-      return open.slice(0, 2).join(", ") + (open.length > 2 ? " and " + (open.length - 2) + " more" : "") + " did not pass"
+    const open = item.targets.filter((t) => t.status && t.status !== "pass")
+    if (open.length) {
+      // Site titles can end in "2 of 3 selected". Those are not failure
+      // counts. Name the actual outcomes, skipping any already in the scope.
+      const suite = isSuite(item)
+      const visible = suite && subject ? open.filter((t) => targetSubject(t) !== subject) : open
+      const names = visible.slice(0, 2).map((t) => suite ? targetAnswer(t) : t.title)
+      const more = visible.length > 2 ? " and " + (visible.length - 2) + " more" : ""
+      return names.join(", ") + more + (suite ? "" : " did not pass")
+    }
   }
   const { passed: done, total } = item.checks ?? { passed: 0, total: 0 }
   return total > 1 || (total && !done) ? done + " of " + count(total, has(item, "android") && !isSuite(item) ? "step" : "check") + " passed" : ""
@@ -377,7 +386,7 @@ function Row({ entry: e, subject, hits, partial, open }: { entry: Entry; subject
   const [all, setAll] = useState(expanded.has(e.id))
   const at = resultTime(e)
   const finished = at === e.ended
-  const note = detail(e)
+  const note = detail(e, subject)
   const covered = [buildLabel(e, subject), rowScope(e, subject)].filter(Boolean).join(" · ")
   const about = partial ? covered.replace("Single run", "Run") : covered
   const runs = "report" in e ? e.runs : []
