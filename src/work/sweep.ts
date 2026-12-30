@@ -58,6 +58,8 @@ export async function sweep(input: unknown, background: boolean) {
       for (const r of open) {
         try {
           if (r.profile !== p.profile) throw new InputError("The profile changed. Review coverage first.")
+          if (r.challenge)
+            throw new InputError([r.challenge.reason, r.challenge.repeat].filter(Boolean).join(" "))
           if (r.action === "assign" || r.action === "review" || r.action === "wait")
             throw new InputError(r.reason)
           if (r.commit === commit) {

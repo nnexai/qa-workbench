@@ -4,16 +4,20 @@ import { register, cli, setup } from "./verify-fixture.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { join } from "node:path"
-import { readFileSync, rmSync } from "node:fs"
+import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { unzipSync } from "fflate"
 import { pack } from "../src/proof-zip.ts"
 import { makeBundle, verifyPackage } from "../src/verify/bundle.ts"
 import { execute, open, prepareJob } from "../src/verify/jobs.ts"
+import { finishRecord, forget, startRecord, updateRecord } from "../src/verify/records.ts"
 import { checkedResult } from "../src/verify/result.ts"
 import { verify } from "../src/verify/run.ts"
 import { evidenceDir } from "../src/work/artifacts.ts"
+import { draft } from "../src/work/intake.ts"
 import { installProject, hash, project } from "../src/work/projects.ts"
-import { recent, work } from "../src/work/store.ts"
+import { openRequests } from "../src/work/requests.ts"
+import { deleteWork, recent, work } from "../src/work/store.ts"
+import { sweep } from "../src/work/sweep.ts"
 import type { Control } from "../src/work/types.ts"
 
 const wrong: Control = {
@@ -189,6 +193,138 @@ test(
     const forged = structuredClone(failed.result)
     forged.items[0]!.challenge!.faults[0]!.state = "caught"
     assert.throws(() => checkedResult(forged))
+  },
+)
+
+test("a missed challenge holds only affected assignments until verified recovery", opts, async () => {
+  const project = "weak"
+  const { dir } = setupFaults(project, [noEffect])
+  const brief = "# Save\n- Content is kept exactly\n- The file remains on disk"
+  const criteria = [
+    { text: "Content is kept exactly", checks: ["persist"] },
+    { text: "The file remains on disk", checks: ["file"] },
+  ]
+  const input = { format: "qa.verify/v1", projects: [{ project, brief, criteria, challenge: true }] }
+  const mappings = () => draft({ project, brief }).mappings
+  const held = await execute({ input })
+  const item = held.result.items[0]!
+  assert.equal(held.result.verdict, "review")
+  assert.equal(work(item.work!).verdict, "pass")
+  assert.equal(verifyPackage(makeBundle(held)).intact, true)
+  const review = openRequests(project)[0]!
+  assert.equal(review.action, "review")
+  assert.equal(review.verdict, "review")
+  assert.equal(review.passed, 1)
+  assert.equal(review.open[0]!.text, criteria[0]!.text)
+  assert.equal(review.challenge?.repeat, "qa verify --repeat " + held.result.id)
+  assert.match(review.reason, /missed a deliberate fault/)
+  const again = mappings()
+  assert.deepEqual(
+    again.map((m) => m.basis),
+    ["unmapped", "previous"],
+  )
+  assert.equal(again[0]!.checks, undefined)
+  assert.equal(again[0]!.challenge?.verification, held.result.id)
+  assert.equal(draft({ project, brief: "A reviewer can save" }).mappings[0]!.basis, "unmapped")
+  assert.equal(draft({ project, brief: "[persist] This check was requested" }).mappings[0]!.basis, "explicit")
+  const pending = await sweep({ mode: "requests", projects: [project], plan: true }, false)
+  assert.match(pending.blocked[0]!.reason, /qa verify --repeat/)
+  const next = cli([project, "--requirement", "-"], 2, dir, brief)
+  assert.equal(next.ready, false)
+  assert.deepEqual(
+    next.items[0].criteria.map((c: { outcome: string }) => c.outcome),
+    ["inconclusive", "pass"],
+  )
+
+  // Strengthen the existing test in the target checkout. The fault now
+  // fails the intended case twice. A linked repeat can settle the request.
+  const path = join(dir, "probe.mjs")
+  writeFileSync(path, readFileSync(path, "utf8").replace(".trim()", ".trimEnd()"))
+  git(dir, "add", ".")
+  git(dir, "commit", "-qm", "Recognize leading whitespace")
+  const fixed = await execute({ repeat: held.result.id })
+  assert.equal(fixed.result.ready, true)
+  assert.equal(
+    openRequests(project).some((r) => r.request === item.work),
+    false,
+  )
+  assert.deepEqual(
+    mappings().map((m) => m.basis),
+    ["previous", "previous"],
+  )
+  const fault = fixed.result.items[0]!.challenge!.faults[0]!
+  rmSync(evidenceDir(fault.work!), { recursive: true })
+  assert.equal(openRequests(project).find((r) => r.request === item.work)?.action, "review")
+  assert.equal(mappings()[0]!.basis, "unmapped")
+  forget(fixed.result.id)
+  assert.equal(mappings()[0]!.challenge?.view, undefined)
+  assert.equal(mappings()[0]!.basis, "unmapped")
+  assert.equal(mappings()[1]!.basis, "previous")
+})
+
+test(
+  "a clean measurement cannot teach a ticket during a pending or interrupted challenge",
+  opts,
+  async () => {
+    const project = "still-testing"
+    const { input } = setupFaults(project)
+    const brief = "Every edit survives a restart"
+    const request = {
+      ...input,
+      projects: [{ project, brief, criteria: [{ text: brief, checks: ["persist"] }], challenge: true }],
+    }
+    let observed = false
+    const measurement = await verify(request, {
+      progress(p, preview) {
+        if (preview) startRecord(p)
+        else updateRecord(p)
+        if (p.targets[0]?.challenging && !observed) {
+          observed = true
+          assert.equal(work(p.targets[0].work!).verdict, "pass")
+          const row = openRequests(project)[0]!
+          assert.equal(row.action, "wait")
+          assert.equal(row.challenge?.pending, true)
+          assert.equal(draft({ project, brief }).mappings[0]!.basis, "unmapped")
+        }
+      },
+    })
+    assert.equal(observed, true)
+    assert.equal(measurement.result.ready, true)
+    finishRecord(measurement.result.id, undefined, "Interrupted before final publication")
+    assert.equal(openRequests(project)[0]?.action, "review")
+    assert.equal(draft({ project, brief }).mappings[0]!.basis, "unmapped")
+  },
+)
+
+test(
+  "an older branch or removing a challenged measurement cannot endorse an earlier mapping",
+  opts,
+  async () => {
+    const project = "older"
+    const { dir } = setupFaults(project, [noEffect])
+    const brief = "The saved content preserves whitespace"
+    const criteria = [{ text: brief, checks: ["persist"] }]
+    const request = (options = {}) => ({ format: "qa.verify/v1", projects: [{ project, ...options }] })
+    const path = join(dir, "probe.mjs")
+    const weak = readFileSync(path, "utf8")
+    writeFileSync(path, weak.replace(".trim()", ".trimEnd()"))
+    git(dir, "add", ".")
+    git(dir, "commit", "-qm", "Recognize leading whitespace")
+    const base = git(dir, "rev-parse", "HEAD")
+    const basis = () => draft({ project, brief }).mappings[0]!.basis
+    await execute({ input: request({ brief, criteria }) })
+    assert.equal(basis(), "previous")
+    writeFileSync(path, weak)
+    git(dir, "add", ".")
+    git(dir, "commit", "-qm", "Ignore all whitespace")
+    const missed = await execute({ input: request({ challenge: true }) })
+    assert.equal(missed.result.verdict, "review")
+    assert.equal(basis(), "unmapped")
+    const earlier = await execute({ input: request({ challenge: true, ref: base }) })
+    assert.equal(earlier.result.ready, true)
+    assert.equal(basis(), "unmapped")
+    deleteWork(missed.result.items[0]!.work!)
+    assert.equal(basis(), "unmapped")
   },
 )
 

@@ -4,8 +4,9 @@ export { readBrief } from "./clauses.ts"
 import { key } from "../model.ts"
 import { assessed } from "./artifacts.ts"
 import { fingerprint, project } from "./projects.ts"
+import { assignmentHold, qualification } from "./qualification.ts"
 import { projectHistory, reviewed } from "./store.ts"
-import { briefText, orderSchema, type Order } from "./types.ts"
+import { briefText, orderSchema, type Order, type Work } from "./types.ts"
 
 type Criterion = NonNullable<Order["criteria"]>[number]
 export const draftInput = z.strictObject({ project: key, brief: briefText })
@@ -13,8 +14,8 @@ export const draftInput = z.strictObject({ project: key, brief: briefText })
 // A corrected mapping is reusable only for this identical brief and ordered
 // list, under the same installed profile, with an intact passing receipt.
 // A newer incomplete or conflicting submission stops reuse.
-function precedent(id: string, profile: string, brief: string, clauses: Criterion[]) {
-  const latest = projectHistory(id).find((w) => w.plan.order.brief === brief && !w.plan.source.patch)
+function precedent(history: Work[], profile: string, brief: string, clauses: Criterion[]) {
+  const latest = history.find((w) => w.plan.order.brief === brief && !w.plan.source.patch)
   if (!latest || latest.plan.profile !== profile || latest.verdict !== "pass") return
   const prior = latest.plan.order.criteria
   if (prior?.length !== clauses.length || !clauses.every((c, i) => prior[i]!.text === c.text)) return
@@ -28,14 +29,21 @@ export function draft(raw: unknown) {
   const { brief, title, clauses } = readBrief(input.brief)
   const choices = catalog(p.profile)
   const first = clauses.map((c) => initial(c, choices))
-  const previous = precedent(p.id, fingerprint(p), brief, first)
+  const history = projectHistory(p.id, true)
+  const profile = fingerprint(p)
+  const previous = precedent(history, profile, brief, first)
+  const held = qualification(history, profile)
   const defaults = p.profile.defaults ?? p.profile.checks.map((c) => c.id)
   const selected = new Set<string>()
   const mappings = first.map((c, i) => {
-    const reuse = previous?.criteria[i]!.checks
+    const learned = previous?.criteria[i]!.checks
+    const challenge = assignmentHold(held, learned ?? c.checks)
+    const reuse = challenge ? undefined : learned
     const checks = reuse
       ? [...new Set([...reuse, ...(c.basis === "explicit" ? (c.checks ?? []) : [])])]
-      : c.checks
+      : challenge && c.basis !== "explicit"
+        ? undefined
+        : c.checks
     const suggestions = checks
       ? []
       : candidates(c.text, choices).map((s) => ({
@@ -50,8 +58,9 @@ export function draft(raw: unknown) {
       text: c.text,
       checks,
       explicit: c.basis === "explicit" ? c.checks : undefined,
-      basis: reuse ? ("previous" as const) : c.basis,
+      basis: reuse ? ("previous" as const) : challenge && !checks ? ("unmapped" as const) : c.basis,
       previous: reuse ? previous!.id : undefined,
+      challenge,
       suggestions,
     }
   })

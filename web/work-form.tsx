@@ -186,6 +186,16 @@ function Mapping({
           )}
         </div>
       )}
+      {hint?.challenge && (
+        <p class="intake-scope">
+          {hint.challenge.reason}{" "}
+          {hint.challenge.view && (
+            <a class="link" href={hint.challenge.view}>
+              Review challenge
+            </a>
+          )}
+        </p>
+      )}
       <div class="project-links">
         <label>
           Evidence

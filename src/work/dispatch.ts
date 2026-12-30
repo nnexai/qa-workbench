@@ -84,29 +84,32 @@ export async function submit(
   previous?: string,
   foreground = false,
   change?: PatchInput | "tracked",
-  expected?: string | { profile: string },
+  expected?: string | { profile?: string; stamp?: string; challenge?: Work["challenge"] },
   signal?: AbortSignal,
 ) {
   if (signal?.aborted) throw new InputError("Stopped before work was submitted.")
   const order = orderSchema.parse(raw)
+  const guard = typeof expected === "string" ? { stamp: expected } : expected
+  if (order.key && (guard?.challenge || guard?.profile))
+    throw new InputError("A retry or challenge requires fresh measurements.")
   let item = !change ? redelivery(order, previous) : undefined
   if (!item) {
     const { plan, input } = prepareWork(order, change)
     // An implicit retry is allowed to advance to a new revision. Bind the
     // actual plan being queued to the earlier commands and fixtures.
-    if (typeof expected === "object" && expected.profile !== plan.profile)
+    if (guard?.profile && guard.profile !== plan.profile)
       throw new InputError(
         "The installed project profile changed. Inspect the new checks and submit fresh assignments before testing again.",
       )
-    if (typeof expected === "string" && expected !== plan.stamp)
+    if (guard?.stamp !== undefined && guard.stamp !== plan.stamp)
       throw new InputError(
         "The reviewed request, project or revision changed. Preview it again before submitting.",
       )
-    item = enqueue(plan, previous, false, input?.bytes)
+    item = enqueue(plan, previous, false, input?.bytes, guard?.challenge)
   }
   // A concurrent sender may have won the delivery key with an older ref.
   // Idempotence must never substitute its result for a different preview.
-  if (typeof expected === "string" && item.plan.stamp !== expected)
+  if (guard?.stamp !== undefined && item.plan.stamp !== guard.stamp)
     throw new InputError(
       "The delivery key belongs to a different preview. Choose a new key for this revision.",
     )

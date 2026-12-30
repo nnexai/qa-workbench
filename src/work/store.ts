@@ -172,6 +172,7 @@ export function enqueue(
   previous?: string,
   onlyIdle: boolean | ReadonlySet<string> = false,
   bytes?: Buffer,
+  challenge?: Work["challenge"],
 ) {
   return edit((db) => {
     const { project, key } = plan.order
@@ -192,6 +193,7 @@ export function enqueue(
       verdict: "queued",
       plan,
       previous,
+      challenge,
       results: [],
     }
     if (plan.order.criteria && !plan.source.patch) {
@@ -475,17 +477,18 @@ export function deleteWork(id: string) {
   }
   edit((db) => {
     // Deleting another receipt cannot turn a changed suite into a fix.
-    // Keep only identifiers for failed checks while later measurements
+    // Keep only identifiers for failed or challenged checks while measurements
     // still depend on them, never the order, text, ref, logs or patch.
     const project = w.plan.order.project
     const failed = w.results.filter((r) => r.outcome === "fail")
-    if (failed.length && !w.plan.source.patch && !w.plan.isolation && w.verdict !== "cancelled") {
+    if ((failed.length || w.challenge) && !w.plan.source.patch && !w.plan.isolation && w.verdict !== "cancelled") {
       const marker: Work = {
         format: w.format,
         id,
         removed: true,
         submitted: "",
-        verdict: "fail",
+        verdict: failed.length ? "fail" : "review",
+        challenge: w.challenge,
         request: w.request,
         plan: {
           project: "",
@@ -510,7 +513,8 @@ export function deleteWork(id: string) {
       "DELETE FROM withdrawn WHERE project=? AND NOT EXISTS (" +
         "SELECT 1 FROM work w WHERE w.project=withdrawn.project AND verdict!='cancelled' " +
         "AND json_type(w.detail,'$.plan.source.patch') IS NULL AND json_type(w.detail,'$.plan.isolation') IS NULL " +
-        "AND (w.rowid > withdrawn.pos OR (json_extract(w.detail,'$.plan.source.commit')=json_extract(withdrawn.detail,'$.plan.source.commit') " +
+        "AND (w.rowid > withdrawn.pos OR json_type(withdrawn.detail,'$.challenge')='object' " +
+        "OR (json_extract(w.detail,'$.plan.source.commit')=json_extract(withdrawn.detail,'$.plan.source.commit') " +
         "AND json_extract(w.detail,'$.plan.profile')=json_extract(withdrawn.detail,'$.plan.profile'))))",
     ).run(project)
   })

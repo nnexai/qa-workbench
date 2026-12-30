@@ -49,6 +49,8 @@ Workbench runs the product checks first. For each passing check with a [register
 
 Each project lists the checks without controls. At least one control must apply, and every applicable fault must be caught, to pass the requested challenge. A missed fault or a different failure requires review. A broken substitution or missing evidence makes the challenge inconclusive. A product failure remains visible. Report and work IDs open the original observations, and each measured trial has its own supporting report in the ZIP.
 
+The original product run keeps its own result. A pending, missed or incomplete challenge holds the affected checks out of automatic ticket assignment. A challenged ticket stays in `qa work list --open` with a link to the verification. After strengthening the test, use `qa verify --repeat ID` to run the same challenge on the new commit. Workbench verifies the fault evidence again before reusing an assignment. A plain pass, a successful run on an older branch or removal of the report cannot settle a missed challenge.
+
 This option works on committed snapshots. You can combine it with change selection or a comparison. Private patches need their own verification. Preview the extra time limits before running a large group. A request can cover up to 40 faults. A repeat makes fresh measurements and will stop for review if the registered fault definitions change. To reuse earlier measurements of the same controls on an unchanged commit, use `qa work calibrate` separately.
 
 ## Save a repeatable selection

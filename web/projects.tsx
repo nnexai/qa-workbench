@@ -197,6 +197,11 @@ function Requests({ data, refresh }: { data: Board; refresh?: (message: string) 
               Earlier evidence <Icon name="right" size={14} />
             </a>
           )}
+          {r.challenge?.view && (
+            <a class="link project-earlier" href={r.challenge.view}>
+              Review challenge <Icon name="right" size={14} />
+            </a>
+          )}
         </div>
       ))}
       {!more && tickets.length > 3 && (

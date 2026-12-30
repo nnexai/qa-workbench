@@ -291,6 +291,8 @@ export type Work = {
   stopped?: boolean
   previous?: string
   request?: string
+  /** A separate verification must establish that these checks detect known faults. */
+  challenge?: { verification: string; checks: string[] }
   concerns?: { kind: "changed" | "mixed"; id: string; check: string; reason: string; removed?: boolean }[]
   /** A stripped failure marker, only available to comparison history. */
   removed?: true

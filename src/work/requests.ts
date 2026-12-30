@@ -2,6 +2,7 @@ import { z } from "zod"
 import { InputError } from "../model.ts"
 import { assessed } from "./artifacts.ts"
 import { pinnedBase } from "./change-types.ts"
+import { assignmentHold, qualification } from "./qualification.ts"
 import { requests, work, reviewed, reviewContext } from "./store.ts"
 import { acceptance } from "./summary.ts"
 import { criterion, orderSchema, refName, type Work } from "./types.ts"
@@ -43,14 +44,19 @@ export function revise(id: string, raw: unknown) {
 
 function inspect(group: Work[], read: (w: Work) => Work, context: ReturnType<typeof reviewContext>) {
   const w = reviewed(read(group[0]!), group.slice(1), context)
-  const criteria = acceptance(w)!
+  const held = qualification(group, w.plan.profile)
+  const challenge = held.values().next().value
+  const criteria = acceptance(w)!.map((c) =>
+    c.outcome === "pass" && assignmentHold(held, c.checks) ? { ...c, outcome: "review" as const } : c,
+  )
   const open = criteria.filter((c) => c.outcome !== "pass")
   const conflict = w.concerns?.[0]
-  if (w.verdict === "pass" && !open.length && !conflict) return
+  if (w.verdict === "pass" && !open.length && !conflict && !challenge) return
+  const pending = !w.ended || challenge?.pending
   const gaps = w.plan.gaps
-  const action = !w.ended
+  const action = pending
     ? "wait"
-    : conflict
+    : conflict || (challenge && w.verdict === "pass")
       ? "review"
       : gaps.length
         ? "assign"
@@ -62,6 +68,7 @@ function inspect(group: Work[], read: (w: Work) => Work, context: ReturnType<typ
   const reason = !w.ended
     ? "Waiting for verification."
     : (conflict?.reason ??
+      (w.verdict === "pass" ? challenge?.reason : undefined) ??
       (gaps.length
         ? gaps.length + (gaps.length === 1 ? " criterion needs evidence." : " criteria need evidence.")
         : (w.error ??
@@ -80,13 +87,14 @@ function inspect(group: Work[], read: (w: Work) => Work, context: ReturnType<typ
     commit: w.plan.source.commit,
     profile: w.plan.profile,
     submitted: w.submitted,
-    verdict: conflict ? ("review" as const) : w.verdict,
+    verdict: conflict || (challenge && w.verdict === "pass") ? ("review" as const) : w.verdict,
     action,
     reason,
     total: criteria.length,
     passed: criteria.length - open.length,
     open,
     conflict,
+    challenge,
     attempts: group.length,
     view: "#projects/" + w.id,
   }

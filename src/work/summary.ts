@@ -101,6 +101,7 @@ export function receipt(w: Work) {
     ended: w.ended,
     previous: w.previous,
     request: w.request,
+    challenge: w.challenge,
     concerns: w.concerns,
     verdict: w.verdict,
     calibration: controlResult(w),

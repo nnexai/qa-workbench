@@ -364,12 +364,21 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
       options.progress?.(progress)
       try {
         if (subject.kind === "project") {
+          // Record the challenge before the clean work can start. A pass in
+          // the product queue alone cannot teach the next ticket a mapping.
+          const tested = subject.challenge?.faults.map((f) => f.check)
           const item = await submit(
             subject.plan.order,
             subject.previous,
             false,
             options.change,
-            subject.plan.stamp,
+            {
+              stamp: subject.plan.stamp,
+              challenge: tested && {
+                verification: id,
+                checks: tested.length ? [...new Set(tested)] : subject.plan.checks.map((c) => c.id),
+              },
+            },
             options.signal,
           )
           state.work = measured.id = item.id

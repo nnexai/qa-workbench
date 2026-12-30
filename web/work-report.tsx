@@ -563,6 +563,14 @@ export function WorkReport({ id }: { id: string }) {
             )
           )}
         </div>
+        {w.challenge && (
+          <Notice>
+            This report shows how the product behaved.{" "}
+            <a class="link" href={"#projects/verify/" + w.challenge.verification}>
+              See whether the checks detected deliberate faults
+            </a>
+          </Notice>
+        )}
         {plan.isolation && (
           <Notice>
             Diagnostic run for <strong>{plan.isolation.check}</strong>. This revision stays separate from
