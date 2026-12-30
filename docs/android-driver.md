@@ -2,6 +2,8 @@
 
 Start with a trusted, standalone APK and something its opening screen should show. Workbench tests the built app through Android’s accessibility tree on a disposable phone. You need no JSON, checkout, Gradle or signing key.
 
+If you already know the result but need a route to it, [explore an offline APK](android-exploration.md). For sign-in, a backend or a WebView, see [staging journeys](android-staging.md). On a Mac, [connect to your Linux runner](android-remote.md).
+
 ```sh
 qa android doctor
 qa android add timer --apk /path/to/timer.apk --visible "Start timer"
@@ -78,19 +80,20 @@ Use `qa verify --repeat ID --plan` after replacing the APK to preview the new di
 }
 ```
 
-The example above needs an app with the corresponding package and controls. Use `qa android --schema` for the input format. Each journey has 1–24 steps and must end with a `visible` assertion. An optional `title` names any step in results. Use **synthetic data only**. Text and labels may appear in saved plans, screenshots and reports.
+The example above needs an app with the corresponding package and controls. Use `qa android --schema` for the input format. Each journey has 1–24 steps and must end with a `visible` or `webVisible` assertion. An optional `title` names any step in results. Use **synthetic data only**. Text and labels may appear in saved plans, screenshots and reports.
 
 | Action | Behavior |
 | --- | --- |
 | `visible` | Wait for a visible control in the foreground app. A label matches one complete, case-sensitive line of text or accessibility description after trimming. An ID is the app’s resource name alone, for example `note_title`. Supply exactly one of `label` and `id`. |
 | `tap` | Wait for a unique, enabled match with the same selector rules. Tap the center of the control and check the outcome in a following step. |
+| `webVisible`, `webTap` | Check or tap an HTML element by ID on an exact page of the app’s [debuggable WebView](android-webview.md). These steps need a [staging policy](android-staging.md). |
 | `scroll` | Scroll `down` or `up` until exactly one match is visible. It never taps. See [Reach something further down](#reach-something-further-down). |
 | `type` | Enter `text` in the focused, editable, non-password field. Start with an empty field. Workbench checks the resulting value. Use 1–64 ASCII letters, digits, spaces, dots, hyphens, underscores or @ signs, starting with a letter or digit. |
 | `back` | Press Android Back while the app is in front. This can dismiss a keyboard or dialog. |
 | `permission` | Set `choice` to `allow` or `deny` to tap a standard Android permission button for this app. With `optional: true`, an unobstructed app can continue without a prompt. Unsupported prompts stop the run. |
 | `relaunch` | Reboot the same private phone and reopen the app without reinstalling or clearing its data. Workbench verifies the new boot and checks the app launch. Use a following assertion to check persistence. |
 
-Both `visible` and `tap` poll for up to 12 seconds by default. Override with `timeoutMs` from 500 to 30000. An in-progress accessibility read can take longer. The first failed or inconclusive step stops the journey. A missing expectation on a readable app screen fails. Ambiguous controls, service restarts and incomplete inspections can leave a step inconclusive. Completed steps retain their PNG evidence if the run is cancelled.
+Both `visible` and `tap` poll for up to 12 seconds by default. Override with `timeoutMs` from 500 to 30000. An in-progress accessibility read can take longer. The first failed or inconclusive step stops the journey. A missing expectation on a readable app screen fails. Ambiguous controls, service restarts and incomplete inspections can leave a step inconclusive. When screenshots are enabled, completed steps retain their PNG evidence if the run is cancelled.
 
 ### Reach something further down
 
@@ -112,7 +115,7 @@ Workbench asks the scrolling area to move through Android’s accessibility acti
 | Fail | The end was reached or nothing could scroll, and the target did not appear. The end is confirmed after a three-second wait for more items. |
 | Inconclusive | The limit was reached with more to scroll, the content did not move, several controls matched, several areas could scroll, the direction was unclear, or a permission prompt or system bar was in the way. |
 
-The result states how many scrolls were used and keeps the last screen. The journey still needs a final `visible` check.
+The result states how many scrolls were used and keeps the last screen. End with a separate visible check.
 
 - The search starts at the current position. It cannot see items in the other direction.
 - A match must be unique on the screen where it is found. A duplicate further on stays unknown.
@@ -171,7 +174,7 @@ qa verify --android parcels --expect STAMP
 - These requirements apply to the computer that runs the phone. From macOS or another workstation, [use a Linux runner over SSH](android-remote.md).
 - Linux x86_64, KVM, bubblewrap with private namespaces, Python 3 and JDK 21. Set `JAVA_HOME` if needed.
 - The local Android SDK needs the emulator, platform tools, command line tools under `latest`, platform 36, build-tools 35.0.0 and the `system-images;android-36.1;google_apis_playstore;x86_64` image. Set `ANDROID_HOME` if the SDK is outside `~/Android/Sdk`. The doctor checks local prerequisites without starting a phone or downloading components.
-- Use one regular, unlinked APK of at most 160 MiB with a launcher activity. The app must work offline or use the guest bridge above. Split APK sets, app bundles, device selection and arbitrary commands are unsupported.
+- Use one regular, unlinked APK of at most 160 MiB with a launcher activity. Choose offline, one approved public JSON read endpoint or [reviewed staging routes](android-staging.md). Split APK sets, app bundles, device selection and arbitrary commands are unsupported.
 - Each run creates a 540 × 1140 virtual phone with three-button navigation, 3 GiB of RAM and a 12 GiB temporary filesystem limit. A private ADB server connects only to this phone. Host ADB, USB, existing AVDs, user credentials and external networking are outside the device namespace. The inspector is built and signed there with a temporary identity. The phone and identity are discarded afterward.
 - The ten-minute run limit includes boot and installation. The Android 36.1 image can restart a system service while saving a foreground task thumbnail on force-stop. A deliberate reboot avoids this failure mode and tests app data across a full device restart. Unexpected system service restarts invalidate the current measurement.
 - Native controls and Flutter semantics can expose labels. Custom drawings without accessibility data cannot be identified from screenshots by this driver. This check covers the virtual phone only. The [Timekeeper notification check](../examples/projects/timekeeper/README.md#android-notification-actions) remains a separate source-based profile.

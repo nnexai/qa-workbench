@@ -51,7 +51,13 @@ node src/cli.ts verify --android my-app --expect STAMP
 
 Replace `STAMP` with the `stamp` printed by the preview. Each run installs the APK on a fresh emulator. To add taps and input, open the app under **Apps** and choose **New journey for this app**.
 
-The emulator has no internet access. An app that needs its backend cannot be tested end to end this way. A debug build can [read one approved public JSON endpoint](docs/android-driver.md#read-a-deployed-json-endpoint). See [Android checks](docs/android-driver.md) for supported APKs and limits.
+For an offline app, give Workbench a screen to find. It can [explore the APK](docs/android-exploration.md), save a route and replay it on a second clean phone.
+
+```sh
+node src/cli.ts android explore --apk /path/to/app.apk --agent --visible "Saved items" --save-as saved-items
+```
+
+For a staging build, [configure the approved endpoints](docs/android-staging.md). Workbench can follow native and [WebView steps](docs/android-webview.md), check the result on your backend and clean up even after failure. The [Quiet Hours sample](examples/android/hybrid/README.md) includes a signed APK build, sandbox sign-in and a desk reservation. The phone stays isolated. Apps need configurable test endpoints. A simpler [one-endpoint JSON mode](docs/android-driver.md#read-a-deployed-json-endpoint) is also available.
 
 ## Check a release
 
@@ -146,6 +152,8 @@ If a check passes and fails on the same build, [measure its stability](docs/stab
 
 - [Register an APK and write journeys](docs/android-driver.md) or use the [journey editor](docs/android-journey-editor.md)
 - [Run Android tests from macOS](docs/android-remote.md) on your own Linux runner
+- [Explore a built APK and replay the result](docs/android-exploration.md)
+- [Test a hybrid staging app](docs/android-staging.md) and [check WebView screens](docs/android-webview.md)
 - [Move journeys to a new APK](docs/android-updates.md) and [compare repeated runs](docs/android-comparison.md)
 
 **Releases and results**

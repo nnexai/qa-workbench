@@ -101,12 +101,19 @@ and keeps links to earlier results. --last limits the number of groups.`
 const manual: Record<string, string> = {
   android: `  qa android doctor | list | show NAME
   qa android --schema
+  qa android staging --schema
   qa android add NAME --apk FILE.apk --visible TEXT | --visible-id ID [--title TEXT]
   qa android add NAME --apk FILE.apk --journey FILE.json|- [--environment ENV --source NAME]
-  qa android add NAME --apk FILE.apk --replace [--journey FILE.json|-] [--environment ENV --source NAME | --offline]
+  qa android add NAME --apk FILE.apk --journey FILE.json --environment ENV --staging POLICY.json
+  qa android add NAME --apk FILE.apk --replace [--journey FILE.json|-]
+    [--offline | --environment ENV --source NAME | --environment ENV --staging POLICY.json]
+  qa android explore [NAME | --apk FILE.apk] --agent --visible TEXT [--save-as NEW_NAME]
+  qa android cleanup --list
+  qa android cleanup RUN_ID --plan
+  qa android cleanup RUN_ID --expect STAMP --allow-commit
   qa android update NAME --apk FILE.apk --plan | --expect STAMP
   qa android remove NAME [--confirm REVISION]
-  qa verify --android NAME [--plan | --expect STAMP] [--background]
+  qa verify --android NAME [--plan | --expect STAMP [--allow-commit]] [--background]
   qa android compare REPORT_ID|latest [NAME]
 
 Start with a trusted APK and something its opening screen should show.
@@ -118,10 +125,22 @@ With --replace it can correct another one-step check, but never a longer journey
 
 Use --journey for your own steps. Import a private copy of a standalone APK
 and use synthetic data. The package in the file must match the application ID.
-Finish with a visible check.
+Finish with a visible or webVisible check.
 Test on a fresh Android emulator, offline by default. To let a debug app
 read one approved JSON endpoint via http://10.0.2.2:18765/qa-data, specify
 --environment and --source together. Use --offline to remove this binding.
+Use --environment and --staging for reviewed routes and WebView steps.
+The test build must support configurable endpoints. Changing staging data
+requires cleanup and --expect STAMP --allow-commit on each start.
+See docs/android-staging.md for the policy and docs/android-remote.md for SSH.
+
+Explore an offline APK with --agent and --visible TEXT or --visible-id ID.
+Give it a --hint TEXT or --max-steps N (1 to 12, default 6). With --save-as,
+it saves a new test and replays it on a fresh phone. Otherwise it proposes
+steps only. Optional --model ID sends synthetic control labels, the goal
+and selected actions to Pi. Omit it to keep discovery local.
+See docs/android-exploration.md for a working example.
+
 Use update to move NAME and every other journey on its exact current build to
 a new APK. Review --plan, then repeat with its stamp. All of them change or none.
 Use add --replace to change the build of one journey. Leave out --journey to
@@ -153,6 +172,9 @@ ${confirm}`,
   qa verify --remove ID
   qa verify --schema
   qa verify --audit FILE.zip [--expect SHA256]
+
+Android staging changes require --plan first. Start that exact review with
+--expect STAMP --allow-commit. Suites and repeats need their own approval.
 
 Run fresh checks in order and get one result with proof links. The default project
 is the one containing this directory. --all selects the registered projects only.
