@@ -29,6 +29,8 @@ QA_WORKBENCH_APK_IMPORT=1 qa ui
 
 Turn it on only where everyone who can open the web app is trusted to add builds to the host. Workbench has no separate role for this. The same host requirements apply.
 
+If Workbench runs on another computer, [open it through an SSH tunnel](android-remote.md#use-the-web-app). Do not expose it to the network.
+
 1. Open **Apps → Add an Android app**. For a first app, open **Choose an APK**.
 2. Choose the APK and enter one full line or one resource ID that its opening screen should show.
 3. Check the short name. Confirm that you trust the build, then choose **Review app**.
@@ -166,6 +168,7 @@ qa verify --android parcels --expect STAMP
 
 ## Host requirements and limits
 
+- These requirements apply to the computer that runs the phone. From macOS or another workstation, [use a Linux runner over SSH](android-remote.md).
 - Linux x86_64, KVM, bubblewrap with private namespaces, Python 3 and JDK 21. Set `JAVA_HOME` if needed.
 - The local Android SDK needs the emulator, platform tools, command line tools under `latest`, platform 36, build-tools 35.0.0 and the `system-images;android-36.1;google_apis_playstore;x86_64` image. Set `ANDROID_HOME` if the SDK is outside `~/Android/Sdk`. The doctor checks local prerequisites without starting a phone or downloading components.
 - Use one regular, unlinked APK of at most 160 MiB with a launcher activity. The app must work offline or use the guest bridge above. Split APK sets, app bundles, device selection and arbitrary commands are unsupported.
