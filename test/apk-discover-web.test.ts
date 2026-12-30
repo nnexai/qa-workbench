@@ -3,7 +3,7 @@ import { temp } from "./support.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
-import { utimesSync, writeFileSync } from "node:fs"
+import { readFileSync, utimesSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { beforeEach, test, type TestContext } from "node:test"
 import axe from "axe-core"
@@ -171,6 +171,21 @@ test("a staged search sends the raw policy and asks once for each start", { time
   await form.getByLabel("APK file").setInputFiles(file(apk))
   await trust.check()
   const staging = form.getByLabel(/^Staging file/)
+  const help = form.getByText("How do I connect a staging build?")
+  await help.click()
+  const endpoint = form.getByText("http://127.0.0.1:18766", { exact: true })
+  await endpoint.waitFor()
+  assert.equal(await endpoint.evaluate((el) => getComputedStyle(el).display), "inline")
+  await look("staging-help")
+  const [example] = await Promise.all([
+    page.waitForEvent("download"),
+    form.getByRole("link", { name: "Download an example staging file" }).click(),
+  ])
+  assert.equal(example.suggestedFilename(), "staging.json")
+  const sample = JSON.parse(readFileSync(await example.path(), "utf8"))
+  assert.deepEqual(sample.routes, [{ method: "GET", path: "/catalog" }])
+  assert.equal(bindStaging({ environment: "demo", staging: sample }).requiresCommit, false)
+  await help.click()
   const attach = (body: string) => staging.setInputFiles({ name: "policy.json", mimeType: "application/json", buffer: Buffer.from(body) })
   await attach("{")
   await next.click()

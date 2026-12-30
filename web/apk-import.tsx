@@ -6,6 +6,7 @@ import {
 } from "../src/android/apk-input.ts"
 import { exactAction, reviewNotes } from "../src/android/journey-edit.ts"
 import { isWebStep } from "../src/android/spec.ts"
+import { deviceOrigin } from "../src/android/staging-spec.ts"
 import { setupKey } from "../src/data-selection.ts"
 import { key as nameSchema } from "../src/keys.ts"
 import type { Environment } from "../src/model.ts"
@@ -66,6 +67,23 @@ async function fileText(file: File, limit: number) {
   } catch {
     throw new Error("This is not a UTF-8 text file.")
   }
+}
+
+const examplePolicy = JSON.stringify({
+  format: "qa.android.staging/v1", routes: [{ method: "GET", path: "/catalog" }],
+}, null, 2) + "\n"
+
+function StagingHelp() {
+  return (
+    <details class="apk-stage-help">
+      <summary>How do I connect a staging build?</summary>
+      <p>Point the test build at <code>{deviceOrigin(0)}</code>. Workbench forwards approved requests to the environment you choose.
+        For WebView controls, use a debuggable APK with WebView debugging enabled.</p>
+      <p><a download="staging.json" href={"data:application/json," + encodeURIComponent(examplePolicy)}>Download an example staging file</a>.
+        It allows one <code>GET /catalog</code>. Edit the JSON to list each request your app needs.</p>
+      <p>Use test data only. Changes require a cleanup endpoint, a check that it worked and your approval for each run.</p>
+    </details>
+  )
 }
 
 /** Only the names of websites that are already set up. The host checks the choice. */
@@ -330,6 +348,7 @@ export function ApkImport({ refresh, hold }: { refresh: () => void; hold: (on: b
                   choose={(next) => { if (next) setPolicy(next); else dropPolicy(); edited("policy") }}>
                   Lists the only requests the app may make. Without it the journey runs offline.
                 </FileField>
+                <StagingHelp />
                 {policy && (
                   <>
                     <button type="button" class="link small apk-drop" onClick={() => {
