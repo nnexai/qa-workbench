@@ -86,12 +86,13 @@ function rowScope(e: Entry, subject: string) {
   if ("report" in e && "targets" in e.report) {
     const [site, other] = e.report.targets
     if (
-      !other && site?.kind === "environment" && site.title === e.title &&
+      !other && site?.kind === "environment" &&
       !e.report.unreadable && e.runs.length && e.runs.length === e.report.checks?.total &&
       e.runs.every((run) => run.target === site.id && run.saved)
     ) {
       const names = e.runs.slice(0, 2).map((run) => run.saved).join(", ")
-      return "Report · " + names + (e.runs.length > 2 ? " and " + (e.runs.length - 2) + " more" : "")
+      const owner = site.title === e.title ? "" : site.id + " · "
+      return "Report · " + owner + names + (e.runs.length > 2 ? " and " + (e.runs.length - 2) + " more" : "")
     }
   }
   return subject ? subjectScope(e, subject) : scope(e)

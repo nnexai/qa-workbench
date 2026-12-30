@@ -111,6 +111,11 @@ test("a pasted API is saved with its report, then found under Tests while Androi
   assert.equal(loadCase("build-api").request.target, "shop-build")
   assert.deepEqual(cases().map((c) => c.name).filter((n) => n !== "build-api").sort(), before.sort())
 
+  // Two first checks of one URL share their title. Keep the saved name
+  // visible in Results without expanding each report to find the test.
+  await tab("Results").click()
+  await page.locator('.result-link[href="#runs/report/' + result.id + '"]')
+    .getByText("Report · shop-build · build-api", { exact: true }).waitFor()
   await tab("Tests").click()
   const card = page.getByRole("article").filter({ hasText: "build-api" })
   await page.getByRole("region", { name: "shop-build" }).getByRole("article").filter({ hasText: "build-api" }).waitFor()
