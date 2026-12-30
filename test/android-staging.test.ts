@@ -2,7 +2,7 @@ import "./support.ts"
 import assert from "node:assert/strict"
 import { once } from "node:events"
 import { connect } from "node:net"
-import { createServer, request, type IncomingHttpHeaders, type RequestListener } from "node:http"
+import { createServer, request, Server, type IncomingHttpHeaders, type RequestListener } from "node:http"
 import { test, type TestContext } from "node:test"
 import { join } from "node:path"
 import { existsSync, rmSync } from "node:fs"
@@ -433,6 +433,36 @@ test("a later obstacle never replaces the first, and a clean run records none", 
     { kind: "limit", route: 1 }, { kind: "limit", path: "/other" }, { kind: "other" }, { kind: "status", status: 1000 },
   ]) assert.equal(stagingProof.safeParse({ ...limited, problem }).success, false)
   assert.equal(stagingProof.safeParse({ ...clean, problem: { kind: "route" } }).success, false)
+})
+
+test("a spare WebView connection that times out before sending any bytes is not a request", async (t) => {
+  const { origin } = await service(t, (_req, res) => res.end("ok"))
+  site(origin)
+  for (const partial of [false, true]) {
+    const listeners = t.mock.method(Server.prototype, "listen")
+    const attempt = await stagedJourney(select(), false, async (gate) => {
+      // Use real Unix connections. Trigger the header timeout now instead of
+      // depending on the position of Node's 30-second connection sweep.
+      const server = listeners.mock.calls[0]!.this as Server
+      listeners.mock.restore()
+      const ready = once(server, "connection")
+      const spare = connect(join(gate.directory, "0"))
+      const [socket] = await ready
+      if (partial) {
+        const read = once(socket, "data")
+        spare.write("GET ")
+        await read
+      }
+      const close = once(spare, "close")
+      server.emit("clientError", Object.assign(new Error("timeout"), { code: "ERR_HTTP_REQUEST_TIMEOUT" }), socket)
+      await close
+      assert.equal((await visit(gate, "/catalog")).status, 200)
+      return passed
+    }, busy)
+    assert.equal(attempt.error, undefined)
+    assert.equal(attempt.staging.blocked, partial ? 1 : 0)
+    assert.equal(completeTraffic(attempt.staging), !partial)
+  }
 })
 
 test("a phone that leaves before the response is told apart from a failed site", async (t) => {

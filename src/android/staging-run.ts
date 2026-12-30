@@ -99,7 +99,13 @@ export async function stagedJourney(
       note({ kind: "request" })
       socket.destroy()
     }
-    server.on("clientError", refuse)
+    server.on("clientError", (error: NodeJS.ErrnoException, socket) => {
+      // WebView can open a spare connection before it has a request. Count
+      // any partial request, but an unused socket made no policy decision.
+      if (error.code === "ERR_HTTP_REQUEST_TIMEOUT" && "bytesRead" in socket && socket.bytesRead === 0)
+        socket.destroy()
+      else refuse(error, socket)
+    })
     server.on("connect", refuse)
     server.on("upgrade", refuse)
     return server
