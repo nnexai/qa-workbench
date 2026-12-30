@@ -10,6 +10,7 @@ import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
 import { api, Badge, displayDate, duration, Icon, jumpTo, message, Modal, Notice } from "./ui.tsx"
+import { WindowPlan, WindowResult } from "./release-window.tsx"
 import { PhoneCompareLinks } from "./phone-diff.tsx"
 import { home, link, runReport, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 
@@ -32,7 +33,7 @@ function Live({ progress: p }: { progress: Listing }) {
               ? "Interrupted"
               : p.phase === "stopping"
                 ? "Stopping verification"
-                : done === p.targets.length
+                : done === p.targets.length && !p.releaseWindow
                   ? "Checking evidence"
                   : "Verification in progress"}
           </h2>
@@ -46,6 +47,7 @@ function Live({ progress: p }: { progress: Listing }) {
         ) : (
           <p class="muted">You can close this page. The work continues locally.</p>
         )}
+        {p.releaseWindow && !p.error && <p role="status">{p.releaseWindow}</p>}
       </div>
       {p.targets.map((t) => (
         <div class="verify-inspect" key={t.kind + "/" + t.id}>
@@ -496,6 +498,7 @@ export function Report({ id }: { id: string }) {
         <div class="verify-columns">
           <div class="verify-results">
             {v.items.length > 1 && isDeployment(v.items[0]) && <Contents items={v.items} />}
+            <WindowResult report={v} />
             {sorted.map((s) => (
               <TargetCard
                 report={p.id}
@@ -568,8 +571,9 @@ export function Report({ id }: { id: string }) {
                 .
               </p>
             ))}
+            <WindowPlan plan={repeat} />
             {repeat.subjects.map((s) => (
-              <Inspect s={s} key={s.kind + "/" + s.id} />
+              <Inspect s={s} window={!!repeat.releaseWindow} key={s.kind + "/" + s.id} />
             ))}
             <div class="verify-actions">
               {errorBox(repeatError)}

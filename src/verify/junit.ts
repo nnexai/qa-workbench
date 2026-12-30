@@ -258,8 +258,9 @@ function targetCases(item: Target, proofs: Verified["proofs"]) {
   return cases
 }
 
-function targetSuite(item: Target, proofs: Verified["proofs"]): Suite {
+function targetSuite(item: Target, proofs: Verified["proofs"], window: Verification["releaseWindow"]): Suite {
   const { android, tests, challenge, criteria } = item
+  const reading = item.kind === "environment" ? window?.checks.find((c) => c.environment === item.id) : undefined
   const of = (n: number, all: number) => n + " of " + all
   const ids = (values: string[] = []) => values.join(", ") || undefined
   return {
@@ -293,6 +294,9 @@ function targetSuite(item: Target, proofs: Verified["proofs"]): Suite {
       ["release.before", item.release?.before.status],
       ["release.after", item.release?.after?.status],
       ["release.attempts", item.release?.attempts],
+      ["release.suite.expected", reading && text(reading.release.expected)],
+      ["release.suite.before", reading && (reading.before?.status ?? "not-read")],
+      ["release.suite.after", reading && (reading.after?.status ?? "not-read")],
       ["android.package", android?.package],
       ["android.version", android && text(android.version, 128)],
       ["android.apk.sha256", android?.sha256],
@@ -397,7 +401,7 @@ export function junit({ result, proofs }: Verified): Junit {
   const report = checkedResult(result)
   return render(
     report,
-    report.items.map((item) => targetSuite(item, proofs)),
+    report.items.map((item) => targetSuite(item, proofs, report.releaseWindow)),
   )
 }
 

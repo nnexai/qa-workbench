@@ -1,5 +1,6 @@
 import { md } from "../handoff.ts"
 import { releaseNotes, siteNotes } from "./site-notes.ts"
+import { windowNotes } from "./release-window-notes.ts"
 import { changeLabel, changeNotes } from "../work/change-notes.ts"
 import { changeGroups } from "../work/movement.ts"
 import { challengeLabel, uncovered } from "./challenge-notes.ts"
@@ -81,6 +82,14 @@ export function brief(v: Verification) {
   ]
   if (v.previous)
     lines.push("Previous report · " + v.previous.id + " · " + label(v.previous.verdict) + " as recorded", "")
+  const w = windowNotes(v)
+  if (w) {
+    lines.push("## Suite-wide release check", "", "**" + (w.verified ? "Confirmed" : "Not confirmed") + "** · " + md(w.headline), "")
+    for (const c of w.lines)
+      lines.push("- **" + c.environment + " · " + c.state + "** · " + md(c.expected),
+        "  - " + md(c.before), "  - " + md(c.after))
+    lines.push("", ...w.limits.map(md), "")
+  }
   for (const [i, s] of v.items.entries()) {
     lines.push("## " + md(s.title), "", "**" + label(s.verdict) + "** · " + md(detail(s)), "")
     if (s.release) lines.push(...releaseNotes(s.release).map((line) => "- " + md(line)), "")
@@ -232,6 +241,18 @@ function card(s: Target, i: number, v: Verification, images: boolean) {
   </section>`
 }
 
+function windowCard(v: Verification) {
+  const w = windowNotes(v)
+  if (!w) return ""
+  const state = (text: string) => `<span class="badge ${text === "Confirmed" ? "pass" : "inconclusive"}">${text}</span>`
+  return `<section id="release-window">
+    <div class="line"><h2>Suite-wide release check</h2>${state(w.verified ? "Confirmed" : "Not confirmed")}</div>
+    <p class="${w.verified ? "meta" : "issue"}">${e(w.headline)}</p>
+    <ul class="window">${w.lines.map((c) => `<li>${state(c.state)}<div><b>${e(c.environment)}</b><small>${e(c.expected)}</small><small>${e(c.before)}</small><small>${e(c.after)}</small></div></li>`).join("")}</ul>
+    ${w.limits.map((text) => `<p class="meta">${e(text)}</p>`).join("")}
+  </section>`
+}
+
 export function overview(v: Verification, images = false) {
   const ordered = v.items
     .map((s, i) => ({ s, i }))
@@ -260,8 +281,9 @@ aside .good:before{background:#118660}aside .bad:before{background:#c33251}
 section+section{margin-top:17px}section{scroll-margin:20px}summary{cursor:pointer;color:#4636ad;font-size:14px;font-weight:600}
 details,.tail{margin-top:16px;padding-top:13px;border-top:1px solid #e6e9f2}ul{list-style:none;padding:0;margin:13px 0 0}
 li{display:grid;grid-template-columns:100px minmax(0,1fr);align-items:start;gap:8px;margin:12px 0;font-size:14px}
+.window li{grid-template-columns:165px minmax(0,1fr)}
 .failure,.issue{color:#952941;font-size:14px;margin-top:8px}.next{background:#f1f0ff;color:#362884;padding:12px 15px;border-radius:8px;margin-top:14px;font-size:14px}
-@media(max-width:740px){.layout{grid-template-columns:minmax(0,1fr);gap:14px}aside{position:static;max-height:none;display:flex;flex-wrap:wrap;gap:0 16px}aside strong{width:100%}li{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:740px){.layout{grid-template-columns:minmax(0,1fr);gap:14px}aside{position:static;max-height:none;display:flex;flex-wrap:wrap;gap:0 16px}aside strong{width:100%}li,.window li{grid-template-columns:minmax(0,1fr)}}
 @media print{body{background:white}header,aside{display:none}.layout{display:block}section{break-inside:avoid}details>*{display:block}}
 </style></head>
 <body><header><div class="line"><strong class="brand">QA Workbench</strong><nav><a href="brief.md">Markdown</a><a href="verification.json">Results</a><a href="manifest.json">File hashes</a></nav></div></header>
@@ -270,7 +292,8 @@ li{display:grid;grid-template-columns:100px minmax(0,1fr);align-items:start;gap:
 <div class="summary">${badge(v.verdict)}<b>${v.summary.passed} of ${v.summary.targets} targets passed</b></div>
 ${v.previous ? `<p class="meta">Previous report · ${e(v.previous.id)} · ${e(label(v.previous.verdict))} as recorded</p>` : ""}
 <div class="layout"><aside><strong>In this report</strong>
+${v.releaseWindow ? `<a href="#release-window" class="${windowNotes(v)!.verified ? "good" : ""}">Release check</a>` : ""}
 ${ordered.map(({ s, i }) => `<a href="#target-${i + 1}" class="${s.verdict === "pass" ? "good" : s.verdict === "fail" ? "bad" : ""}">${e(s.id)}</a>`).join("")}
-</aside><div>${ordered.map(({ s, i }) => card(s, i, v, images)).join("")}</div></div></main>
+</aside><div>${windowCard(v)}${ordered.map(({ s, i }) => card(s, i, v, images)).join("")}</div></div></main>
 <footer>${caution}<p>${e(v.id)}</p></footer></body></html>`
 }

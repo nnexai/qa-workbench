@@ -32,3 +32,14 @@
 @media (max-width:570px) {
   .suite-options, .suite-note { margin-left:0; }
 }
+/* One release reading for the whole suite, in the review and in the report. */
+.release-window h2 { font-size:18px; }
+.release-window p { margin:6px 0 0; }
+.release-window .notice { margin:10px 0 0; }
+.release-window ul { list-style:none; margin:12px 0; padding:0; display:grid; gap:12px; }
+.release-window li { min-width:0; overflow-wrap:anywhere; font-size:14px; }
+.release-window li small { display:block; color:var(--muted); font-size:13px; line-height:1.45; margin-top:2px; }
+.release-window p.muted { font-size:13px; }
+.suite-review > .release-window { padding:18px clamp(16px,2.4vw,25px); border-bottom:1px solid var(--line); }
+.verify-results > .release-window { margin-bottom:16px; }
+.verify-repeat .release-window { border-top:1px solid var(--line); padding:14px 0; }

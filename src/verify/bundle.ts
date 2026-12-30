@@ -260,7 +260,7 @@ function checkInvestigation(s: Subject, main: Files, subset: (folder: string) =>
   }
 }
 
-function checkCollection(s: Subject, nested: Files, mode: Inclusion) {
+function checkCollection(s: Subject, nested: Files, mode: Inclusion, window?: Verification["releaseWindow"]) {
   const body = parse(nested["findings.json"])
   check(body?.tests?.length <= 10000 && body?.results?.length <= 10000)
   const saved = savedTestsSchema.parse(body)
@@ -274,6 +274,11 @@ function checkCollection(s: Subject, nested: Files, mode: Inclusion) {
       check(s.release.before.status === "match" && Date.parse(s.release.before.at) <= Date.parse(result.run.started))
       if (s.release.after && result.run.ended)
         check(Date.parse(s.release.after.at) >= Date.parse(result.run.ended))
+    }
+    // The suite-wide readings must surround every run, not only guarded sites.
+    for (const { before, after } of window?.checks ?? []) {
+      check(before && Date.parse(before.at) <= Date.parse(result.run.started))
+      if (after && result.run.ended) check(Date.parse(after.at) >= Date.parse(result.run.ended))
     }
     const id = result.run.id
     check(folder === "runs/" + id + "/" && !ids.has(id))
@@ -400,7 +405,7 @@ export function verifyPackage(buffer: Buffer, expected?: string): Audit {
           }
         }
         check(Object.keys(nested).length === expected)
-      } else checkCollection(s, nested, entry.include)
+      } else checkCollection(s, nested, entry.include, v.releaseWindow)
     }
     check(
       Object.keys(files).every((name) => {

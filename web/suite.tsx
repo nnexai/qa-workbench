@@ -6,6 +6,7 @@ import type { DeploymentEntry } from "../src/verify/deployments.ts"
 import type { Preview, Subject } from "../src/verify/plan.ts"
 import type { Progress } from "../src/verify/run.ts"
 import { newRelease, ReleaseFields, releaseInput, type ReleaseChoice } from "./release-fields.tsx"
+import { WindowPlan } from "./release-window.tsx"
 import { api, Icon, message, Notice } from "./ui.tsx"
 import { count, errorBox, Inspect, Layout, runnable, runReport } from "./verify-shared.tsx"
 
@@ -15,12 +16,12 @@ const fileName = "qa-suite.json"
 // tests is undefined when the whole environment is selected, which also
 // covers tests saved later. A list always means exactly those tests.
 type Settings = { tests?: string[]; pin: boolean; release: ReleaseChoice }
-type Draft = { title: string; phone?: string; sites: string[]; settings: Record<string, Settings> }
-type Input = { format: "qa.verify/v1"; title?: string; deployments: DeploymentEntry[] }
-const empty: Draft = { title: "", sites: [], settings: {} }
+type Draft = { title: string; window: boolean; phone?: string; sites: string[]; settings: Record<string, Settings> }
+type Input = { format: "qa.verify/v1"; title?: string; deployments: DeploymentEntry[]; releaseWindow?: true }
+const empty: Draft = { title: "", window: false, sites: [], settings: {} }
 const initial = (): Settings => ({ pin: false, release: newRelease() })
 
-function request({ title, phone, sites, settings }: Draft): Input {
+function request({ title, window, phone, sites, settings }: Draft): Input {
   return {
     format: "qa.verify/v1",
     title: title.trim() || undefined,
@@ -31,11 +32,12 @@ function request({ title, phone, sites, settings }: Draft): Input {
         return { environment, tests, ...(pin && releaseInput(release)) }
       }),
     ],
+    ...(window && { releaseWindow: true as const }),
   }
 }
 // Only used for a request that the local API has already accepted.
-function draftFrom({ title = "", deployments }: Input): Draft {
-  const draft: Draft = { title, sites: [], settings: {} }
+function draftFrom({ title = "", deployments, releaseWindow }: Input): Draft {
+  const draft: Draft = { title, window: !!releaseWindow, sites: [], settings: {} }
   for (const entry of deployments) {
     if ("android" in entry) draft.phone = entry.android
     else {
@@ -48,13 +50,17 @@ function draftFrom({ title = "", deployments }: Input): Draft {
   }
   return draft
 }
-function missing({ phone, sites, settings }: Draft) {
+const guardedSites = ({ sites, settings }: Draft) => sites.filter((s) => settings[s]!.pin)
+function missing(draft: Draft) {
+  const { phone, sites, settings, window } = draft
   if (!phone && !sites.length) return "Select an Android app or a website to begin."
   for (const site of sites) {
     const { tests, pin, release } = settings[site]!
     if (tests && !tests.length) return "Select at least one test for " + site + "."
     if (pin && (!release.expected.trim() || !release.path)) return "Enter the expected release ID for " + site + "."
   }
+  // Never drop a requested guarantee because its last release check was removed.
+  if (window && !guardedSites(draft).length) return "Check the release ID on at least one site, or turn off the suite-wide check."
 }
 
 function SiteOptions({ name, site, tests: saved, draft, busy, change }: {
@@ -174,6 +180,7 @@ export function Suite({ data }: { data: Catalog }) {
   const journeys = apps?.journeys ?? []
   const unregistered = draft.phone && apps && !journeys.some((j) => j.name === draft.phone) ? draft.phone : undefined
   const gap = missing(draft)
+  const guarded = guardedSites(draft)
 
   function toggle(name: string, on: boolean) {
     setDraft({
@@ -239,6 +246,7 @@ export function Suite({ data }: { data: Catalog }) {
   if (review) {
     const { subjects, stamp, title } = review.plan
     const gaps = subjects.filter(incomplete).length
+    const held = !!review.plan.releaseWindow?.checks.some((c) => c.blocked)
     return (
       <Layout>
         <h1 tabIndex={-1} ref={heading}>Review release suite</h1>
@@ -246,14 +254,15 @@ export function Suite({ data }: { data: Catalog }) {
           <b>{title}</b>{review.file && " · " + review.file}. Nothing has run yet.
         </p>
         <div class="verify-columns">
-          <section class="work-surface verify-main" aria-label="Targets in order">
-            <ol class="suite-plan">
+          <div class="work-surface verify-main suite-review">
+            <WindowPlan plan={review.plan} />
+            <ol class="suite-plan" aria-label="Targets in order">
               {subjects.map((s, i) => {
                 const ready = readyTests(s)
                 return (
                   <li key={s.kind + "/" + s.id}>
                     <p class="verify-kicker">{i + 1} · {s.kind === "android" ? "Android" : "Website or API"} · {s.id}</p>
-                    <Inspect s={s} />
+                    <Inspect s={s} window={!!review.plan.releaseWindow} />
                     {!!ready.length && incomplete(s) && (
                       <button class="link small" disabled={busy} onClick={() => keepReady(s.id, ready)}>
                         Use only the {count(ready.length, "ready test")} on {s.id}
@@ -263,13 +272,13 @@ export function Suite({ data }: { data: Catalog }) {
                 )
               })}
             </ol>
-          </section>
+          </div>
           <aside class="work-surface verify-pad deploy-summary">
             <h2>{count(subjects.length, "target")}</h2>
-            <p>Targets run one at a time in this order. A failed or blocked target does not stop the rest. Every target must pass for the suite to pass.</p>
+            <p>Targets run one at a time in this order. {review.plan.releaseWindow ? "Nothing starts until every release check matches. After that, a" : "A"} failed or blocked target does not stop the rest. Every target must pass for the suite to pass.</p>
             {gaps > 0 && (
               <Notice kind="warn">
-                {count(gaps, "target")} cannot pass as selected. The rest can still run, but the suite will not pass.
+                {count(gaps, "target")} cannot pass as selected. {held ? "Nothing can run until every release check is available." : "The rest can still run, but the suite will not pass."}
               </Notice>
             )}
             {sharedHosts(subjects).map(([host, names]) => (
@@ -365,6 +374,22 @@ export function Suite({ data }: { data: Catalog }) {
                 <span><b>{unregistered}</b><small>No readable registration on this machine.</small></span>
               </label>
             )}
+          </fieldset>
+          <fieldset class="suite-choices">
+            <legend>Suite-wide release check</legend>
+            <label class="verify-option">
+              <input type="checkbox" checked={draft.window} disabled={busy || (!draft.window && !guarded.length)}
+                onChange={(e) => setDraft({ ...draft, window: e.currentTarget.checked })} />
+              <span>
+                <b>Confirm every release before and after the whole suite</b>
+                <small>
+                  Nothing starts, including the Android app, until all selected release IDs match together. All are read again at the end.
+                </small>
+              </span>
+            </label>
+            <p class="muted small">
+              {guarded.length ? "Covers " + guarded.join(", ") + "." : "Select a release check on a website or API first."}
+            </p>
           </fieldset>
         </div>
         <aside class="work-surface verify-pad deploy-summary">

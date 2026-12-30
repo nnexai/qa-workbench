@@ -49,7 +49,7 @@ export const testFacts = (t: SavedTest) =>
     ? [t.widths.join(" / ") + " px", t.account ?? "Guest", t.effect === "inspect" ? "View only" : t.effect === "interact" ? "Interact" : "", t.screenshots && "Screenshots"].filter(Boolean).join(" · ")
     : "API · Guest GET") + (t.endpoints?.length ? " · " + t.endpoints.join(", ") : "")
 
-export function Inspect({ s }: { s: Subject }) {
+export function Inspect({ s, window = false }: { s: Subject; window?: boolean }) {
   const failed = "blocked" in s
   const p = !failed && s.kind === "project" ? s.plan : undefined
   const saved = !failed && (s.kind === "collection" || s.kind === "environment") ? s.plan : undefined
@@ -129,8 +129,8 @@ export function Inspect({ s }: { s: Subject }) {
       {saved && (
         <>
           {!failed && s.kind === "environment" && s.release && (
-            <p class="verify-next">Confirm {s.release.expected} at {s.release.source} {s.release.path} before and after testing.
-              {s.waitSeconds ? " Wait up to " + s.waitSeconds + " seconds for rollout." : ""}</p>
+            <p class="verify-next">Confirm {s.release.expected} at {s.release.source} {s.release.path} {window ? "again just before and after these tests." : "before and after testing."}
+              {!window && s.waitSeconds ? " Wait up to " + s.waitSeconds + " seconds for rollout." : ""}</p>
           )}
           <p>
             {saved.tests.length - excluded.length} of {saved.tests.length} saved tests ready
@@ -156,6 +156,7 @@ export function Inspect({ s }: { s: Subject }) {
 }
 
 export const runnable = (plan: Preview) =>
+  !plan.releaseWindow?.checks.some((c) => c.blocked) &&
   plan.subjects.some(
     (s) => !("blocked" in s) && (s.kind === "project" || s.kind === "android" || s.plan.tests.some((t) => t.status === "ready")),
   )

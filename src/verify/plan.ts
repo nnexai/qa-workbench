@@ -14,6 +14,7 @@ import { orderSchema, type WorkPlan } from "../work/types.ts"
 import { previewChallenge, type ChallengePlan } from "./challenge.ts"
 import { investigationBase } from "./investigation.ts"
 import type { InvestigationPlan } from "./investigation-types.ts"
+import { planWindow, type ReleaseWindowPlan } from "./release-window.ts"
 import type { Previous } from "./result.ts"
 
 const title = z
@@ -45,6 +46,10 @@ export const verificationSchema = z
     waitSeconds: waitSeconds.optional(),
     tests: testNames.optional(),
     deployments: deploymentsSchema.optional(),
+    releaseWindow: z
+      .literal(true)
+      .describe("Start a suite only when every release check in it matches. Read them all again at the end.")
+      .optional(),
   })
   .superRefine((request, ctx) => {
     const { projects, collections, environment, tests, android } = request
@@ -54,8 +59,12 @@ export const verificationSchema = z
           code: "custom",
           message: "List every target, test and release inside deployments. Verify projects and collections separately.",
         })
+      if (request.releaseWindow && !request.deployments.some((s) => "environment" in s && s.release))
+        ctx.addIssue({ code: "custom", path: ["releaseWindow"], message: "Add a release check to at least one environment in the suite." })
       return
     }
+    if (request.releaseWindow)
+      ctx.addIssue({ code: "custom", path: ["releaseWindow"], message: "A suite-wide release check needs a deployments list." })
     if (request.release && !environment)
       ctx.addIssue({ code: "custom", message: "A release check needs a website environment." })
     if (request.waitSeconds && !request.release)
@@ -123,6 +132,8 @@ export type Preview = {
   stamp: string
   subjects: Subject[]
   previous?: Previous
+  // Derived from the request and subjects, which the stamp already covers.
+  releaseWindow?: ReleaseWindowPlan
   excludedTrials?: { project: string; work: string; commit: string }[]
 }
 type BrowserPlan = Awaited<ReturnType<typeof previewBatch>> | Deployment
@@ -276,7 +287,11 @@ export async function previewVerification(
         },
   )
   const stamp = hash(JSON.stringify([input, title, binding, ...(history ? [history] : [])]))
-  return { format: "qa.verify.plan/v1", title, stamp, subjects, previous: history?.previous }
+  const releaseWindow = planWindow(input, subjects)
+  return {
+    format: "qa.verify.plan/v1", title, stamp, subjects, previous: history?.previous,
+    ...(releaseWindow && { releaseWindow }),
+  }
 }
 export function previewGaps(preview: Preview) {
   return preview.subjects.some(

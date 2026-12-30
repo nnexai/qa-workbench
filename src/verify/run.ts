@@ -31,6 +31,8 @@ import { overall, totals, type Target, type Verification } from "./result.ts"
 import { summarizeSite } from "./site-summary.ts"
 import { awaitRelease, linkRelease } from "./release-check.ts"
 import { sampleRelease } from "./release-guard.ts"
+import { closeWindow, heldReason, linkWindow, openWindow } from "./release-window.ts"
+import { opened, type ReleaseWindow } from "./release-window-types.ts"
 export type { Target, Verification } from "./result.ts"
 
 type Verdict = Verification["verdict"]
@@ -45,6 +47,8 @@ export type Progress = {
   started: string
   title: string
   stamp: string
+  // Set while the suite waits for its release checks.
+  releaseWindow?: string
   targets: {
     kind: Subject["kind"]
     id: string
@@ -408,7 +412,16 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
     stop = fn
     if (stopped) stop()
   }
+  let window: ReleaseWindow | undefined
+  const checking = (message?: string) => {
+    progress.releaseWindow = message
+    options.progress?.(progress)
+  }
   try {
+    if (preview.releaseWindow) {
+      window = await openWindow(preview.releaseWindow, checking, options.signal)
+      checking()
+    }
     for (const [i, subject] of preview.subjects.entries()) {
       const state = progress.targets[i]!
       const measured: Measured = { subject }
@@ -423,6 +436,12 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
         measured.cancelled = true
         state.phase = "cancelled"
         state.issue = measured.error = "Stopped before this target started."
+        options.progress?.(progress)
+        continue
+      }
+      if (window && !opened(window)) {
+        state.phase = "blocked"
+        state.issue = measured.error = heldReason(window, subject)
         options.progress?.(progress)
         continue
       }
@@ -487,7 +506,9 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
           measured.cancelled = stopped
         } else {
           if (subject.kind === "environment" && subject.release && readyTests(subject.plan).length) {
-            measured.release = await awaitRelease(subject.id, subject.release, subject.waitSeconds, (message) => {
+            // The suite already waited. A retry here would hide a change since then.
+            const wait = window ? undefined : subject.waitSeconds
+            measured.release = await awaitRelease(subject.id, subject.release, wait, (message) => {
               state.rollout = message
               options.progress?.(progress)
             }, options.signal)
@@ -529,6 +550,11 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
         options.progress?.(progress)
       }
     }
+    if (window && opened(window) && !stopped) {
+      checking("Checking every release ID after the suite")
+      await closeWindow(window, options.signal)
+      checking()
+    }
   } finally {
     options.signal?.removeEventListener("abort", cancel)
   }
@@ -546,7 +572,8 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
         target.view = "#runs/deployment/" + subject.id
         target.rows = subject.plan.tests.map(({ name }) => ({
           id: name, title: name, status: cancelled ? "cancelled" : "inconclusive",
-          reason: "Not run. " + (release ? "The release was not confirmed." : error),
+          reason: "Not run. " + (release ? "The release was not confirmed."
+            : window && !opened(window) && !cancelled ? "The suite did not start." : error),
         }))
       }
       items.push(linkRelease(target, release, cancelled))
@@ -577,6 +604,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
       items.push(linkRelease(target, release, cancelled))
     }
   }
+  if (window) linkWindow(items, window, stopped)
   const result: Verification = {
     format: "qa.verification/v1",
     id,
@@ -585,6 +613,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
     started,
     ended: new Date().toISOString(),
     previous: preview.previous,
+    ...(window && { releaseWindow: window }),
     ...totals(items),
     items,
   }

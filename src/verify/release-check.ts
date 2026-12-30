@@ -1,8 +1,14 @@
 import { setTimeout as delay } from "node:timers/promises"
 import type { Target } from "./result.ts"
-import { sampleRelease, type ReleasePlan } from "./release-guard.ts"
+import { sampleRelease, type ReleasePlan, type ReleaseSample } from "./release-guard.ts"
 
 type Evidence = NonNullable<Target["release"]>
+
+// A rollout can briefly report another version, 404, or a gateway failure.
+// Do not retry redirects, malformed responses or denied reads.
+export const retryable = (s: ReleaseSample) => s.status === "mismatch" || s.http === 404 || (s.http ?? 0) >= 500
+export const maxAttempts = 61
+export const backoff = (attempts: number) => Math.min(10000, 1000 * 2 ** (attempts - 1))
 
 // Only the public version GET may be repeated. Never replay a browser action
 // or a failed assertion while waiting for a deployment to finish rolling out.
@@ -23,14 +29,11 @@ export async function awaitRelease(
     const scope = timeout && signal ? AbortSignal.any([signal, timeout]) : timeout ?? signal
     const before = await sampleRelease(environment, plan, scope)
     const result = { plan, before, attempts }
-    // A rollout can briefly report another version, 404, or a gateway
-    // failure. Do not retry redirects, malformed responses or denied reads.
-    const retry = before.status === "mismatch" || before.http === 404 || (before.http ?? 0) >= 500
     const left = end - performance.now()
-    if (!retry || !waitSeconds || signal?.aborted || left <= 250 || attempts === 61) return result
+    if (!retryable(before) || !waitSeconds || signal?.aborted || left <= 250 || attempts === maxAttempts) return result
     publish("Waiting for release " + plan.expected + " · " + Math.ceil(left / 1000) + " s remaining")
     try {
-      await delay(Math.min(10000, 1000 * 2 ** (attempts - 1), left - 150), undefined, { signal })
+      await delay(Math.min(backoff(attempts), left - 150), undefined, { signal })
     } catch (e) {
       if (!signal?.aborted) throw e
       return result

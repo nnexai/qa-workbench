@@ -142,6 +142,8 @@ The source defaults to entry and the pointer to /version. With --wait-seconds
 pinned repeat with --repeat ID --release NEW_VERSION.
 For a release suite, list up to 10 environments and one Android journey under
 deployments in the file. Every target must pass. See docs/release-suites.md.
+Add "releaseWindow": true to start only when every release check in the suite
+matches, and to read them all again after the last target.
 Use --plan before execution to see the scope and --expect STAMP to pin it.
 Use --out NEW.zip [--include summary|evidence] for a verified offline report.
 Use --junit NEW.xml for a CI test report, alone or with --out. Every result

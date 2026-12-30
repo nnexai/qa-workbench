@@ -3,6 +3,7 @@ import { changeGroups } from "../work/movement.ts"
 import type { Target, Verification } from "./result.ts"
 import { investigationLabel } from "./investigation-notes.ts"
 import { isDeployment, releaseNotes, siteNotes, visibleScope } from "./site-notes.ts"
+import { windowNotes } from "./release-window-notes.ts"
 import type { Followup } from "../work/followup.ts"
 
 type VerificationResult = Verification & {
@@ -172,6 +173,16 @@ export function brief(v: VerificationResult) {
     lines.push("", parts("Previously recorded " + v.previous.verdict, previous))
   }
   if (v.bundle?.intact === false) lines.push("", "**Archive unavailable.** The local result is retained.")
+
+  const w = windowNotes(v)
+  if (w) {
+    lines.push("", "## Suite-wide release check", "", parts(w.verified ? "**Confirmed**" : "**Not confirmed**", w.headline), "")
+    for (const c of w.lines) {
+      lines.push("- " + parts("**" + c.environment + "**", c.state.toLowerCase(), short(c.expected, 256)))
+      if (c.state !== "Confirmed") lines.push("  - " + short(c.before, 256), "  - " + short(c.after, 256))
+    }
+    for (const text of w.limits) lines.push("- " + short(text, 256))
+  }
 
   // Keep the original index for comparisons and proof folders when prioritizing action.
   const indexed = v.items.map((s, i) => ({ s, prior: v.previous?.targets[i] }))

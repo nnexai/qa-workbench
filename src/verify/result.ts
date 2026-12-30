@@ -6,6 +6,7 @@ import { guestBinding } from "../android/backend.ts"
 import { siteSummary } from "./site-summary.ts"
 import { maxSites } from "./deployments.ts"
 import { releasePlanSchema, releaseSampleSchema, releaseSchema } from "./release-guard.ts"
+import { releaseWindowSchema, validWindow } from "./release-window-types.ts"
 import { changeSummary, testChangesSchema } from "../work/change-types.ts"
 import { challengeSchema, challengeVerdict, validChallenge } from "./challenge-types.ts"
 import { investigationSchema, validInvestigation } from "./investigation-types.ts"
@@ -106,6 +107,7 @@ const envelope = z.strictObject({
   verdict,
   ready: z.boolean(),
   previous: previous.optional(),
+  releaseWindow: releaseWindowSchema.optional(),
   summary: z.strictObject({
     ...counts,
     targets: z.int().positive(),
@@ -277,5 +279,6 @@ export function checkedResult(input: unknown) {
     )
       mismatch()
   }
+  if (!validWindow(v)) mismatch()
   return v
 }

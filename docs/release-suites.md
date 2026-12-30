@@ -50,6 +50,39 @@ Exit codes match every other verification. The preview exits 2 if any target has
 - A suite cannot repeat an environment or include a second Android app. Projects and collections need [their own request](verification.md).
 - The Android journey always runs first, wherever it appears in the file. Sites keep the order in the file.
 
+## Confirm every release around the whole suite
+
+By default each release check covers only its own site. In a long suite, a site can move to another build after its turn, or serve the wrong one while the phone is using it. Select **Confirm every release before and after the whole suite** to close that gap, or add `releaseWindow` to the file. It needs at least one release check.
+
+```json
+{
+  "format": "qa.verify/v1",
+  "releaseWindow": true,
+  "deployments": [
+    { "android": "timer" },
+    {
+      "environment": "storefront",
+      "release": { "source": "build", "path": "/build/id", "expected": "rc-17" },
+      "waitSeconds": 300
+    },
+    {
+      "environment": "orders-api",
+      "release": { "source": "entry", "path": "/version", "expected": "rc-17" },
+      "waitSeconds": 300
+    }
+  ]
+}
+```
+
+1. Workbench reads every release ID together. No test, browser or emulator starts until all of them match in the same round. An earlier match does not count, because that site can change while another catches up.
+2. Each `waitSeconds` starts with the suite. The wait ends as soon as one site without a match has no time left or returns an answer that cannot be retried. The usual limit of 600 seconds applies to the whole wait. A site without `waitSeconds` must match in every round.
+3. Each site is still read just before and just after its own tests. These readings do not wait, so a change during the suite is reported and not hidden.
+4. After the last target, every release ID is read once more. This reading is never retried.
+
+If a release check cannot be planned, for example because its environment is missing, nothing is contacted. The review names it, and also names every site without a release check and an unchecked site that the Android app reads.
+
+The report has a **Suite-wide release check** section with both readings for each site. The same facts are in the JSON result under `releaseWindow`, the Markdown and HTML reports, the ZIP and the JUnit properties. The ZIP audit confirms that the readings surround every browser and API run. A repeat keeps the option and all expected IDs. Turning it on or off changes the preview stamp.
+
 ## Read the result
 
 Targets run one at a time. A failure, a wrong release or a missing app does not stop the others. The suite passes only if every target passes.
@@ -60,6 +93,8 @@ Targets run one at a time. A failure, a wrong release or a missing app does not 
 | Environment or named test missing | Inconclusive, with the reason | Run |
 | Different release before testing | Inconclusive. Its tests are listed as not run | Run |
 | Different release after testing | Measurements kept, no pass | Run |
+| Suite-wide check not confirmed before the suite | Inconclusive for every target. Nothing is tested | Not run |
+| Suite-wide check not confirmed after the suite | Measurements kept, no pass. A failure stays a failure | Keep their own result. The suite does not pass |
 | Saved tests changed before the target started | Inconclusive. Its tests are listed as not run | Run |
 | A check fails | Fail | Run |
 | You stop the suite | The active target is cancelled | Finished results stay. Later targets are cancelled without any request |
@@ -76,6 +111,8 @@ A suite repeat keeps every expected release ID. `--release` works only when repe
 
 ## Limits
 
-- Each release check covers its own site, just before and just after that site's tests. A deployment that changes later in the suite is not detected.
+- Without the suite-wide option, each release check covers its own site, just before and just after that site's tests. A deployment that changes later in the suite is not detected.
+- With it, the release IDs are still readings at single moments. A change that is reverted between them, or different builds behind one address, can go unnoticed. Phone steps have no recorded times, so the ZIP audit cannot place them between the readings.
+- A site without a release check can run any build at any time.
 - The phone is offline, so its journey cannot confirm that the app works with the sites in the suite.
 - Only one browser run can be active in a workspace. A run started elsewhere while a suite is between targets can leave a site incomplete.
