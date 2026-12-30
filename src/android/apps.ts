@@ -65,7 +65,7 @@ export function androidApps(limit = reportLimit) {
     }
   }
   function status(app: AndroidPlan): JourneyStatus {
-    const { name, title, sha256, identity, guest } = app
+    const { name, title, sha256, identity, guest, staging } = app
     const found = searched.flatMap((listing): Match[] => {
       const place = listing.targets.findIndex((t) => t.kind === "android" && t.id === name)
       return place < 0 ? [] : [{ listing, place, tested: listing.tested[place] }]
@@ -77,7 +77,7 @@ export function androidApps(limit = reportLimit) {
     const before = other && outcome(other)
     const newest = found[0]
     return {
-      name, title, sha256, identity, guest, steps: app.steps.length, result,
+      name, title, sha256, identity, guest, ...(staging && { staging }), steps: app.steps.length, result,
       unreadable: same && !result ? same.listing.id : undefined,
       earlier: before && { ...before, build: before.sha256 !== sha256, journey: other.tested!.identity !== identity },
       attempt: newest && !newest.tested?.sha256 ? {

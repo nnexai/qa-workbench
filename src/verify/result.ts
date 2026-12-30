@@ -3,6 +3,7 @@ import { z } from "zod"
 import { InputError, key } from "../model.ts"
 import { packageSchema } from "../android/spec.ts"
 import { guestBinding } from "../android/backend.ts"
+import { completeTraffic, stagingProof } from "../android/staging-spec.ts"
 import { siteSummary } from "./site-summary.ts"
 import { maxPhones, maxSites } from "./deployments.ts"
 import { releasePlanSchema, releaseSampleSchema, releaseSchema } from "./release-guard.ts"
@@ -43,7 +44,8 @@ const subject = z.strictObject({
     sha256: digest,
     identity: digest,
     size: z.int().positive().max(160 * 1024 * 1024),
-    device: z.enum(["Android 36.1 · x86_64 · offline", "Android 36.1 · x86_64 · guest JSON"]),
+    device: z.enum(["Android 36.1 · x86_64 · offline", "Android 36.1 · x86_64 · guest JSON", "Android 36.1 · x86_64 · staging"]),
+    staging: stagingProof.optional(),
     guest: guestBinding.extend({
       requests: z.int().min(0).max(8), delivered: z.int().min(0).max(8), bytes: z.int().min(0).max(8 * 256 * 1024),
     }).optional(),
@@ -253,6 +255,21 @@ export function checkedResult(input: unknown) {
         mismatch()
       if (s.kind === "android") {
         const guest = s.android?.guest
+        const stage = s.android?.staging
+        if (!!stage !== (s.android?.device === "Android 36.1 · x86_64 · staging")) mismatch()
+        if (stage && (
+          stage.traffic.length !== stage.policy.routes.length ||
+          stage.traffic.some((row, i) => row.delivered > row.received || row.received > stage.policy.routes[i]!.limit) ||
+          (stage.verification !== "not requested") !== !!stage.policy.verify ||
+          (stage.cleanup !== "not requested") !== !!stage.policy.cleanup ||
+          stage.cleanup === "pending" ||
+          (stage.cleanup !== "not requested" && !stage.requiresCommit) ||
+          (stage.verification === "mismatch" && !["fail", "cancelled"].includes(s.verdict)) ||
+          (!stage.policy.screenshots && s.rows.some((r) => r.screen)) ||
+          (s.verdict === "pass" && (!completeTraffic(stage) ||
+            (stage.policy.verify && stage.verification !== "matched") ||
+            (stage.policy.cleanup && stage.cleanup !== "verified")))
+        )) mismatch()
         if (!!guest !== (s.android?.device === "Android 36.1 · x86_64 · guest JSON") ||
             (guest && (guest.delivered > guest.requests || guest.bytes > guest.delivered * 256 * 1024 ||
              guest.bytes < guest.delivered || (s.verdict === "pass" &&
@@ -264,7 +281,7 @@ export function checkedResult(input: unknown) {
               const label = String(n + 1).padStart(2, "0")
               return r.id !== "step-" + label || !["pass", "fail", "inconclusive", "cancelled"].includes(r.status) ||
                 !!r.simulated || !r.reason || (r.screen && r.screen.file !== label + ".png") ||
-                ((r.status === "pass" || r.status === "fail") && !r.screen)
+                ((r.status === "pass" || r.status === "fail") && !r.screen && (!stage || stage.policy.screenshots))
             })) mismatch()
       } else if (s.proof && s.proof.verified !== runs.length) mismatch()
     }
@@ -273,7 +290,7 @@ export function checkedResult(input: unknown) {
       s.verdict === "pass" &&
       (s.issues.length ||
         s.changes?.review ||
-        !s.proof?.verified ||
+        (!s.proof?.verified && !(s.proof && s.android?.staging && !s.android.staging.policy.screenshots)) ||
         !s.rows.length ||
         s.rows.some(
           (r) =>

@@ -7,6 +7,8 @@ import { InputError, key } from "../model.ts"
 import { hash } from "../work/projects.ts"
 import { doctor, inspectApk, snapshotApk } from "./driver.ts"
 import { bindGuest, endpoint, guestBinding, type GuestSelection, type GuestBinding } from "./backend.ts"
+import { bindStaging, checkStaging, type StagingSelection } from "./staging.ts"
+import { stagingBinding } from "./staging-spec.ts"
 import type { OpeningCheck } from "./opening.ts"
 import { journeySchema, packageSchema, stepTitle } from "./spec.ts"
 
@@ -24,7 +26,8 @@ export const definition = z.strictObject({
   }),
   journey: journeySchema,
   guest: guestBinding.optional(),
-})
+  staging: stagingBinding.optional(),
+}).refine((app) => !app.staging || !app.guest, "Select a single Android network mode.")
 export type Definition = z.infer<typeof definition>
 export const revision = (app: Definition) => hash(JSON.stringify(app))
 export const configFile = (name: string) => join(registry, key.parse(name) + ".json")
@@ -74,7 +77,7 @@ function stored(name: string) {
 
 // Keep typed values and host paths private. The identity still covers every
 // instruction, including the input omitted from this public description.
-export function describe({ name, info, journey, guest }: Definition) {
+export function describe({ name, info, journey, guest, staging }: Definition) {
   return {
     name,
     title: journey.title,
@@ -82,8 +85,9 @@ export function describe({ name, info, journey, guest }: Definition) {
     version: info.version,
     sha256: info.sha256,
     size: info.size,
-    identity: hash(JSON.stringify(guest ? [journey, guest] : journey)),
+    identity: hash(JSON.stringify(staging ? [journey, staging] : guest ? [journey, guest] : journey)),
     ...(guest && { guest }),
+    ...(staging && { staging }),
     steps: journey.steps.map((step) => ({ action: step.action, title: stepTitle(step) })),
   }
 }
@@ -190,6 +194,7 @@ export function previewAndroid(name: string) {
   const app = configured(name)
   checkBuild(app)
   if (app.guest) endpoint(app.guest)
+  if (app.staging) checkStaging(app.staging)
   const { issues } = doctor()
   if (issues.length) throw new InputError(issues.join(" "))
   return describe(app)
@@ -204,7 +209,7 @@ export function preparedPhone(expected: AndroidPlan) {
 }
 
 export async function registerAndroid(
-  name: string, apk: string, raw?: unknown, replace = false, connect?: GuestSelection | null, opening?: OpeningCheck,
+  name: string, apk: string, raw?: unknown, replace = false, connect?: GuestSelection | StagingSelection | null, opening?: OpeningCheck,
 ) {
   const file = configFile(name)
   const prior = existsSync(file) ? configured(name) : undefined
@@ -222,8 +227,11 @@ export async function registerAndroid(
   // Replacement retains the exact approved endpoint. A setup change needs
   // an explicit new binding, or --offline to remove the previous one.
   const guest: GuestBinding | undefined =
-    connect === undefined ? prior?.guest : connect === null ? undefined : bindGuest(connect)
+    connect === undefined ? prior?.guest : connect && "source" in connect ? bindGuest(connect) : undefined
+  const staging = connect === undefined ? prior?.staging :
+    connect && "staging" in connect ? bindStaging(connect) : undefined
   if (guest) endpoint(guest)
+  if (staging) checkStaging(staging)
   mkdirSync(registry, { recursive: true, mode: 0o700 })
   mkdirSync(builds, { recursive: true, mode: 0o700 })
   const temp = join(builds, randomUUID() + ".apk")
@@ -239,9 +247,10 @@ export async function registerAndroid(
     const journey = supplied ?? journeySchema.parse({ ...opening, package: info.package })
     if (info.package !== journey.package || (prior && prior.info.package !== info.package))
       throw new InputError("The APK application ID must match the journey and the registered package.")
-    const next = definition.parse({ name, info, journey, ...(guest && { guest }) })
+    const next = definition.parse({ name, info, journey, ...(guest && { guest }), ...(staging && { staging }) })
     return editRegistry(() => {
       if (guest) endpoint(guest)
+      if (staging) checkStaging(staging)
       const current = existsSync(file) ? configured(name) : undefined
       if (JSON.stringify(current) !== JSON.stringify(prior))
         throw new InputError("The Android journey changed while importing the APK. Review it and try again.")

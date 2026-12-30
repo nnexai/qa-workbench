@@ -13,8 +13,8 @@ import { reopen } from "./reopen.ts"
 import { verify, type Options, type Progress } from "./run.ts"
 
 export type Start =
-  | { input: unknown; expect?: string; change?: Change }
-  | { repeat: string; expect?: string; addControls?: boolean; release?: string }
+  | { input: unknown; expect?: string; change?: Change; allowCommit?: boolean }
+  | { repeat: string; expect?: string; addControls?: boolean; release?: string; allowCommit?: boolean }
 
 function request(job: Start) {
   if ("input" in job) return { input: job.input, change: job.change, history: undefined }
@@ -68,6 +68,7 @@ export async function execute(
     const { input, change, history } = request(job)
     const measured = await verify(input, {
       expect: job.expect,
+      allowCommit: job.allowCommit,
       change,
       history,
       signal,

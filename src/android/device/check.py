@@ -474,6 +474,18 @@ def report(**record):
         print(json.dumps(record, separators=(",", ":")), flush=True)
 
 
+def connect(plan):
+    if plan.get("guest"):
+        wait_for_wifi()
+    if plan.get("staging"):
+        # ADB and these sockets exist only inside this disposable phone's
+        # namespace. No host paths or addresses come from the APK.
+        stage = plan["staging"]
+        for i in range(stage["count"]):
+            adb("reverse", "--no-rebind", "tcp:" + str(stage["first"] + i),
+                "localfilesystem:/bench/stage/" + str(i))
+
+
 def steps(plan):
     package, activity = plan["package"], plan["activity"]
     if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", package)
@@ -485,16 +497,14 @@ def steps(plan):
         status, png = "pass", None
         try:
             if not index:
-                if plan.get("guest"):
-                    wait_for_wifi()
+                connect(plan)
                 launch(package, activity)
             if services() != initial:
                 raise Unavailable("Android system services restarted during the journey.")
             if step["action"] == "relaunch":
                 target(package, step)
                 initial = restart()
-                if plan.get("guest"):
-                    wait_for_wifi()
+                connect(plan)
                 launch(package, activity)
                 reason = "Confirmed a new phone boot and reopened the app without clearing data."
             else:
@@ -505,7 +515,8 @@ def steps(plan):
         except (OSError, ValueError, subprocess.SubprocessError):
             status, reason = "inconclusive", "The private Android device did not respond."
         try:
-            png = snapshot()
+            if not plan.get("staging") or plan["staging"]["screenshots"]:
+                png = snapshot()
             if services() != initial:
                 raise Unavailable("Android system services restarted during the journey.")
         except Unavailable as exc:

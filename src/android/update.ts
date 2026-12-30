@@ -8,6 +8,7 @@ import { hash } from "../work/projects.ts"
 import { endpoint } from "./backend.ts"
 import { inspectApk, snapshotApk, type ApkInfo } from "./driver.ts"
 import { configured, describe, editRegistry, registrations, revision, switchBuild } from "./registry.ts"
+import { checkStaging } from "./staging.ts"
 
 const staging = join(dataDir, "android", "updates")
 const maxJourneys = 50
@@ -39,6 +40,7 @@ function survey(name: string, sha256: string) {
   const blocked = targets.flatMap((app) => {
     try {
       if (app.guest) endpoint(app.guest)
+      if (app.staging) checkStaging(app.staging)
       return []
     } catch (e) {
       return [{ name: app.name, reason: explain(e) }]
@@ -72,8 +74,8 @@ function summary({ from, targets, excluded, unavailable }: Survey, to: ApkInfo) 
       note: "Both builds report the same version. Compare their SHA-256 with the intended release.",
     }),
     journeys: targets.map((app) => {
-      const { name, title, identity, guest, steps } = describe(app)
-      return { name, title, steps: steps.length, identity, ...(guest && { guest }) }
+      const { name, title, identity, guest, steps, staging } = describe(app)
+      return { name, title, steps: steps.length, identity, ...(guest && { guest }), ...(staging && { staging }) }
     }),
     excluded,
     unavailable,

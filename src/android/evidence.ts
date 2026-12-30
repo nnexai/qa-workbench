@@ -12,6 +12,8 @@ import { overall, type Target } from "../verify/result.ts"
 import { runJourney, type JourneyResult } from "./driver.ts"
 import { preparedPhone, type AndroidPlan } from "./registry.ts"
 import { guestReader } from "./backend.ts"
+import { stagedJourney } from "./staging-run.ts"
+import { completeTraffic } from "./staging-spec.ts"
 
 // The first target keeps the folder that every earlier report used. A later
 // journey gets its own folder inside it, so equal step numbers never collide.
@@ -25,10 +27,13 @@ const invalid = () => new InputError("The original Android observations or scree
 
 export async function measurePhone(
   id: string, plan: AndroidPlan, folder: string, progress: (message: string) => void, signal?: AbortSignal,
+  allowCommit = false,
 ) {
   const app = preparedPhone(plan)
   const output = phoneDir(id, folder)
   mkdirSync(output, { recursive: true, mode: 0o700 })
+  if (plan.staging) return stagedJourney(plan.staging, allowCommit,
+    (gateway) => runJourney({ ...app, output, progress, signal, gateway }), progress, signal)
   return runJourney({ ...app, output, progress, signal, readGuestJson: plan.guest && guestReader(plan.guest) })
 }
 
@@ -86,6 +91,20 @@ export function phoneResult(
   if (guest && (!guest.delivered || guest.requests !== guest.delivered || !guest.bytes) && !error)
     issues.push("The app did not complete its approved JSON reads.")
   if (!guest && result.guest) throw invalid()
+  const { staging } = result
+  if (!!staging !== !!plan.staging) throw invalid()
+  if (staging && plan.staging) {
+    for (const k of Object.keys(plan.staging) as (keyof typeof plan.staging)[])
+      if (!equal(plan.staging[k], staging[k])) throw invalid()
+    if (staging.blocked) issues.push("The phone made a request outside the reviewed staging policy.")
+    if (staging.errors) issues.push("An approved staging request did not complete successfully.")
+    if (!completeTraffic(staging) && !staging.errors && !staging.blocked)
+      issues.push("The app did not complete every required staging request.")
+    if (staging.verification === "mismatch")
+      issues.push("The backend returned a different result from the expected staging state.")
+    if (staging.verification === "unavailable") issues.push("The staging result could not be checked on the backend.")
+    if (staging.cleanup === "unconfirmed") issues.push("Cleanup is unconfirmed. Run qa android cleanup " + staging.run + " --plan.")
+  }
   if (observations.length > plan.steps.length) throw invalid()
   let finished = false
   const rows = plan.steps.map((step, index): Row => {
@@ -106,11 +125,12 @@ export function phoneResult(
       if (observed.image !== n + ".png") throw invalid()
       const bytes = evidence(id, folder, observed.image, 3 * 1024 * 1024)
       screen = { file: observed.image, sha256: hash(bytes), size: bytes.length }
-    } else if (observed.status !== "inconclusive") throw invalid()
+    } else if (observed.status !== "inconclusive" && (!staging || staging.policy.screenshots)) throw invalid()
     return { ...row, status: observed.status, reason: observed.reason, screen }
   })
   const verdict = cancelled ? "cancelled" : overall([
     ...observations.map((step) => step.status),
+    ...(staging?.verification === "mismatch" ? ["fail" as const] : []),
     ...(issues.length || rows.length !== observations.length ? ["inconclusive" as const] : []),
   ])
   const target: Target = {
@@ -118,11 +138,14 @@ export function phoneResult(
     view: "#runs/android/" + plan.name,
     android: {
       package: plan.package, version: plan.version, sha256: plan.sha256, identity: plan.identity,
-      size: plan.size, device: guest ? "Android 36.1 · x86_64 · guest JSON" : "Android 36.1 · x86_64 · offline",
-      steps: plan.steps.length, ...(guest && { guest }),
+      size: plan.size, device: staging ? "Android 36.1 · x86_64 · staging" :
+        guest ? "Android 36.1 · x86_64 · guest JSON" : "Android 36.1 · x86_64 · offline",
+      steps: plan.steps.length, ...(guest && { guest }), ...(staging && { staging }),
     },
     proof: { folder, verified: rows.filter((r) => r.screen).length },
-    next: verdict === "pass" ? undefined : verdict === "fail"
+    next: staging?.cleanup === "unconfirmed" ? "Recover the pending cleanup before repeating this journey." :
+      staging?.verification === "mismatch" ? "Compare the expected backend state with the app result." :
+      verdict === "pass" ? undefined : verdict === "fail"
       ? "Compare the first failing step with its screen, then repeat against the next APK."
       : "Check the emulator setup and repeat the unfinished journey.",
   }

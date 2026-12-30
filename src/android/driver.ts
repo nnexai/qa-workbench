@@ -22,6 +22,8 @@ import { PNG } from "pngjs"
 import { InputError } from "../model.ts"
 import { guestPipe, type GuestDelivery, type GuestReader } from "./device/guest.ts"
 import { journeySchema, packageSchema, stepTitle, type Journey, type Observation } from "./spec.ts"
+import type { DeviceGateway } from "./staging-run.ts"
+import { firstDevicePort, type StageProof } from "./staging-spec.ts"
 
 const bwrap = "/usr/bin/bwrap"
 const env = { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" }
@@ -44,8 +46,9 @@ export type JourneyOptions = {
   signal?: AbortSignal
   progress?: (message: string) => void
   readGuestJson?: GuestReader
+  gateway?: DeviceGateway
 }
-export type JourneyResult = { observations: Observation[]; error?: string; guest?: GuestDelivery }
+export type JourneyResult = { observations: Observation[]; error?: string; guest?: GuestDelivery; staging?: StageProof }
 
 function regular(path: string, executable = false) {
   try {
@@ -139,7 +142,8 @@ function discover() {
   const sdk = sdkHome()
   const java = javaHome()
   const issues: string[] = []
-  if (process.platform !== "linux" || process.arch !== "x64") issues.push("Use a Linux x86_64 host.")
+  if (process.platform !== "linux" || process.arch !== "x64")
+    issues.push("Use a Linux x86_64 runner. From a Mac, connect over SSH as described in docs/android-remote.md.")
   if (!existsSync("/usr/bin/python3")) issues.push("Install Python 3.")
   if (
     !existsSync(bwrap) ||
@@ -274,7 +278,7 @@ export async function inspectApk(apk: string, signal?: AbortSignal): Promise<Apk
 
 // Reuse the pinned phone's startup and inspector compilation scripts without
 // touching its fingerprint. Only this journey gets the generic inspector.
-function phone(sdk: string, java: string, temp: string, guest: boolean) {
+function phone(sdk: string, java: string, temp: string, guest: boolean, gateway?: DeviceGateway) {
   const args = [
     ...namespace(12 * 1024),
     "--dev-bind",
@@ -297,6 +301,7 @@ function phone(sdk: string, java: string, temp: string, guest: boolean) {
     "/bench/plan.json",
   ]
   for (const path of scripts) args.push("--ro-bind", path, "/bench/inspect/" + basename(path))
+  if (gateway) args.push("--ro-bind", gateway.directory, "/bench/stage")
   for (const part of [
     "emulator",
     "cmdline-tools/latest",
@@ -347,7 +352,7 @@ function writeScreen(output: string, index: number, encoded: string) {
 // result at a time, so cancellation can still retain completed observations.
 async function execute(
   args: string[],
-  { journey, output, signal, progress, readGuestJson }: JourneyOptions,
+  { journey, output, signal, progress, readGuestJson, gateway }: JourneyOptions,
 ): Promise<JourneyResult> {
   const observations: Observation[] = []
   const child = readGuestJson
@@ -400,7 +405,7 @@ async function execute(
       !["pass", "fail", "inconclusive"].includes(status) ||
       typeof reason !== "string" ||
       !/^[^\p{Cc}]{1,320}$/u.test(reason) ||
-      (!png && status !== "inconclusive")
+      (gateway && !gateway.screenshots ? !!png : !png && status !== "inconclusive")
     )
       throw new Error()
     const image = png ? writeScreen(output, index, png) : undefined
@@ -451,7 +456,9 @@ async function execute(
 }
 
 export async function runJourney(options: JourneyOptions): Promise<JourneyResult> {
-  const { signal, apk, output, progress, sha256 } = options
+  const { signal, apk, output, progress, sha256, gateway } = options
+  if (gateway && options.readGuestJson)
+    throw new InputError("Choose either Android staging or one guest JSON endpoint.")
   const parsed = journeySchema.safeParse(options.journey)
   if (!parsed.success)
     return {
@@ -481,7 +488,10 @@ export async function runJourney(options: JourneyOptions): Promise<JourneyResult
       throw new InputError("The APK application ID does not match this journey.")
     writeFileSync(
       join(temp, "plan.json"),
-      JSON.stringify({ ...journey, activity: info.activity, guest: Boolean(options.readGuestJson) }),
+      JSON.stringify({
+        ...journey, activity: info.activity, guest: Boolean(options.readGuestJson),
+        ...(gateway && { staging: { first: firstDevicePort, count: gateway.ports, screenshots: gateway.screenshots } }),
+      }),
       {
         mode: 0o600,
       },
@@ -492,12 +502,12 @@ export async function runJourney(options: JourneyOptions): Promise<JourneyResult
       { mode: 0o600 },
     )
     progress?.(
-      options.readGuestJson
+      gateway ? "Starting a private Android 36.1 emulator with reviewed staging endpoints" : options.readGuestJson
         ? "Starting a private Android 36.1 emulator with one JSON endpoint"
         : "Starting a fresh offline Android 36.1 emulator",
     )
     signal?.throwIfAborted()
-    return await execute(phone(sdk, java, temp, Boolean(options.readGuestJson)), { ...options, journey })
+    return await execute(phone(sdk, java, temp, Boolean(options.readGuestJson), gateway), { ...options, journey })
   } catch (e) {
     return {
       observations: [],

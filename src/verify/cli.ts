@@ -76,6 +76,7 @@ export async function verifyCommand(args: string[]) {
       "affected",
       "challenge",
       "add-controls",
+      "allow-commit",
       "investigate",
       "brief",
       "history",
@@ -161,14 +162,14 @@ export async function verifyCommand(args: string[]) {
   let input: unknown
   let change: Change | undefined
   if (v.repeat !== undefined) {
-    only("repeat", "add-controls", "release", ...reporting)
+    only("repeat", "add-controls", "release", "allow-commit", ...reporting)
     if (p.length) throw new InputError("Use --repeat with a completed report ID and no other targets.")
   } else if (v.file !== undefined) {
-    only("file", ...reporting)
+    only("file", "allow-commit", ...reporting)
     if (p.length) throw new InputError("Specify targets in the file or on the command line.")
     input = objectInput(v.file)
   } else if (v.android !== undefined) {
-    only("android", "title", ...reporting)
+    only("android", "title", "allow-commit", ...reporting)
     if (p.length) throw new InputError("Choose Android journeys without other targets.")
     const journeys = csv(v.android)
     input = {
@@ -247,10 +248,12 @@ export async function verifyCommand(args: string[]) {
       collections,
     }
   }
+  if (v["allow-commit"] && (!v.expect || v.plan))
+    throw new InputError("Review with --plan first. Use --allow-commit only with --expect STAMP when starting the run.")
   const job =
     v.repeat !== undefined
-      ? { repeat: v.repeat, expect: v.expect, addControls: v["add-controls"], release: v.release }
-      : { input, expect: v.expect, change }
+      ? { repeat: v.repeat, expect: v.expect, addControls: v["add-controls"], release: v.release, allowCommit: v["allow-commit"] }
+      : { input, expect: v.expect, change, allowCommit: v["allow-commit"] }
   if (v.plan) {
     const preview = await prepareJob(job)
     if (previewGaps(preview)) process.exitCode = 2

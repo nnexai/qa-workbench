@@ -68,6 +68,7 @@ export type Progress = {
 }
 export type Options = {
   expect?: string
+  allowCommit?: boolean
   change?: Change
   signal?: AbortSignal
   history?: History
@@ -392,6 +393,14 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
   const preview = await previewVerification(raw, options.change, options.history)
   if (options.expect !== undefined && preview.stamp !== options.expect)
     throw new InputError("The reviewed verification changed. Preview it again before submitting.")
+  // A grant belongs to this invocation and exact preview. It is never a
+  // property of a saved request, downloadable file or previous report.
+  const changes = preview.subjects.some((s) =>
+    s.kind === "android" && "plan" in s && s.plan.staging?.requiresCommit)
+  if (changes && !(options.allowCommit === true && options.expect === preview.stamp))
+    throw new InputError("Review the staging changes. Start with --expect STAMP --allow-commit to approve them for this run.")
+  if (options.allowCommit && !changes)
+    throw new InputError("Only a reviewed Android staging change can use --allow-commit in verification.")
   const id = randomUUID()
   const started = new Date().toISOString()
   const progress: Progress = {
@@ -507,7 +516,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
           measured.phone = await measurePhone(id, subject.plan, proofFolder(i), (message) => {
             state.phone = message
             options.progress?.(progress)
-          }, options.signal)
+          }, options.signal, options.allowCommit)
           measured.cancelled = stopped
         } else {
           if (subject.kind === "environment" && subject.release && readyTests(subject.plan).length) {

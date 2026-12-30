@@ -116,8 +116,9 @@ export async function verificationPost(path: string, raw: unknown) {
   if (path === "/api/verify/repeat") return prepareJob(repeat.parse(raw))
   if (path === "/api/verify/start") {
     const expect = z.string().regex(/^[0-9a-f]{64}$/)
+    const approval = { expect, allowCommit: z.literal(true).optional() }
     const input = z
-      .union([z.strictObject({ input: z.unknown(), expect }), repeat.extend({ expect })])
+      .union([z.strictObject({ input: z.unknown(), ...approval }), repeat.extend(approval)])
       .parse(raw)
     return background(input)
   }
