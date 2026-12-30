@@ -7,6 +7,8 @@ Use a signed APK with the same **Apps → Android apps** screen, `qa android` co
 | Linux x86_64 | `x86_64` | KVM | Inside bubblewrap, in private user, PID and network namespaces |
 | macOS on Apple Silicon | `arm64-v8a` | Hypervisor.framework | Directly under the Mac account running Workbench, with a temporary home and a dedicated ADB server |
 
+**Apple Silicon support is experimental.** The Mac launcher has been exercised with a simulated SDK and with real Android emulators using Linux acceleration. Booting an ARM64 phone with Hypervisor.framework still needs verification on Apple hardware. Start with [the bundled sample](#prove-that-a-phone-actually-works).
+
 **Use trusted test builds on a private host.** On macOS, the SDK tools that read the manifest, check the signature and run the emulator have your account's permissions. A temporary home and a fresh virtual phone do not sandbox those tools. The emulator and its ADB server open local ports that other processes on the Mac can reach. Use a single-user Mac with trusted local software. The Mac operator must explicitly enable native execution. A browser, APK or journey cannot enable it.
 
 ## Set up the host once
