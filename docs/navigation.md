@@ -36,7 +36,7 @@ Setup sits behind one menu because it is rare. The three tabs stay visible at ev
 
 ## Reports and single runs
 
-**Results** lists both. A **report** comes from **Run checks**, a release suite or `qa verify` and covers everything you selected. A **single run** covers one check, for example after **Run once** or `qa smoke`. Read a report before you decide on a release. [Read, repeat and compare results](results.md) explains the list.
+**Results** lists both. A **report** comes from **Run checks**, **Save and run** in Test a URL, an Android **Run journey**, a release suite or `qa verify` and covers everything you selected. A **single run** covers one check, for example after **Run once** or `qa smoke`. Read a report before you decide on a release. [Read, repeat and compare results](results.md) explains the list.
 
 ## Keyboard
 

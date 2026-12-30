@@ -2,10 +2,10 @@
 
 **Results** lists every report and single run in one place. Active work comes first, then the latest results.
 
-- A **report** covers everything you selected and holds its own runs. Select the run count to open them.
+- A **report** covers everything you selected and holds its website and API runs. Select the run count to open them. Android steps are in the report itself.
 - A **single run** covers only its own check. It never stands in for a report.
 
-Search by name, address, note or ID. Filter by status, type or collection. The list shows results as recorded. Opening a report checks its evidence again, which can weaken a result if files were lost or changed.
+Search by name, address, note or ID. Filter by status, app, type or collection. The list shows results as recorded. Opening a report checks its evidence again, which can weaken a result if files were lost or changed.
 
 On an app, choose **Results** to see its reports and individual runs together. A suite appears once. Its row shows the outcome for this app alongside the outcome for the whole suite. **Show all results** clears the app selection. Android results follow the recorded package even if a journey moves to another build. Older interrupted reports without an identifiable package stay in the full list.
 

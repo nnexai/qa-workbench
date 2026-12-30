@@ -10,7 +10,7 @@ To decide on a release of one site, use a [deployment check](deployments.md). It
 - Choose **Test a requirement here** to file a new run in the collection. Use **Save as test** to make its plan reusable.
 - A batch files its results only in the collection where you started it. **Preview** in a collection preselects that collection. Starting from **Saved tests** or repeating a run inherits its collections by default. You can change the selection before starting.
 - Adding a saved test leaves its earlier runs where they were. Removing a collection keeps the tests and evidence.
-- Filter **Results** or **Saved tests** by a collection or by **Unassigned**. Under **Saved tests** you can also filter by app, last result or kind. **Run together** opens the app with just the visible tests selected.
+- Filter **Results** or **Saved tests** by a collection. For the rest, choose **Not in a collection** in **Results** or **Unassigned** in **Saved tests**. Under **Saved tests** you can also filter by app, last result or kind. **Run together** opens the app with just the visible tests selected.
 
 ## Run its tests
 

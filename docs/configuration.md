@@ -1,12 +1,12 @@
 # Configure a test environment
 
-Start with **Environment setup → Add environment**. Choose a URL you are authorized to test, an alias such as `staging`, viewport widths and an optional selector that only appears when the page is ready. The UI writes an entry to your local `workspace.json`. Run `node src/cli.ts doctor` to find it.
+To check one address, start with [Test a URL](test-a-url.md). It creates the site for you. To set up a site yourself, open **Workspace → Environment setup → Add environment**. Choose a URL you are authorized to test, an alias such as `staging`, viewport widths and an optional selector that only appears when the page is ready. The UI writes an entry to your local `workspace.json`. Run `node src/cli.ts doctor` to find it.
 
 A pasted URL always starts anonymously, even if it matches a configured environment. With a requirement and a configured model, the app selects agent interaction for a new URL. You can uncheck it before planning. From the CLI use `run --agent` for this option. Select the alias to use the environment's permissions and fixtures. Use ordinary URLs without secrets, personal identifiers or signed parameters. Local reports retain the request.
 
 ### First visit without setup
 
-Paste a URL or type `localhost:4300`. Use **Run smoke test** to check the opening page in a guest session without invoking Pi. **Preview plan** lets you review the pages and widths first. Use **Screen size and options** to adjust viewport widths. For an agent test with a description, open **Test data for this run** to use a person, vehicle or bookable item without setting up an environment. Test a feature by adding a description or loading a file. You can paste an entire command such as `test staging for keyboard navigation` into either empty field.
+In **Tests → Test a requirement**, paste a URL or type `localhost:4300`. Use **Run smoke test** to check the opening page in a guest session without invoking Pi. **Preview plan** lets you review the pages and widths first. Use **Screen size and options** to adjust viewport widths. For an agent test with a description, open **Test data for this run** to use a person, vehicle or bookable item without setting up an environment. Test a feature by adding a description or loading a file. You can paste an entire command such as `test staging for keyboard navigation` into either empty field.
 
 The web app and the CLI `smoke` command turn on local screenshots by default for a pasted URL. Use the screenshot checkbox or `--no-screenshots` for text-only evidence. The CLI `run` command and JSON requests for new URLs require `--screenshots` or `"screenshots": true`. Named environments must allow screenshots in their configuration. Signed-in sessions and tests with one-run data always suppress screenshots.
 
