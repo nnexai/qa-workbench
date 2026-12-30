@@ -15,6 +15,9 @@ Usage: sh remote.sh HOST COMMAND
   register NAME FILE.apk JOURNEY.json [ENVIRONMENT POLICY.json]
                        Add a new app from local files. A staging policy needs an
                        environment that is already configured on the runner
+  explore FILE.apk ENVIRONMENT POLICY.json ARGS...
+                       Find a route in a local staging build. Needs --may-tap LABELS,
+                       --visible TEXT or --visible-id ID, and --plan or --expect STAMP
   fetch ID [FILE.zip]  Wait for a report and save it here with its screenshots
 TEXT
   exit 2
@@ -64,6 +67,19 @@ remote() {
 scratch='umask 077; d=$(mktemp -d) || exit 2; trap '\''rm -rf "$d"'\'' EXIT; trap "exit 130" HUP INT TERM PIPE
 d=$(cd -P "$d" && pwd -P) || exit 2
 '
+# Runs a command on local files that arrive as one stream in a fixed order. The
+# runner cuts the JSON files off its end, so no read can take bytes that belong
+# to the next file. The caller sets total and checks.
+deliver() {
+  remote "$scratch"'intact() { [ "$(sha256sum < "$d/$1" | cut -d " " -f 1)" = "$2" ]; }
+part() { tail -c "$2" "$d/app.apk" > "$d/$1" && truncate -s "-$2" "$d/app.apk" && intact "$1" "$3"; }
+head -c '"$((total + 1))"' > "$d/app.apk"
+{ [ "$(wc -c < "$d/app.apk")" -eq '"$total"' ] && '"$checks"'; } || { echo "The files did not arrive intact. '"$1"'" >&2; exit 2; }
+"$HOME/qa-runner" android '"$2"' < /dev/null' -T
+}
+check_name() {
+  case $1 in ''|-*|*[!a-z0-9-]*) fail "Use lowercase letters, digits and hyphens for the app and environment names." ;; esac
+}
 
 case $command in
   ui)
@@ -94,11 +110,8 @@ case $command in
     ;;
   register)
     [ $# -eq 3 ] || [ $# -eq 5 ] || usage
-    for word in "$1" "${4-none}"; do
-      case $word in ''|-*|*[!a-z0-9-]*) fail "Use lowercase letters, digits and hyphens for the app and environment names." ;; esac
-    done
-    # The files travel as one stream in a fixed order. The runner cuts the JSON
-    # files off its end, so no read can take bytes that belong to the next file.
+    check_name "$1"
+    check_name "${4-none}"
     measure "$2" APK 160
     total=$size checks="intact app.apk $sum" options='--journey "$d/journey.json"'
     measure "$3" journey 1
@@ -110,11 +123,43 @@ case $command in
     fi
     {
       cat < "$2" && cat < "$3" && if [ $# -eq 5 ]; then cat < "$5"; fi
-    } | remote "$scratch"'intact() { [ "$(sha256sum < "$d/$1" | cut -d " " -f 1)" = "$2" ]; }
-part() { tail -c "$2" "$d/app.apk" > "$d/$1" && truncate -s "-$2" "$d/app.apk" && intact "$1" "$3"; }
-head -c '"$((total + 1))"' > "$d/app.apk"
-{ [ "$(wc -c < "$d/app.apk")" -eq '"$total"' ] && '"$checks"'; } || { echo "The files did not arrive intact. Nothing was registered." >&2; exit 2; }
-"$HOME/qa-runner" android add '"$(quoted "$1")"'--apk "$d/app.apk" '"$options"' < /dev/null' -T
+    } | deliver "Nothing was registered." "add $(quoted "$1")--apk \"\$d/app.apk\" $options"
+    ;;
+  explore)
+    [ $# -ge 4 ] || usage
+    apk=$1 environment=$2 policy=$3
+    shift 3
+    check_name "$environment"
+    # Only these options pass, so no argument can name another file on the runner.
+    goals=0 taps=0 modes=0 open=
+    for word do
+      if [ -n "$open" ]; then
+        case $word in -*) fail "Write $open=VALUE if the value starts with a hyphen." ;; esac
+        open=
+        continue
+      fi
+      flag=${word%%=*}
+      case $flag in
+        --visible|--visible-id) goals=$((goals + 1)) open=$flag ;;
+        --may-tap) taps=1 open=$flag ;;
+        --expect) modes=$((modes + 1)) open=$flag ;;
+        --hint|--title|--max-steps|--save-as) open=$flag ;;
+        --plan) modes=$((modes + 1)) ;;
+        --allow-commit|--json) ;;
+        *) fail "explore does not accept $word." ;;
+      esac
+      [ "$flag" = "$word" ] || open=
+    done
+    [ -z "$open" ] || fail "$open needs a value."
+    [ "$taps" -eq 1 ] || fail "List the exact labels it may tap with --may-tap TEXT,TEXT."
+    [ "$goals" -eq 1 ] || fail "Choose one goal with --visible TEXT or --visible-id ID."
+    [ "$modes" -eq 1 ] || fail "Preview with --plan, then start with --expect STAMP."
+    measure "$apk" APK 160
+    total=$size checks="intact app.apk $sum"
+    measure "$policy" policy 1
+    total=$((total + size)) checks="part policy.json $size $sum && $checks"
+    { cat < "$apk" && cat < "$policy"; } | deliver "Nothing was explored." \
+      "explore --apk \"\$d/app.apk\" --environment $(quoted "$environment")--staging \"\$d/policy.json\" --agent $(quoted "$@")"
     ;;
   fetch)
     [ $# -ge 1 ] && [ $# -le 2 ] || usage

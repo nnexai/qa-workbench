@@ -67,7 +67,7 @@ Replace `STAMP` with the `stamp` from the preview and `ID` with the returned `id
 - `apk` checks the SHA-256 after the transfer, adds `--apk` to the command and removes the transferred copy afterward. Workbench keeps its own registered copy. It also works with `android add timer --replace …` and [`android update`](android-updates.md#with-the-cli).
 - `fetch` waits for the report, prints its summary and saves a ZIP with screenshots. It checks the SHA-256 and never overwrites a file. Extract the ZIP and open `index.html`.
 - `fetch` exits with the [result code](../README.md#exit-codes). A failed test exits 1 and still saves its ZIP. A lost connection or failed transfer exits 2.
-- Paths in `qa` arguments refer to the runner. To send a local selection, use `qa verify --file - --plan < release.json`. To send a new app with a journey file, use `register`.
+- Paths in `qa` arguments refer to the runner. To send a local selection, use `qa verify --file - --plan < release.json`. To send a new app with a journey file, use `register`. To find the steps first, use `explore`.
 
 ## Register a hybrid app with its journey and staging policy
 
@@ -112,6 +112,62 @@ sh examples/android/remote.sh runner qa verify --android quiet-hours --plan
 sh examples/android/remote.sh runner qa verify --android quiet-hours --expect STAMP --allow-commit --background
 sh examples/android/remote.sh runner fetch ID quiet-hours.zip
 ```
+
+## Find a route without a journey file
+
+`explore` sends a local APK and staging policy, then looks for a route to the screen you name. It needs no journey file and no registered app.
+
+```sh
+sh examples/android/remote.sh HOST explore FILE.apk ENVIRONMENT POLICY.json ARGS...
+```
+
+With the hybrid sample's server and `quiet-hours` environment from above, preview the discovery first.
+
+```sh
+sh examples/android/remote.sh runner explore ./hybrid.apk quiet-hours examples/android/hybrid/policy.json \
+  --may-tap "Browse spaces,Sign in to reserve,Allow and continue,Reserve this desk" \
+  --visible "Reservation confirmed" --save-as my-route --plan
+```
+
+Check the build, labels, goal, routes and site in the output. To approve this discovery, repeat the command with the returned `stamp` in place of `--plan`.
+
+```sh
+sh examples/android/remote.sh runner explore ./hybrid.apk quiet-hours examples/android/hybrid/policy.json \
+  --may-tap "Browse spaces,Sign in to reserve,Allow and continue,Reserve this desk" \
+  --visible "Reservation confirmed" --save-as my-route --expect STAMP --allow-commit
+```
+
+`"status": "saved"` means that the route reached the goal and is stored on the runner. It is not a test result yet. Read its steps under `journey`, then review and approve a separate run on a fresh phone. This run has its own stamp.
+
+```sh
+sh examples/android/remote.sh runner qa verify --android my-route --plan
+sh examples/android/remote.sh runner qa verify --android my-route --expect STAMP --allow-commit --background
+sh examples/android/remote.sh runner fetch ID my-route.zip
+```
+
+- **You choose what it may tap.** `--may-tap` takes up to 12 exact labels, separated by commas. Each can be tapped once, in any order. A label that contains a comma cannot be listed.
+- Name one result with `--visible TEXT` or `--visible-id ID`. You can add `--hint`, `--title`, `--max-steps` (6 by default, up to 12), `--save-as` and `--json`. Without `--save-as`, the route is only printed.
+- Other options are refused, including `--model` and paths on the runner. Write `--may-tap="-1,+1"` if a value starts with a hyphen.
+- Leave out `--allow-commit` if the plan says that no changes need approval.
+- Both files are sent each time and checked as with `register`. A changed file or option makes the stamp stale. The transferred copies are removed afterward. A saved route keeps the runner's own copy.
+- It exits 2 if it finds no route or refuses the request. Discovery runs in the foreground. If the connection is lost, check `qa android list` and `qa android cleanup --list` before you try again.
+
+For a staging app that is already registered on the runner, no transfer is needed. Use `qa android explore NAME --agent` with the same options.
+
+```sh
+sh examples/android/remote.sh runner qa android explore quiet-hours --agent \
+  --may-tap "Browse spaces,Sign in to reserve,Allow and continue,Reserve this desk" \
+  --visible "Reservation confirmed" --save-as my-second-route --plan
+```
+
+For an offline app, `apk` is enough. See [offline discovery](android-exploration.md).
+
+```sh
+sh examples/android/remote.sh runner apk ./parcels.apk android explore --agent \
+  --visible "Opened Parcel 02" --max-steps 3 --save-as second-parcel
+```
+
+## Staging sites and hosted runners
 
 ### Which machine is 127.0.0.1?
 
@@ -173,4 +229,4 @@ Each phone is discarded after its run. Reports and registered APKs stay on the r
 
 ## Test the script
 
-`node --test test/android-remote.test.ts` uses a fake `ssh` with a separate home folder. It also damages transfers on purpose. On a Linux host with KVM and private namespaces it also registers an APK, registers the hybrid sample's journey and policy, runs simulated phones and fetches a passing and a failing report. It uses no network, SDK or emulator.
+`node --test test/android-remote.test.ts` uses a fake `ssh` with a separate home folder. It also damages transfers on purpose. On a Linux host with KVM and private namespaces it also registers an APK, registers the hybrid sample's journey and policy, saves a discovered route, runs simulated phones and fetches a passing and a failing report. It uses no network, SDK or emulator.

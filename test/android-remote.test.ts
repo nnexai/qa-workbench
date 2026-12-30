@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs"
-import { request } from "node:http"
+import { createServer as createSite, request } from "node:http"
 import { connect, createServer } from "node:net"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -198,6 +198,71 @@ test("register refuses unsuitable input before it connects", async () => {
   rmSync(huge)
 })
 
+const goal = ["--may-tap", "Browse spaces,Don't \\ $HOME `id` \"x\" ; *", "--visible", "ünï  = 1"]
+test("explore sends a build and policy, then passes the reviewed options unchanged", async () => {
+  runner(`printf '%s\\n' "$@"
+d=$(dirname "$4"); ls "$d"; stat -c %a "$d" "$d"/*; cat; rm -rf "$HOME/seen"; cp -r "$d" "$HOME/seen"; exit 3`)
+  const { apk, policy } = parcel
+  const shells = ["sh", ...(spawnSync("fish", ["--version"]).status === 0 ? ["fish"] : [])]
+  for (const FAKE_SHELL of shells) for (const more of [
+    [...goal, "--plan", "--json"],
+    ["--expect", "abc", "--allow-commit", ...goal, "--hint", "", "--title", "Two words", "--max-steps", "4", "--save-as", "route"],
+    ["--visible-id=done", "--may-tap=-5 °C,--staging", "--plan"],
+  ]) {
+    const { status, out, err } = await remote(["explore", apk, "test-site", policy, ...more], { input: "unrelated", env: { FAKE_SHELL } })
+    const lines = out.split("\n")
+    const dir = lines[3]!.replace(/\/app\.apk$/, "")
+    assert.deepEqual([status, err], [3, ""])
+    assert.deepEqual(lines, ["android", "explore", "--apk", dir + "/app.apk", "--environment", "test-site",
+      "--staging", dir + "/policy.json", "--agent", ...more, "app.apk", "policy.json", "700", "600", "600", ""])
+    assert.deepEqual(readFileSync(join(home, "seen/app.apk")), readFileSync(apk))
+    assert.deepEqual(readFileSync(join(home, "seen/policy.json")), readFileSync(policy))
+    assert.equal(existsSync(dir), false)
+    const args: string[] = JSON.parse(readFileSync(log, "utf8"))
+    const script = Buffer.from(args.at(-1)!.split(" ").at(-1)!, "base64").toString()
+    assert.doesNotMatch(script, /private-|Sam's|the app/)
+  }
+  assert.deepEqual(left(), [])
+})
+
+test("a damaged transfer explores nothing and leaves nothing behind", async () => {
+  runner(`echo ran`)
+  const args = ["explore", parcel.apk, "test", parcel.policy, ...goal, "--plan"]
+  for (const FAKE_DAMAGE of ["cut", "half", "empty", "extra", "first", "last"]) {
+    const { status, out, err } = await remote(args, { env: { FAKE_DAMAGE } })
+    assert.deepEqual([status, out], [2, ""], FAKE_DAMAGE)
+    assert.match(err, /did not arrive intact\. Nothing was explored/)
+  }
+  const down = await remote(args, { env: { FAKE_DOWN: "1" } })
+  assert.deepEqual([down.status, down.out], [2, ""])
+  assert.match(down.err, /SSH to the runner failed/)
+  assert.deepEqual(left(), [])
+})
+
+test("explore refuses other options and incomplete reviews before it connects", async () => {
+  runner(`echo ran`)
+  const { apk, policy, dir, file } = parcel
+  const files = [apk, "test", policy]
+  const plan = [...goal, "--plan"]
+  const tap = ["--may-tap", "Open"]
+  rmSync(log, { force: true })
+  for (const args of [
+    [], files, [apk, "--plan", policy, ...plan], [apk, "", policy, ...plan], [apk, "test;id", policy, ...plan],
+    [dir, "test", policy, ...plan], [join(dir, "none.apk"), "test", policy, ...plan], [apk, "test", dir, ...plan], [apk, "test", "-", ...plan],
+    [apk, "test", file("no policy.json", ""), ...plan],
+    ...[["--apk", "/x"], ["--apk=/x"], ["--staging", "/x"], ["--staging=/x"], ["--environment", "other"], ["--model", "a/b"], ["--model=a/b"],
+      ["--agent"], ["--replace"], ["--"], ["other"], [""], ["-x"], ["--visible", "Another"], ["--visible-id", "another"],
+      ["--expect", "abc"], ["--plan"], ["--save-as"], ["--save-as", "--allow-commit"], ["--hint", "-x"],
+    ].map((extra) => [...files, ...plan, ...extra]),
+    [...files, ...goal], [...files, ...goal, "--allow-commit"], [...files, ...tap, "--plan"], [...files, "--visible", "Done", "--plan"],
+  ]) {
+    const { status, out, err } = await remote(["explore", ...args])
+    assert.deepEqual([status, out], [2, ""], args.join(" "))
+    assert.ok(err)
+  }
+  assert.equal(existsSync(log), false)
+})
+
 const ready = { timeout: 120_000, skip: !doctor().ok && "No private namespace or KVM device on this machine." }
 test("a local APK runs on the runner and its report comes back", ready, async () => {
   runner(real)
@@ -265,4 +330,73 @@ test("a hybrid app is registered once with its journey and staging policy", read
   assert.equal(run.status, 2)
   assert.match(run.out + run.err, /allow-commit/)
   assert.deepEqual(left(), [])
+})
+
+test("a local build and policy become a saved route that needs its own review", ready, async (t) => {
+  runner(real)
+  // This phone offers one web control. Its tap sends the reservation.
+  simulatedPhone("POST /reserve")
+  const script = join(temp, "sdk/emulator/phone.py")
+  writeFileSync(script, readFileSync(script, "utf8").replace("for index, step in enumerate", `
+if plan.get("explore"):
+    out(choices=[dict(action="webTap", origin=0, path="/reserve", id="reserve", label="Reserve this desk")])
+    assert input() == "0"
+    read()
+    out(acted=0)
+    out(found=True)
+    out(done=True)
+    raise SystemExit(0)
+for index, step in enumerate`))
+  const calls: string[] = []
+  let reserved = false
+  const site = createSite((req, res) => {
+    calls.push(req.method + " " + req.url)
+    if (req.method === "POST") reserved = req.url === "/reserve"
+    res.setHeader("Content-Type", "application/json")
+    res.end(JSON.stringify({ reserved }))
+  }).listen(0, "127.0.0.1")
+  await once(site, "listening")
+  t.after(() => { site.closeAllConnections(); site.close() })
+  const added = await remote(["qa", "env", "add", "desk-site", "http://127.0.0.1:" + (site.address() as { port: number }).port,
+    "--commit-paths", "/reserve,/release"])
+  assert.equal(added.status, 0, added.out + added.err)
+  const policy = parcel.file("route policy.json", JSON.stringify({
+    format: "qa.android.staging/v1", routes: [{ method: "POST", path: "/reserve" }],
+    verify: { path: "/state", pointer: "/reserved", equals: true },
+    cleanup: { path: "/release", verify: { path: "/state", pointer: "/reserved", equals: false } },
+  }))
+  const explore = (build: string, ...more: string[]) => remote(["explore", build, "desk-site", policy,
+    "--may-tap", "Browse spaces,Reserve this desk", "--visible", "Reservation confirmed", "--save-as", "my-route", ...more])
+  const build = apk("route", "", "org.qa.route")
+  const planned = await explore(build, "--plan", "--json")
+  assert.equal(planned.status, 0, planned.out + planned.err)
+  const { stamp, mayTap, saveAs } = JSON.parse(planned.out)
+  assert.deepEqual([mayTap, saveAs], [["Browse spaces", "Reserve this desk"], "my-route"])
+  // A second transfer keeps the stamp only for the same files and options.
+  for (const [reason, ...sent] of [
+    [/allow-commit/, build, "--expect", stamp],
+    [/plan changed/, build, "--expect", stamp, "--allow-commit", "--max-steps", "4"],
+    [/plan changed/, apk("route-2", "", "org.qa.route"), "--expect", stamp, "--allow-commit"],
+  ] as [RegExp, string, ...string[]][]) {
+    const { status, out, err } = await explore(...sent)
+    assert.equal(status, 2, out + err)
+    assert.match(out + err, reason)
+  }
+  assert.deepEqual(calls, [])
+  const found = await explore(build, "--expect", stamp, "--allow-commit")
+  assert.equal(found.status, 0, found.out + found.err)
+  const route = JSON.parse(found.out)
+  assert.deepEqual([route.status, route.name, route.verdict, route.staging.cleanup], ["saved", "my-route", undefined, "verified"])
+  assert.deepEqual(route.journey.steps.map((step: { label: string }) => step.label), ["Reserve this desk", "Reservation confirmed"])
+  assert.deepEqual(calls, ["POST /reserve", "GET /state", "POST /release", "GET /state"])
+  // The saved route uses the runner's own copies and starts without approval.
+  assert.deepEqual(left(), [])
+  const review = await remote(["qa", "verify", "--android", "my-route", "--plan"])
+  assert.equal(review.status, 0, review.out + review.err)
+  const next = JSON.parse(review.out).stamp
+  assert.notEqual(next, stamp)
+  const replay = (...more: string[]) => remote(["qa", "verify", "--android", "my-route", "--expect", ...more])
+  assert.equal((await replay(stamp, "--allow-commit")).status, 2)
+  assert.match((await replay(next)).err, /allow-commit/)
+  assert.equal(calls.length, 4)
 })
