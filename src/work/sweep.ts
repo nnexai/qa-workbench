@@ -84,7 +84,20 @@ export async function sweep(input: unknown, background: boolean) {
               throw new InputError(r.reason)
           }
           if (r.commit === commit) {
-            skipped.push({ id, ...ticket, reason: "Already checked on this commit." })
+            if (updates && "action" in r) {
+              // A green independent pass cannot restore this request's
+              // missing evidence. Keep its unresolved result in the preview.
+              if (!held.some((h) => h.work === r.id))
+                held.push({
+                  id,
+                  commit,
+                  work: r.id,
+                  origin: "request",
+                  request: r.request,
+                  verdict: r.verdict === "fail" ? "fail" : "inconclusive",
+                  reason: r.reason,
+                })
+            } else skipped.push({ id, ...ticket, reason: "Already checked on this commit." })
             continue
           }
           if (!advances(project(id).root, r.commit, commit))

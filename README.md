@@ -44,7 +44,7 @@ node src/cli.ts verify --audit review.zip
 
 Once a project is registered, **Projects** opens first. Use **New request** to paste a ticket. Open requests, recent work and the latest report are at the top. **Runs** still opens browser history. `qa work sweep --mode attention` covers missing defaults and unresolved checks, including known issues in optional suites. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.
 
-After fixes land, `qa work sweep --mode requests` repeats open tickets on newer commits with their original checks. Use `--plan` to preview what's ready.
+Open **Review updates** or run [`qa work sweep --mode updates`](docs/updates.md) after commits land. It follows changes since the last verified revision, checks open tickets and rechecks confirmed repairs. Recurring problems reopen the original request. Use `--plan` to preview the work.
 
 Open **Test reliability** or use `qa work calibrate` to check whether the tests catch specific faults. The workbench makes deliberate changes on private copies, checks the expected failure twice and verifies the unchanged commit. These measurements stay separate from the project’s results.
 

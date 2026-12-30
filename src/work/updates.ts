@@ -11,7 +11,7 @@ export type UpdateScope = {
   anchor?: { work: string; commit: string }
   rechecks?: string[]
 }
-export type UpdateHold = UpdateScope & {
+export type UpdateHold = (UpdateScope | { origin: "request"; request: string }) & {
   id: string
   work: string
   commit: string

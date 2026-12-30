@@ -244,3 +244,34 @@ test(
     assert.equal(cli(id, 0, "--plan").plans[0]?.changes?.base, base)
   },
 )
+
+test("a missing ticket proof stays in the updates preview after an independent pass", opts, async () => {
+  const id = "unverified-ticket"
+  register(id)
+  const ticket = await submit(
+    {
+      project: id,
+      criteria: [{ text: "A reviewer can save", checks: ["persist"] }],
+    },
+    undefined,
+    true,
+  )
+  assert.equal(ticket.verdict, "pass")
+  rmSync(evidenceDir(ticket.id), { recursive: true })
+  const ordinary = await submit({ project: id }, undefined, true)
+  assert.equal(ordinary.verdict, "pass")
+  const preview = cli(id, 2, "--plan")
+  assert.equal(preview.plans.length, 0)
+  assert.deepEqual(
+    preview.skipped.map((s) => s.work),
+    [ordinary.id],
+  )
+  assert.equal(preview.held?.[0]?.origin, "request")
+  assert.equal(preview.held?.[0]?.work, ticket.id)
+  assert.equal(preview.held?.[0]?.verdict, "inconclusive")
+  const same = cli(id, 2, "--expect", preview.stamp)
+  assert.equal(same.status?.[0]?.verdict, "pass")
+  assert.equal(same.remaining?.[0]?.id, ticket.id)
+  assert.deepEqual(same.held, preview.held)
+  assert.equal(same.items.length, 0)
+})

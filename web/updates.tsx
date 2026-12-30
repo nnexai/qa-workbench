@@ -120,7 +120,8 @@ export function Updates({ close }: { close: (notice?: string) => void }) {
                 <span class="row wrap">
                   <Badge value={h.verdict} />
                   <a class="link" href={link(h.work)}>
-                    {h.id} · {h.commit.slice(0, 9)}
+                    {h.id}
+                    {h.origin === "request" ? " request" : ""} · {h.commit.slice(0, 9)}
                   </a>
                 </span>
                 <span>{h.reason}</span>
