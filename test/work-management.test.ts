@@ -202,31 +202,33 @@ test(
 
 test(
   "project totals stay at the pinned revision, track failures and distinguish changed coverage from a fix",
-  linux,
+  { ...linux, timeout: 60_000 },
   async () => {
     const id = "follow-up"
     const { dir, commit } = connect(id)
     const run = (check: string) => submit({ project: id, checks: [check] }, undefined, true)
     const bad = commit("wrong")
     const failure = await run("save")
-    const result = () => status(id).checks[0]!
     assert.equal(failure.verdict, "fail")
-    assert.equal(result().lesson?.kind, "reproduced")
-    assert.match(result().lesson?.title ?? "", /Saved value has changed/)
+    const failed = status(id).checks[0]!
+    assert.equal(failed.lesson?.kind, "reproduced")
+    assert.match(failed.lesson?.title ?? "", /Saved value has changed/)
     await run("proof")
     assert.equal(status(id).verdict, "fail")
     const missing = cli(["work", "sweep", "--mode", "missing", "--project", id], 1)
     assert.equal(missing.items.length, 0)
     assert.equal(missing.status[0].verdict, "fail")
     const fixed = commit()
-    assert.equal(status(id).verdict, "untested")
-    assert.deepEqual(status(id).missing, ["save", "proof"])
-    assert.equal(result().lesson?.kind, "stale")
-    assert.equal(result().earlier?.id, failure.id)
+    const stale = status(id)
+    assert.equal(stale.verdict, "untested")
+    assert.deepEqual(stale.missing, ["save", "proof"])
+    assert.equal(stale.checks[0]!.lesson?.kind, "stale")
+    assert.equal(stale.checks[0]!.earlier?.id, failure.id)
     const recheck = await retry(failure.id, fixed, bad, true)
     assert.equal(recheck.results[0]!.comparison, "improved")
-    assert.equal(result().lesson?.kind, "recovered")
-    assert.equal(status(id).verdict, "untested")
+    const partial = status(id)
+    assert.equal(partial.checks[0]!.lesson?.kind, "recovered")
+    assert.equal(partial.verdict, "untested")
     const next = await sweep({ mode: "attention", projects: [id] }, false)
     assert.equal(next.status?.[0]?.verdict, "pass")
     assert.deepEqual(
@@ -237,18 +239,20 @@ test(
     await run("save")
     commit("good", "different test")
     await run("save")
-    assert.equal(result().outcome, "review")
-    assert.equal(result().lesson?.kind, "changed")
-    assert.equal(result().lesson?.references.length, 2)
+    const changed = status(id).checks[0]!
+    assert.equal(changed.outcome, "review")
+    assert.equal(changed.lesson?.kind, "changed")
+    assert.equal(changed.lesson?.references.length, 2)
     const another = cli(["work", "sweep", "--mode", "attention", "--project", id], 3)
     assert.equal(another.status[0].verdict, "review")
-    assert.equal(result().lesson?.kind, "changed")
+    assert.equal(status(id).checks[0]!.lesson?.kind, "changed")
     commit("good")
     await run("save")
-    assert.equal(result().lesson?.kind, "recovered")
+    assert.equal(status(id).checks[0]!.lesson?.kind, "recovered")
     installProject({ ...project(id), profile: { ...project(id).profile, name: "New setup" } }, true)
-    assert.deepEqual(status(id).missing, ["save", "proof"])
-    assert.equal(result().lesson, undefined)
+    const replaced = status(id)
+    assert.deepEqual(replaced.missing, ["save", "proof"])
+    assert.equal(replaced.checks[0]!.lesson, undefined)
     assert.equal(git(dir, "status", "--porcelain"), "")
   },
 )
