@@ -627,7 +627,7 @@ function Builder({
                 <p class="muted small">
                   {saved
                     ? updating
-                      ? "Replaces the saved steps. Earlier results stay in Runs. Change the name to keep both."
+                      ? "Replaces the saved steps. Earlier results stay in Results. Change the name to keep both."
                       : "Saves a new test and keeps " + saved.name + "."
                     : "Use lowercase letters, digits and hyphens."}
                 </p>

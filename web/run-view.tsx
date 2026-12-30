@@ -14,7 +14,8 @@ import { selectedNames, selectedTitle } from "../src/data-selection.ts"
 import { ApiEvidence } from "./page-api.tsx"
 import { ExportDialog } from "./export.tsx"
 import { Comparison } from "./comparison.tsx"
-import { RecentReports } from "./project-runs.tsx"
+import { ResultsPage } from "./project-runs.tsx"
+import { ResultTrail } from "./result-trail.tsx"
 import { RunHistory } from "./run-history.tsx"
 import { Evaluate, EvaluationNotice } from "./evaluation.tsx"
 import type { Catalog, Outcome, Plan, Row, Run } from "../src/model.ts"
@@ -1313,29 +1314,27 @@ type RunsProps = {
   refresh: Refresh
 }
 export function Runs(props: RunsProps) {
+  const { data, selected, open } = props
+  if (!selected) return <ResultsPage data={data} open={open} />
   return (
     <>
-      {!props.selected && <RecentReports data={props.data} />}
-      <BrowserRuns {...props} />
+      <ResultTrail id={selected} run={data.runs.find((r) => r.id === selected)} />
+      <BrowserRuns {...props} selected={selected} />
     </>
   )
 }
-function BrowserRuns({ data, selected, select, open, refresh }: RunsProps) {
-  const latest = data.active || data.runs[0]?.id
-  // Keep the report someone is reading when a newer run starts. The list
-  // shows the new one straight away.
-  const landing = useRef<string>()
-  if (selected) landing.current = undefined
-  else if (!data.runs.some((r) => r.id === landing.current)) landing.current = latest
-  const id = selected || landing.current
-  const read = data.runs.findIndex((r) => r.id === landing.current)
-  const fresh = new Set(data.runs.slice(0, Math.max(0, read)).map((r) => r.id))
+function BrowserRuns({ data, selected: id, select, open, refresh }: RunsProps & { selected: string }) {
+  // Mark runs arriving while this detail is open without moving the reader.
+  const seen = useRef(new Set(data.runs.map((r) => r.id)))
+  const fresh = new Set(data.runs.filter((r) => !seen.current.has(r.id) && r.id !== id).map((r) => r.id))
   const [run, setRun] = useState<Run>()
   const [error, setError] = useState("")
-  const [list, setList] = useState(location.hash === "#runs")
-  useEffect(() => setList(location.hash === "#runs"), [selected])
+  const [list, setList] = useState(false)
   useEffect(() => {
-    if (!id) return
+    setList(false)
+    seen.current.add(id)
+  }, [id])
+  useEffect(() => {
     let stale = false
     let stream: EventSource | undefined
     setError("")
@@ -1366,39 +1365,16 @@ function BrowserRuns({ data, selected, select, open, refresh }: RunsProps) {
       stream?.close()
     }
   }, [id])
-  if (!id)
-    return (
-      <div class="empty">
-        <img height="50" width="50" src="/mark.svg" alt="" />
-        <h1>What should we test?</h1>
-        <p>Test a website in the browser or check a local Git project against a request.</p>
-        <div class="row wrap">
-          <button class="btn primary" onClick={() => open({})}>
-            <Icon name="plus" />
-            New test
-          </button>
-          <button class="btn" onClick={() => open({ localProject: true })}>
-            <Icon name="folder" />
-            Local project
-          </button>
-          <button class="btn" onClick={() => open({ input: data.exampleRequest })}>
-            Try the offline example
-          </button>
-        </div>
-      </div>
-    )
-  const next = selected || latest
-  const resultLabel = data.active === next ? "View running test" : selected ? "Back to result" : "View latest result"
+  const resultLabel = data.active === id ? "View running test" : "Back to result"
   return (
     <div class={"workspace " + (list ? "show-list" : "")}>
       <button
         class="link mobile-switch"
         onClick={() => {
-          if (list && !selected) return select(latest)
           setList(!list)
           if (!list)
             requestAnimationFrame(() =>
-              document.querySelector(".run-items .active")?.scrollIntoView({ block: "nearest" }),
+              document.querySelector(".run-items .active")?.scrollIntoView({ block: "center" }),
             )
         }}
       >
@@ -1410,7 +1386,6 @@ function BrowserRuns({ data, selected, select, open, refresh }: RunsProps) {
         collections={data.collections}
         id={id}
         fresh={fresh}
-        selected={selected}
         select={(id) => {
           select(id)
           setList(false)
@@ -1420,7 +1395,7 @@ function BrowserRuns({ data, selected, select, open, refresh }: RunsProps) {
         <div class="detail tab-body">
           <Notice kind="error">{error}</Notice>
           <button class="link" onClick={() => select()}>
-            Latest run
+            Back to results
           </button>
         </div>
       ) : run && run.id === id ? (

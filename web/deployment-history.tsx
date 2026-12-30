@@ -307,7 +307,7 @@ function Reports({ h }: { h: ReleaseHistory }) {
           {all ? "Show fewer reports" : "Show all " + h.reports.length + " reports"}
         </button>
       )}
-      {h.older && <small>Older reports are outside this comparison. Find them in Runs or with qa verify --list.</small>}
+      {h.older && <small>Older reports are outside this comparison. Find them in Results or with qa verify --list.</small>}
     </aside>
   )
 }

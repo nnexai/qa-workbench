@@ -286,6 +286,31 @@ export function deploymentRecords(subject?: { kind: string; id: string }, limit 
     .all(...(subject ? [subject.kind, subject.id] : []), limit)
     .map(listing)
 }
+// Which report each browser or API run belongs to. Progress holds only IDs, so
+// this covers every report without reading a result or its evidence.
+export type RunReport = {
+  id: string
+  title: string
+  status: Verification["verdict"] | Listing["phase"]
+  targets: { kind: Progress["targets"][number]["kind"]; id: string; runs: string[] }[]
+}
+export function runReports(): RunReport[] {
+  if (!existsSync(file)) return []
+  recover()
+  return db()
+    .prepare(
+      "SELECT progress,stopped,ended,verdict,error FROM verification WHERE EXISTS " +
+        "(SELECT 1 FROM json_each(progress,'$.targets') AS t WHERE json_array_length(t.value,'$.runs')>0) ORDER BY rowid DESC",
+    )
+    .all()
+    .map(listing)
+    .map((r) => ({
+      id: r.id,
+      title: r.title,
+      status: r.recorded ?? r.phase,
+      targets: r.targets.flatMap(({ kind, id, runs }) => (runs?.length ? [{ kind, id, runs }] : [])),
+    }))
+}
 type Stored = Record<string, SQLOutputValue>
 // The result must be the one this request finished with. Evidence files are
 // not read here.

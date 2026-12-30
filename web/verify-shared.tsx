@@ -41,7 +41,7 @@ export function Layout({ children, detail = false }: { children: ComponentChildr
     <section class="page verification">
       <a class="link verification-back" href={runs ? "#runs" : detail ? home : "#projects"}>
         <Icon name="back" size={15} />
-        {runs ? "All runs" : detail ? "Combined reports" : "Projects"}
+        {runs ? "All results" : detail ? "Combined reports" : "Projects"}
       </a>
       {children}
     </section>

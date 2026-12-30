@@ -64,15 +64,12 @@ export function RunHistory({
   runs,
   collections,
   id,
-  selected,
   fresh,
   select,
 }: {
   runs: Listing[]
   collections: Catalog["collections"]
-  /** The open run. It can change without a selection when a new test starts. */
   id: string
-  selected?: string
   fresh: Set<string>
   select: (id: string) => void
 }) {
@@ -82,7 +79,7 @@ export function RunHistory({
   // The first run of the page being read keeps that page in place while new
   // runs arrive. "open" follows the open run and "top" stays at the start.
   const [place, show] = useState("open")
-  useLayoutEffect(() => show("open"), [selected])
+  useLayoutEffect(() => show("open"), [id])
   const items = useRef<HTMLDivElement>(null)
   const focus = useRef<string>()
 

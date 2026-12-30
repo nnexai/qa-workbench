@@ -5,7 +5,7 @@ import { register } from "./verify-fixture.ts"
 import { git, linux } from "./work-fixture.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
-import { writeFileSync } from "node:fs"
+import { existsSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { test, type TestContext } from "node:test"
@@ -23,6 +23,7 @@ import { enqueue } from "../src/work/store.ts"
 const ledger = () => new DatabaseSync(join(workDir, "verifications.sqlite"))
 const entry = (id: string) => activity().find((item) => item.id === id)!
 function clear() {
+  if (!existsSync(join(workDir, "verifications.sqlite"))) return
   const db = ledger()
   db.exec("DELETE FROM verification")
   db.close()
@@ -94,122 +95,152 @@ async function open(t: TestContext, viewport: { width: number; height: number })
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(ui.url + "/#runs")
-  const reports = page.getByRole("region", { name: "Recent reports" })
-  await reports.locator(".report-row").first().waitFor()
+  const results = page.getByRole("region", { name: "Results" })
+  const rows = results.locator(".result-link")
+  await rows.first().waitFor()
   await page.evaluate(axe.source)
-  return { ui, page, reports, errors, rows: reports.locator(".report-row") }
+  return { ui, page, results, errors, rows }
 }
 const refresh = (page: Page) => Promise.all([
-  page.waitForResponse((r) => r.url().endsWith("/api/work/activity")),
+  page.waitForResponse((r) => r.url().endsWith("/api/work/run-reports")),
   page.evaluate(() => window.dispatchEvent(new Event("focus"))),
 ])
 const all = { cart: "pass", login: "pass" } as const
 
-test("a busy history keeps new results, open problems and the open run in view", { timeout: 60000 }, async (t) => {
+test("one list holds a busy history of reports and single runs", { timeout: 60000 }, async (t) => {
   clear()
   for (let i = 60; i > 2; i--)
     report({ title: "Nightly " + i, ago: i * days, sites: [{ id: "shop", checks: { ...all, cart: i % 5 ? "pass" : "fail" } }] })
   const long = "Regional storefront after the payment provider migration and the second rollback of the week"
-  const broken = report({ title: long, ago: 2 * hours, sites: [
-    { id: "shop", checks: all }, { id: "admin", checks: { users: "fail" } }, { id: "a-long-regional-environment-name-for-this-test", checks: all },
-  ] })
   phone({ ago: hours, version: "4.2", passes: true })
   running({ title: "Release 43", ago: 3 * minutes, sites: [{ id: "shop", checks: all }, { id: "admin", checks: all }] }, 1)
   const ids = await browserRuns(210, (i) => i < 12
     ? { goal: "Old " + i, ago: 10 * days, pin: "Baseline " + i }
     : { goal: "Release page " + i, ago: i * hours })
-  const { page, reports, rows, errors, ui } = await open(t, { width: 1320, height: 900 })
-  const button = (name: string | RegExp) => reports.getByRole("button", { name })
+  // Runs 120 to 122 and one pin belong to the broken report.
+  const broken = report({ title: long, ago: 2 * hours, sites: [
+    { id: "shop", checks: { ...all, browse: "pass" }, runs: [ids[120]!, ids[121]!, ids[0]!] },
+    { id: "admin", checks: { users: "fail" }, runs: [ids[122]!] },
+    { id: "a-long-regional-environment-name-for-this-test", checks: all },
+  ] })
+  const { page, results, rows, errors, ui } = await open(t, { width: 1320, height: 900 })
+  const button = (name: string | RegExp) => results.getByRole("button", { name })
+  const search = results.getByLabel("Search results")
+  const type = results.getByLabel("Type or collection")
+  const row = (title: string) => results.locator(".result", { hasText: title })
 
+  // Nothing opens by itself and nothing else scrolls or competes.
+  assert.equal(await page.locator(".detail, .run-items, .run-actions").count(), 0)
   assert.match(await rows.first().innerText(), /Running[\s\S]*Release 43[\s\S]*1 of 2 done/)
-  assert.equal(await rows.count(), 6)
+  assert.equal(await rows.count(), 30)
+  assert.equal(await results.locator('a[href="#runs/' + ids[120] + '"]').count(), 0)
+  const single = row("Release page 12")
+  assert.match(await single.innerText(), /Passed\s+Release page 12\s+Single run · control/)
+  assert.doesNotMatch(await single.innerText(), /when recorded/)
+
+  // Runs open inside their report, which leads with its own answer.
+  const toggle = button("4 runs in " + long)
+  await toggle.focus()
+  await page.keyboard.press("Enter")
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true")
+  assert.equal(await results.getByRole("list", { name: "Runs in " + long }).getByRole("link").count(), 4)
+  await accessible(page)
+
   // Of all the older failures, only the one nothing repeated is still open.
   await button("Needs attention 1").click()
   assert.deepEqual(await rows.evaluateAll((a) => a.map((x) => x.getAttribute("href"))), ["#runs/report/" + broken])
-  assert.match(await rows.first().innerText(), /admin did not pass/)
+  assert.match(await rows.first().innerText(), /Failed\s+when recorded[\s\S]*admin did not pass/)
 
-  // The filter survives a visit to the report.
+  // The filter and the open rows survive a visit to the report.
   await rows.first().click()
-  await page.getByRole("link", { name: "All runs" }).click()
+  await page.getByRole("link", { name: "All results" }).click()
   await rows.first().waitFor()
   assert.equal(await button("Needs attention 1").getAttribute("aria-pressed"), "true")
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true")
+  await toggle.click()
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false")
   await button("Clear filters").click()
-  await reports.getByLabel("Report type").selectOption("android")
+
+  // A run inside a report is found with its report. A search never flattens it.
+  await search.fill("release page 121")
+  assert.equal(await rows.count(), 1)
+  assert.deepEqual(await results.locator(".result-runs a").evaluateAll((a) => a.map((x) => x.getAttribute("href"))), ["#runs/" + ids[121]])
+  await button("All 4 runs in " + long).click()
+  assert.equal(await results.locator(".result-runs a").count(), 4)
+  await toggle.click()
+  await search.fill(ids[122]!.slice(0, 8))
+  assert.equal(await rows.first().getAttribute("href"), "#runs/report/" + broken)
+  await search.fill(ids[90]!)
+  assert.equal(await rows.first().getAttribute("href"), "#runs/" + ids[90])
+  await search.fill(broken.slice(0, 8))
+  assert.equal(await rows.count(), 1)
+  await search.fill("nightly 45 failed")
+  assert.equal(await rows.count(), 1)
+  assert.match(await rows.first().innerText(), /Failed\s+when recorded[\s\S]*Passed in a newer report/)
+  await search.fill("")
+  await type.selectOption("android")
   assert.match(await rows.first().innerText(), /Phone 4\.2/)
   assert.equal(await rows.count(), 1)
-  await reports.getByLabel("Search reports").fill("nowhere")
-  await reports.getByText("No reports match these filters.").waitFor()
+  await search.fill("nowhere")
+  await results.getByText("No results match these filters.").waitFor()
   await accessible(page)
   await button("Clear filters").click()
-  await reports.getByLabel("Search reports").fill("nightly 45 failed")
-  assert.equal(await rows.count(), 1)
-  assert.match(await rows.first().innerText(), /Failed when recorded[\s\S]*Passed in a newer report/)
-  await reports.getByLabel("Search reports").fill(broken.slice(0, 8))
-  assert.equal(await rows.first().getAttribute("href"), "#runs/report/" + broken)
-  assert.equal(await rows.count(), 1)
-  await reports.getByLabel("Search reports").fill("")
 
-  // Long lists grow in steps and close again without losing the button.
-  await button("Show 20 more reports").click()
-  assert.equal(await rows.count(), 26)
-  for (let i = 0; i < 2; i++) await button(/Show (20 more|all)/).click()
-  assert.equal(await rows.count(), 61)
-  await button("Show fewer reports").click()
-  assert.equal(await rows.count(), 6)
-  assert.equal(await button("Show 20 more reports").evaluate((el) => {
+  // Every pin is one step away, including one inside a report.
+  await button("Pinned 12").click()
+  assert.equal(await rows.count(), 12)
+  assert.match(await row("Baseline 0").innerText(), /Run in Regional storefront/)
+  await button("All").click()
+
+  // Long lists grow in place. Coming back finds the same row again.
+  await button("Show 30 more").click()
+  assert.equal(await rows.count(), 60)
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll(".result-link")].indexOf(document.activeElement!)), 30)
+  const far = rows.nth(52)
+  const href = await far.getAttribute("href")
+  await far.click()
+  await page.waitForURL((u) => u.hash === href)
+  await results.waitFor({ state: "detached" })
+  await page.goBack()
+  await rows.nth(52).waitFor()
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("href")), href)
+  assert.equal(await rows.nth(52).evaluate((el) => {
     const { top, bottom } = el.getBoundingClientRect()
     return top >= 0 && bottom <= innerHeight
   }), true)
 
-  // Two pins stay close. The open run is visible in its list.
-  const items = page.locator(".run-items .item")
-  assert.equal(await page.locator(".item.pinned").count(), 2)
-  const inside = () => page.evaluate(() => {
-    const box = document.querySelector(".run-items")!.getBoundingClientRect()
-    const run = document.querySelector(".item.active")!.getBoundingClientRect()
-    return run.top >= box.top && run.bottom <= box.bottom
-  })
-  assert.equal(await inside(), true)
-  assert.equal(await items.count(), 10)
-  await page.getByRole("button", { name: "Pinned", exact: true }).click()
-  assert.equal(await page.locator(".item.pinned").count(), 10)
-  await page.getByRole("button", { name: "Next page" }).click()
-  assert.equal(await page.locator(".item.pinned").count(), 2)
-  await page.getByRole("button", { name: "Show the open run" }).click()
-  assert.equal(await inside(), true)
-  // A direct link to a much older run finds its row without moving the page.
-  await page.goto(ui.url + "/#runs/" + ids[190])
-  await page.locator(".item.active").getByText("Release page 190").waitFor()
-  assert.equal(await inside(), true)
-  assert.equal(await page.evaluate(() => scrollY), 0)
+  // An open run names its report. A single run claims only its own check.
+  await page.goto(ui.url + "/#runs/" + ids[122])
+  await page.locator(".result-parent").getByText("Failed when recorded").waitFor()
+  assert.equal(await page.getByRole("link", { name: long }).getAttribute("href"), "#runs/report/" + broken + "/environment-admin")
+  assert.equal(await page.locator(".report-header h1").innerText(), "Release page 122")
+  await fits(page)
+  await accessible(page)
+  await page.goto(ui.url + "/#runs/" + ids[90])
+  await page.getByText("Single run. It covers only this check.").waitFor()
+  await page.getByRole("link", { name: "All results" }).click()
 
-  await page.goto(ui.url + "/#runs")
   await rows.first().waitFor()
   await fits(page)
+  await toggle.click()
   for (const width of [320, 390, 812, 1320]) {
     await page.setViewportSize({ width, height: 825 })
     await accessible(page)
-    const small = await page.locator(".top .primary, .report-tools :is(button, input, select), .report-row").evaluateAll((all) =>
-      all.filter((el) => el.closest("a, label, button, select, .report-row")!.getBoundingClientRect().height < 24).length)
+    const small = await results.locator("button, select, .result-link, .result-actions a, .result-runs a").evaluateAll((all) =>
+      all.filter((el) => el.getBoundingClientRect().height < 24 && !el.closest(".result-status")).length)
     assert.equal(small, 0)
   }
-  assert.equal(await page.getByRole("button", { name: "New test" }).count(), 0)
-  assert.equal(await page.locator(".run-actions").count(), 0)
-  await page.getByRole("link", { name: "Test a deployment" }).click()
-  await page.getByRole("heading", { name: "Android apps" }).waitFor()
   assert.deepEqual(errors, [])
 })
 
-test("live updates wait while the list is in use and leave the open run alone", { timeout: 60000 }, async (t) => {
+test("live updates wait while the list is in use", { timeout: 60000 }, async (t) => {
   clear()
   for (let i = 9; i > 1; i--) report({ title: "Earlier " + i, ago: i * days, sites: [{ id: "site-" + i, checks: all }] })
   const input = { title: "Release 50", ago: 4 * minutes, took: 4 * minutes, sites: [{ id: "shop", checks: all }] }
   const job = running(input)
-  await browserRuns(3, (i) => ({ goal: "Reading page " + i, ago: (i + 1) * hours }))
-  const { page, reports, rows, errors } = await open(t, { width: 1320, height: 900 })
+  const { page, results, rows, errors } = await open(t, { width: 1320, height: 700 })
   const top = () => rows.evaluateAll((all) => all.map((el) => [el.getAttribute("href"), Math.round(el.getBoundingClientRect().top)]))
-  const reading = await page.locator(".report-header h1").innerText()
-  assert.equal(await reports.locator(".report-new").count(), 0)
+  assert.equal(await results.locator(".result-new").count(), 0)
 
   // The row changes where it stands. A new one waits for the pointer.
   await rows.nth(2).hover()
@@ -220,11 +251,11 @@ test("live updates wait while the list is in use and leave the open run alone", 
   await rows.first().getByText("Passed when recorded").waitFor()
   await rows.first().getByText("New", { exact: true }).waitFor()
   assert.deepEqual(await top(), before)
-  assert.match(await reports.getByRole("status").first().innerText(), /Release 50\. Passed when recorded[\s\S]*1 new report is waiting/)
+  assert.match((await results.getByRole("status").allTextContents()).join(), /Release 50\. Passed when recorded[\s\S]*1 new result is waiting/)
   await accessible(page)
   // A waiting failure still counts as an open problem.
-  await reports.getByRole("button", { name: "Needs attention 1" }).waitFor()
-  const show = reports.getByRole("button", { name: "Show 1 new" })
+  await results.getByRole("button", { name: "Needs attention 1" }).waitFor()
+  const show = results.getByRole("button", { name: "Show 1 new" })
   await show.focus()
   await page.keyboard.press("Enter")
   assert.equal(await rows.first().getAttribute("href"), "#runs/report/" + added)
@@ -238,35 +269,73 @@ test("live updates wait while the list is in use and leave the open run alone", 
   next("While away")
   await refresh(page)
   await rows.first().getByText("While away").waitFor()
+  await browserRuns(20, (i) => ({ goal: "Reading page " + i, ago: (i + 1) * hours }))
+  await refresh(page)
+  await results.getByText("Reading page 5").waitFor()
   await page.evaluate(() => scrollTo(0, 700))
   const y = await page.evaluate(() => scrollY)
   next("While reading")
   await refresh(page)
   await show.waitFor({ state: "attached" })
   assert.equal(await page.evaluate(() => scrollY), y)
+  // The way to the new results stays in view however far down someone reads.
+  assert((await show.boundingBox())!.y >= 0)
   await page.evaluate(() => scrollTo(0, 0))
   await refresh(page)
   await rows.first().getByText("While reading").waitFor()
 
-  // Another run appears in the list while the open report stays put.
-  await browserRuns(1, () => ({ goal: "Fresh page", ago: 0 }))
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")))
-  const fresh = page.locator(".run-items .item", { hasText: "Fresh page" })
-  await fresh.getByText("New", { exact: true }).waitFor()
-  assert.equal(await page.locator(".report-header h1").innerText(), reading)
-
   // Opening a report clears its mark.
   await rows.first().click()
-  await page.getByRole("link", { name: "All runs" }).click()
+  await page.getByRole("link", { name: "All results" }).click()
   await rows.first().waitFor()
-  assert.equal(await rows.first().locator(".report-new").count(), 0)
-  assert.equal(await rows.nth(1).locator(".report-new").count(), 1)
+  assert.equal(await rows.first().locator(".result-new").count(), 0)
+  assert.equal(await rows.nth(1).locator(".result-new").count(), 1)
 
   // Losing the server keeps the last list on screen with an explanation.
+  const shown = await rows.count()
   await page.route("**/api/work/activity", (route) => route.fulfill({ status: 400, json: { error: "Ledger is busy." } }))
   await refresh(page)
-  await reports.getByText("Could not refresh reports. Ledger is busy.").waitFor()
-  assert.equal(await rows.count(), 6)
+  await results.getByRole("alert").getByText("Could not refresh results. Ledger is busy.").waitFor()
+  assert.equal(await rows.count(), shown)
+  // On a first visit the runs still open, without a guess about their report.
+  await page.reload()
+  await results.getByRole("alert").getByText("Could not load reports. Ledger is busy.").waitFor()
+  await rows.first().waitFor()
+  assert.doesNotMatch(await results.locator(".result-list").innerText(), /Single run/)
+  await page.unroute("**/api/work/activity")
+  await refresh(page)
+  await results.getByRole("alert").waitFor({ state: "detached" })
+  await rows.first().getByText("While reading").waitFor()
+  assert.deepEqual(errors, [])
+})
+
+test("older reports load on request and keep their runs", { timeout: 60000 }, async (t) => {
+  clear()
+  const [early] = await browserRuns(1, () => ({ goal: "Early page", ago: 400 * days }))
+  const first = report({ title: "First release", ago: 400 * days, sites: [{ id: "shop", checks: { cart: "pass" }, runs: [early!] }] })
+  for (let i = 300; i > 0; i--) report({ title: "Daily " + i, ago: i * days, sites: [{ id: "shop", checks: { cart: "pass" } }] })
+  const { results, rows, errors, page } = await open(t, { width: 390, height: 844 })
+  const search = results.getByLabel("Search results")
+  // The run is not lost and does not pretend to stand alone.
+  await search.fill("early page")
+  assert.match(await rows.first().innerText(), /Run in First release/)
+  await search.fill("first release")
+  await results.getByRole("button", { name: "Load older reports" }).click()
+  await results.locator('a[href="#runs/report/' + first + '"]').waitFor()
+  assert.equal(await rows.count(), 1)
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("href")), "#runs/report/" + first)
+  await refresh(page)
+  assert.equal(await rows.count(), 1)
+  assert.equal(await results.getByRole("button", { name: "Load older reports" }).count(), 0)
+  await results.getByRole("button", { name: "1 run in First release" }).waitFor()
+  // Removing it leaves the run as evidence of its own.
+  await rows.first().click()
+  await page.waitForURL((u) => u.hash === "#runs/report/" + first)
+  forget(first)
+  await page.getByRole("link", { name: "All results" }).click()
+  await results.getByText("No results match these filters.").waitFor()
+  await search.fill("early page")
+  await results.getByText(/^Single run · control/).waitFor()
   assert.deepEqual(errors, [])
 })
 

@@ -20,7 +20,7 @@ export const days = 24 * hours
 const at = (ago: number) => new Date(Date.now() - ago).toISOString()
 
 type Status = "pass" | "fail" | "review" | "inconclusive"
-type Site = { id: string; kind?: Target["kind"]; title?: string; checks: Record<string, Status> }
+type Site = { id: string; runs?: string[]; kind?: Target["kind"]; title?: string; checks: Record<string, Status> }
 type Report = { title?: string; ago: number; took?: number; sites: Site[] }
 
 function begin({ title, ago, sites }: Report) {
@@ -43,8 +43,8 @@ export function complete(p: Progress, { sites, ago, took = 2 * minutes }: Report
   const items: Target[] = sites.map((s, i) => {
     const kind = s.kind ?? "environment"
     const project = kind === "project"
-    const rows = Object.entries(s.checks).map(([id, status]) => ({
-      id, title: id, status, ...(!project && { run: randomUUID() }),
+    const rows = Object.entries(s.checks).map(([id, status], index) => ({
+      id, title: id, status, ...(!project && { run: s.runs?.[index] ?? randomUUID() }),
     }))
     const target = p.targets[i]!
     target.phase = "measured"

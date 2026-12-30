@@ -451,8 +451,14 @@ test("a scroll step is built by keyboard at 320 pixels, aligned, checked and sav
   await page.getByText(/only checks the opening screen/).waitFor()
   await accessible(page)
   await page.setViewportSize({ width: 1320, height: 825 })
+  // The review stays within reach as the page scrolls. Compare the tops
+  // at their natural starting position, then verify the sticky position.
+  await page.evaluate(() => window.scrollTo(0, 0))
   const top = (e: Element) => e.getBoundingClientRect().top
   assert.equal(await page.locator(".phone-review").evaluate(top), await page.locator(".phone-form").evaluate(top))
+  await page.evaluate(() => window.scrollBy(0, 420))
+  const reviewTop = await page.locator(".phone-review").evaluate(top)
+  assert(reviewTop >= 0 && reviewTop < 50)
   await shot("scroll-review-wide.png", 1320)
   await shot("scroll-review-small.png", 320)
   // Nothing in the editor or its review scrolls inside the page.

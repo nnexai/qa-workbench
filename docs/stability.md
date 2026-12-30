@@ -48,7 +48,7 @@ A stable series cannot rule out a rare failure. A test that fails one time in fi
 
 ## When a series ends early
 
-- You stop it with **Stop series**, Ctrl+C, `qa verify --stop ID` or **Results**.
+- You stop it with **Stop series**, Ctrl+C, `qa verify --stop ID` or its report under **Results**.
 - A saved test, the site or its settings change.
 - The expected release is not confirmed before and after a measurement.
 

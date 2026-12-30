@@ -4,6 +4,8 @@ import { recordedWork, workScopes, type WorkScope } from "./store.ts"
 import type { Summary } from "./types.ts"
 
 export const activityLimit = 300
+// Read only when someone asks for older reports.
+export const olderLimit = 2000
 
 // One target of a report. Open checks still need an answer, each with the
 // definition that was planned. Without a list, nothing was measured and any
@@ -94,6 +96,7 @@ function fromReport(r: Listing, recorded: Recorded = { intact: false }, scopes: 
     started: r.started,
     ended: r.ended,
     status,
+    repeatable: r.repeatable,
     targets: r.targets.map(({ kind, id, title }, i) => ({ kind, id, title, status: items?.[i]!.verdict })),
     checks: items && tally(items.flatMap((t) => t.rows.map((row) => row.status))),
     progress: r.ended ? undefined : progress(r),

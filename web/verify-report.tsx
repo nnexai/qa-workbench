@@ -388,6 +388,13 @@ export function Report({ id, target }: { id: string; target?: string }) {
       setBusy("")
     }
   }
+  // Results links straight to the preview. Drop that part of the address, so a
+  // reload or a step back opens the report itself.
+  useEffect(() => {
+    if (target !== "repeat" || !detail) return
+    window.history.replaceState(null, "", reportLink(id))
+    if (detail.progress.repeatable) void repeatRequest()
+  }, [target, !!detail])
   async function action(op: "stop" | "remove") {
     if (busy) return
     setBusy(op)

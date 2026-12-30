@@ -6,7 +6,8 @@ import { retry, submit, submitTrial } from "./dispatch.ts"
 import { patchLimit } from "./git.ts"
 import { prepareTrial } from "./trial.ts"
 import { exportBundle } from "./export.ts"
-import { activity } from "./activity.ts"
+import { activity, olderLimit } from "./activity.ts"
+import { runReports } from "../verify/records.ts"
 import { board } from "./insights.ts"
 import { draft, draftInput } from "./intake.ts"
 import { planWork, prepareWork } from "./projects.ts"
@@ -28,6 +29,8 @@ export function workGet(path: string, res: ServerResponse) {
   }
   if (path === "/api/work") return json(board())
   if (path === "/api/work/activity") return json(activity())
+  if (path === "/api/work/activity/older") return json(activity(olderLimit))
+  if (path === "/api/work/run-reports") return json(runReports())
   const search = /^\/api\/work\/([0-9a-f-]+)\/isolate\/([a-z][a-z0-9-]{0,47})$/.exec(path)
   if (search) return json(latestIsolation(z.uuidv4().parse(search[1]), search[2]) ?? null)
   const match =

@@ -98,8 +98,8 @@ test("a suite is assembled by keyboard and touch sizes, reviewed, downloaded and
   await page.getByText("2 of 2 targets passed").waitFor()
   assert.deepEqual(calls, ["shop /build", "shop /health", "shop /build", "api /build", "api /health", "api /build"])
   await layout()
-  await page.getByRole("link", { name: "All runs" }).click()
-  await page.getByText("Release suite · shop, api").waitFor()
+  await page.getByRole("link", { name: "All results" }).click()
+  await page.getByText("Suite report · shop, api").waitFor()
   assert.deepEqual(errors, [])
 })
 
