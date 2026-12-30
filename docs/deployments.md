@@ -38,6 +38,10 @@ Use `qa verify --repeat ID --plan` for another build on the same host. Review a 
 
 The final command that collects the result exits 0 for pass, 1 for a measured failure, 2 for incomplete work or a blocked export, 3 for review and 130 for cancellation. An archive audit checks integrity independently of the verdict. The default summary archive omits screenshots. Treat the full evidence ZIP as sensitive, especially for signed-in tests. See [verification](verification.md) for all result and export options.
 
+## Diagnose an unstable result
+
+If a check passes and fails on the same deployment, [measure it a fixed number of times](stability.md) with `qa stability` instead of repeating it until it passes.
+
 ## Check the deployed release
 
 If the site publishes a stable public build identifier, select **Check the release ID** and choose its registered endpoint, JSON pointer and expected value. In a release job these same settings look like this.

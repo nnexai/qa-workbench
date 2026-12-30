@@ -21,6 +21,7 @@ Use `qa` from PATH, or `node /path/to/qa-workbench/src/cli.ts`. Work from the us
 - For an Android build run `qa android doctor` and `qa android list`. Register a trusted APK with `qa android add NAME --apk APP.apk --journey STEPS.json` or preview an existing journey with `qa verify --android NAME --plan`. Compare the SHA-256 with the intended APK. To move every journey on the same build to a new APK, review `qa android update NAME --apk NEW.apk --plan` and repeat with `--expect STAMP`. Use synthetic input on the disposable phone.
 - Android is offline by default. Only for a trusted debug client configured for `http://10.0.2.2:18765/qa-data`, use `--environment ENV --source NAME` on registration to approve one public JSON endpoint. Check a fresh expected value on screen. Delivery alone cannot prove the app used the response.
 - Keep the same selection and replace `--plan` with `--expect STAMP --background` to run it. Collect `qa verify --result ID --wait --brief` and inspect the evidence. Report the exact scope, any incomplete checks, and the link under Runs. Use `qa verify --repeat ID --plan` after a fix. An intact ZIP can describe a failed test.
+- If a deployed result looks unstable, do not repeat it until it passes. Preview `qa stability --environment ENV --tests NAME,... --runs 3 --plan`, then replace `--plan` with `--expect STAMP --brief`. Report `finding`, every failed or missing measurement and any report listed outside the series. A stable series cannot rule out a rare failure.
 
 ## Verify local project work
 

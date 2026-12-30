@@ -6,7 +6,7 @@ import { sourceUsage } from "./source-cli.ts"
 import { usage as labUsage } from "./lab-cli.ts"
 
 const topics = {
-  Projects: ["verify", "project", "work"],
+  Projects: ["verify", "stability", "project", "work"],
   Inspect: ["state", "status", "history", "list", "show", "events", "wait", "doctor"],
   "Set up": ["env", "android", "account", "data", "skill", "source", "journey", "models", "login"],
   Test: ["run", "plan", "smoke", "replay", "test", "demo"],
@@ -20,6 +20,7 @@ const intro = `QA Workbench
   qa project inspect PATH                       Find checks for a local Git project
   qa verify                                     Verify the registered project here
   qa verify --environment ENV                   Run saved browser journeys and API checks
+  qa stability --environment ENV --plan         Measure an unstable deployed test several times
   qa verify --android NAME                      Test an installed build on a fresh emulator
   qa verify --file SELECTION.json --out QA.zip  Verify projects and saved tests together
   qa work run PROJECT --summary                  Verify a commit in a disposable copy
@@ -165,6 +166,27 @@ Saved browser tests run only if ready without a model or a submission.
 Exit codes are 0 for pass, 1 for failure, 2 for gaps or a blocked export, 3 for
 review and 130 for cancellation. An audit exits 0 for an intact archive, even
 when the recorded checks failed. See docs/verification.md.`,
+  stability: `  qa stability --environment ENV [--tests NAME,...] [--runs 2-5] [--title TEXT] --plan
+  qa stability --environment ENV [same options] --expect STAMP [--brief] [--out NEW.html|.md|.json]
+  qa stability --environment ENV --release ID [--release-source NAME] [--release-path POINTER] --plan
+  qa stability --results ID,ID,... [--runs N] [--brief] [--out NEW.html|.md|.json]
+
+Run the same saved guest tests a fixed number of times (default 3) and compare
+every result. Each measurement is an ordinary report under Runs. A pass or a
+failure never ends the series early and no result is averaged or replaced.
+--plan lists the frozen scope and blockers without contacting the site. The
+stamp covers the tests, site, release and number of runs. Every selected test
+must be ready. Models, submissions, simulated setups and accounts are refused.
+The series ends early if it is stopped, the saved scope changes or --release
+is not confirmed before and after a measurement. Unmeasured runs stay listed.
+--results compares finished reports of one scope again without new requests.
+Use it after an interruption or to recheck the saved evidence. Give --runs to
+keep unmeasured runs visible. A report left out from the same period is flagged.
+finding is stable, failing, review, unstable or unconfirmed. Measurement IDs
+are printed to stderr as they start.
+
+Exit codes are 0 only if every test passed every time, 1 for any failure, 2 for
+gaps, 3 for review and 130 for cancellation. See docs/stability.md.`,
   project: `  qa project inspect PATH [--file PROFILE.json] [--ref REF] [--id ID] [--controls FILE]
   qa project add PATH [--file PROFILE.json] [--fixtures DIR] [--ref REF] [--id ID] [--controls FILE] [--replace]
   qa project add PATH --android                 Enable the isolated Timekeeper virtual phone

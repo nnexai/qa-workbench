@@ -26,6 +26,8 @@ Add `--background` to leave the request running. `qa verify --list` shows record
 
 Use `qa verify --repeat ID --plan` to preview a follow-up at the current Git refs and `qa verify --repeat ID --expect STAMP` to measure it. It keeps earlier checks, the latest linked assignments and pinned comparisons.
 
+To confirm or diagnose an unstable website or API result, run [`qa stability --environment ENV --tests NAME --runs 3 --plan`](stability.md), then pass its `stamp` with `--expect`. Read `finding` and every entry in `measurements`. Report a contradiction even if the latest run passed.
+
 Use `qa project list` to find a registered checkout and `qa work board` for current revision coverage. Submit an explicit work order with `qa work submit --file -`, save its ID and use `qa work wait ID --summary`. A project work ID belongs to the `qa work` commands. A browser run ID belongs to `qa status` and `qa export`.
 
 For plain text or Markdown, `qa work draft PROJECT --requirement -` returns proposed checks and an editable order. `qa work plan PROJECT --requirement -` previews the commit and coverage. Pass its `stamp` to `qa work submit PROJECT --requirement - --expect HASH` with the same input to detect a changed plan. Use `qa work list --open` for unresolved requests and `qa work revise ID --file assignments.json --summary` to verify updated mappings.

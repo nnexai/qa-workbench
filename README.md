@@ -4,6 +4,8 @@
 
 **Testing a deployed site?** For a new address, [Test a URL](docs/test-a-url.md) goes from a link to a report and a reusable test. In **Runs → Test a deployment**, pick a website to see which saved browser and API checks can run unattended. Choose a subset or check the entire environment. Use [`qa verify --environment staging --background`](docs/deployments.md) from a release job. The result links to each fresh attempt and flags anything it could not verify. **Deployment history** shows [what changed between releases](docs/release-history.md). Combine several sites and an Android app in a [release suite](docs/release-suites.md). No tests yet? [Build a journey](docs/journeys.md) from the words on the page, without code or a model.
 
+If a result is unstable, [`qa stability`](docs/stability.md) measures the same tests a fixed number of times and shows where they disagree.
+
 **Testing a Git project?** Run `qa verify` inside a registered checkout. Give it a revision, acceptance criteria or a proposed patch. It prepares isolated copies, runs the checks, repeats failures and keeps the evidence. [Combine several projects and saved browser tests](docs/verification.md) in one request, or see the [project guide](docs/projects.md) for the queue and built-in profiles.
 
 Use **Projects → Combined reports** in `qa ui` or run `qa verify --all --background`. Keep the ID and collect the checked result with `qa verify --result ID --wait --out review.zip`. The report stays local and links back to the original evidence.
