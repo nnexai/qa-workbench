@@ -1,0 +1,119 @@
+import { lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs"
+import { join } from "node:path"
+import { isDeepStrictEqual as equal } from "node:util"
+import { z } from "zod"
+import { write } from "../local.ts"
+import { InputError } from "../model.ts"
+import { parseJson } from "../request-json.ts"
+import type { Files } from "../proof-zip.ts"
+import { workDir } from "../work/artifacts.ts"
+import { hash } from "../work/projects.ts"
+import { overall, type Target } from "../verify/result.ts"
+import { runJourney, type JourneyResult } from "./driver.ts"
+import { preparedPhone, type AndroidPlan } from "./registry.ts"
+
+export const phoneDir = (id: string) => join(workDir, "android", z.uuidv4().parse(id))
+type Row = Target["rows"][number]
+type Screen = NonNullable<Row["screen"]>
+const invalid = () => new InputError("The original Android observations or screenshots are missing or changed.")
+
+export async function measurePhone(
+  id: string, plan: AndroidPlan, progress: (message: string) => void, signal?: AbortSignal,
+) {
+  const app = preparedPhone(plan)
+  const output = phoneDir(id)
+  mkdirSync(output, { recursive: true, mode: 0o700 })
+  return runJourney({ ...app, output, progress, signal })
+}
+
+// The result in the verification ledger binds the build, the ordered steps,
+// their observations and each individual image. A report remains usable even
+// after an APK is replaced or its registration is removed.
+export function phoneReceipt(id: string, item: Target) {
+  return {
+    format: "qa.android.receipt/v1", verification: id, name: item.id, title: item.title,
+    android: item.android, verdict: item.verdict, rows: item.rows, issues: item.issues,
+  }
+}
+
+function evidence(id: string, file: string, maximum: number) {
+  const path = join(phoneDir(id), file)
+  const stat = lstatSync(path)
+  if (realpathSync(path) !== path || !stat.isFile() || stat.nlink !== 1 || !stat.size || stat.size > maximum)
+    throw invalid()
+  return readFileSync(path)
+}
+
+export function intactScreen(screen: Screen, data: Buffer) {
+  return data.length === screen.size && data.length >= 24 && data.length <= 3 * 1024 * 1024 &&
+    data.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" &&
+    data.readUInt32BE(16) === 540 && data.readUInt32BE(20) === 1140 && hash(data) === screen.sha256
+}
+
+export function readScreen(id: string, screen: Screen) {
+  try {
+    if (!/^(?:0[1-9]|1\d|2[0-4])\.png$/.test(screen.file)) throw invalid()
+    const bytes = evidence(id, screen.file, screen.size)
+    if (!intactScreen(screen, bytes)) throw invalid()
+    return bytes
+  } catch {
+    throw invalid()
+  }
+}
+
+export function phoneScreens(id: string, item: Target) {
+  const receipt = parseJson(evidence(id, "receipt.json", 128 * 1024).toString("utf8"))
+  if (!equal(receipt, JSON.parse(JSON.stringify(phoneReceipt(id, item))))) throw invalid()
+  const images: Files = {}
+  for (const row of item.rows) if (row.screen) images[row.screen.file] = readScreen(id, row.screen)
+  return images
+}
+
+export function phoneResult(
+  id: string, plan: AndroidPlan, result: JourneyResult, folder: string, cancelled = false,
+) {
+  const { observations, error } = result
+  const issues: string[] = []
+  if (error) issues.push(error)
+  if (observations.length > plan.steps.length) throw invalid()
+  let finished = false
+  const rows = plan.steps.map((step, index): Row => {
+    const n = String(index + 1).padStart(2, "0")
+    const row = { id: "step-" + n, title: step.title }
+    const observed = observations[index]
+    if (!observed)
+      return {
+        ...row,
+        status: cancelled ? "cancelled" : "inconclusive",
+        reason: cancelled ? "Stopped before completing this step." :
+          finished ? "Not run after an earlier step stopped the journey." : "The phone returned no observation.",
+      }
+    if (finished || observed.index !== index || observed.title !== step.title) throw invalid()
+    if (observed.status !== "pass") finished = true
+    let screen: Screen | undefined
+    if (observed.image) {
+      if (observed.image !== n + ".png") throw invalid()
+      const bytes = evidence(id, observed.image, 3 * 1024 * 1024)
+      screen = { file: observed.image, sha256: hash(bytes), size: bytes.length }
+    } else if (observed.status !== "inconclusive") throw invalid()
+    return { ...row, status: observed.status, reason: observed.reason, screen }
+  })
+  const verdict = cancelled ? "cancelled" : overall([
+    ...observations.map((step) => step.status),
+    ...(issues.length || rows.length !== observations.length ? ["inconclusive" as const] : []),
+  ])
+  const target: Target = {
+    kind: "android", id: plan.name, title: plan.title, verdict, rows, issues,
+    view: "#runs/android/" + plan.name,
+    android: {
+      package: plan.package, version: plan.version, sha256: plan.sha256, identity: plan.identity,
+      size: plan.size, device: "Android 36.1 · x86_64 · offline", steps: plan.steps.length,
+    },
+    proof: { folder, verified: rows.filter((r) => r.screen).length },
+    next: verdict === "pass" ? undefined : verdict === "fail"
+      ? "Compare the first failing step with its screen, then repeat against the next APK."
+      : "Check the emulator setup and repeat the unfinished journey.",
+  }
+  write(join(phoneDir(id), "receipt.json"), phoneReceipt(id, target))
+  return { target, proof: { folder, android: phoneScreens(id, target) } }
+}

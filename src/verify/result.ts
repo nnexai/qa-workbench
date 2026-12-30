@@ -1,6 +1,8 @@
 import { isDeepStrictEqual as equal } from "node:util"
 import { z } from "zod"
 import { InputError, key } from "../model.ts"
+import { packageSchema } from "../android/spec.ts"
+import { siteSummary } from "./site-summary.ts"
 import { changeSummary, testChangesSchema } from "../work/change-types.ts"
 import { challengeSchema, challengeVerdict, validChallenge } from "./challenge-types.ts"
 import { investigationSchema, validInvestigation } from "./investigation-types.ts"
@@ -17,11 +19,20 @@ const criterion = z.strictObject({
 })
 const subject = z.strictObject({
   id: key,
-  kind: z.enum(["project", "collection", "environment"]),
+  kind: z.enum(["project", "collection", "environment", "android"]),
   title: label,
   verdict,
   work: z.uuidv4().optional(),
   view: label.optional(),
+  android: z.strictObject({
+    package: packageSchema,
+    version: z.string().min(1).max(128),
+    sha256: digest,
+    identity: digest,
+    size: z.int().positive().max(160 * 1024 * 1024),
+    device: z.literal("Android 36.1 · x86_64 · offline"),
+    steps: z.int().min(1).max(24),
+  }).optional(),
   commit: commit.optional(),
   checkout: commit.optional(),
   trackedChanges: z.boolean().optional(),
@@ -47,6 +58,12 @@ const subject = z.strictObject({
       status: z.enum([...verdict.options, "separate", "agent", "unavailable", "withdrawn"]),
       reason: z.string().optional(),
       run: z.uuidv4().optional(),
+      site: siteSummary.optional(),
+      screen: z.strictObject({
+        file: z.string().regex(/^(?:0[1-9]|1\d|2[0-4])\.png$/),
+        size: z.int().positive().max(4 * 1024 * 1024),
+        sha256: digest,
+      }).optional(),
       simulated: z.literal(true).optional(),
       failures: z.array(z.string()).optional(),
       movement: testChangesSchema.optional(),
@@ -60,7 +77,7 @@ const previous = z.strictObject({
   id: z.uuidv4(),
   verdict,
   targets: z
-    .array(subject.pick({ kind: true, id: true, verdict: true, commit: true }))
+    .array(subject.pick({ kind: true, id: true, verdict: true, commit: true }).extend({ apk: digest.optional() }))
     .min(1)
     .max(40),
 })
@@ -119,7 +136,7 @@ export function checkedResult(input: unknown) {
     (prior.id === v.id ||
       prior.targets.length !== v.items.length ||
       prior.verdict !== overall(prior.targets.map((t) => t.verdict)) ||
-      prior.targets.some((t, i) => t.kind !== v.items[i]?.kind || t.id !== v.items[i]?.id))
+      prior.targets.some((t, i) => t.kind !== v.items[i]?.kind || t.id !== v.items[i]?.id || (t.apk && t.kind !== "android")))
   )
     throw new InputError("The previous report does not match these targets.")
   const expected = totals(v.items)
@@ -133,9 +150,14 @@ export function checkedResult(input: unknown) {
     const id = s.kind + "/" + s.id
     if (subjects.has(id) || new Set(s.rows.map((r) => r.id)).size !== s.rows.length) mismatch()
     subjects.add(id)
+    if (s.kind !== "android" && (s.android || s.rows.some((r) => r.screen))) mismatch()
+    if ((s.kind === "environment" || s.kind === "android") && v.items.length !== 1) mismatch()
     if (s.investigation && !validInvestigation(s, i)) mismatch()
     if (s.proof && s.proof.folder !== "proof/" + String(i + 1).padStart(2, "0") + "/") mismatch()
     for (const row of s.rows) {
+      if (row.site && (s.kind !== "environment" || !row.run || !s.proof ||
+        (row.status === "pass" && (row.site.reached !== row.site.required || !row.site.reached ||
+          row.site.counts.review || row.site.counts.fail || row.site.counts.inconclusive)))) mismatch()
       if (!row.movement) continue
       const { nowPassing, stillFailing, newFailures } = row.movement
       const failed = [...stillFailing, ...newFailures]
@@ -180,7 +202,17 @@ export function checkedResult(input: unknown) {
         new Set(runs).size !== runs.length
       )
         mismatch()
-      if (s.proof && s.proof.verified !== runs.length) mismatch()
+      if (s.kind === "android") {
+        const screens = s.rows.filter((r) => r.screen)
+        if (runs.length || (s.proof && (!s.android || s.proof.verified !== screens.length)) ||
+            (s.android ? s.rows.length !== s.android.steps : s.rows.length) ||
+            s.rows.some((r, n) => {
+              const label = String(n + 1).padStart(2, "0")
+              return r.id !== "step-" + label || !["pass", "fail", "inconclusive", "cancelled"].includes(r.status) ||
+                !!r.simulated || !r.reason || (r.screen && r.screen.file !== label + ".png") ||
+                ((r.status === "pass" || r.status === "fail") && !r.screen)
+            })) mismatch()
+      } else if (s.proof && s.proof.verified !== runs.length) mismatch()
     }
     if (s.rows.some((r) => r.status === "fail") && !["fail", "cancelled"].includes(s.verdict)) mismatch()
     if (
@@ -191,7 +223,8 @@ export function checkedResult(input: unknown) {
         !s.rows.length ||
         s.rows.some(
           (r) =>
-            r.status !== "pass" || r.failures?.length || (s.kind !== "project" && (!r.run || r.reason)),
+            r.status !== "pass" || r.failures?.length ||
+            ((s.kind === "collection" || s.kind === "environment") && (!r.run || r.reason)),
         ) ||
         s.criteria?.some((c) => c.outcome !== "pass" || !c.checks.length) ||
         (s.kind === "project" && (!s.tests || s.tests.failed || s.tests.skipped)))

@@ -95,7 +95,13 @@ export async function background(job: Start) {
     execArgv: [],
     serialization: "advanced",
     stdio: ["ignore", "ignore", "ignore", "ipc"],
-    env: workerEnvironment(),
+    env: {
+      ...workerEnvironment(),
+      ANDROID_HOME: process.env.ANDROID_HOME,
+      ANDROID_SDK_ROOT: process.env.ANDROID_SDK_ROOT,
+      JAVA_HOME: process.env.JAVA_HOME,
+      JAVA_HOME_21_X64: process.env.JAVA_HOME_21_X64,
+    },
   })
   return new Promise<Progress>((resolve, reject) => {
     const failed = () =>

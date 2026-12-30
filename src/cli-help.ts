@@ -8,7 +8,7 @@ import { usage as labUsage } from "./lab-cli.ts"
 const topics = {
   Projects: ["verify", "project", "work"],
   Inspect: ["state", "status", "history", "list", "show", "events", "wait", "doctor"],
-  "Set up": ["env", "account", "data", "skill", "source", "journey", "models", "login"],
+  "Set up": ["env", "android", "account", "data", "skill", "source", "journey", "models", "login"],
   Test: ["run", "plan", "smoke", "replay", "test", "demo"],
   "Live work": ["ui", "launch", "planning", "preview", "save", "start", "allow-origin", "cancel"],
   Organize: ["case", "collection", "promote", "draft", "mark", "remove"],
@@ -20,6 +20,7 @@ const intro = `QA Workbench
   qa project inspect PATH                       Find checks for a local Git project
   qa verify                                     Verify the registered project here
   qa verify --environment ENV                   Run saved browser journeys and API checks
+  qa verify --android NAME                      Test an installed build on a fresh emulator
   qa verify --file SELECTION.json --out QA.zip  Verify projects and saved tests together
   qa work run PROJECT --summary                  Verify a commit in a disposable copy
   qa state                                      Inspect this workspace and current work
@@ -85,8 +86,22 @@ inconclusive results. --unassigned finds work outside collections.
 and keeps links to earlier results. --last limits the number of groups.`
 
 const manual: Record<string, string> = {
+  android: `  qa android doctor | list | show NAME
+  qa android --schema
+  qa android add NAME --apk FILE.apk --journey FILE.json|-
+  qa android add NAME --apk FILE.apk --replace [--journey FILE.json|-]
+  qa android remove NAME [--confirm REVISION]
+  qa verify --android NAME [--plan | --expect STAMP] [--background]
+
+Import a private copy of a standalone APK and a journey. Use synthetic data.
+The package must match the application ID. Finish with a visible check.
+Test on a fresh, offline Android emulator. A host phone is never connected.
+Use --replace to test the same application at another build. Leave out
+--journey to keep its steps. Removing a journey retains earlier reports.
+${confirm}`,
   verify: `  qa verify [PROJECT ... | --all] [--collection ID,...] [--title TEXT]
   qa verify --environment ENV [--tests NAME,...] [--title TEXT]
+  qa verify --android NAME [--title TEXT]
   qa verify [PROJECT] [--checks ID,...] [--ref REF] [--against REF] [--budget SECONDS]
   qa verify [PROJECT] [--requirement FILE|-] [--tracked | --patch FILE]
   qa verify [PROJECT ... | --all] [--affected | --since REF]

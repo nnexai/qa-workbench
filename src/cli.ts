@@ -59,6 +59,10 @@ async function cli() {
   const print = (value: unknown) => console.log(JSON.stringify(value, null, 2))
   if (!name || name === "help" || name === "--skill" || argv.includes("--help") || argv.includes("-h"))
     return cliHelp(argv)
+  if (name === "android") {
+    const { androidCommand } = await import("./android/cli.ts")
+    return print(await androidCommand(tail))
+  }
   if (name === "verify") {
     const { verifyCommand } = await import("./verify/cli.ts")
     const result = await verifyCommand(tail)

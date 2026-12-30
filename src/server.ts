@@ -131,7 +131,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
     ],
     "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
-    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify"]
+    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test"]
       .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }
@@ -200,6 +200,10 @@ export async function serve(port: number, signIn = new SignIn()) {
     if (!header && !(req.method === "GET" && req.headers["sec-fetch-site"] === "same-origin"))
       return json(res, { error: "Refresh the local app." }, 403)
     if (req.method === "GET") {
+      if (path === "/api/android") {
+        const { androidList } = await import("./android/registry.ts")
+        return json(res, androidList())
+      }
       if (path === "/api/verify" || path.startsWith("/api/verify/")) return await verificationGet(path, res)
       if (path === "/api/work" || path.startsWith("/api/work/")) return workGet(path, res)
       if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))

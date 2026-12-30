@@ -110,3 +110,16 @@
 @media (min-width:881px) {
   .deploy-summary { position:sticky; top:20px; }
 }
+
+.deployment-heading { margin-bottom:13px; }
+.phone-choices { margin-top:32px; }
+.phone-choices .lede { margin-block:5px 15px; }
+.phone-choices code,.phone-choices pre { display:block; font-size:13px; white-space:pre-wrap; margin:9px 0; padding:9px; background:var(--paper); border-radius:6px; }
+.phone-steps { padding-left:22px; margin:18px 0 6px; }
+.phone-steps li { padding:7px 4px; font-size:14px; }
+.phone-steps li::marker { color:var(--muted); }
+.phone-build { display:grid; gap:4px; margin:14px 0; padding:12px 14px; background:var(--paper); border-radius:8px; font-size:14px; }
+.phone-build small { color:var(--muted); font-size:13px; }
+.phone-screen { display:block; width:fit-content; margin:9px 0; }
+.phone-screen img { display:block; border:1px solid var(--line); border-radius:7px; }
+.phone-screen:hover img { border-color:var(--purple); }

@@ -33,6 +33,7 @@ export function capture(id: string, raw: unknown, p: Preview, history?: History)
     const earlier = history?.links[i]
     if ("blocked" in s)
       return { identity: earlier?.identity, controls: earlier?.controls, work: earlier?.work }
+    if (s.kind === "android") return { identity: s.plan.identity }
     if (s.kind !== "project") return { identity: savedIdentity(s.plan) }
     const { plan } = s
     input.projects[i] = {
@@ -66,7 +67,7 @@ export function repeatRequest(id: string, addControls = false) {
   if (hash(result.id + "/" + result.stamp + "/" + json) + ":" !== selection.slice(0, 65)) mismatch()
   const { input, bindings } = stored.parse(parseJson(json))
   if (
-    input.projects.length + input.collections.length + Number(!!input.environment) !== result.items.length ||
+    input.projects.length + input.collections.length + Number(!!input.environment || !!input.android) !== result.items.length ||
     bindings.length !== result.items.length
   )
     mismatch()
@@ -74,7 +75,9 @@ export function repeatRequest(id: string, addControls = false) {
     previous: {
       id: result.id,
       verdict: result.verdict,
-      targets: result.items.map(({ kind, id, verdict, commit }) => ({ kind, id, verdict, commit })),
+      targets: result.items.map(({ kind, id, verdict, commit, android }) => ({
+        kind, id, verdict, commit, apk: android?.sha256,
+      })),
     },
     links: [],
   }
@@ -84,6 +87,10 @@ export function repeatRequest(id: string, addControls = false) {
     history.links.push(link)
     const request = input.projects[i]
     if (!request) {
+      if (input.android) {
+        if (target.kind !== "android" || input.android !== target.id || link.work) mismatch()
+        continue
+      }
       if (input.environment) {
         if (target.kind !== "environment" || input.environment !== target.id || link.work) mismatch()
         continue

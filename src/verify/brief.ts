@@ -2,6 +2,7 @@ import { code, count, parts, sample, short, show } from "../brief-text.ts"
 import { changeGroups } from "../work/movement.ts"
 import type { Target, Verification } from "./result.ts"
 import { investigationLabel } from "./investigation-notes.ts"
+import { siteNotes } from "./site-notes.ts"
 import type { Followup } from "../work/followup.ts"
 
 type VerificationResult = Verification & {
@@ -10,9 +11,9 @@ type VerificationResult = Verification & {
 }
 
 function measure(s: Target) {
-  if (!s.rows.length) return s.kind !== "project" ? "no saved tests recorded" : "no checks recorded"
+  if (!s.rows.length) return s.kind === "android" ? "no phone steps recorded" : s.kind !== "project" ? "no saved tests recorded" : "no checks recorded"
   const passed = s.rows.filter((r) => r.status === "pass").length
-  const unit = s.kind !== "project" ? "saved test" : "check"
+  const unit = s.kind === "android" ? "step" : s.kind !== "project" ? "saved test" : "check"
   const scope = passed + "/" + count(s.rows.length, unit) + " passed"
   const t = s.tests
   if (!t || !(t.passed + t.failed + t.skipped)) return scope
@@ -50,7 +51,7 @@ function next(s: Target) {
 function details(s: Target, later?: Followup) {
   const lines: string[] = []
   const rows = s.rows
-    .filter((r) => r.status !== "pass" || r.movement || r.simulated || (s.kind !== "project" && r.reason))
+    .filter((r) => r.status !== "pass" || r.movement || r.simulated || (s.kind !== "project" && s.kind !== "android" && r.reason))
     .sort((a, b) => priority(a.status) - priority(b.status))
   for (const r of rows.slice(0, 3)) {
     const explain =
@@ -72,7 +73,10 @@ function details(s: Target, later?: Followup) {
         : r.failures?.length
           ? [{ label: "Failed examples", names: r.failures }]
           : []
-    lines.push([check, ...groups.map((g) => g.label + " · " + sample(g.names))].join("\n    - "))
+    const observations = r.site
+      ? [...siteNotes(r.site), ...r.site.attention.slice(0, 3)].map((s) => short(s, 220))
+      : []
+    lines.push([check, ...groups.map((g) => g.label + " · " + sample(g.names)), ...observations].join("\n    - "))
   }
   if (rows.length > 3)
     lines.push(
@@ -195,6 +199,7 @@ export function brief(v: VerificationResult) {
     )
     const title = "**" + s.kind + " " + s.id + " · " + s.verdict + "**"
     lines.push("- " + parts(title, source, history, measure(s), proof))
+    if (s.android) lines.push("  - " + parts(code(s.android.package), short(s.android.version), s.android.device, "APK " + code(s.android.sha256)))
     const later = v.followups?.find((f) => f.original === s.work)
     for (const item of details(s, later)) lines.push("  - " + item)
     if (

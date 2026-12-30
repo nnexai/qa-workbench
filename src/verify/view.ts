@@ -1,4 +1,5 @@
 import { md } from "../handoff.ts"
+import { siteNotes } from "./site-notes.ts"
 import { changeLabel, changeNotes } from "../work/change-notes.ts"
 import { changeGroups } from "../work/movement.ts"
 import { challengeLabel, uncovered } from "./challenge-notes.ts"
@@ -22,10 +23,11 @@ const measurement = (s: Target) => {
   const t = s.tests
   return t
     ? [t.passed + " passed", t.failed + " failed", t.skipped + " skipped"].join(" · ")
-    : s.rows.filter((r) => r.status === "pass").length + " of " + s.rows.length + " saved tests passed"
+    : s.rows.filter((r) => r.status === "pass").length + " of " + s.rows.length +
+      (s.kind === "android" ? " steps passed" : " saved tests passed")
 }
 const proofPage = (s: Target) =>
-  s.proof && s.proof.folder + (s.kind === "project" ? "index.html" : "brief.md")
+  s.proof && s.proof.folder + (s.kind === "project" ? "index.html" : s.kind === "android" ? "receipt.json" : "brief.md")
 const boundary = (s: Target) =>
   !s.commit
     ? ""
@@ -45,8 +47,11 @@ const boundary = (s: Target) =>
         .join(" ")
 const detail = (s: Target) =>
   [
-    s.kind === "project" ? "Project" : "Saved tests",
+    s.kind === "project" ? "Project" : s.kind === "android" ? "Android" : s.kind === "environment" ? "Deployment" : "Saved tests",
     s.id,
+    s.android && s.android.package + " " + s.android.version,
+    s.android?.device,
+    s.android && "APK " + s.android.sha256,
     s.commit?.slice(0, 10),
     s.patch && "patch " + s.patch.slice(0, 10),
     s.reference && !s.patch && "reference " + s.reference.slice(0, 10),
@@ -126,6 +131,7 @@ export function brief(v: Verification) {
     if (s.rows.length) lines.push("", "### Checks", "")
     for (const r of s.rows) {
       lines.push("- **" + md(label(r.status)) + "** · " + md(r.title))
+      if (r.site) for (const line of [...siteNotes(r.site), ...r.site.attention]) lines.push("  - " + md(line))
       if (r.simulated) lines.push("  - Simulated environment")
       if (r.recorded) lines.push("  - Recorded outcome · " + md(label(r.recorded)))
       for (const text of [r.reason, r.confirmation, r.comparison, ...(r.movement ? [] : (r.failures ?? []))])
@@ -145,7 +151,7 @@ export function brief(v: Verification) {
 const e = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 const badge = (status: string) => `<span class="badge ${e(status)}">${e(label(status))}</span>`
-function card(s: Target, i: number, v: Verification) {
+function card(s: Target, i: number, v: Verification, images: boolean) {
   const d = s.investigation
   const search =
     d && s.reference && s.commit
@@ -180,18 +186,21 @@ function card(s: Target, i: number, v: Verification) {
     )
     .join("")
   const rows = [...s.rows]
-    .sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
+    .sort((a, b) => s.kind === "android" ? 0 : Number(a.status === "pass") - Number(b.status === "pass"))
     .map((r) => {
       const notes = [
         r.simulated && "Simulated environment",
         r.recorded && "Recorded outcome · " + label(r.recorded),
         r.reason,
+        ...(r.site ? [...siteNotes(r.site), ...r.site.attention] : []),
         r.confirmation === "reproduced" ? "Reproduced in a second clean copy" : r.confirmation,
         r.comparison && "Comparison · " + r.comparison,
       ]
         .filter(Boolean)
         .join(" · ")
-      const proof = r.run && s.proof ? `<a href="${s.proof.folder}runs/${r.run}/brief.md">Run report</a>` : ""
+      const proof = r.run && s.proof ? `<a href="${s.proof.folder}runs/${r.run}/brief.md">Run report</a>`
+        : images && r.screen && s.proof
+          ? `<a href="${s.proof.folder}${r.screen.file}">Open screenshot · ${e(r.id)}</a>` : ""
       const groups = r.movement
         ? changeGroups(r.movement)
         : [{ label: "Failed test", names: r.failures ?? [] }]
@@ -213,13 +222,13 @@ function card(s: Target, i: number, v: Verification) {
     ${search}
     ${faults}
     ${facts ? `<h3>Acceptance criteria</h3><ul>${facts}</ul>` : ""}
-    ${rows ? `<details${s.verdict === "pass" ? "" : " open"}><summary>${s.rows.length === 1 ? "One check" : s.rows.length + " checks"}</summary><ul>${rows}</ul></details>` : ""}
+    ${rows ? `<details${s.verdict === "pass" && s.kind !== "android" ? "" : " open"}><summary>${s.rows.length === 1 ? "One check" : s.rows.length + " checks"}</summary><ul>${rows}</ul></details>` : ""}
     ${s.omitted?.length ? `<p class="meta">Outside this scope · ${e(s.omitted.join(", "))}</p>` : ""}
-    ${proof ? `<div class="line tail">${proof}<small>${s.proof!.verified} ${s.kind === "project" ? "files" : "runs"} verified</small></div>` : ""}
+    ${proof ? `<div class="line tail">${proof}<small>${s.proof!.verified} ${s.kind === "project" ? "files" : s.kind === "android" ? "screenshots" : "runs"} verified</small></div>` : ""}
   </section>`
 }
 
-export function overview(v: Verification) {
+export function overview(v: Verification, images = false) {
   const ordered = v.items
     .map((s, i) => ({ s, i }))
     .sort((a, b) => Number(a.s.verdict === "pass") - Number(b.s.verdict === "pass"))
@@ -258,6 +267,6 @@ li{display:grid;grid-template-columns:100px minmax(0,1fr);align-items:start;gap:
 ${v.previous ? `<p class="meta">Previous report · ${e(v.previous.id)} · ${e(label(v.previous.verdict))} as recorded</p>` : ""}
 <div class="layout"><aside><strong>In this report</strong>
 ${ordered.map(({ s, i }) => `<a href="#target-${i + 1}" class="${s.verdict === "pass" ? "good" : s.verdict === "fail" ? "bad" : ""}">${e(s.id)}</a>`).join("")}
-</aside><div>${ordered.map(({ s, i }) => card(s, i, v)).join("")}</div></div></main>
+</aside><div>${ordered.map(({ s, i }) => card(s, i, v, images)).join("")}</div></div></main>
 <footer>${caution}<p>${e(v.id)}</p></footer></body></html>`
 }

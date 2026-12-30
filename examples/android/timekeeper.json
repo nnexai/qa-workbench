@@ -1,0 +1,17 @@
+{
+  "title": "Keep a new Timekeeper project after restarting",
+  "package": "com.example.timekeeper",
+  "steps": [
+    { "action": "permission", "choice": "allow", "optional": true },
+    { "action": "tap", "label": "New project" },
+    { "action": "type", "text": "BenchClock" },
+    { "action": "tap", "label": "Add & start" },
+    { "action": "visible", "label": "Running" },
+    { "action": "relaunch" },
+    { "action": "visible", "label": "Running" },
+    { "action": "visible", "label": "BenchClock" },
+    { "action": "tap", "label": "Stop" },
+    { "action": "visible", "label": "Start" },
+    { "action": "visible", "label": "BenchClock" }
+  ]
+}

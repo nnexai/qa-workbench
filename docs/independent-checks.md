@@ -4,6 +4,15 @@ A test can use a browser, read independent evidence or do both. A requirement li
 
 **Environment data** provides optional inputs for the test. **Evidence sources** supply observations about the system under test. Neither requires an app-specific template.
 
+## Build an API test without a model
+
+1. In **Runs**, open **Test a deployment**, choose a website and select **New API test**.
+2. Choose **Entry URL** for the site's configured starting address. To check a different path, choose **Add endpoint**, enter a name and a safe path such as `/api/catalog`, then select **Add source**. This registers the endpoint on that site. It makes no request.
+3. Set the expected HTTP status. Use **Add check** for a response budget, a media type or a field comparison. To check every product ID, choose **JSON type** and **Every item**, enter `/items` for the list and `/id` for the item, then select `integer`. Use public expected values because reports include them.
+4. Choose **Preview test** and review the endpoint and conditions. **Save test** adds the definition to the deployment and returns to its list. **Run once** makes a single guest GET without saving the definition.
+
+Previewing and saving do not contact the site. At execution, all checks use the same response, without sign-in, redirect following, a browser or model calls. Only the status comparison can verify a response outside the 200–299 range.
+
 ## Start with a URL
 
 In **New test**, choose **Check the URL response only**. With no description, the check expects HTTP 200. With a description, the planner works from your requirement. It never needs a browser preview of the response. State the expected field names and values. The test fetches the exact address once at execution time. For a terminal, use `--response`. Add `--agent` to plan a free-form requirement.

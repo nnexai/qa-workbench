@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { z } from "zod"
@@ -202,5 +202,6 @@ export function forget(id: string) {
     throw new InputError("Verification not found.")
   if (!db().prepare("DELETE FROM verification WHERE id=? AND ended IS NOT NULL").run(id).changes)
     throw new InputError("Wait for this verification to finish before removing it.")
+  rmSync(join(workDir, "android", id), { recursive: true, force: true })
   return { id, removed: true }
 }

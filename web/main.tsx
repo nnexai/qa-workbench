@@ -10,6 +10,8 @@ import { Composer } from "./composer.tsx"
 import { Collections, Organize, CollectionFilter, applies, UnavailableTests } from "./collections.tsx"
 import { Projects } from "./projects.tsx"
 import { Deployment } from "./deployment.tsx"
+import { ApiTest } from "./api-test.tsx"
+import { Android } from "./android.tsx"
 import { Report } from "./verify-report.tsx"
 import { Requirement, Runs } from "./run-view.tsx"
 import {
@@ -452,6 +454,10 @@ function App() {
             <Projects id={selected} report={report} />
           ) : section === "runs" && selected === "deployment" ? (
             <Deployment key={report} {...shared} name={report} />
+          ) : section === "runs" && selected === "api" && report ? (
+            <ApiTest key={report} {...shared} name={report} />
+          ) : section === "runs" && selected === "android" && report ? (
+            <Android key={report} name={report} />
           ) : section === "runs" && selected === "report" && report ? (
             <Report key={report} id={report} />
           ) : section === "saved" ? (

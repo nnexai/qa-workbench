@@ -4,10 +4,11 @@ import type { Activity } from "../src/work/insights.ts"
 import { api, displayDate, Icon, message, statuses } from "./ui.tsx"
 import { link as reportLink } from "./verify-shared.tsx"
 
-const kinds = { project: "Project", collection: "Collection", environment: "Environment" }
+const kinds = { project: "Project", collection: "Collection", environment: "Environment", android: "Android" }
 function reportPath(item: Activity[number]) {
   if (!("targets" in item)) return "#projects/" + item.id
-  return item.targets[0]?.kind === "environment" ? "#runs/report/" + item.id : reportLink(item.id)
+  return item.targets[0]?.kind === "environment" || item.targets[0]?.kind === "android"
+    ? "#runs/report/" + item.id : reportLink(item.id)
 }
 
 function scope(item: Activity[number]) {

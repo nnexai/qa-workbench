@@ -46,9 +46,10 @@ export function Layout({ children, detail = false }: { children: ComponentChildr
 export function Inspect({ s }: { s: Subject }) {
   const failed = "blocked" in s
   const p = !failed && s.kind === "project" ? s.plan : undefined
-  const saved = !failed && s.kind !== "project" ? s.plan : undefined
+  const saved = !failed && (s.kind === "collection" || s.kind === "environment") ? s.plan : undefined
+  const phone = !failed && s.kind === "android" ? s.plan : undefined
   const excluded = saved?.tests.filter((t) => t.status !== "ready") ?? []
-  const issues = failed ? 1 : p ? p.gaps.length : excluded.length + Number(!saved?.tests.length)
+  const issues = failed ? 1 : p ? p.gaps.length : phone ? 0 : excluded.length + Number(!saved?.tests.length)
   return (
     <div class="verify-inspect">
       <div class="row wrap spread">
@@ -56,10 +57,17 @@ export function Inspect({ s }: { s: Subject }) {
         {issues > 0 ? (
           <span class="verify-gap">{count(issues, "gap")}</span>
         ) : (
-          <span class="muted small">{p ? p.source.commit.slice(0, 10) : "Saved tests"}</span>
+          <span class="muted small">{p ? p.source.commit.slice(0, 10) : phone ? "Android" : "Saved tests"}</span>
         )}
       </div>
       {failed && <p class="verify-issue">{s.blocked}</p>}
+      {phone && (
+        <>
+          <p>{phone.package} · {phone.version} · Offline emulator</p>
+          <p class="small muted">APK SHA-256 · {phone.sha256}</p>
+          <ol class="phone-steps">{phone.steps.map((step) => <li>{step.title}</li>)}</ol>
+        </>
+      )}
       {p && (
         <>
           <p class="muted small">
@@ -134,5 +142,5 @@ export function Inspect({ s }: { s: Subject }) {
 
 export const runnable = (plan: Preview) =>
   plan.subjects.some(
-    (s) => !("blocked" in s) && (s.kind === "project" || s.plan.tests.some((t) => t.status === "ready")),
+    (s) => !("blocked" in s) && (s.kind === "project" || s.kind === "android" || s.plan.tests.some((t) => t.status === "ready")),
   )

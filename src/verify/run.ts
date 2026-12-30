@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto"
+import { measurePhone, phoneResult } from "../android/evidence.ts"
+import type { JourneyResult } from "../android/driver.ts"
+import type { Files } from "../proof-zip.ts"
 import { beginBatch, beginDeployment, previewBatch, previewDeployment } from "../batch.ts"
 import { getCollection } from "../collections.ts"
 import { getMarker } from "../marker.ts"
@@ -25,6 +28,7 @@ import {
 } from "./plan.ts"
 
 import { overall, totals, type Target, type Verification } from "./result.ts"
+import { summarizeSite } from "./site-summary.ts"
 export type { Target, Verification } from "./result.ts"
 
 type Verdict = Verification["verdict"]
@@ -32,7 +36,7 @@ type Project = Extract<Subject, { plan: WorkPlan }>
 type Suite = Extract<Subject, { kind: "collection" | "environment"; plan: unknown }>
 type Saved = ReturnType<typeof savedTestsHandoff>
 type Row = Target["rows"][number]
-type Proof = { folder: string; work: Work } | { folder: string; saved: Saved }
+type Proof = { folder: string; work: Work } | { folder: string; saved: Saved } | { folder: string; android: Files }
 export type Verified = { result: Verification; proofs: Proof[] }
 export type Progress = {
   id: string
@@ -49,6 +53,7 @@ export type Progress = {
     investigating?: Investigating
     runs?: string[]
     browser?: { test: string; run: string; position: number; total: number }
+    phone?: string
     issue?: string
   }[]
 }
@@ -66,6 +71,7 @@ type Measured = {
   id?: string
   observation?: Work["verdict"]
   batch?: Batch
+  phone?: JourneyResult
   error?: string
   cancelled?: boolean
 }
@@ -335,7 +341,13 @@ async function browserResult(
     ) &&
     saved.results.every((proof) => rows.some((r) => r.run === proof.result.run.id)) &&
     rows.every((r) => !r.run || saved.results.some((proof) => r.run === proof.result.run.id))
-  if (currentOnly) proofs.push({ folder, saved })
+  if (currentOnly) {
+    proofs.push({ folder, saved })
+    if (s.kind === "environment") for (const row of rows) {
+      const current = saved.results.find((p) => p.result.run.id === row.run)
+      if (current) row.site = summarizeSite(current.result)
+    }
+  }
   else {
     observed.push("inconclusive")
     issues.push(
@@ -356,7 +368,9 @@ async function browserResult(
         ? undefined
         : verdict === "fail"
           ? "Inspect the failed saved tests and recheck them after a fix."
-          : "Review any blocked tests, changes to setup and missing proof.",
+          : verdict === "review"
+            ? "Inspect the flagged observations and their screenshots before accepting this release."
+            : "Review any blocked tests, changes to setup and missing proof.",
     proof: currentOnly ? { folder, verified: saved.results.length } : undefined,
   }
 }
@@ -461,6 +475,12 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
             delete state.investigating
             if (measured.investigation.status === "cancelled") stopped = true
           }
+        } else if (subject.kind === "android") {
+          measured.phone = await measurePhone(id, subject.plan, (message) => {
+            state.phone = message
+            options.progress?.(progress)
+          }, options.signal)
+          measured.cancelled = stopped
         } else {
           measured.batch = await measureSuite(subject, onStop, (batch) => {
             const index = batch.items.findIndex((t) => t.verdict === "running")
@@ -491,7 +511,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
   const proofs: Proof[] = []
   for (const [
     i,
-    { subject, id: workId, observation, batch, error, cancelled, challenge: trials, investigation },
+    { subject, id: workId, observation, batch, phone, error, cancelled, challenge: trials, investigation },
   ] of results.entries()) {
     if (error || "blocked" in subject) {
       items.push(rest(subject, error ?? "Blocked.", cancelled))
@@ -499,13 +519,20 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
     }
     const folder = "proof/" + String(i + 1).padStart(2, "0") + "/"
     try {
+      if (subject.kind === "android") {
+        const { target, proof } = phoneResult(id, subject.plan, phone!, folder, cancelled)
+        proofs.push(proof)
+        items.push(target)
+        continue
+      }
       items.push(
         subject.kind === "project"
           ? projectResult(subject, workId!, options.change, proofs, folder, i, trials, investigation)
           : await browserResult(subject, batch, proofs, folder),
       )
     } catch (e) {
-      const target = rest(subject, explain(e))
+      const target = rest(subject, explain(e), cancelled)
+      if (!cancelled && phone?.observations.some((o) => o.status === "fail")) target.verdict = "fail"
       if (batch) {
         target.rows = batch.items.map((row) => missingProof({ id: row.test, title: row.test }, row))
         if (target.rows.some((r) => r.status === "fail")) target.verdict = "fail"

@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http"
 import { z } from "zod"
+import { readScreen } from "../android/evidence.ts"
 import { collections } from "../collections.ts"
 import { InputError } from "../model.ts"
 import { projectList } from "../work/projects.ts"
@@ -8,7 +9,7 @@ import { brief } from "./brief.ts"
 import { followups } from "./followups.ts"
 import { background, open, prepareJob } from "./jobs.ts"
 import { previewVerification } from "./plan.ts"
-import { forget, latestRecords, requestStop } from "./records.ts"
+import { forget, latestRecords, record, requestStop } from "./records.ts"
 
 function index() {
   const { projects, unavailable } = projectList()
@@ -35,6 +36,17 @@ export async function verificationGet(path: string, res: ServerResponse) {
     res.end(JSON.stringify(data))
   }
   if (path === "/api/verify") return json(index())
+  const image = /^\/api\/verify\/([0-9a-f-]+)\/images\/(\d\d\.png)$/.exec(path)
+  if (image) {
+    const id = z.uuidv4().parse(image[1])
+    const item = record(id).result?.items[0]
+    const screen = item?.rows.find((r) => r.screen?.file === image[2])?.screen
+    if (item?.kind !== "android" || !item.proof || !screen)
+      throw new InputError("No matching Android screenshot.")
+    const data = readScreen(id, screen)
+    res.setHeader("Content-Type", "image/png")
+    return res.end(data)
+  }
   const match =
     /^\/api\/verify\/([0-9a-f-]+)(?:\/(result\.json|brief\.md|summary\.zip|evidence\.zip))?$/.exec(path)
   if (!match) throw new InputError("Unknown verification resource.")

@@ -35,6 +35,7 @@ export async function verifyCommand(args: string[]) {
     [
       "collection",
       "environment",
+      "android",
       "tests",
       "file",
       "title",
@@ -134,6 +135,10 @@ export async function verifyCommand(args: string[]) {
     only("file", ...reporting)
     if (p.length) throw new InputError("Specify targets in the file or on the command line.")
     input = objectInput(v.file)
+  } else if (v.android !== undefined) {
+    only("android", "title", ...reporting)
+    if (p.length) throw new InputError("Choose one Android journey without other targets.")
+    input = { format: "qa.verify/v1", android: v.android, title: v.title }
   } else if (v.environment !== undefined) {
     only("environment", "tests", "title", ...reporting)
     if (p.length) throw new InputError("Choose one deployment without other targets.")
@@ -231,7 +236,7 @@ export async function verifyCommand(args: string[]) {
 }
 
 const view = (id: string, targets: { kind: string }[]) =>
-  (targets[0]?.kind === "environment" ? "#runs/report/" : "#projects/verify/") + id
+  (targets[0]?.kind === "environment" || targets[0]?.kind === "android" ? "#runs/report/" : "#projects/verify/") + id
 function deliver(verified: Verified, mode: "summary" | "evidence", out?: string) {
   const result = { ...verified.result, view: view(verified.result.id, verified.result.items), followups: followups(verified) }
   process.exitCode = code(result.verdict)

@@ -1,5 +1,7 @@
 # QA Workbench
 
+**Testing an Android app?** Register a trusted APK and [describe the journey](docs/android-driver.md). In **Runs → Test a deployment → Android apps**, review the build, run it on a fresh offline emulator, and inspect each step’s screenshot. No app repository, phone or signing key is needed.
+
 **Testing a deployed site?** In **Runs → Test a deployment**, pick a website to see which saved browser and API checks can run unattended. Choose a subset or check the entire environment. Use [`qa verify --environment staging --background`](docs/deployments.md) from a release job. The result links to each fresh attempt and flags anything it could not verify.
 
 **Testing a Git project?** Run `qa verify` inside a registered checkout. Give it a revision, acceptance criteria or a proposed patch. It prepares isolated copies, runs the checks, repeats failures and keeps the evidence. [Combine several projects and saved browser tests](docs/verification.md) in one request, or see the [project guide](docs/projects.md) for the queue and built-in profiles.

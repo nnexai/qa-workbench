@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { z } from "zod"
 import { previewBatch, previewDeployment, type Deployment } from "../batch.ts"
+import { previewAndroid, type AndroidPlan } from "../android/registry.ts"
 import { getCollection } from "../collections.ts"
 import { explain, InputError, key } from "../model.ts"
 import { draft } from "../work/intake.ts"
@@ -37,10 +38,16 @@ export const verificationSchema = z
     projects: z.array(entry).max(40).default([]),
     collections: z.array(key).max(40).default([]),
     environment: key.optional(),
+    android: key.optional(),
     tests: z.array(key).min(1).max(1000).optional(),
   })
   .superRefine((request, ctx) => {
-    const { projects, collections, environment, tests } = request
+    const { projects, collections, environment, tests, android } = request
+    if (android) {
+      if (projects.length || collections.length || environment || tests)
+        ctx.addIssue({ code: "custom", message: "Verify one Android journey separately from other targets." })
+      return
+    }
     if (environment) {
       if (projects.length || collections.length)
         ctx.addIssue({ code: "custom", message: "Verify one deployment separately from other targets." })
@@ -91,7 +98,8 @@ export type Subject =
     }
   | { kind: "collection"; id: string; title: string; plan: Awaited<ReturnType<typeof previewBatch>> }
   | { kind: "environment"; id: string; title: string; plan: Deployment }
-  | { kind: "project" | "collection" | "environment"; id: string; title: string; blocked: string }
+  | { kind: "android"; id: string; title: string; plan: AndroidPlan }
+  | { kind: "project" | "collection" | "environment" | "android"; id: string; title: string; blocked: string }
 export type Preview = {
   format: "qa.verify.plan/v1"
   title: string
@@ -154,6 +162,18 @@ export async function previewVerification(
   if (change && (input.projects.length !== 1 || input.collections.length))
     throw new InputError("Test tracked edits or a supplied patch on a single project.")
   const subjects: Subject[] = []
+  if (input.android) {
+    const id = input.android
+    try {
+      const plan = previewAndroid(id)
+      const link = history?.links[0]
+      if (link?.identity && link.identity !== plan.identity)
+        throw new InputError("The Android journey changed. Review it in a new selection.")
+      subjects.push({ kind: "android", id, title: plan.title, plan })
+    } catch (e) {
+      subjects.push({ kind: "android", id, title: id, blocked: explain(e) })
+    }
+  }
   if (input.environment) {
     const id = input.environment
     try {
@@ -238,6 +258,6 @@ export function previewGaps(preview: Preview) {
       "blocked" in s ||
       (s.kind === "project"
         ? s.plan.gaps.length > 0 || !!s.challenge?.faults.some((c) => c.blocked)
-        : !s.plan.tests.length || s.plan.tests.some((t) => t.status !== "ready")),
+        : s.kind !== "android" && (!s.plan.tests.length || s.plan.tests.some((t) => t.status !== "ready"))),
   )
 }

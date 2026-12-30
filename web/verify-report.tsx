@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { ChangedFiles, ChangedTests } from "./changes.tsx"
 import { FaultResults } from "./verify-challenge.tsx"
 import { investigationLabel } from "../src/verify/investigation-notes.ts"
+import { siteNotes } from "../src/verify/site-notes.ts"
 import type { Followup } from "../src/work/followup.ts"
 import { LaterWork } from "./work-followup.tsx"
 import type { Preview } from "../src/verify/plan.ts"
@@ -55,6 +56,7 @@ function Live({ progress: p }: { progress: Listing }) {
             )}
           </div>
           {t.issue && <p class="verify-issue">{t.issue}</p>}
+          {t.phone && !p.error && <p role="status">{t.phone}</p>}
           {t.browser && !p.error && (
             <p>
               Test {t.browser.position} of {t.browser.total} ·{" "}
@@ -97,22 +99,24 @@ function Live({ progress: p }: { progress: Listing }) {
 }
 
 function TargetCard({
+  report,
   item: s,
   previous,
   later,
 }: {
+  report: string
   item: Target
   previous?: Verification["previous"]
   later?: Followup
 }) {
   const prior = previous?.targets.find((t) => t.kind === s.kind && t.id === s.id)
-  const rows = [...s.rows].sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
+  const rows = s.android ? s.rows : [...s.rows].sort((a, b) => Number(a.status === "pass") - Number(b.status === "pass"))
   const summary = s.tests
     ? [s.tests.passed + " passed", s.tests.failed + " failed", s.tests.skipped + " skipped"].join(" · ")
     : s.rows.length
       ? s.rows.filter((r) => r.status === "pass").length +
         " of " +
-        count(s.rows.length, "saved test") +
+        count(s.rows.length, s.android ? "step" : "saved test") +
         " passed"
       : "No recorded tests"
   return (
@@ -124,6 +128,14 @@ function TargetCard({
       <p class="muted small">
         {s.id} {s.commit && <>· {s.commit.slice(0, 10)} </>}· {summary}
       </p>
+      {s.android && (
+        <div class="phone-build">
+          <b>{s.android.package} · {s.android.version}</b>
+          <small>{s.android.device}</small>
+          <small>APK SHA-256 · {s.android.sha256}</small>
+          {prior?.apk && <small>{prior.apk === s.android.sha256 ? "Same APK as before" : "Previous APK · " + prior.apk}</small>}
+        </div>
+      )}
       {prior && (
         <p class="row wrap verify-earlier">
           Earlier result {status(prior.verdict)}
@@ -182,16 +194,29 @@ function TargetCard({
         </div>
       )}
       {!!rows.length && (
-        <details open={s.verdict !== "pass" || s.kind === "environment"}>
-          <summary>{count(rows.length, s.kind === "project" ? "check" : "saved test")}</summary>
+        <details open={s.verdict !== "pass" || s.kind === "environment" || s.kind === "android"}>
+          <summary>{count(rows.length, s.kind === "android" ? "step" : s.kind === "project" ? "check" : "saved test")}</summary>
           {rows.map((r) => (
             <div class="verify-row" key={r.id}>
               {status(r.status)}
               <div>
-                <b>{r.title}</b>
+                <b>{s.android && Number(r.id.slice(5)) + ". "}{r.title}</b>
                 {r.recorded && <small>Recorded outcome · {r.recorded}</small>}
                 {r.simulated && <small>Simulated environment</small>}
                 {r.reason && <small>{r.reason}</small>}
+                {r.site && (
+                  <>
+                    {siteNotes(r.site).map((text) => <small>{text}</small>)}
+                    {r.site.attention.map((text) => <p class="verify-issue">{text}</p>)}
+                  </>
+                )}
+                {s.proof && r.screen && (
+                  <a class="phone-screen" href={"/api/verify/" + report + "/images/" + r.screen.file}
+                     target="_blank" rel="noopener">
+                    <img loading="lazy" src={"/api/verify/" + report + "/images/" + r.screen.file}
+                         alt={"Open full screenshot · " + r.title} width="108" height="228" />
+                  </a>
+                )}
                 {(r.confirmation || r.comparison) && (
                   <small>
                     {[
@@ -221,12 +246,12 @@ function TargetCard({
       {s.view && (
         <div class="row spread wrap verify-open">
           <a class="link" href={s.view}>
-            {s.kind === "project" ? "Inspect project work" : s.kind === "environment" ? "Test this environment" : "Inspect collection"}{" "}
+            {s.kind === "project" ? "Inspect project work" : s.kind === "android" ? "Review this journey" : s.kind === "environment" ? "Test this environment" : "Inspect collection"}{" "}
             <Icon name="right" size={14} />
           </a>
           {s.proof && (
             <span class="muted small">
-              {count(s.proof.verified, s.kind === "project" ? "file" : "run")} verified
+              {count(s.proof.verified, s.kind === "project" ? "file" : s.kind === "android" ? "screenshot" : "run")} verified
             </span>
           )}
         </div>
@@ -432,6 +457,7 @@ export function Report({ id }: { id: string }) {
           <div class="verify-results">
             {sorted.map((s) => (
               <TargetCard
+                report={p.id}
                 item={s}
                 previous={v.previous}
                 later={detail.followups?.find((f) => f.original === s.work)}

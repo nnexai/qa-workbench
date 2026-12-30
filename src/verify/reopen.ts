@@ -1,4 +1,7 @@
 import { getCollection } from "../collections.ts"
+import { isDeepStrictEqual as equal } from "node:util"
+import { summarizeSite } from "./site-summary.ts"
+import { phoneScreens } from "../android/evidence.ts"
 import { savedTestsHandoff } from "../collection-handoff.ts"
 import { InputError } from "../model.ts"
 import { auditEvidence } from "../work/artifacts.ts"
@@ -82,6 +85,8 @@ export function reopen(original: Verification): Verified {
           item.investigation = checked.detail
         }
         proofs.push({ folder, work: w })
+      } else if (item.kind === "android") {
+        proofs.push({ folder, android: phoneScreens(result.id, item) })
       } else {
         const tests = item.rows.map((r) => r.id)
         const runs = [...new Set(item.rows.flatMap((r) => (r.run ? [r.run] : [])))]
@@ -103,6 +108,13 @@ export function reopen(original: Verification): Verified {
           if ("run" in t) {
             if (row.run !== t.run || row.status !== t.status)
               throw new InputError("This test result changed.")
+            if (item.kind === "environment") {
+              const proof = saved.results.find((p) => p.result.run.id === t.run)
+              if (!proof) throw new InputError("Missing deployment evidence.")
+              const site = summarizeSite(proof.result)
+              if (row.site && !equal(row.site, site)) throw new InputError("The deployment observations changed.")
+              row.site = site
+            }
             if (t.needsRecheck && !row.reason) {
               row.reason = "Review the outstanding evidence for this test."
               weaken(item, "review", t.name + " · " + row.reason)
@@ -117,7 +129,10 @@ export function reopen(original: Verification): Verified {
     } catch {
       delete item.proof
       if (item.investigation) item.investigation = lostInvestigation(item.investigation)
-      for (const row of item.rows) delete row.movement
+      for (const row of item.rows) {
+        delete row.movement
+        delete row.site
+      }
       for (const f of item.challenge?.faults ?? [])
         if (f.proof) {
           delete f.proof
@@ -127,6 +142,8 @@ export function reopen(original: Verification): Verified {
       const reason =
         item.kind === "project"
           ? "The original project proof is missing or changed. The recorded result is retained."
+          : item.kind === "android"
+            ? "The original Android evidence is missing or changed. The recorded result is retained."
           : item.kind === "environment"
             ? "The saved journeys, environment or evidence changed. The recorded result is retained."
             : "The original saved tests, collection membership or evidence changed. The recorded result is retained."

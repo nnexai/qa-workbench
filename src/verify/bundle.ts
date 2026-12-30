@@ -1,5 +1,7 @@
 import { isDeepStrictEqual as equal } from "node:util"
 import { z } from "zod"
+import { intactScreen, phoneReceipt } from "../android/evidence.ts"
+import { summarizeSite } from "./site-summary.ts"
 import { collectionFiles, savedAssessment, savedTestsSchema } from "../collection-handoff.ts"
 import { InputError } from "../model.ts"
 import { parseJson } from "../request-json.ts"
@@ -47,7 +49,8 @@ function safe(name: string) {
     /^evidence\/[a-z][a-z0-9-]{0,47}-(?:candidate|confirmation|reference)-\d{2}\.(?:png|txt|csv|json)$/.test(
       path,
     ) ||
-    /^runs\/[0-9a-f-]{36}\/(?:brief\.md|findings(?:\.schema)?\.json|shot-\d+\.png)$/.test(path)
+    /^runs\/[0-9a-f-]{36}\/(?:brief\.md|findings(?:\.schema)?\.json|shot-\d+\.png)$/.test(path) ||
+    /^(?:0[1-9]|1\d|2[0-4])\.png$/.test(path)
   )
 }
 const bytes = (data: Uint8Array) => Buffer.from(data.buffer, data.byteOffset, data.byteLength)
@@ -73,9 +76,20 @@ export function makeBundle({ result, proofs }: Verified, mode: Inclusion = "summ
   }
   const clean = portable(checkedResult(result))
   add("verification.json", pretty(clean))
-  add("index.html", Buffer.from(overview(clean)))
+  add("index.html", Buffer.from(overview(clean, mode === "evidence")))
   add("brief.md", Buffer.from(brief(clean)))
   for (const proof of proofs) {
+    if ("android" in proof) {
+      const item = clean.items.find((t) => t.kind === "android" && t.proof?.folder === proof.folder)
+      check(item)
+      add(proof.folder + "receipt.json", pretty(phoneReceipt(clean.id, item)))
+      for (const row of item.rows) if (row.screen) {
+        const file = proof.android[row.screen.file]
+        check(file && intactScreen(row.screen, bytes(file)))
+        if (mode === "evidence") add(proof.folder + row.screen.file, file)
+      }
+      continue
+    }
     const nested =
       "work" in proof
         ? workFiles(proof.work, mode)
@@ -300,6 +314,10 @@ function checkCollection(s: Subject, nested: Files, mode: Inclusion) {
   for (const [i, t] of saved.tests.entries()) {
     const row = s.rows[i]!
     check(t.name === row.id)
+    if (row.site) {
+      const proof = saved.results.find((p) => p.result.run.id === row.run)
+      check(proof && equal(row.site, summarizeSite(proof.result)))
+    }
     if ("run" in t) check(row.run === t.run && ids.has(t.run) && row.status === t.status)
     else check(!row.run && row.status !== "pass")
     if (s.verdict === "pass") check(t.status === "pass" && !t.needsRecheck)
@@ -366,6 +384,17 @@ export function verifyPackage(buffer: Buffer, expected?: string): Audit {
         checkProject(s, nested, entry.include)
         checkChallenge(s, nested, subset, entry.include)
         checkInvestigation(s, nested, subset, entry.include)
+      } else if (s.kind === "android") {
+        check(equal(parse(nested["receipt.json"]), phoneReceipt(v.id, s)))
+        let expected = 1
+        if (entry.include === "evidence") {
+          for (const r of s.rows) if (r.screen) {
+            const file = nested[r.screen.file]
+            check(file && intactScreen(r.screen, bytes(file)), "An Android screenshot is missing or changed.")
+            expected++
+          }
+        }
+        check(Object.keys(nested).length === expected)
       } else checkCollection(s, nested, entry.include)
     }
     check(

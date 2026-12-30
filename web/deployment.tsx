@@ -5,6 +5,7 @@ import type { Preview } from "../src/verify/plan.ts"
 import type { Progress } from "../src/verify/run.ts"
 import { api, Icon, message, Notice, statuses, type Open } from "./ui.tsx"
 import { Layout, count, runReport } from "./verify-shared.tsx"
+import { AndroidChoices } from "./android.tsx"
 
 type Props = { data: Catalog; name?: string; open: Open }
 const route = (id: string) => "#runs/deployment/" + id
@@ -27,7 +28,8 @@ export function Deployment({ data, name, open }: Props) {
         <Site key={site.name} site={site} data={data} open={open} />
       ) : (
         <>
-          <p class="lede">Choose a site to check its saved journeys and API responses. No tests start until you run them.</p>
+          <p class="lede">Choose a website, API or Android app to preview the checks before starting.</p>
+          <h2 class="deployment-heading">Websites and APIs</h2>
           <div class="deployment-sites">
             {sites.map((s) => {
               const tests = data.cases.filter((t) => t.request.target === s.name)
@@ -49,6 +51,7 @@ export function Deployment({ data, name, open }: Props) {
               <a class="link" href="#environments">Add a website environment</a> to keep its tests together.
             </p>
           )}
+          <AndroidChoices />
         </>
       )}
     </Layout>
@@ -141,6 +144,9 @@ function Site({ data, site, open }: Props & { site: Environment }) {
               <button class="link small" onClick={() => open({ input: { target: site.name, goal: "" } })}>
                 <Icon name="plus" size={14} /> New web test
               </button>
+              <a class="link small" href={"#runs/api/" + site.name}>
+                <Icon name="plus" size={14} /> New API test
+              </a>
             </div>
           </div>
           {!all && !error && <p class="verify-pad" role="status">Checking saved plans…</p>}
