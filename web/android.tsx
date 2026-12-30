@@ -1,59 +1,188 @@
-import { useEffect, useState } from "preact/hooks"
-import type { androidList } from "../src/android/registry.ts"
+import type { ComponentChildren } from "preact"
+import { useCallback, useEffect, useRef, useState } from "preact/hooks"
+import type { AndroidApp, AndroidApps as Apps, AppBuild, JourneyStatus } from "../src/android/apps.ts"
+import type { Verdict } from "../src/model.ts"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Progress } from "../src/verify/run.ts"
-import { api, Icon, message, Notice } from "./ui.tsx"
+import { api, Badge, displayDate, Icon, Mark, message, Notice, statuses } from "./ui.tsx"
 import { historyLink } from "./deployment-history.tsx"
-import { count, Inspect, Layout, runReport } from "./verify-shared.tsx"
+import { count, Inspect, runReport } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
+import { maxPhones, phoneSuiteLink } from "./suite.tsx"
 
-export function AndroidChoices() {
-  const [data, setData] = useState<ReturnType<typeof androidList>>()
+const home = "#runs/android"
+const editor = "#runs/android-journey"
+// An application ID always has a dot and a journey name never does, so both
+// can use the same route.
+const page = (id: string) => home + "/" + id
+const shortSha = (sha256: string) => sha256.slice(0, 10)
+const journeysOf = (app: AndroidApp) => app.builds.flatMap((b) => b.journeys)
+const appPage = (app: AndroidApp) => {
+  const all = journeysOf(app)
+  return page(all.length === 1 ? all[0]!.name : app.package)
+}
+const running = (j: JourneyStatus) => j.attempt?.state === "running"
+
+// Recorded results are cheap to read, so a returning tester sees new ones
+// without asking. Polling lasts only while a check is running.
+function useApps() {
+  const [data, setData] = useState<Apps>()
   const [error, setError] = useState("")
-  useEffect(() => {
-    const ctrl = new AbortController()
-    api<ReturnType<typeof androidList>>("android", undefined, ctrl.signal)
-      .then(setData)
-      .catch((e) => { if (!ctrl.signal.aborted) setError(message(e)) })
-    return () => ctrl.abort()
+  const request = useRef<AbortController>()
+  const refresh = useCallback(async () => {
+    request.current?.abort()
+    const ctrl = (request.current = new AbortController())
+    try {
+      const next = await api<Apps>("android/apps", undefined, ctrl.signal)
+      if (ctrl.signal.aborted) return
+      setData(next)
+      setError("")
+    } catch (e) {
+      if (!ctrl.signal.aborted) setError(message(e))
+    }
   }, [])
+  useEffect(() => {
+    void refresh()
+    addEventListener("focus", refresh)
+    return () => {
+      removeEventListener("focus", refresh)
+      request.current?.abort()
+    }
+  }, [])
+  const active = !!data?.apps.some((app) => journeysOf(app).some(running))
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => { if (!document.hidden) void refresh() }, 5000)
+    return () => clearInterval(timer)
+  }, [active])
+  return { data, error, refresh }
+}
+
+function Page({ title, links, children }: { title: string; links?: ComponentChildren; children: ComponentChildren }) {
   return (
-    <section class="phone-choices">
+    <section class="page verification phone-page">
+      <a class="link verification-back" href="#apps"><Icon name="back" size={15} /> All apps</a>
       <div class="row wrap spread">
-        <h2>Android apps</h2>
-        {data?.journeys.some((journey) => !journey.guest) && (
-          <a class="link small" href="#runs/android-journey"><Icon name="plus" size={14} /> New Android journey</a>
+        <h1>{title}</h1>
+        {links && <span class="row wrap phone-links">{links}</span>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+// Counts journeys on one build. It never turns them into a verdict on the app.
+function tally({ journeys }: AppBuild): { mark?: Verdict; text: string } {
+  const n = journeys.length
+  const verdicts = journeys.map((j) => j.result?.verdict)
+  const having = (v: Verdict) => verdicts.filter((x) => x === v).length
+  if (journeys.some(running)) return { mark: "running", text: "Check running" }
+  if (having("fail")) return { mark: "fail", text: n === 1 ? statuses.fail : having("fail") + " of " + n + " failed" }
+  if (journeys.every((j) => !j.result && !j.unreadable))
+    return { text: journeys.some((j) => j.earlier?.build) ? "Not tested on this build" : journeys.some((j) => j.earlier) ? "No current result" : "No result yet" }
+  const passed = having("pass")
+  const text = n > 1 ? passed + " of " + n + " passed" : verdicts[0] ? statuses[verdicts[0]] : "Result unreadable"
+  if (journeys.some((j) => j.attempt)) return { mark: "inconclusive", text: text + ", newer check incomplete" }
+  return { mark: passed === n ? "pass" : "inconclusive", text }
+}
+
+function AppRow({ app }: { app: AndroidApp }) {
+  const shown = app.builds.slice(0, 3)
+  const versions = app.builds.map((b) => b.version)
+  return (
+    <li>
+      <a href={appPage(app)}>
+        <Icon name="phone" size={20} />
+        <span class="phone-app">
+          <strong>{app.package}</strong>
+          {shown.map((build) => {
+            const { mark, text } = tally(build)
+            const repeated = versions.filter((v) => v === build.version).length > 1
+            return (
+              <span class="phone-app-build" key={build.sha256}>
+                <span>
+                  Version {build.version}{repeated && " · APK " + shortSha(build.sha256)} · {count(build.journeys.length, "journey")}
+                </span>{" "}
+                <span class="phone-tally">{mark && <Mark value={mark} decorative />}{text}</span>
+              </span>
+            )
+          })}
+          {app.builds.length > shown.length && <span class="muted">{count(app.builds.length - shown.length, "more build")}</span>}
+        </span>
+        <Icon name="right" />
+      </a>
+    </li>
+  )
+}
+
+const example = JSON.stringify({
+  title: "Check the welcome screen", package: "com.example.app",
+  steps: [{ action: "visible", label: "Welcome" }],
+}, null, 2)
+
+function RegisterSteps() {
+  return (
+    <>
+      <ol class="phone-register">
+        <li>Check that this computer can start a private emulator.<code>qa android doctor</code></li>
+        <li>
+          Describe a short path through the app in <b>journey.json</b>. Use its exact package name and invented input.
+          <pre>{example}</pre>
+        </li>
+        <li>Register the built APK with that journey.<code>qa android add my-app --apk app.apk --journey journey.json</code></li>
+      </ol>
+      <p class="muted small">
+        Run these in a terminal on the computer that hosts Workbench. <b>qa android --schema</b> lists every action.
+        Apps stay offline. A debug app can read one registered JSON address if you add <b>--environment staging --source message</b>.
+      </p>
+    </>
+  )
+}
+
+const Unreadable = ({ names }: { names: string[] }) => names.length ? (
+  <Notice kind="warn">
+    {names.join(", ")} cannot be read, so {names.length > 1 ? "their apps and builds are" : "its app and build are"} unknown.
+    Check {names.length > 1 ? "these registrations" : "this registration"} on the Workbench host.
+  </Notice>
+) : null
+
+/** The Android part of Apps. The page heading above it is the caller's. */
+export function AndroidChoices({ standalone = false }: { standalone?: boolean }) {
+  const { data, error, refresh } = useApps()
+  const apps = data?.apps ?? []
+  return (
+    <section class="phone-choices" aria-label="Android apps">
+      <div class="row wrap spread">
+        {!standalone && <h2>Android apps</h2>}
+        {apps.some((app) => journeysOf(app).some((j) => !j.guest)) && (
+          <a class="link small" href={editor}><Icon name="plus" size={14} /> New Android journey</a>
         )}
       </div>
-      <p class="lede">Test a registered APK on a fresh emulator. Apps stay offline unless you register a guest endpoint.</p>
       {error && <Notice kind="error">{error}</Notice>}
+      {!data && !error && <p role="status">Reading Android apps…</p>}
       {data && (
         <>
-          {!!data.journeys.length && (
-            <div class="deployment-sites">
-              {data.journeys.map((app) => (
-                <a class="work-surface" key={app.name} href={"#runs/android/" + app.name}>
-                  <span class="row spread"><strong>{app.title}</strong><Icon name="right" /></span>
-                  <span class="muted">{app.package} · {app.version} · {app.guest ? "Guest API" : "Offline"}</span>
-                  <span class="small">{app.name} · {count(app.steps.length, "step")} · {app.sha256.slice(0, 10)}</span>
-                </a>
-              ))}
+          {!!apps.length && <ul class="work-surface phone-apps">{apps.map((app) => <AppRow key={app.package} app={app} />)}</ul>}
+          <Unreadable names={data.unavailable} />
+          {apps.length || data.unavailable.length ? (
+            <details>
+              <summary>Add an Android app</summary>
+              <RegisterSteps />
+            </details>
+          ) : (
+            <div class="work-surface verify-pad">
+              <h3>Add your first Android app</h3>
+              <p>
+                Workbench installs a built APK on a private emulator and follows the steps you describe.
+                You only need the built app and a check to run.
+              </p>
+              <details open={standalone}>
+                <summary>How to add an app</summary>
+                <RegisterSteps />
+              </details>
+              <button class="btn" onClick={refresh}><Icon name="refresh" size={15} /> Look for the app</button>
             </div>
           )}
-          {!!data.unavailable.length && <Notice kind="warn">Check these registrations locally · {data.unavailable.join(", ")}</Notice>}
-          <details class="work-surface verify-pad">
-            <summary>Register an Android journey</summary>
-            <p>Run these commands on the Workbench host. Use a standalone APK, synthetic input and the application's exact package name.</p>
-            <code>qa android doctor</code>
-            <code>qa android add my-app --apk app.apk --journey journey.json</code>
-            <p>For a debug app that reads the Workbench JSON address, add <code>--environment staging --source message</code> to use a registered guest endpoint.</p>
-            <p>Example journey.json</p>
-            <pre>{JSON.stringify({
-              title: "Check the welcome screen", package: "com.example.app",
-              steps: [{ action: "visible", label: "Welcome" }],
-            }, null, 2)}</pre>
-            <p>Run <b>qa android --schema</b> for all actions. Refresh this page after importing the APK.</p>
-          </details>
         </>
       )}
     </section>
@@ -61,15 +190,167 @@ export function AndroidChoices() {
 }
 
 export function AndroidApps() {
+  return <Page title="Android apps"><AndroidChoices standalone /></Page>
+}
+
+const attempts = {
+  interrupted: "was interrupted",
+  unusable: "gave no usable result",
+}
+function Result({ j, searched }: { j: JourneyStatus; searched?: number }) {
+  const { result, earlier, unreadable, attempt } = j
+  const report = (id: string, suite: unknown) => runReport(id, suite ? { kind: "android", id: j.name } : undefined)
   return (
-    <Layout>
-      <h1>Test an Android app</h1>
-      <AndroidChoices />
-    </Layout>
+    <div class="phone-result">
+      {attempt?.state === "running" && (
+        <p class="phone-outcome"><Badge value="running" /> <a href={runReport(attempt.report)}>Follow this check</a></p>
+      )}
+      {result ? (
+        <p class="phone-outcome">
+          <Badge value={result.verdict} />{" "}
+          <a href={report(result.report, result.suite)}>
+            {displayDate(result.started)} · {result.passed} of {count(result.steps, "step")} passed
+          </a>
+        </p>
+      ) : unreadable ? (
+        <p class="phone-outcome"><span class="badge cancelled">Unreadable</span> <a href={runReport(unreadable)}>The latest record changed or cannot be read</a></p>
+      ) : (
+        <p class="phone-untested">
+          {earlier
+            ? "Not tested " + (earlier.build && earlier.journey ? "with this build and these steps" : earlier.build ? "on this build" : "with these steps")
+            : searched ? "No result in the last " + searched + " Android reports" : "Not tested yet"}
+        </p>
+      )}
+      {result?.verdict === "pass" && result.suite && result.suite.verdict !== "pass" && (
+        <p class="muted">The suite it ran in did not pass.</p>
+      )}
+      {earlier && (
+        <p class="muted">
+          {statuses[earlier.verdict]} {earlier.build ? "on " + earlier.version + " · APK " + shortSha(earlier.sha256) : "with earlier steps"}{" "}
+          <a href={report(earlier.report, earlier.suite)}>{displayDate(earlier.started)}</a>
+        </p>
+      )}
+      {attempt && attempt.state !== "running" && (
+        <p class="muted">
+          <a href={runReport(attempt.report)}>{result || unreadable || earlier ? "A newer" : "The latest"} check</a> {attempts[attempt.state]}.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function JourneyRow({ j, searched, children }: { j: JourneyStatus; searched?: number; children?: ComponentChildren }) {
+  return (
+    <li class={children ? "phone-pick" : ""}>
+      {children}
+      <div class="phone-journey">
+        <a href={page(j.name)}>{j.title}</a>
+        <small>{j.name} · {count(j.steps, "step")}{j.guest && " · Guest API"}</small>
+      </div>
+      <Result j={j} searched={searched} />
+    </li>
+  )
+}
+
+// A larger group starts with the journeys that still lack a pass, so several
+// runs cover all of them. The tester sees and can change the selection.
+function suggested(journeys: JourneyStatus[]) {
+  if (journeys.length <= maxPhones) return journeys.map((j) => j.name)
+  return journeys.filter((j) => j.result?.verdict !== "pass").slice(0, maxPhones).map((j) => j.name)
+}
+
+function Build({ build, only, same, searched }: { build: AppBuild; only: boolean; same: boolean; searched?: number }) {
+  const { journeys, sha256, version } = build
+  const [picked, setPicked] = useState<string[]>()
+  const names = journeys.map((j) => j.name)
+  const chosen = names.filter((name) => (picked ?? suggested(journeys)).includes(name))
+  const several = journeys.length > 1
+  const full = chosen.length >= maxPhones
+  const id = "build-" + shortSha(sha256)
+  const review = !several || chosen.length === 1 ? page(chosen[0] ?? names[0]!) : phoneSuiteLink(chosen)
+  return (
+    <section class="work-surface" aria-labelledby={id}>
+      <div class="phone-build-head">
+        <h2 id={id}>Version {version}{same && " · APK " + shortSha(sha256)}</h2>
+        <p class="muted small">{!same && "APK " + shortSha(sha256) + " · "}{Math.max(0.1, build.size / 1024 ** 2).toFixed(1)} MB</p>
+      </div>
+      <ul class="phone-journeys">
+        {journeys.map((j) => {
+          const on = chosen.includes(j.name)
+          return (
+            <JourneyRow key={j.name} j={j} searched={searched}>
+              {several && (
+                <label class="phone-check">
+                  <input type="checkbox" checked={on} disabled={!on && full} aria-label={"Include " + j.title + ", " + j.name}
+                    onChange={(e) => setPicked(e.currentTarget.checked ? [...chosen, j.name] : chosen.filter((n) => n !== j.name))} />
+                </label>
+              )}
+            </JourneyRow>
+          )
+        })}
+      </ul>
+      <div class="phone-run">
+        {several && !chosen.length ? (
+          <button class="btn" disabled>Review journeys</button>
+        ) : (
+          <a class={"btn" + (only ? " primary" : "")} href={review}>
+            Review {several ? count(chosen.length, "journey") : "journey"}<Icon name="right" size={15} />
+          </a>
+        )}
+        <p class="muted small">
+          {several && !chosen.length && "Select a journey to begin. "}
+          {journeys.length > maxPhones && "Up to " + maxPhones + " per run. Journeys without a pass start selected. "}
+          Nothing runs until you confirm the review.
+        </p>
+      </div>
+      <details>
+        <summary>Move {several ? "these journeys" : "this journey"} to a new build</summary>
+        <p>Preview the change on the Workbench host. {several ? "All " + journeys.length + " journeys" : "The journey"} on this APK will move and must be run again.</p>
+        <code>qa android update {names[0]} --apk new.apk --plan</code>
+      </details>
+    </section>
+  )
+}
+
+function AndroidAppPage({ id }: { id: string }) {
+  const { data, error } = useApps()
+  const app = data?.apps.find((a) => a.package === id)
+  const versions = app?.builds.map((b) => b.version) ?? []
+  const split = versions.length > 1
+  return (
+    <Page title={id} links={app && journeysOf(app).some((j) => !j.guest) && (
+      <a class="link" href={editor}><Icon name="plus" size={14} /> New journey</a>
+    )}>
+      {error && <Notice kind="error">{error}</Notice>}
+      {!data && !error && <p role="status">Reading this app…</p>}
+      {data && !app && (
+        <Notice kind="warn">No readable journey is registered for this app. Its earlier reports stay in Results. <a class="link" href={home}>See all Android apps</a></Notice>
+      )}
+      {data && <Unreadable names={data.unavailable} />}
+      {app && (
+        <>
+          <p class="lede">
+            Results are shown as recorded, for the exact APK and steps registered now.
+            {split && " This app has " + versions.length + " registered builds. Each one is tested on its own."}
+          </p>
+          <div class="phone-builds-list">
+            {app.builds.map((build) => (
+              <Build key={build.sha256} build={build} only={!split} searched={data!.searched}
+                same={versions.filter((v) => v === build.version).length > 1} />
+            ))}
+          </div>
+        </>
+      )}
+    </Page>
   )
 }
 
 export function Android({ name }: { name: string }) {
+  return name.includes(".") ? <AndroidAppPage id={name} /> : <Journey name={name} />
+}
+
+function Journey({ name }: { name: string }) {
+  const { data, error: unknown, refresh } = useApps()
   const [plan, setPlan] = useState<Preview>()
   const [title, setTitle] = useState("")
   const [error, setError] = useState("")
@@ -94,7 +375,16 @@ export function Android({ name }: { name: string }) {
     return () => { ctrl.abort(); clearTimeout(timer) }
   }, [attempt, payload])
   const scope = plan?.subjects[0]
-  const ready = scope?.kind === "android" && "plan" in scope && approved === payload
+  const phone = scope?.kind === "android" && "plan" in scope ? scope.plan : undefined
+  const ready = !!phone && approved === payload
+  const app = data?.apps.find((a) => journeysOf(a).some((j) => j.name === name))
+  const build = app?.builds.find((b) => b.journeys.some((j) => j.name === name))
+  const own = build?.journeys.find((j) => j.name === name)
+  // The registration can change between the two reads. A result is only shown
+  // beside the exact build and steps it belongs to.
+  const status = own && (!phone || (own.sha256 === phone.sha256 && own.identity === phone.identity)) ? own : undefined
+  const others = build?.journeys.filter((j) => j.name !== name) ?? []
+  const elsewhere = app ? journeysOf(app).length - build!.journeys.length : 0
   async function run() {
     if (!plan || !ready || busy) return
     setBusy(true)
@@ -110,27 +400,31 @@ export function Android({ name }: { name: string }) {
     }
   }
   return (
-    <Layout>
-      <div class="row wrap spread">
-        <h1>Test an Android app</h1>
-        <span class="row wrap">
-          <a class="link" href={historyLink("android", name)}>Deployment history</a>
-          <a class="link" href="#runs/deployment">Change deployment</a>
-        </span>
-      </div>
-      <p class="lede">A fresh private phone. Workbench keeps an image for each measured step.</p>
+    <Page title={phone?.package ?? app?.package ?? "Android app"} links={
+      <>
+        {app && others.length + elsewhere > 0 && <a class="link" href={page(app.package)}>All {journeysOf(app).length} journeys</a>}
+        <a class="link" href={historyLink("android", name)}>History</a>
+      </>
+    }>
       <div class="verify-columns">
         <div class="work-surface verify-main">
           <div class="row wrap spread verify-pad">
             <h2>Journey · {name}</h2>
-            {scope?.kind === "android" && "plan" in scope && !scope.plan.guest && (
-              <a class="link small" href={"#runs/android-journey/" + name}><Icon name="plus" size={14} /> New journey for this app</a>
+            {phone && !phone.guest && (
+              <a class="link small" href={editor + "/" + name}><Icon name="plus" size={14} /> New journey for this app</a>
             )}
           </div>
           {scope ? <Inspect s={scope} /> : !error && <p class="verify-pad" role="status">Checking the phone setup…</p>}
         </div>
         <aside class="work-surface verify-pad deploy-summary" ref={sidebar}>
           <h2>Android check</h2>
+          {status && (
+            <div>
+              <h3>Latest result</h3>
+              <Result j={status} searched={data!.searched} />
+            </div>
+          )}
+          {unknown && <Notice kind="error">The latest result could not be loaded. {unknown}</Notice>}
           <label>Report title <span class="muted">(optional)</span>
             <input maxLength={240} value={title} disabled={busy} onInput={(e) => setTitle(e.currentTarget.value)}
               placeholder="Release or build name" />
@@ -139,12 +433,23 @@ export function Android({ name }: { name: string }) {
           <button class="btn primary" onClick={run} disabled={!ready || busy}>
             <Icon name="play" />{busy ? "Starting…" : "Run journey"}
           </button>
-          <p class="muted small">The first failed step stops the journey. Only the emulator receives input.</p>
-          <button class="link small" disabled={busy} onClick={() => {setApproved(""); setAttempt(attempt + 1)}}>
+          <p class="muted small">Runs on a fresh emulator. The first failed step stops the journey.</p>
+          <button class="link small" disabled={busy} onClick={() => { setApproved(""); setAttempt(attempt + 1); void refresh() }}>
             <Icon name="refresh" size={14} /> Refresh build
           </button>
         </aside>
       </div>
-    </Layout>
+      {!!others.length && (
+        <section class="work-surface phone-others" aria-labelledby="other-journeys">
+          <div class="phone-build-head"><h2 id="other-journeys">Other journeys on this build</h2></div>
+          <ul class="phone-journeys">{others.map((j) => <JourneyRow key={j.name} j={j} searched={data!.searched} />)}</ul>
+          <div class="phone-run">
+            {others.length < maxPhones
+              ? <a class="btn" href={phoneSuiteLink(build!.journeys.map((j) => j.name))}>Review all {others.length + 1} journeys<Icon name="right" size={15} /></a>
+              : <a class="btn" href={page(app!.package)}>Choose journeys to run<Icon name="right" size={15} /></a>}
+          </div>
+        </section>
+      )}
+    </Page>
   )
 }

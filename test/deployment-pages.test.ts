@@ -7,7 +7,8 @@ import type { Locator, Page } from "playwright-core"
 import { loadCase } from "../src/local.ts"
 import { storeTest } from "../src/collections.ts"
 import { execute, open } from "../src/verify/jobs.ts"
-import { crowd, team, withPhones, workbench } from "./deployment-fixture.ts"
+import { register } from "./android-apps-fixture.ts"
+import { crowd, team, workbench } from "./deployment-fixture.ts"
 
 async function sound(page: Page) {
   await page.evaluate(axe.source)
@@ -25,7 +26,8 @@ test("the overview separates its choices and finds one of many environments", { 
   await execute({ input })
   const contacted = calls.length
   const { page, go, errors } = await workbench(t)
-  await withPhones(page)
+  register("first-launch", { id: "com.example.shop", title: "First launch" })
+  register("basket", { id: "com.example.shop", title: "Check basket", bytes: "other build" })
   await go("runs/deployment")
   for (const [name, href] of [["Test a URL", "#runs/test-url"], ["Build a release suite", "#runs/suite"]] as const)
     assert.equal(await page.getByRole("link", { name }).getAttribute("href"), href)
@@ -35,7 +37,7 @@ test("the overview separates its choices and finds one of many environments", { 
   const shop = list.getByRole("link", { name: /^storefront/ })
   assert.match(await shop.innerText(), /6 saved tests\s*4 web · 2 API\s*1 failed\s*Last run/)
   assert.match(await list.getByRole("link", { name: /^help-centre/ }).innerText(), /No tests yet/)
-  await page.getByRole("link", { name: /^First launch/ }).waitFor()
+  await page.getByRole("link", { name: /com\.example\.shop/ }).waitFor()
   await sound(page)
 
   const search = page.getByRole("searchbox", { name: "Search environments" })

@@ -145,7 +145,7 @@ test("old addresses open their page and Back returns through them", { timeout: 6
     ["#saved", "Saved tests", "Tests"],
     ["#collections", "Collections", "Tests"],
     ["#environments", "Environment setup", "Workspace"],
-    ["#runs/android", "Test an Android app", "Apps"],
+    ["#runs/android", "Android apps", "Apps"],
   ] as const) {
     await page.goto(ui.url + "/" + hash)
     await heading(name).waitFor()

@@ -246,6 +246,27 @@ export function recordedOutcomes(ids: string[]) {
   return new Map([...latest].map(([id, { value }]) => [id, value]))
 }
 
+// Android journeys always come first in a report. This names the build and
+// journey each target tested, but it does not check the record. Callers must
+// open a record before showing its result.
+export type PhoneRecord = Listing & {
+  tested: { package: string | null; sha256: string | null; identity: string | null }[]
+}
+export function phoneRecords(limit: number): PhoneRecord[] {
+  if (!existsSync(file)) return []
+  recover()
+  const field = (name: string) => "'" + name + "',json_extract(t.value,'$.android." + name + "')"
+  return db()
+    .prepare(
+      "SELECT progress,stopped,ended,verdict,error,(SELECT json_group_array(json_object(" +
+        ["package", "sha256", "identity"].map(field).join(",") +
+        ")) FROM json_each(CASE WHEN json_valid(result) THEN result ELSE '{}' END,'$.items') AS t) AS tested " +
+        "FROM verification WHERE json_extract(progress,'$.targets[0].kind')='android' ORDER BY rowid DESC LIMIT ?",
+    )
+    .all(limit)
+    .map((r) => ({ ...listing(r), tested: JSON.parse(String(r.tested)) }))
+}
+
 // A suite covers several deployments, so match the subject at any position.
 // Read only progress here. Its recorded verdict belongs to the whole report.
 // Callers must open a record to check its digest before relying on a result.

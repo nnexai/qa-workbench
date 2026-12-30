@@ -12,7 +12,7 @@ import { count, errorBox, Inspect, Layout, runnable, runReport } from "./verify-
 import { sidebar } from "./sidebar.ts"
 
 const maxSites = 10
-const maxPhones = 4
+export const maxPhones = 4
 const fileName = "qa-suite.json"
 
 // tests is undefined when the whole environment is selected, which also
@@ -55,8 +55,11 @@ function draftFrom({ title = "", deployments, releaseWindow }: Input): Draft {
 // A link can open one exact selection at its review. Nothing runs from a link.
 export const suiteLink = (sites: { environment: string; tests: string[] }[]) =>
   "#runs/suite/" + sites.map((s) => s.environment + ":" + s.tests.join(",")).join("/")
+// "=" cannot occur in an environment name, so this never hides a website.
+export const phoneSuiteLink = (journeys: string[]) => "#runs/suite/android=" + journeys.join(",")
 export function suitePreset(...parts: (string | undefined)[]): DeploymentEntry[] | undefined {
-  const sites = parts.flatMap((part) => {
+  const sites = parts.flatMap((part): DeploymentEntry[] => {
+    if (part?.startsWith("android=")) return part.slice(8).split(",").map((android) => ({ android }))
     const [environment, tests] = part?.split(":") ?? []
     return environment ? [{ environment, tests: tests?.split(",") ?? [] }] : []
   })

@@ -238,8 +238,8 @@ export function PhoneEditor({ name }: { name?: string }) {
       <div class="phone-editor">
         <div class="row wrap spread">
           <h1>New Android journey</h1>
-          <a class="link" href={name ? "#runs/android-journey" : "#runs/deployment"}>
-            {name ? "Change app" : "Back to deployments"}
+          <a class="link" href={name ? "#runs/android-journey" : "#runs/android"}>
+            {name ? "Change app" : "Android apps"}
           </a>
         </div>
         {name ? <Load name={name} /> : <Choose />}

@@ -76,14 +76,6 @@ export async function team(t: TestContext) {
   return { calls, state, url }
 }
 
-export const phones = {
-  journeys: [
-    { name: "first-launch", title: "First launch", package: "com.example.shop", version: "2.8.0", sha256: "ab".repeat(32), size: 100, identity: "x", steps: [{ action: "tap", title: "Tap Start" }, { action: "visible", title: "See Welcome" }] },
-    { name: "offline-basket", title: "Basket survives offline", package: "com.example.shop", version: "2.8.0", sha256: "cd".repeat(32), size: 100, identity: "y", steps: [{ action: "visible", title: "See Basket" }] },
-  ],
-  unavailable: [],
-}
-
 export async function workbench(t: TestContext, width = 320) {
   const ui = await serve(0)
   t.after(() => ui.close())
@@ -96,4 +88,3 @@ export async function workbench(t: TestContext, width = 320) {
   const go = async (path: string) => { await page.goto(ui.url + "/#" + path) }
   return { page, errors, go }
 }
-export const withPhones = (page: Page) => page.route("**/api/android", (route) => route.fulfill({ json: phones }))

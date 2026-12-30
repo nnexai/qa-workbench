@@ -175,7 +175,7 @@ function Saved({ data, open, refresh }: Shared) {
         <div class="empty">
           <Icon name="save" size={30} />
           <h2>No saved tests yet</h2>
-          <p>Describe a requirement or <a class="link" href={firstCheckRoute}>test a URL</a> to save your first check.</p>
+          <p>Save a plan you can run again. <a class="link" href={firstCheckRoute}>Test a URL</a> to start with a page or API.</p>
           <button class="link" onClick={() => open({ input: data.exampleRequest })}>
             Try the example
           </button>

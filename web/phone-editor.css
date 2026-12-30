@@ -3,6 +3,7 @@
 .phone-form > section + section { border-top:1px solid var(--line); }
 .phone-form h2 { margin-bottom:4px; }
 .phone-field { margin-top:14px; min-width:0; }
+.phone-field > input { margin-top:6px; }
 .phone-field .small { margin-top:5px; }
 .phone-field [aria-invalid="true"] { border-color:#b3323f; }
 .phone-error { color:#9e2c36; font-size:13px; font-weight:550; margin-top:5px; }
