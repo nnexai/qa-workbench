@@ -4,6 +4,8 @@
 
 The default `editing` check opens a real Flutter report, selects one of two overlapping sessions in the same project and changes the first 15 minutes to a break. `editing/discard` verifies that the timeline reverts while an immediately saved tag remains. `editing/split` cancels a preview, then confirms a midnight split with unsaved edits. Each case reopens a temporary Hive database, checks the stored records and returns to Reports.
 
+The tag chip changes immediately. Done remains disabled while Hive writes the change. The check waits for Done to become available, then for the dialog to close and the tag to appear in the editor before pressing Back. Pressing Back earlier can dismiss the tag dialog and miss the discard prompt.
+
 Run `qa work run timekeeper --checks editing --summary` after registering the current recipe. The [coverage guide](../../../docs/timekeeper-coverage.md) explains the independent storage checks, four screenshots, two JSON files and deliberate failure controls.
 
 ## Reports and CSV downloads

@@ -237,12 +237,19 @@ void main() {
         await capture(tester, key, name);
         await tap(find.text('Split'), until: find.text('Total time'));
       } else {
-        await tap(find.byTooltip('Edit tags'), until: find.text('Reviewed'));
-        await tester.tap(find.text('Reviewed'));
+        final reviewed = find.widgetWithText(FilterChip, 'Reviewed');
+        final done = find.widgetWithText(TextButton, 'Done');
+        await tap(find.byTooltip('Edit tags'), until: reviewed);
+        await tester.tap(reviewed);
+        // Selection is optimistic. Done stays disabled until the Hive write finishes.
         await finishDatabaseLoad(tester,
             completed: () =>
-                tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Reviewed')).selected);
-        await tap(find.text('Done'), until: find.text('Reviewed'));
+                tester.widget<FilterChip>(reviewed).selected &&
+                tester.widget<TextButton>(done).onPressed != null);
+        await tester.tap(done);
+        // The same label also appears in the tag dialog while it closes.
+        await finishDatabaseLoad(tester,
+            until: find.text('Reviewed'), completed: () => done.evaluate().isEmpty);
         verify(rows(), reviewed: true);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
