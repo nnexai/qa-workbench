@@ -1,5 +1,6 @@
 import { ChangedFiles } from "./changes.tsx"
 import { FaultPreview } from "./verify-challenge.tsx"
+import { investigationPlan } from "../src/verify/investigation-notes.ts"
 import type { ComponentChildren } from "preact"
 import type { Preview, Subject } from "../src/verify/plan.ts"
 import { Badge, Icon, Notice } from "./ui.tsx"
@@ -75,6 +76,17 @@ export function Inspect({ s }: { s: Subject }) {
           )}
           {p.source.trackedChanges && <p class="verify-issue">Local tracked edits will be left out.</p>}
           {p.reference && <p>Compare with {p.reference.commit.slice(0, 10)}</p>}
+          {"investigation" in s && s.investigation && (
+            <p class="muted small">
+              {investigationPlan(s.investigation)}{" "}
+              {s.investigation.distance > 1 && "Intermediate checks have separate time limits."}{" "}
+              {s.investigation.baseline && (
+                <a class="link" href={"#projects/" + s.investigation.baseline}>
+                  Earlier pass
+                </a>
+              )}
+            </p>
+          )}
           {p.gaps.map((gap) => (
             <p class="verify-issue">No check assigned · {gap}</p>
           ))}

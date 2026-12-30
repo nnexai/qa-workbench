@@ -62,6 +62,7 @@ function Select() {
   const [groups, setGroups] = useState<string[]>([])
   const [affected, setAffected] = useState(false)
   const [challenge, setChallenge] = useState(false)
+  const [investigate, setInvestigate] = useState(false)
   const [since, setSince] = useState("")
   const [title, setTitle] = useState("")
   const [selection, setSelection] = useState<{ input: unknown; plan: Preview }>()
@@ -101,6 +102,7 @@ function Select() {
       project,
       affected: affected || undefined,
       challenge: challenge || undefined,
+      investigate: investigate || undefined,
       since: affected ? since.trim() || undefined : undefined,
     })),
     collections: groups,
@@ -301,11 +303,33 @@ function Select() {
                           <input
                             value={since}
                             maxLength={160}
-                            placeholder="Last commit only, or enter a ref such as HEAD~5"
+                            placeholder={
+                              investigate
+                                ? "Use the comparison below or enter a ref"
+                                : "Last commit only, or enter a ref such as HEAD~5"
+                            }
                             onInput={(e) => setSince(e.currentTarget.value)}
                           />
                         </label>
                       )}
+                      <label class="verify-option">
+                        <input
+                          type="checkbox"
+                          checked={investigate}
+                          onChange={(e) => setInvestigate(e.currentTarget.checked)}
+                        />
+                        <span>
+                          <b>Find where a test started failing</b>
+                          <small>
+                            Compare with{" "}
+                            {affected && since.trim()
+                              ? "the Git base"
+                              : "an earlier pass or the parent commit"}
+                            . For one reproduced regression per project, check up to six intermediate commits
+                            twice each.
+                          </small>
+                        </span>
+                      </label>
                       <label class="verify-option">
                         <input
                           type="checkbox"

@@ -10,6 +10,7 @@ In the local app open **Projects → Combined reports**. Select projects and sav
 qa verify
 qa verify --affected
 qa verify factory --challenge
+qa verify timekeeper --checks navigation --investigate --against HEAD~9 --brief
 qa verify --tracked
 qa verify --patch fix.patch --out trial.zip
 qa verify factory onlink-v5 --out results.zip
@@ -55,6 +56,24 @@ Each project lists the checks without controls. At least one control must apply,
 The original product run keeps its own result. A pending, missed or incomplete challenge holds the affected checks out of automatic ticket assignment. A challenged ticket stays in `qa work list --open` with a link to the verification. After strengthening the test, use `qa verify --repeat ID` to run the same challenge on the new commit. Workbench verifies the fault evidence again before reusing an assignment. A plain pass, a successful run on an older branch or removal of the report cannot settle a missed challenge.
 
 This option works on committed snapshots. You can combine it with change selection or a comparison. Private patches need their own verification. Preview the extra time limits before running a large group. A request can cover up to 40 faults. A repeat makes fresh measurements and will stop for review if the registered fault definitions change. To reuse earlier measurements of the same controls on an unchanged commit, use `qa work calibrate` separately.
+
+## Find a regression in the same run
+
+Select **Find where a test started failing**, pass `--investigate` or set `"investigate": true` for a project. Use a committed revision. For example, to test the last nine commits and investigate one regression on the same checks, run the following from the registered checkout.
+
+```sh
+qa verify --since HEAD~9 --investigate --plan
+qa verify --since HEAD~9 --investigate --expect STAMP --background
+qa verify --result ID --wait --brief --out report.zip --include evidence
+```
+
+The preview identifies the comparison. A selected `--against` takes priority over `--since`. Otherwise Workbench looks back along the local first-parent history for the nearest intact pass covering all defaults under this profile. With no such pass it uses the immediate parent. An initial commit has no parent. The range must fit within 65,536 commits. Use a specific ref when reproducing a particular report. A repeat keeps the exact reference commit.
+
+The earlier result only selects a revision. Workbench tests that revision afresh. With `--affected`, the comparison also determines the file range unless you provided `--since`. One named suite must fail the same way twice and pass on the reference. The first eligible check in profile order gets up to six intermediate commits per project, each tested twice with its own time limit outside the project budget. Other failures remain in the report. To search another check use `qa work isolate WORK_ID --check ID --plan`.
+
+An adjacent pair shows one observed pass-to-fail transition on the first-parent path. A failure might have appeared and disappeared elsewhere. A different suite, a skipped example, conflicting attempts or a missing measurement ends the search without claiming a boundary. A stopped search leaves a confirmed product failure visible. The probe limit can leave a wider range. Probe runs have separate links and do not affect product counts or resolve tickets.
+
+Local rechecks replay the same probe IDs against Git history. Withdrawing any required evidence invalidates that range without substituting a later search. The ZIP auditor verifies the linked attempts, step order, counts and test identities. Establishing Git ancestry requires the local repository.
 
 ## Save a repeatable selection
 

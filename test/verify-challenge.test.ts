@@ -1,12 +1,11 @@
 import { temp } from "./support.ts"
 import { linux, git, gitOnly } from "./work-fixture.ts"
-import { register, cli, setup } from "./verify-fixture.ts"
+import { register, cli, setup, update } from "./verify-fixture.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { join } from "node:path"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { unzipSync } from "fflate"
-import { pack } from "../src/proof-zip.ts"
 import { makeBundle, verifyPackage } from "../src/verify/bundle.ts"
 import { execute, open, prepareJob } from "../src/verify/jobs.ts"
 import { finishRecord, forget, startRecord, updateRecord } from "../src/verify/records.ts"
@@ -14,7 +13,7 @@ import { checkedResult } from "../src/verify/result.ts"
 import { verify } from "../src/verify/run.ts"
 import { evidenceDir } from "../src/work/artifacts.ts"
 import { draft } from "../src/work/intake.ts"
-import { installProject, hash, project } from "../src/work/projects.ts"
+import { installProject, project } from "../src/work/projects.ts"
 import { openRequests } from "../src/work/requests.ts"
 import { deleteWork, recent, work } from "../src/work/store.ts"
 import { sweep } from "../src/work/sweep.ts"
@@ -45,28 +44,6 @@ function setupFaults(id: string, controls: Control[] = [wrong], wait = 0) {
     input: { format: "qa.verify/v1", projects: [{ project: id, challenge: true }] },
   }
 }
-function update(buffer: Buffer, path: string, edit: (v: any) => void) {
-  const files = unzipSync(buffer)
-  const change = (at: string, fn: (v: any) => void) => {
-    const raw = JSON.parse(Buffer.from(files[at]!).toString())
-    fn(raw)
-    files[at] = Buffer.from(JSON.stringify(raw))
-  }
-  change(path, edit)
-  const folder = path.substring(0, path.lastIndexOf("/") + 1)
-  for (const dir of folder ? [folder, ""] : [""]) {
-    const name = dir + "manifest.json"
-    change(name, (v) => {
-      for (const file of v.files) {
-        const value = files[dir + file.path]!
-        file.size = value.length
-        file.sha256 = hash(Buffer.from(value))
-      }
-    })
-  }
-  return pack(files)
-}
-
 test(
   "a fresh fault trial is linked to its clean check and all supporting proof is audited on reopen",
   opts,

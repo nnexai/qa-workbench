@@ -2,6 +2,7 @@ import { md } from "../handoff.ts"
 import { portableText } from "../work/export.ts"
 import { changeGroups } from "../work/movement.ts"
 import type { Target, Verification } from "./result.ts"
+import { investigationLabel } from "./investigation-notes.ts"
 
 type VerificationResult = Verification & {
   bundle?: { intact: boolean; sha256?: string; include?: string }
@@ -53,6 +54,7 @@ function next(s: Target) {
     !s.tests?.skipped &&
     confirmed
   ) {
+    if (s.investigation) return s.next && short(s.next)
     const regression = failed.find((r) => r.comparison === "regression" && r.movement?.newFailures.length)
     return regression
       ? "Preview isolation · " + code("qa work isolate " + s.work + " --check " + regression.id + " --plan")
@@ -107,6 +109,10 @@ function details(s: Target) {
     if (removed.count) lines.push("Removed or moved tests · " + sample(removed.examples, removed.count))
     if (changes.attention.length) lines.push(sample(changes.attention.map((a) => a.reason)))
   }
+  if (s.investigation && s.reference && s.commit)
+    lines.push(
+      "Regression search · " + short(investigationLabel(s.investigation, s.reference, s.commit), 210),
+    )
   if (s.challenge) {
     const { faults, uncovered } = s.challenge
     const problems = faults.filter((f) => f.state !== "caught")

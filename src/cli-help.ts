@@ -89,6 +89,7 @@ const manual: Record<string, string> = {
   qa verify [PROJECT] [--requirement FILE|-] [--tracked | --patch FILE]
   qa verify [PROJECT ... | --all] [--affected | --since REF]
   qa verify [PROJECT ... | --all] --challenge
+  qa verify [PROJECT ... | --all] --investigate
   qa verify --file SELECTION.json|-
   qa verify [PROJECT ...] --background
   qa verify [PROJECT ...] --brief             Compact Markdown with evidence and next actions
@@ -112,6 +113,9 @@ several commits. --since :empty inspects the whole tree. Uncovered test
 changes require review. Plain patch trials include change selection when available.
 Use --challenge to verify that passing tests catch installed faults twice on
 private copies of the commit. The report names any checks without a control.
+Use --investigate to narrow one reproduced regression per project. Compares
+with --against REF, --since REF, an earlier default pass or the parent. Runs
+at most six intermediate commits twice each, outside the main check budget.
 Removing a report keeps its separate project work and browser runs.
 Saved browser tests run only if ready without a model or a submission.
 

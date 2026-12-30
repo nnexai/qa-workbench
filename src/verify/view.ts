@@ -2,6 +2,7 @@ import { md } from "../handoff.ts"
 import { changeLabel, changeNotes } from "../work/change-notes.ts"
 import { changeGroups } from "../work/movement.ts"
 import { challengeLabel, uncovered } from "./challenge-notes.ts"
+import { investigationLabel } from "./investigation-notes.ts"
 import type { Target, Verification } from "./run.ts"
 
 const when = (iso: string) => iso.replace("T", " ").replace(/\.\d{3}Z$/, " UTC")
@@ -85,6 +86,16 @@ export function brief(v: Verification) {
       lines.push(md(changeLabel(s.changes)), ...changeNotes(s.changes).map((n) => "- " + md(n)), "")
     for (const text of s.issues) lines.push("- " + md(text))
     if (s.next) lines.push("", md(s.next), "")
+    if (s.investigation && s.reference && s.commit) {
+      const d = s.investigation
+      lines.push("### Regression search", "", md(investigationLabel(d, s.reference, s.commit)), "")
+      if ("probes" in d)
+        for (const p of d.probes)
+          lines.push(
+            "- [" + p.commit + " · " + label(p.outcome) + " twice](" + p.proof.folder + "index.html)",
+          )
+      lines.push("")
+    }
     if (s.challenge) {
       lines.push("### Test reliability", "", challengeLabel(s.challenge), "")
       for (const f of s.challenge.faults)
@@ -135,6 +146,29 @@ const e = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 const badge = (status: string) => `<span class="badge ${e(status)}">${e(label(status))}</span>`
 function card(s: Target, i: number, v: Verification) {
+  const d = s.investigation
+  const search =
+    d && s.reference && s.commit
+      ? "<h3>Regression search</h3><p>" +
+        e(investigationLabel(d, s.reference, s.commit)) +
+        "</p>" +
+        ("probes" in d && d.probes.length
+          ? "<ul>" +
+            d.probes
+              .map(
+                (p) =>
+                  "<li>" +
+                  badge(p.outcome) +
+                  '<a href="' +
+                  p.proof.folder +
+                  'index.html">' +
+                  e(p.commit.slice(0, 12)) +
+                  " · Two attempts</a></li>",
+              )
+              .join("") +
+            "</ul>"
+          : "")
+      : ""
   const c = s.challenge
   const faults = c
     ? `<h3>Test reliability</h3><p>${e(challengeLabel(c))}</p><ul>${c.faults.map((f) => `<li><b>${e(f.state)}</b><div>${e(f.title)}<small>${e(f.check + " · " + f.reason)}</small>${f.proof ? `<a href="${f.proof.folder}index.html">Fault trial</a>` : ""}</div></li>`).join("")}</ul>${c.uncovered.length ? `<p class="meta">${e(uncovered(c.uncovered))}</p>` : ""}`
@@ -176,6 +210,7 @@ function card(s: Target, i: number, v: Verification) {
     ${s.changes ? [changeLabel(s.changes), ...changeNotes(s.changes)].map((t) => `<p class="${s.changes?.review ? "issue" : "meta"}">${e(t)}</p>`).join("") : ""}
     ${s.issues.map((n) => `<p class="issue">${e(n)}</p>`).join("")}
     ${s.next ? `<p class="next">${e(s.next)}</p>` : ""}
+    ${search}
     ${faults}
     ${facts ? `<h3>Acceptance criteria</h3><ul>${facts}</ul>` : ""}
     ${rows ? `<details${s.verdict === "pass" ? "" : " open"}><summary>${s.rows.length === 1 ? "One check" : s.rows.length + " checks"}</summary><ul>${rows}</ul></details>` : ""}

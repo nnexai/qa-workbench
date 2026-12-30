@@ -1,5 +1,5 @@
 import "./support.ts"
-import { linux } from "./work-fixture.ts"
+import { git, linux } from "./work-fixture.ts"
 import { register, setup } from "./verify-fixture.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
@@ -12,6 +12,7 @@ import { plan, frozen } from "../src/plan.ts"
 import { serve } from "../src/server.ts"
 import { verifyPackage } from "../src/verify/bundle.ts"
 import { latestRecords } from "../src/verify/records.ts"
+import { execute } from "../src/verify/jobs.ts"
 import { evidenceDir } from "../src/work/artifacts.ts"
 import { project, installProject } from "../src/work/projects.ts"
 import { recent, work } from "../src/work/store.ts"
@@ -180,5 +181,49 @@ test(
     assert.equal(latestRecords()[1]!.recorded, "pass")
     await checkLayout()
     assert.deepEqual(errors, [])
+  },
+)
+
+test(
+  "Chrome shows the automatic comparison, adjacent failures, and lost midpoint evidence",
+  { ...linux, timeout: 60000 },
+  async (t) => {
+    const id = "regression-ui"
+    const { dir, base, commit } = register(id)
+    await execute({ input: { format: "qa.verify/v1", projects: [{ project: id }] } })
+    git(dir, "commit", "--allow-empty", "-qm", "intervening commit")
+    const middle = git(dir, "rev-parse", "HEAD")
+    const bad = commit("no")
+    const ui = await serve(0)
+    t.after(() => ui.close())
+    const browser = await launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 320, height: 820 } })
+    page.setDefaultTimeout(18000)
+    const button = (name: string) => page.getByRole("button", { name, exact: true })
+    await page.goto(ui.url + "/#projects/verify")
+    await page.getByRole("checkbox", { name: /Review regression-ui/ }).check()
+    await page.getByRole("checkbox", { name: /Find where a test started failing/ }).check()
+    await button("Review selection").click()
+    await page.getByText("Compare with " + base.slice(0, 10)).waitFor()
+    await page.getByText(/up to 1 intermediate commit twice/).waitFor()
+    await page.evaluate(axe.source)
+    await fits(page)
+    await button("Run verification").click()
+    const probe = page.getByRole("link", { name: /Two attempts/ })
+    await probe.waitFor()
+    await page.getByText(/The commits are adjacent/).waitFor()
+    assert.ok((await probe.innerText()).includes(middle.slice(0, 12)))
+    assert.ok((await page.locator(".verify-next").innerText()).includes(bad.slice(0, 12)))
+    await fits(page)
+    await accessible(page)
+    const href = await probe.getAttribute("href")
+    assert.ok(href?.startsWith("#projects/"))
+    rmSync(evidenceDir(href!.slice("#projects/".length)), { recursive: true })
+    await button("Recheck evidence").click()
+    await page.getByText(/recorded regression range could not be verified/).waitFor()
+    assert.equal(await probe.count(), 0)
+    await page.getByText("0 of 1 target passed").waitFor()
+    await page.getByRole("link", { name: "Inspect project work" }).waitFor()
   },
 )

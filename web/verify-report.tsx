@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { ChangedFiles, ChangedTests } from "./changes.tsx"
 import { FaultResults } from "./verify-challenge.tsx"
+import { investigationLabel } from "../src/verify/investigation-notes.ts"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
@@ -62,6 +63,15 @@ function Live({ progress: p }: { progress: Listing }) {
               )}
             </p>
           )}
+          {t.investigating && (
+            <p>
+              Finding the change for {t.investigating.check} · {t.investigating.step} of up to{" "}
+              {t.investigating.maximum} commits{" "}
+              <a class="link small" href={projectLink(t.investigating.work)}>
+                Open check
+              </a>
+            </p>
+          )}
           {t.work && (
             <a class="link small" href={projectLink(t.work)}>
               Open project work <Icon name="right" size={14} />
@@ -121,6 +131,21 @@ function TargetCard({ item: s, previous }: { item: Target; previous?: Verificati
       )}
       {s.reference && !s.patch && <p class="muted small">Compared with {s.reference.slice(0, 10)}</p>}
       <ChangedFiles changes={s.changes} />
+      {s.investigation && s.reference && s.commit && (
+        <div class="verify-criteria">
+          <h3>Regression search</h3>
+          <p>{investigationLabel(s.investigation, s.reference, s.commit)}</p>
+          {"probes" in s.investigation &&
+            s.investigation.probes.map((p) => (
+              <div class="verify-row" key={p.id}>
+                {status(p.outcome)}
+                <a class="link" href={projectLink(p.id)}>
+                  {p.commit.slice(0, 12)} · Two attempts
+                </a>
+              </div>
+            ))}
+        </div>
+      )}
       {s.challenge && <FaultResults result={s.challenge} />}
       {s.issues.map((issue) => (
         <p class="verify-issue">{issue}</p>

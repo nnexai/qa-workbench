@@ -4,6 +4,7 @@ import { z } from "zod"
 import { key } from "../keys.ts"
 import { InputError } from "../model.ts"
 import { wait } from "./dispatch.ts"
+import { regression, isolationProblem, type Signature } from "./isolation-proof.ts"
 import { firstParents } from "./git.ts"
 import { fingerprint, hash, planWork, project } from "./projects.ts"
 import { enqueue, isolationProbes, pending, stopWork, work } from "./store.ts"
@@ -19,8 +20,7 @@ const options = z.strictObject({
 
 type Point = { commit: string; id: string; view: string; kind: "reference" | "candidate" }
 type Probe = Point & { outcome: "pass" | "fail" | "inconclusive" | "cancelled"; reason: string }
-type Signature = { suite: string; failure: string; tests: number; failed: number }
-type Context = { signal?: AbortSignal; stopOnSignal?: boolean }
+type Context = { signal?: AbortSignal; stopOnSignal?: boolean; onProbe?: (id: string, step: number) => void }
 export type Isolation = {
   format: "qa.isolation/v1"
   id: string
@@ -46,51 +46,18 @@ function point(w: Work, kind: Point["kind"]): Point {
   return { commit, kind, id: w.id, view: "#projects/" + w.id }
 }
 
-// Display names can be clipped, missing, or identical for different tests.
-// Compare the complete suite and complete failure set on every attempt.
-function problem(r: CheckResult, target: Signature, seed = false) {
-  for (const a of r.attempts) {
-    const t = a.tests
-    if (a.check !== r.id || a.issues?.length || !a.artifacts.length || a.exit === null || a.signal || !t)
-      return "An attempt did not produce complete evidence."
-    if (t.skipped) return "An attempt skipped tests."
-    if (t.namesHash !== target.suite || t.passed + t.failed !== target.tests)
-      return "The named test suite changed."
-    if (t.cases?.some((c) => c.outcome !== "pass" && c.outcome !== "fail"))
-      return "A registered case did not report a definite result."
-    if (a.outcome === "fail") {
-      if (t.failuresHash !== target.failure || t.failed !== target.failed)
-        return "The failing test identities differ from the original regression."
-    } else if (a.outcome !== "pass" || t.failed || a.exit !== 0) return "An attempt was inconclusive."
-  }
-  const [first, repeat, reference] = r.attempts
-  if (
-    r.attempts.length !== (seed ? 3 : 2) ||
-    first?.kind !== "candidate" ||
-    repeat?.kind !== "confirmation" ||
-    first.outcome !== repeat.outcome ||
-    first.outcome !== r.outcome ||
-    r.confirmation !== (r.outcome === "fail" ? "reproduced" : "consistent")
+function complete(r: CheckResult) {
+  return r.attempts.every(
+    (a) =>
+      !a.issues?.length &&
+      a.artifacts.length &&
+      a.exit !== null &&
+      !a.signal &&
+      (a.outcome !== "pass" || a.exit === 0),
   )
-    return "Two clean attempts did not agree."
-  if (seed && (reference?.kind !== "reference" || reference.outcome !== "pass"))
-    return "The reference did not pass."
 }
-
-function regression(r: CheckResult) {
-  const t = r.attempts[0]?.tests
-  if (
-    r.outcome !== "fail" ||
-    r.comparison !== "regression" ||
-    !t?.namesHash ||
-    !digest.test(t.namesHash) ||
-    !t.failuresHash ||
-    !digest.test(t.failuresHash) ||
-    !t.failed
-  )
-    return
-  const target = { suite: t.namesHash, failure: t.failuresHash, tests: t.passed + t.failed, failed: t.failed }
-  if (!problem(r, target, true)) return { check: r.id, target, failures: t.failures }
+export function regressionCheck(r: CheckResult) {
+  if (complete(r)) return regression(r)
 }
 
 function classify(w: Work, check: string, target: Signature): Probe {
@@ -100,7 +67,9 @@ function classify(w: Work, check: string, target: Signature): Probe {
   const result = w.results[0]
   if (!w.ended || w.error || w.integrity || w.results.length !== 1 || result?.id !== check)
     return { ...link, outcome: "inconclusive", reason: "The diagnostic run or its evidence was incomplete." }
-  const reason = problem(result, target)
+  const reason = complete(result)
+    ? isolationProblem(result, target)
+    : "An attempt did not produce complete evidence."
   if (reason) return { ...link, outcome: "inconclusive", reason }
   if (w.verdict === "pass" && result.outcome === "pass")
     return { ...link, outcome: "pass", reason: "The same named suite passed twice." }
@@ -111,7 +80,7 @@ function classify(w: Work, check: string, target: Signature): Probe {
 
 // A disconnected web client owns this probe alone. Never install process
 // signal handlers on its behalf or stop another project already in the queue.
-async function runProbe(id: string, { signal, stopOnSignal = !signal }: Context) {
+async function runProbe(id: string, step: number, { signal, stopOnSignal = !signal, onProbe }: Context) {
   const cancel = () => {
     try {
       stopWork(id)
@@ -121,6 +90,7 @@ async function runProbe(id: string, { signal, stopOnSignal = !signal }: Context)
   }
   signal?.addEventListener("abort", cancel, { once: true })
   try {
+    onProbe?.(id, step)
     if (signal?.aborted) cancel()
     return await wait(id, { stopOnSignal })
   } catch (e) {
@@ -155,7 +125,7 @@ function search(id: string, args: z.infer<typeof options>) {
     throw new InputError("Project setup changed. Compare the commits again with the current profile.")
   const matches = seed.results.flatMap((r) => {
     if (args.check && r.id !== args.check) return []
-    const match = regression(r)
+    const match = regressionCheck(r)
     return match ? [match] : []
   })
   if (matches.length > 1) throw new InputError("Choose one regression by its registered check ID.")
@@ -268,7 +238,7 @@ export async function isolate(id: string, raw: unknown = {}, context: Context = 
       plan.isolation = s.marker(run)
       plan.stamp = hash(JSON.stringify([plan.stamp, plan.isolation]))
       item = enqueue(plan, undefined, true)
-      const observed = await runProbe(item.id, context)
+      const observed = await runProbe(item.id, s.probes.length + 1, context)
       const supporting = [s.id, ...s.probes.map((q) => q.id)]
       if (fingerprint(project(s.project)) !== s.profile || supporting.some((id) => work(id).integrity)) {
         const reason = "The project setup or supporting evidence changed during isolation."
@@ -288,6 +258,20 @@ export async function isolate(id: string, raw: unknown = {}, context: Context = 
   }
 }
 
+// The combined report owns an exact sequence. A later manual search for
+// the same failure must never replace a missing measurement in that sequence.
+export function replayIsolation(id: string, check: string, limit: number, stamp: string, ids: string[]) {
+  const s = search(id, options.parse({ check, limit, expect: stamp }))
+  const probes = ids.map((id) => work(id))
+  const run = probes[0]?.plan.isolation?.run
+  for (const w of probes) {
+    if (!run || !z.uuidv4().safeParse(run).success || w.integrity)
+      throw new InputError("The diagnostic proof is missing or changed.")
+    s.record(w, run)
+  }
+  return { result: s.result(), probes }
+}
+
 // A retry may share a stamp, but never a run ID. Never fill a gap in its
 // evidence with an older run of the same search.
 export function latestIsolation(id: string, check?: string): Isolation | undefined {
@@ -298,15 +282,8 @@ export function latestIsolation(id: string, check?: string): Isolation | undefin
     const marker = latest.plan.isolation
     if (!marker || marker.id !== id || (check && marker.check !== check)) return
     const { run, step, limit, stamp } = marker
-    if (!z.uuidv4().safeParse(run).success || !Number.isInteger(step) || step < 1 || step > ids.length)
-      return
-    const s = search(id, options.parse({ check: marker.check, limit, expect: stamp }))
-    for (const probe of ids.slice(0, step).reverse()) {
-      const measured = probe === latest.id ? latest : work(probe)
-      if (!measured.ended || measured.integrity) return
-      s.record(measured, run)
-    }
-    return s.result()
+    if (!z.uuidv4().safeParse(run).success || !Number.isInteger(step) || step < 1 || step > ids.length) return
+    return replayIsolation(id, marker.check, limit, stamp, ids.slice(0, step).reverse()).result
   } catch {
     // Missing commits, registration changes and missing probes invalidate a
     // historical boundary. Reloading a report must never queue replacement work.

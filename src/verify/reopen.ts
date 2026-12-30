@@ -6,6 +6,7 @@ import { forSignoff, work } from "../work/store.ts"
 import { receipt } from "../work/summary.ts"
 import { checkChallenge } from "./challenge.ts"
 import { challengeVerdict } from "./challenge-types.ts"
+import { checkInvestigation, lostInvestigation } from "./investigation.ts"
 import { overall, totals, type Target, type Verification } from "./result.ts"
 import type { Verified } from "./run.ts"
 
@@ -69,6 +70,17 @@ export function reopen(original: Verification): Verified {
           item.verdict = overall([item.verdict, challengeVerdict(item.challenge)])
           proofs.push(...audits)
         }
+        if (item.investigation) {
+          const checked = checkInvestigation(item.investigation, w, i)
+          if (checked.detail.status !== item.investigation.status)
+            weaken(
+              item,
+              "inconclusive",
+              "A recorded intermediate result or the first-parent path could not be verified.",
+            )
+          proofs.push(...checked.proofs)
+          item.investigation = checked.detail
+        }
         proofs.push({ folder, work: w })
       } else {
         const group = getCollection(item.id)
@@ -104,6 +116,7 @@ export function reopen(original: Verification): Verified {
       }
     } catch {
       delete item.proof
+      if (item.investigation) item.investigation = lostInvestigation(item.investigation)
       for (const row of item.rows) delete row.movement
       for (const f of item.challenge?.faults ?? [])
         if (f.proof) {

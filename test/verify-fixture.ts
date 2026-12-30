@@ -6,7 +6,9 @@ import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { editCollection } from "../src/collections.ts"
 import { init, root } from "../src/local.ts"
-import { inspectProject, installProject } from "../src/work/projects.ts"
+import { unzipSync } from "fflate"
+import { pack } from "../src/proof-zip.ts"
+import { hash, inspectProject, installProject } from "../src/work/projects.ts"
 
 init()
 export function register(id: string, value = "yes", wait = 0) {
@@ -64,3 +66,25 @@ export function cli(args: string[], status = 0, cwd = root, input = "") {
 
 export const setup = (id: string) =>
   editCollection({ op: "create", id, title: "Release " + id, description: "Private team note" })
+
+export function update(buffer: Buffer, path: string, edit: (v: any) => void) {
+  const files = unzipSync(buffer)
+  const change = (at: string, fn: (v: any) => void) => {
+    const raw = JSON.parse(Buffer.from(files[at]!).toString())
+    fn(raw)
+    files[at] = Buffer.from(JSON.stringify(raw))
+  }
+  change(path, edit)
+  const folder = path.substring(0, path.lastIndexOf("/") + 1)
+  for (const dir of folder ? [folder, ""] : [""]) {
+    const name = dir + "manifest.json"
+    change(name, (v) => {
+      for (const file of v.files) {
+        const value = files[dir + file.path]!
+        file.size = value.length
+        file.sha256 = hash(Buffer.from(value))
+      }
+    })
+  }
+  return pack(files)
+}

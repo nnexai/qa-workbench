@@ -30,6 +30,8 @@ Run `qa verify --affected` to [select extra checks from changed files](docs/chan
 
 Add [`--challenge`](docs/verification.md#check-that-the-tests-can-fail) to test whether those checks catch known faults in two disposable copies. The report shows any missed faults alongside the product results.
 
+Use [`qa verify --investigate --brief`](docs/verification.md#find-a-regression-in-the-same-run) to compare with an earlier revision. If a named regression reproduces, Workbench narrows the change to a smaller range and links the intermediate checks.
+
 On Linux with bubblewrap, try the current Workbench commit after installing its dependencies.
 
 ```sh

@@ -9,6 +9,8 @@ import { fingerprint, hash, prepareWork, project, projectList } from "../work/pr
 import { advances, type PatchInput } from "../work/git.ts"
 import { orderSchema, type WorkPlan } from "../work/types.ts"
 import { previewChallenge, type ChallengePlan } from "./challenge.ts"
+import { investigationBase } from "./investigation.ts"
+import type { InvestigationPlan } from "./investigation-types.ts"
 import type { Previous } from "./result.ts"
 
 const title = z
@@ -23,6 +25,7 @@ const { key: _key, ...fields } = orderSchema.shape
 const entry = z.strictObject({
   ...fields,
   challenge: z.literal(true).optional(),
+  investigate: z.literal(true).optional(),
   // A verification always confirms failures. The project runner is available
   // separately for cheaper, unconfirmed observations.
   confirm: z.literal(true).optional(),
@@ -74,6 +77,7 @@ export type Subject =
       plan: WorkPlan
       previous?: string
       challenge?: ChallengePlan
+      investigation?: InvestigationPlan
     }
   | { kind: "collection"; id: string; title: string; plan: Awaited<ReturnType<typeof previewBatch>> }
   | { kind: "project" | "collection"; id: string; title: string; blocked: string }
@@ -95,13 +99,16 @@ export function readyTests(plan: Awaited<ReturnType<typeof previewBatch>>) {
 
 function projectPlan(request: Input["projects"][number], change?: Change) {
   const p = project(request.project)
-  const { challenge: _, ...order } = request
+  const { challenge: _, investigate, ...order } = request
+  if (change && investigate) throw new InputError("Use a committed revision to investigate a regression.")
+  const base = investigate ? investigationBase(p, request) : undefined
   const inferred =
     request.brief && !request.criteria ? draft({ project: p.id, brief: request.brief }).order : undefined
   const { plan } = prepareWork(
     {
       ...inferred,
       ...order,
+      against: order.against ?? base?.against,
       title: request.title ?? inferred?.title,
       checks: request.checks ?? inferred?.checks,
       criteria: request.criteria ?? inferred?.criteria,
@@ -109,7 +116,14 @@ function projectPlan(request: Input["projects"][number], change?: Change) {
     change,
   )
   if (plan.profile !== fingerprint(p)) throw new InputError("The installed project changed during planning.")
-  return plan
+  if (
+    base &&
+    (plan.source.commit !== base.head ||
+      plan.reference?.commit !== base.against ||
+      (base.plan.origin === "since" && plan.changes?.base !== base.against))
+  )
+    throw new InputError("The selected revision changed while preparing the comparison.")
+  return { plan, investigation: base?.plan }
 }
 
 // All mutable choices are identified here, before any work runs. Only
@@ -128,7 +142,7 @@ export async function previewVerification(
     const link = history?.links[subjects.length]
     try {
       if (link?.blocked) throw new InputError(link.blocked)
-      const plan = projectPlan(request, change)
+      const { plan, investigation } = projectPlan(request, change)
       if (link?.identity && link.identity !== plan.profile)
         throw new InputError("The installed checks changed. Review this project in a new selection.")
       if (
@@ -140,7 +154,15 @@ export async function previewVerification(
           "The ref no longer follows the tested commit. Use a new selection for a different branch.",
         )
       const challenge = request.challenge ? previewChallenge(plan, link?.controls) : undefined
-      subjects.push({ kind: "project", id, title: plan.title, plan, previous: link?.work, challenge })
+      subjects.push({
+        kind: "project",
+        id,
+        title: plan.title,
+        plan,
+        previous: link?.work,
+        challenge,
+        investigation,
+      })
     } catch (e) {
       subjects.push({ kind: "project", id, title: request.title ?? id, blocked: explain(e) })
     }
@@ -169,7 +191,13 @@ export async function previewVerification(
   const binding = subjects.map((s) =>
     "blocked" in s || s.kind === "collection"
       ? s
-      : { kind: s.kind, id: s.id, stamp: s.plan.stamp, challenge: s.challenge },
+      : {
+          kind: s.kind,
+          id: s.id,
+          stamp: s.plan.stamp,
+          challenge: s.challenge,
+          investigation: s.investigation,
+        },
   )
   const stamp = hash(JSON.stringify([input, title, binding, ...(history ? [history] : [])]))
   return { format: "qa.verify.plan/v1", title, stamp, subjects, previous: history?.previous }

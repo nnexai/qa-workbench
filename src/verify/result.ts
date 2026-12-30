@@ -3,6 +3,7 @@ import { z } from "zod"
 import { InputError, key } from "../model.ts"
 import { changeSummary, testChangesSchema } from "../work/change-types.ts"
 import { challengeSchema, challengeVerdict, validChallenge } from "./challenge-types.ts"
+import { investigationSchema, validInvestigation } from "./investigation-types.ts"
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const commit = z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/)
@@ -28,6 +29,7 @@ const subject = z.strictObject({
   reference: commit.optional(),
   changes: changeSummary.optional(),
   challenge: challengeSchema.optional(),
+  investigation: investigationSchema.optional(),
   patch: digest.optional(),
   issues: z.array(z.string()),
   next: label.optional(),
@@ -131,6 +133,7 @@ export function checkedResult(input: unknown) {
     const id = s.kind + "/" + s.id
     if (subjects.has(id) || new Set(s.rows.map((r) => r.id)).size !== s.rows.length) mismatch()
     subjects.add(id)
+    if (s.investigation && !validInvestigation(s, i)) mismatch()
     if (s.proof && s.proof.folder !== "proof/" + String(i + 1).padStart(2, "0") + "/") mismatch()
     for (const row of s.rows) {
       if (!row.movement) continue

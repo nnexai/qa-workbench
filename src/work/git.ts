@@ -347,19 +347,28 @@ function writeTree(root: string, sha: string, dest: string, deadline: number, re
   for (const [target, link] of links) symlinkSync(target, link)
 }
 
-// Oldest first, including both endpoints. A merge's other parents are not
-// steps on this line. Sixteen midpoint probes can cover at most 2^16 edges.
-export function firstParents(root: string, earlier: string, later: string) {
-  const oid = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
-  if (!oid.test(earlier) || !oid.test(later) || earlier.length !== later.length || earlier === later)
-    throw new InputError("Choose two distinct full commit IDs.")
+const oid = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
+// Newest first, including the selected revision. Sixteen midpoint probes
+// can cover at most 2^16 edges. Ignore a merge's other parents.
+export function ancestors(root: string, later: string) {
+  if (!oid.test(later)) throw new InputError("Choose a full commit ID.")
   if (repository(root) !== root) throw new InputError("The registered checkout moved.")
   const history = git(root, ["rev-list", "--first-parent", "--max-count=65537", later, "--"])
     ?.toString()
     .trim()
     .split("\n")
-  const index = history?.indexOf(earlier) ?? -1
-  if (!history || history[0] !== later || index < 1 || history.some((sha) => !oid.test(sha)))
+  if (!history || history[0] !== later || history.some((sha) => !oid.test(sha)))
+    throw new InputError("The local first-parent history is unavailable.")
+  return history
+}
+
+// The search walks the bounded interval oldest first, including both ends.
+export function firstParents(root: string, earlier: string, later: string) {
+  if (!oid.test(earlier) || earlier.length !== later.length || earlier === later)
+    throw new InputError("Choose two distinct full commit IDs.")
+  const history = ancestors(root, later)
+  const index = history.indexOf(earlier)
+  if (index < 1)
     throw new InputError(
       "The passing reference must be on the local first-parent history within 65,536 commits. No fetch was attempted.",
     )

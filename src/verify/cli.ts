@@ -52,7 +52,19 @@ export async function verifyCommand(args: string[]) {
       "stop",
       "last",
     ],
-    ["all", "schema", "tracked", "plan", "list", "wait", "background", "affected", "challenge", "brief"],
+    [
+      "all",
+      "schema",
+      "tracked",
+      "plan",
+      "list",
+      "wait",
+      "background",
+      "affected",
+      "challenge",
+      "investigate",
+      "brief",
+    ],
   )
   if (v.brief && (v.json || v.plan || v.background))
     throw new InputError("Use --brief for a finished verification without --json, --plan or --background.")
@@ -119,7 +131,15 @@ export async function verifyCommand(args: string[]) {
     if (p.length) throw new InputError("Specify targets in the file or on the command line.")
     input = objectInput(v.file)
   } else {
-    const common = ["collection", "title", "affected", "since", "challenge", ...reporting] as const
+    const common = [
+      "collection",
+      "title",
+      "affected",
+      "since",
+      "challenge",
+      "investigate",
+      ...reporting,
+    ] as const
     if (v.all) {
       only("all", ...common)
       if (p.length) throw new InputError("Choose explicit project IDs or --all.")
@@ -145,7 +165,10 @@ export async function verifyCommand(args: string[]) {
     if (v.patch !== undefined) change = { origin: "file", bytes: localFile(v.patch, patchLimit) }
     if (v.challenge && !projects.length) throw new InputError("Choose a project to test deliberate faults.")
     if (v.challenge && change) throw new InputError("Use a committed revision to test deliberate faults.")
+    if (v.investigate && (!projects.length || change))
+      throw new InputError("Choose a committed project to investigate a regression.")
     const selection = {
+      investigate: v.investigate,
       challenge: v.challenge,
       ref: v.ref,
       against: v.against,

@@ -5,6 +5,8 @@ import { InputError } from "../model.ts"
 import { parseJson } from "../request-json.ts"
 import { bundleLimit, fileLimit, maxFiles, pack, unpack, type Files } from "../proof-zip.ts"
 import { portableText, verifyBundle, workFiles } from "../work/export.ts"
+import { isolationProblem, regression } from "../work/isolation-proof.ts"
+import type { CheckResult, Attempt } from "../work/types.ts"
 import { hash } from "../work/projects.ts"
 import { checkedResult, type Verification, type Target as Subject } from "./result.ts"
 import type { Verified } from "./run.ts"
@@ -26,7 +28,7 @@ const listing = z.strictObject({
     .min(3)
     .max(maxFiles - 1),
 })
-const proofRoot = /^(?:proof\/[0-9]{2}\/|controls\/[0-9]{2}\/[0-9]{2}\/)/
+const proofRoot = /^(?:proof\/[0-9]{2}\/|(?:controls|probes)\/[0-9]{2}\/[0-9]{2}\/)/
 function safe(name: string) {
   if (names.includes(name) || name === manifest) return true
   const root = proofRoot.exec(name)?.[0]
@@ -192,6 +194,55 @@ function checkChallenge(s: Subject, main: Files, subset: (folder: string) => Fil
     }
   }
 }
+// An offline packet can establish agreement of the measured test identities,
+// outcomes, step order and linked receipts. Git ancestry is checked locally.
+function checkInvestigation(s: Subject, main: Files, subset: (folder: string) => Files, mode: Inclusion) {
+  const d = s.investigation
+  if (!d || !("probes" in d)) return
+  const original = parse(main["receipt.json"])
+  const first = original.checks.find((r: CheckResult) => r.id === d.check)
+  const attempts = original.bundle.attempts.filter((a: Attempt) => a.check === d.check)
+  check(original.verdict === "fail" && !original.error && first?.attempts === 3)
+  const match = regression({ ...first, attempts })
+  check(match)
+  let run: string | undefined
+  for (const [i, p] of d.probes.entries()) {
+    const files = subset(p.proof.folder)
+    const audit = verifyBundle(pack(files))
+    check(audit.intact && audit.include === mode && audit.id === p.id)
+    const r = parse(files["receipt.json"])
+    if (!i) run = z.uuidv4().parse(r.isolation?.run)
+    const claim = r.checks[0]
+    check(
+      r.project === s.id &&
+        r.profile === original.profile &&
+        r.source?.commit === p.commit &&
+        !r.source?.patch &&
+        !r.reference &&
+        !r.calibration &&
+        !r.trial &&
+        !r.error &&
+        !r.unfinished?.length &&
+        r.evidence === p.proof.verified &&
+        r.verdict === p.outcome &&
+        equal(r.isolation, {
+          id: s.work,
+          check: d.check,
+          limit: d.limit,
+          stamp: d.stamp,
+          run,
+          step: i + 1,
+        }) &&
+        r.checks.length === 1 &&
+        claim?.id === d.check &&
+        !claim.comparison &&
+        claim.outcome === p.outcome &&
+        claim.attempts === 2 &&
+        !isolationProblem({ ...claim, attempts: r.bundle.attempts }, match.target),
+    )
+  }
+}
+
 function checkCollection(s: Subject, nested: Files, mode: Inclusion) {
   const body = parse(nested["findings.json"])
   check(body?.tests?.length <= 10000 && body?.results?.length <= 10000)
@@ -310,6 +361,7 @@ export function verifyPackage(buffer: Buffer, expected?: string): Audit {
       if (s.kind === "project") {
         checkProject(s, nested, entry.include)
         checkChallenge(s, nested, subset, entry.include)
+        checkInvestigation(s, nested, subset, entry.include)
       } else checkCollection(s, nested, entry.include)
     }
     check(

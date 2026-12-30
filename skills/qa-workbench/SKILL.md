@@ -15,6 +15,8 @@ Use `qa` from PATH, or `node /path/to/qa-workbench/src/cli.ts`. Work from the us
 
 ## Verify local project work
 
+To find a regression on committed work, add `--investigate` to `qa verify`. Specify `--against REF` or review the automatic choice with `--plan`. A named regression can trigger up to six intermediate commits per project, each tested twice. Report only the observed interval. A missed probe or changed suite leaves the original failure visible without a verified boundary.
+
 For quick triage use `qa verify --brief` or `qa verify --result ID --wait --brief`. This is a bounded Markdown summary. Inspect omitted targets and proof in the full JSON before signing off a request.
 
 Run `qa verify` in a registered checkout for a fresh result. Use `qa verify --file -` for several projects and saved collections. Inspect `qa verify --schema` for the selection and `--plan` for blockers. Include only authorized targets and checks. Read `ready`, coverage, omitted checks, issues and proof links. A successful `qa verify --audit FILE.zip` establishes archive integrity independently of whether its tests passed.

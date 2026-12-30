@@ -11,6 +11,9 @@ import { forSignoff, work } from "../work/store.ts"
 import { receipt } from "../work/summary.ts"
 import { challenge, checkChallenge, unchangedControls, type Challenging } from "./challenge.ts"
 import { challengeVerdict, type Challenge } from "./challenge-types.ts"
+import { investigate, checkInvestigation, lostInvestigation, type Investigating } from "./investigation.ts"
+import type { Investigation } from "./investigation-types.ts"
+import { boundary } from "./investigation-notes.ts"
 import type { Work, WorkPlan } from "../work/types.ts"
 import {
   previewVerification,
@@ -43,6 +46,7 @@ export type Progress = {
     phase: "pending" | "running" | "measured" | "blocked" | "cancelled"
     work?: string
     challenging?: Challenging
+    investigating?: Investigating
     runs?: string[]
     issue?: string
   }[]
@@ -57,6 +61,7 @@ export type Options = {
 type Measured = {
   subject: Subject
   challenge?: Challenge
+  investigation?: Investigation
   id?: string
   observation?: Work["verdict"]
   batch?: Batch
@@ -94,6 +99,7 @@ function projectResult(
   folder: string,
   index: number,
   trials?: Challenge,
+  search?: Investigation,
 ): Target {
   const observed = work(id)
   const w = observed.request ? observed : forSignoff(observed)
@@ -151,8 +157,16 @@ function projectResult(
   for (const concern of w.concerns ?? []) issues.push(concern.check + " · " + concern.reason)
   const verdict = overall([w.verdict, ...other])
   if (audit.intact) proofs.push({ folder, work: w })
+  let investigation: Investigation | undefined
+  if (search) {
+    if (audit.intact) {
+      const checked = checkInvestigation(search, w, index)
+      proofs.push(...checked.proofs)
+      investigation = checked.detail
+    } else investigation = lostInvestigation(search)
+  }
   const reproduced = rows.find((r) => r.confirmation === "reproduced" && r.comparison === "regression")
-  const next =
+  let next =
     verdict === "pass"
       ? undefined
       : !audit.intact
@@ -172,6 +186,22 @@ function projectResult(
                     : verdict === "review"
                       ? "Compare test coverage and any contradictory results before accepting this work."
                       : "Resolve the setup or evidence gap and run the unfinished checks again."
+  if (investigation && data.reference) {
+    const range = boundary(investigation, data.reference.commit, data.source.commit)
+    if (range)
+      next =
+        range.remaining === 1
+          ? "Review the change from " +
+            range.passing.slice(0, 12) +
+            " to " +
+            range.failing.slice(0, 12) +
+            " for " +
+            investigation.check +
+            "."
+          : "Inspect the remaining " + range.remaining + " commits for " + investigation.check + "."
+    else if (reproduced && audit.intact)
+      next = "Inspect the original failure. No verified change boundary is available."
+  }
   return {
     kind: s.kind,
     id: s.id,
@@ -185,6 +215,7 @@ function projectResult(
     reference: data.reference?.commit,
     changes: data.changes,
     challenge: trials,
+    investigation,
     patch: data.source.patch?.sha256,
     verdict,
     rows,
@@ -402,6 +433,20 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
             delete state.challenging
             if (challengeVerdict(measured.challenge) === "cancelled") stopped = true
           }
+          if (subject.investigation && !stopped) {
+            measured.investigation = await investigate(
+              w,
+              subject.investigation,
+              i,
+              (detail) => {
+                state.investigating = detail
+                options.progress?.(progress)
+              },
+              options.signal,
+            )
+            delete state.investigating
+            if (measured.investigation.status === "cancelled") stopped = true
+          }
         } else {
           measured.batch = await measureSuite(subject, onStop)
           state.runs = measured.batch?.items.flatMap((r) => (r.run ? [r.run] : []))
@@ -424,7 +469,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
   const proofs: Proof[] = []
   for (const [
     i,
-    { subject, id: workId, observation, batch, error, cancelled, challenge: trials },
+    { subject, id: workId, observation, batch, error, cancelled, challenge: trials, investigation },
   ] of results.entries()) {
     if (error || "blocked" in subject) {
       items.push(rest(subject, error ?? "Blocked.", cancelled))
@@ -434,7 +479,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
     try {
       items.push(
         subject.kind === "project"
-          ? projectResult(subject, workId!, options.change, proofs, folder, i, trials)
+          ? projectResult(subject, workId!, options.change, proofs, folder, i, trials, investigation)
           : await collectionResult(subject, batch, proofs, folder),
       )
     } catch (e) {
