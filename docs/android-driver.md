@@ -2,7 +2,7 @@
 
 Start with a trusted, standalone APK and something its opening screen should show. Workbench tests the built app through Android’s accessibility tree on a disposable phone. You need no JSON, checkout, Gradle or signing key.
 
-If you already know the result but need a route to it, [explore an offline APK](android-exploration.md). For sign-in, a backend or a WebView, see [staging journeys](android-staging.md). On a Mac, [connect to your Linux runner](android-remote.md).
+If you already know the result but need a route to it, [find a route on an offline or staging build](android-exploration.md). For sign-in, a backend or a WebView, see [staging journeys](android-staging.md). On a Mac, [connect to your Linux runner](android-remote.md).
 
 ```sh
 qa android doctor
@@ -34,7 +34,7 @@ Turn it on only where everyone who can open the web app is trusted to add builds
 If Workbench runs on another computer, [open it through an SSH tunnel](android-remote.md#use-the-web-app). Do not expose it to the network.
 
 1. Open **Apps → Add an Android app**. For a first app, open **Choose an APK**.
-2. Choose the APK and enter one full line or one resource ID that its opening screen should show. If you have steps already, choose **Use a journey file** and attach the JSON. For a [staging journey](android-staging.md), attach the policy under **Staging file** and pick the existing environment.
+2. Choose the APK. Under **First test**, select **Check the opening screen** and enter one full line or a resource ID. If you have steps already, choose **Use a journey file** and attach the JSON. For a [staging journey](android-staging.md), attach the policy under **Staging file** and pick the existing environment.
 3. Check the short name. Confirm that you trust the build, then choose **Review app**.
 4. Compare the package, version, size, SHA-256 and steps with what you expect. Check any staging routes and cleanup. Choose **Save app**. Saving cannot authorize a run.
 5. Preview and run the check on the page that opens, or choose **New journey for this app** to cover more.
@@ -49,7 +49,9 @@ If Workbench runs on another computer, [open it through an SSH tunnel](android-r
 
 ## Cover more of the app
 
-The first check covers the opening screen only. To add taps, input and further checks without JSON, open the app in the web app and choose **New journey for this app**. The [journey editor](android-journey-editor.md) can copy the first check into a new journey and leaves the original unchanged. It supports offline apps.
+If you have a goal and need Workbench to work out the steps, choose [**Find a route**](android-exploration.md) under **First test** or in a saved journey. The search has its own review. Start a separate run of the saved route for the verdict.
+
+The opening check covers the first screen only. To add taps, input and further checks without JSON, open the app in the web app and choose **New journey for this app**. The [journey editor](android-journey-editor.md) can copy the first check into a new journey and leaves the original unchanged. It supports offline apps.
 
 You can also supply your own steps in a file.
 

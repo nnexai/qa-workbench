@@ -33,6 +33,12 @@ qa verify --android quiet-hours --expect STAMP --allow-commit
 
 Replace `STAMP` with the `stamp` from the preview. The journey needs a Workbench version with the `webVisible` and `webTap` actions.
 
+## Try a goal instead of supplying the steps
+
+After building the APK and creating the environment, open **Apps → Add an Android app** on a private host with APK imports enabled. Choose your APK, **First test → Find a route**, [policy.json](policy.json) and the **quiet-hours** environment. Set the goal to **Reservation confirmed**. Allow **Reserve this desk**, **Browse spaces**, **Allow and continue** and **Sign in to reserve**, one per line. Workbench chooses the order from the controls it finds. See the [complete browser and CLI walk-through](../../../docs/android-exploration.md#find-a-route-on-staging).
+
+Use a new name. After the search, review the route and start it on a fresh phone. This short test checks the final confirmation, the requests, the backend and cleanup. The supplied 11-step journey also checks intermediate screens such as the exact desk and time.
+
 ## What the policy allows
 
 The app always calls `http://127.0.0.1:18766` inside the phone. The gateway forwards the routes in [policy.json](policy.json) to the server and adds `X-QA-Run-Id`. Each route is allowed once, except `/catalog`, which loads before and after sign-in. A second attempt in the same run is therefore refused.

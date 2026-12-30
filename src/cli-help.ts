@@ -108,6 +108,9 @@ const manual: Record<string, string> = {
   qa android add NAME --apk FILE.apk --replace [--journey FILE.json|-]
     [--offline | --environment ENV --source NAME | --environment ENV --staging POLICY.json]
   qa android explore [NAME | --apk FILE.apk] --agent --visible TEXT [--save-as NEW_NAME]
+  qa android explore [NAME | --apk FILE.apk --environment ENV --staging POLICY.json]
+    --agent --visible TEXT --may-tap LABELS [--save-as NEW_NAME]
+    --plan | --expect STAMP [--allow-commit]
   qa android cleanup --list
   qa android cleanup RUN_ID --plan
   qa android cleanup RUN_ID --expect STAMP --allow-commit
@@ -134,12 +137,19 @@ The test build must support configurable endpoints. Changing staging data
 requires cleanup and --expect STAMP --allow-commit on each start.
 See docs/android-staging.md for the policy and docs/android-remote.md for SSH.
 
-Explore an offline APK with --agent and --visible TEXT or --visible-id ID.
-Give it a --hint TEXT or --max-steps N (1 to 12, default 6). With --save-as,
-it saves a new test and replays it on a fresh phone. Otherwise it proposes
-steps only. Optional --model ID sends synthetic control labels, the goal
-and selected actions to Pi. Omit it to keep discovery local.
-See docs/android-exploration.md for a working example.
+To find a route, give --agent a native goal with --visible TEXT or --visible-id ID.
+Add --hint TEXT or --max-steps N (1 to 12, default 6). Without --save-as,
+the command returns a proposal. You can also use Find a route in Apps.
+
+Offline, --save-as saves a new test and replays it on a fresh phone.
+Optional --model ID sends synthetic control labels, the goal and selected
+actions to Pi. Omit it to keep discovery local.
+
+On staging, use --may-tap "Browse,Reserve" for the exact labels it may tap
+once each, in any order. Workbench selects locally and can follow WebView
+buttons. Review --plan, then start with --expect STAMP and --allow-commit
+when required. A saved route needs a separate qa verify --android NAME
+review and run. See docs/android-exploration.md for both examples.
 
 Use update to move NAME and every other journey on its exact current build to
 a new APK. Review --plan, then repeat with its stamp. All of them change or none.

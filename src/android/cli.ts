@@ -16,9 +16,9 @@ import { cleanupPlan, pendingCleanups, retryCleanup } from "./staging-cleanup.ts
 function registered(app: AndroidPlan) {
   const { name, steps, guest } = app
   const verify = "qa verify --android " + name
-  const more = guest || app.staging
+  const more = guest
     ? "To cover more, supply your own steps with --journey FILE.json and --replace."
-    : "To cover more, open this app in qa ui and choose New journey for this app."
+    : "To cover more, open this app in qa ui and choose Find a route" + (app.staging ? "." : " or New journey for this app.")
   return {
     ...app,
     note: "Registered. Nothing has run yet." + (steps.length === 1 ? " This checks the opening screen only. " + more : ""),

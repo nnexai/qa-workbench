@@ -1,8 +1,61 @@
 # Discover and replay a route in an Android app
 
-Give Workbench a trusted, standalone offline APK and the screen you expect. It looks for a short path on one private emulator. With `--save-as`, it saves the path as an ordinary Android journey and verifies it on **another fresh emulator**. A pass comes only from the replay.
+Give Workbench a trusted, signed standalone APK and the **native screen you expect at the end**. It looks for a short route on a private emulator. You can also start from a registered offline or staging build. The original journey stays unchanged. A pass comes only from a separate run of the saved steps on a fresh phone.
 
-## Try it with the parcel sample
+## From Apps
+
+On a [configured private host](android-driver.md#add-an-app-in-the-web-app), open **Apps → Add an Android app**. Choose the APK and **First test → Find a route**. For staging, attach the policy and choose an existing environment. Confirm that you trust this APK and select **Choose a goal**. For a registered build, open its journey and choose **Find a route**.
+
+1. Choose one exact line of native text or an Android resource ID to reach. Use a new journey name. For staging, put the button labels you permit on separate lines. You can suggest a direction with a hint.
+2. Choose **Review search**. Check the build, goal and action limit. For staging, check each site, the allowed actions and the cleanup. If the search may change data, approve it just for this attempt.
+3. Choose **Find and save**. Stay on the page. Stopping a search asks Workbench to stop the phone and finish any necessary cleanup. If the connection breaks, check the app list and outstanding cleanups before starting again.
+4. Choose **Review saved journey** and inspect the steps. Choose **Run journey** to verify them. Each run that may change staging data needs its own review and approval. The result appears in **Results**.
+
+Browser searches select controls locally without a model. For a new APK the browser sends the file for inspection and again at the start of the search. Workbench checks the digest both times and keeps a copy only when it can save a confirmed route.
+
+## Find a route on staging
+
+Try this with [Quiet Hours](../examples/android/hybrid/README.md#run-it). Start its server, build the sample and register its environment. You can skip the `qa android add` step. In the same shell from the Workbench checkout, define this command.
+
+```sh
+find_desk() {
+  qa android explore --apk "$sample/hybrid.apk" --agent \
+    --environment quiet-hours --staging examples/android/hybrid/policy.json \
+    --visible "Reservation confirmed" --save-as desk-route \
+    --may-tap "Reserve this desk,Browse spaces,Allow and continue,Sign in to reserve" "$@"
+}
+find_desk --plan
+```
+
+The preview inspects the APK without launching the app. The labels can be in any order. Review them, the APK digest, network permissions, expected state and cleanup. Replace `SEARCH_STAMP` with that preview’s stamp.
+
+```sh
+find_desk --expect SEARCH_STAMP --allow-commit
+```
+
+A successful search returns `saved`. It taps **Browse spaces**, **Sign in to reserve**, **Allow and continue** and **Reserve this desk**, then checks the native confirmation. The staging policy also requires the backend to confirm one reservation and then confirm release. Search records no screenshots. Inspect the returned steps, then request a new plan for the replay.
+
+```sh
+qa verify --android desk-route --plan
+qa verify --android desk-route --expect RUN_STAMP --allow-commit --background
+qa verify --result ID --wait --out desk-proof.zip --include evidence
+qa verify --audit desk-proof.zip
+```
+
+Use the new preview’s stamp for `RUN_STAMP` and the job ID for `ID`. Replay uses the saved actions and the policy’s screenshot setting. From macOS, use the [remote runner commands](android-remote.md#find-a-route-without-a-journey-file).
+
+For an existing staging build, use `qa android explore NAME --agent` with the same goal, labels and review options. Omit `--apk`, `--environment` and `--staging` to use the registered build and policy. Omit `--allow-commit` when the preview requires no change approval.
+
+- Supply 1–12 distinct, exact, single-line labels with up to 64 characters each. Use a single space between words. The command line separates labels with commas. Use the browser for labels containing commas.
+- Give permission only for actions you intend the sandbox app to take. **Each label may be tapped once, in any order**, including a sign-in or submission. The explorer can tap native controls and identifiable buttons with stable IDs on [approved WebView pages](android-webview.md). It cannot go Back, type, scroll, use other apps, approve system permissions or call a model on staging.
+- The final goal must be native. For a WebView-only result or exact intermediate checks, supply a [scripted journey](android-staging.md).
+- A missing required request, backend mismatch or unconfirmed cleanup prevents a save. See [cleanup recovery](android-staging.md#read-the-result-and-recover-cleanup) if test data might remain. Each approval covers one search or one verification.
+
+## Offline discovery
+
+In the terminal, `--save-as` on an offline APK saves a route and automatically verifies it on another fresh emulator. This is the one flow where replay starts immediately.
+
+### Try it with the parcel sample
 
 Set `JAVA_HOME` to JDK 21 on a [configured Android runner](android-driver.md). From a Workbench checkout, run the following commands.
 
@@ -23,7 +76,7 @@ qa android explore second-parcel --agent --hint "Open the form" \
   --visible "Form not sent" --save-as open-form
 ```
 
-## Choose how much to automate
+### Choose how much to automate
 
 - Use `--visible` with one exact line of text, or `--visible-id` with an Android resource name. Choose a result specific to the task. The explorer cannot replace your assertion with an easier one.
 - Use `--hint` to suggest controls along the way. It changes how controls are ranked. The default local selector looks for words shared with the hint or expected result.
@@ -31,13 +84,14 @@ qa android explore second-parcel --agent --hint "Open the form" \
 - Leave out `--save-as` to see a proposal without registering or replaying it. Use a new name to save a route. Existing names are never overwritten.
 - The optional `--model PROVIDER/NAME` sends the goal, short candidate control labels or IDs, and earlier choices through [Pi](agent-runs.md). The model selects one offered action by number or stops. Workbench does not send screenshots or a screen dump to the model. Omit the option for local selection without a model.
 
-Use only synthetic apps and data. A button or list item can itself contain private information. The explorer filters potentially sensitive actions, but it cannot know what every tap does. The emulator has no staging or guest access. Discovery cannot sign in, type, grant permissions, scroll to a distant item or control another app. Use a [reviewed journey](android-driver.md) for precise gestures and a [staging journey](android-staging.md) for a backend or WebView.
+Use only synthetic apps and data. A button or list item can itself contain private information. The explorer filters potentially sensitive actions, but it cannot know what every tap does. In offline mode the emulator has no staging or guest access. Offline discovery cannot sign in, type, grant permissions, scroll to a distant item or control another app. Use a [reviewed journey](android-driver.md) for precise gestures and a [staging journey](android-staging.md) for a backend or WebView.
 
 ## Interpret the result
 
 | Status | Meaning |
 | --- | --- |
 | `proposed` | The explorer reached your goal. Nothing has been saved or independently verified. |
+| `saved` | The browser or staging search stored a route. Review and run the journey separately. |
 | `replayed` | The new journey was saved. Read its `verdict` and report. A failure during replay remains a failure. |
 | `inconclusive` | The explorer couldn't confirm a route. Nothing was saved. Try a more specific hint or write the steps yourself. |
 | `cancelled` | Discovery stopped before saving. |

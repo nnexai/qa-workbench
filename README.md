@@ -51,13 +51,15 @@ node src/cli.ts verify --android my-app --expect STAMP
 
 Replace `STAMP` with the `stamp` printed by the preview. Each run installs the APK on a fresh emulator. To add taps and input, open the app under **Apps** and choose **New journey for this app**.
 
-For an offline app, give Workbench a screen to find. It can [explore the APK](docs/android-exploration.md), save a route and replay it on a second clean phone.
+Have a goal but no test script? Select **First test → Find a route** when adding an APK, or choose **Find a route** in a saved journey. Give Workbench the native text or ID you want to reach. Review the route it saves, then run it on a fresh phone for an independent result.
+
+You can also [explore the APK from the terminal](docs/android-exploration.md). For an offline app, this command finds the steps and replays them automatically.
 
 ```sh
 node src/cli.ts android explore --apk /path/to/app.apk --agent --visible "Saved items" --save-as saved-items
 ```
 
-For a staging build, [configure the approved endpoints](docs/android-staging.md). In the same APK form choose **Use a journey file**, attach the journey and staging policy, and select the environment. Workbench can follow native and [WebView steps](docs/android-webview.md), check the result on your backend and clean up even after failure. The [Quiet Hours sample](examples/android/hybrid/README.md) includes a signed APK build, sandbox sign-in and a desk reservation. The phone stays isolated. Apps need configurable test endpoints. A simpler [one-endpoint JSON mode](docs/android-driver.md#read-a-deployed-json-endpoint) is also available.
+For a staging build, [configure the approved endpoints](docs/android-staging.md). Attach the staging policy and pick the environment. Choose **Find a route** and specify the labels it may tap, or **Use a journey file** to supply your own steps. Workbench can follow native and [WebView steps](docs/android-webview.md), check the result on your backend and clean up even after failure. The [Quiet Hours sample](examples/android/hybrid/README.md) includes a signed APK build, sandbox sign-in and a desk reservation. The phone stays isolated. Apps need configurable test endpoints. A simpler [one-endpoint JSON mode](docs/android-driver.md#read-a-deployed-json-endpoint) is also available.
 
 ## Check a release
 
