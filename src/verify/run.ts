@@ -543,9 +543,13 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
             measured.release.after = await sampleRelease(subject.id, measured.release.plan, options.signal)
             delete state.rollout
           }
-          measured.cancelled = stopped
+          // A stop can arrive in the queue's final progress update, after
+          // it has finished. Keep that measurement unless the site still
+          // needs a release reading. The next target stays stopped.
+          const finished = measured.batch && !measured.batch.cancelled && !measured.release
+          measured.cancelled = stopped && !finished
         }
-        state.phase = stopped ? "cancelled" : "measured"
+        state.phase = (measured.cancelled ?? stopped) ? "cancelled" : "measured"
       } catch (e) {
         state.issue = measured.error = explain(e)
         state.phase = stopped ? "cancelled" : "blocked"

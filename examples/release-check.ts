@@ -97,6 +97,13 @@ function prepare() {
 
 async function start() {
   const { status, body } = await qa([...scope, "--background"], true)
+  // The worker can accept the job before the submitting process is killed.
+  // A second submission could run the same browser journey twice.
+  if (status === null && !body?.id) {
+    const reason = "The start command was interrupted. Check qa verify --list for this run before retrying."
+    save(["Result · start unconfirmed", reason])
+    throw new Error(reason)
+  }
   if (status !== 0 || !/^[0-9a-f-]{36}$/.test(body?.id ?? "")) {
     const reason = body?.error ?? "Workbench did not accept the request. Check qa verify --list before trying again."
     save(["Result · not started", reason])

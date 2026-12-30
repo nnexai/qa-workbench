@@ -20,10 +20,11 @@ import { read, root, saveConfig, configPath } from "../src/local.ts"
 import { configSchema } from "../src/model.ts"
 import { frozen, plan } from "../src/plan.ts"
 import { serve } from "../src/server.ts"
-import { verifyPackage } from "../src/verify/bundle.ts"
+import { makeBundle, verifyPackage } from "../src/verify/bundle.ts"
 import { open } from "../src/verify/jobs.ts"
 import { verificationSchema } from "../src/verify/plan.ts"
-import { latestRecords } from "../src/verify/records.ts"
+import { finishRecord, latestRecords, startRecord, updateRecord } from "../src/verify/records.ts"
+import { verify } from "../src/verify/run.ts"
 import { hash } from "../src/work/projects.ts"
 
 const example = join(root, "examples/release-check.ts")
@@ -310,6 +311,39 @@ test("a job interrupted before its run has an ID still stops that run", { timeou
   assert.deepEqual(added.map((r) => [r.id, r.phase]), [[early.id, "finished"]])
 })
 
+test("a stop on the last progress update preserves a finished test and skips later targets", async (t) => {
+  const { calls } = await sites(t, "first", "last")
+  for (const mode of ["more", "only", "release"]) {
+    calls.length = 0
+    const stop = new AbortController()
+    const first = { environment: "first", ...(mode === "release" && { release }) }
+    const input = mode === "only" ? suite(first) : suite(first, { environment: "last" })
+    const { result } = await verify(input, {
+      signal: stop.signal,
+      progress(p, preview) {
+        if (preview) startRecord(p)
+        else updateRecord(p)
+        const target = p.targets[0]!
+        // All observations are in. The queue just published that it is idle.
+        if (target.phase === "running" && target.runs?.length && !target.browser) stop.abort()
+      },
+    })
+    assert(stop.signal.aborted)
+    finishRecord(result.id, result)
+    const { progress, verified } = await open(result.id)
+    assert.equal(progress.phase, "finished")
+    assert.deepEqual(calls, mode === "release" ? ["first /build", "first /health"] : ["first /health"])
+    assert.equal(progress.targets[0]!.phase, mode === "release" ? "cancelled" : "measured")
+    assert.equal(result.items[0]!.rows[0]!.status, "pass")
+    // A pinned release still needs a reading after the tests to count as a pass.
+    assert.deepEqual(result.items.map((i) => i.verdict),
+      mode === "only" ? ["pass"] : [mode === "release" ? "cancelled" : "pass", "cancelled"])
+    const proof = verifyPackage(makeBundle(verified!, "evidence"))
+    assert(proof.intact, proof.reasons.join(", "))
+    assert.equal(proof.verdict, mode === "only" ? "pass" : "cancelled")
+  }
+})
+
 test("a job killed outright leaves an unfinished note and a run that can be collected", { timeout: 60000 }, async (t) => {
   const { state, calls } = await sites(t, "slow")
   let release: () => void = () => {}
@@ -344,6 +378,10 @@ const real = spawnSync(process.execPath, [process.env.REAL_CLI, ...args], { enco
 const after = (name) => args[args.indexOf(name) + 1]
 const fault = process.env.FAULT
 let { stdout, status } = real
+if (args.includes("--background") && fault === "lost-id" && status === 0) {
+  process.kill(process.ppid, "SIGTERM")
+  process.kill(process.pid, "SIGKILL")
+}
 if (args.includes("--result")) {
   if (fault === "zip") appendFileSync(after("--out"), "x")
   if (fault === "no-zip") rmSync(after("--out"))
@@ -371,6 +409,15 @@ test("a lost or altered report, result or audit after a pass never exits 0", { t
   assert.equal(status, 0, output)
   assert.match(output, /Verified release rc-2/)
   assert.equal((await run("none", id)).status, 0)
+  // The real worker received the request, but the command died before the
+  // parent could learn its ID. Never submit that work a second time.
+  const known = new Set(latestRecords(-1).map((r) => r.id))
+  const unknown = await run("lost-id")
+  assert.equal(unknown.status, 2, unknown.output)
+  assert.match(unknown.text("result.txt"), /^Result · start unconfirmed\n.*qa verify --list/)
+  const added = latestRecords(-1).filter((r) => !known.has(r.id))
+  assert.equal(added.length, 1)
+  assert.equal((await open(added[0]!.id, true)).verified!.result.verdict, "pass")
   await Promise.all(Object.entries({
     zip: /saved ZIP failed its audit/, "no-zip": /saved ZIP failed its audit/, "no-junit": /No JUnit file/,
     silent: /without a result/, review: /different result/, other: /without a result/, crash: /exit status contradicts/, audit: /different result/,
