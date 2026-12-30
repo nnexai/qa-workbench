@@ -39,12 +39,41 @@ The example above needs an app with the corresponding package and controls. Use 
 | --- | --- |
 | `visible` | Wait for a visible control in the foreground app. A label matches one complete, case-sensitive line of text or accessibility description after trimming. An ID is the app’s resource name alone, for example `note_title`. Supply exactly one of `label` and `id`. |
 | `tap` | Wait for a unique, enabled match with the same selector rules. Tap the center of the control and check the outcome in a following step. |
+| `scroll` | Scroll `down` or `up` until exactly one match is visible. It never taps. See [Reach something further down](#reach-something-further-down). |
 | `type` | Enter `text` in the focused, editable, non-password field. Start with an empty field. Workbench checks the resulting value. Use 1–64 ASCII letters, digits, spaces, dots, hyphens, underscores or @ signs, starting with a letter or digit. |
 | `back` | Press Android Back while the app is in front. This can dismiss a keyboard or dialog. |
 | `permission` | Set `choice` to `allow` or `deny` to tap a standard Android permission button for this app. With `optional: true`, an unobstructed app can continue without a prompt. Unsupported prompts stop the run. |
 | `relaunch` | Reboot the same private phone and reopen the app without reinstalling or clearing its data. Workbench verifies the new boot and checks the app launch. Use a following assertion to check persistence. |
 
 Both `visible` and `tap` poll for up to 12 seconds by default. Override with `timeoutMs` from 500 to 30000. An in-progress accessibility read can take longer. The first failed or inconclusive step stops the journey. A missing expectation on a readable app screen fails. Ambiguous controls, service restarts and incomplete inspections can leave a step inconclusive. Completed steps retain their PNG evidence if the run is cancelled.
+
+### Reach something further down
+
+Use `scroll` before you tap or check an item in a long list or form.
+
+```json
+{ "action": "scroll", "direction": "down", "label": "Parcel 47", "maxScrolls": 10, "within": "parcels" },
+{ "action": "tap", "label": "Parcel 47" },
+{ "action": "visible", "label": "Opened Parcel 47" }
+```
+
+Supply `direction` and exactly one `label` or `id`, with the same matching rules as a tap. `maxScrolls` is a limit in pages from 1 to 20. It is 10 if omitted. `within` is the resource ID of the scrolling area. Workbench then searches and scrolls only there. Use it when a screen has several scrolling areas or repeats a label outside the list.
+
+Workbench asks the scrolling area to move through Android’s accessibility actions. It sends no swipe, so it cannot press or drag a row by accident. It checks the foreground app before each request and waits until the list stops moving before it looks again. A match cut off by an edge is moved fully into view if the app supports that.
+
+| Result | When |
+| --- | --- |
+| Pass | One match is visible and its center is clear of system bars and the keyboard. A match that is already on screen passes without a scroll. |
+| Fail | The end was reached or nothing could scroll, and the target did not appear. The end is confirmed after a three-second wait for more items. |
+| Inconclusive | The limit was reached with more to scroll, the content did not move, several controls matched, several areas could scroll, the direction was unclear, or a permission prompt or system bar was in the way. |
+
+The result states how many scrolls were used and keeps the last screen. The journey still needs a final `visible` check.
+
+- The search starts at the current position. It cannot see items in the other direction.
+- A match must be unique on the screen where it is found. A duplicate further on stays unknown.
+- Sideways lists are ignored. An app’s own floating button or toolbar over a row cannot be detected, so check the outcome after a tap.
+- A page with more than 512 accessibility elements cannot be read. This mostly affects long forms that build every row at once.
+- One step stops after three minutes. All steps share the ten-minute run limit.
 
 To cover another path without writing JSON, use the [journey editor](android-journey-editor.md) in the web app. It creates a new journey from a registered offline build.
 
@@ -74,6 +103,24 @@ bash examples/android/guest/build.sh "$sample/bridge.apk"
 QA_TEST_ANDROID_BRIDGE_APK="$sample/bridge.apk" node --test test/android-backend.test.ts
 ```
 
+## Try the scrolling sample
+
+The [list sample](../examples/android/list/MainActivity.java) is a small offline app with 60 rows, a sideways strip and a long form. Its [journey](../examples/android/list/journey.json) opens one row far down, returns to the top and submits the form. With the host prerequisites and `JAVA_HOME` pointing to JDK 21, run the following from the Workbench checkout.
+
+```sh
+sample=$(mktemp -d)
+bash examples/android/list/build.sh "$sample/list.apk"
+QA_TEST_ANDROID_LIST_APK="$sample/list.apk" node --test test/android-scroll.test.ts
+```
+
+The test starts four phones, one after another. It runs the full journey, then checks that a missing row fails and that a repeated label and a low limit stay inconclusive. To see the reports in the web app, register the sample.
+
+```sh
+qa android add parcels --apk "$sample/list.apk" --journey examples/android/list/journey.json
+qa verify --android parcels --plan
+qa verify --android parcels --expect STAMP
+```
+
 ## Host requirements and limits
 
 - Linux x86_64, KVM, bubblewrap with private namespaces, Python 3 and JDK 21. Set `JAVA_HOME` if needed.
@@ -85,7 +132,7 @@ QA_TEST_ANDROID_BRIDGE_APK="$sample/bridge.apk" node --test test/android-backend
 
 ## Exercise the driver
 
-`node --test test/android-driver.test.ts` runs the input and device-state tests without starting a phone. To exercise the full example against a trusted local Timekeeper build, run the following command from the Workbench checkout.
+`node --test test/android-driver.test.ts test/android-scroll.test.ts` runs the input, device-state and scroll tests without starting a phone. To exercise the full example against a trusted local Timekeeper build, run the following command from the Workbench checkout.
 
 ```sh
 QA_TEST_TIMEKEEPER_APK=/path/to/timekeeper.apk node --test test/android-driver.test.ts

@@ -4,7 +4,7 @@ import {
   exactAction, fieldHelp, maxSteps, problems,
   type EditorApp, type EditorReview, type EditorStart, type StartingStep,
 } from "../src/android/journey-edit.ts"
-import { journeySchema, type Step } from "../src/android/spec.ts"
+import { journeySchema, scrollLimit, type Step } from "../src/android/spec.ts"
 import { setupKey } from "../src/data-selection.ts"
 import { key as nameSchema } from "../src/keys.ts"
 import { api, Icon, message, Notice } from "./ui.tsx"
@@ -12,6 +12,7 @@ import { count, Layout } from "./verify-shared.tsx"
 
 const actions: Record<Step["action"], string> = {
   tap: "Tap a control",
+  scroll: "Scroll until visible",
   visible: "Check something is visible",
   type: "Type test text",
   permission: "Answer a permission prompt",
@@ -29,6 +30,9 @@ type Row = {
   optional: boolean
   title: string
   wait: string
+  direction: "down" | "up"
+  most: string
+  within: string
   blank: StartingStep["blank"]
 }
 type Steps = { rows: Row[]; last: Row }
@@ -47,6 +51,9 @@ const row = (action: Step["action"], start?: StartingStep): Row => ({
   optional: start?.optional ?? false,
   title: start?.title ?? "",
   wait: start?.timeoutMs === undefined ? "" : String(start.timeoutMs / 1000),
+  direction: start?.direction ?? "down",
+  most: start?.maxScrolls === undefined ? "" : String(start.maxScrolls),
+  within: start?.within ?? "",
   blank: start?.blank ?? [],
 })
 const empty = (): Draft => ({ rows: [], last: row("visible"), title: "", touched: false })
@@ -61,6 +68,11 @@ function instruction(r: Row): unknown {
       return {
         action: r.action, title, [r.by]: r[r.by].trim(),
         timeoutMs: r.wait.trim() ? Math.round(Number(r.wait) * 1000) : undefined,
+      }
+    case "scroll":
+      return {
+        action: r.action, title, direction: r.direction, [r.by]: r[r.by].trim(),
+        maxScrolls: r.most.trim() ? Number(r.most) : undefined, within: r.within.trim() || undefined,
       }
     case "type":
       return { action: r.action, title, text: r.text }
@@ -79,7 +91,7 @@ function Field({ label, value, change, error, help, optional, disabled, inputMod
   help?: ComponentChildren
   optional?: boolean
   disabled?: boolean
-  inputMode?: "decimal"
+  inputMode?: "decimal" | "numeric"
 }) {
   const id = useId()
   return (
@@ -105,8 +117,10 @@ function StepFields({ r, final, change, errors }: {
   errors: (field: string) => string | undefined
 }) {
   const options = useRef<HTMLDetailsElement>(null)
-  const find = r.action === "tap" || r.action === "visible"
-  const show = !!(r.title || r.wait || r.blank.includes("title") || errors("stepTitle") || errors("timeoutMs"))
+  const scroll = r.action === "scroll"
+  const find = r.action === "tap" || r.action === "visible" || scroll
+  const show = !!(r.title || r.blank.includes("title") || errors("stepTitle") ||
+    (scroll ? r.within || errors("within") : r.wait || errors("timeoutMs")))
   // Reveal copied options and errors. Clearing a field must not close it.
   useLayoutEffect(() => {
     if (show) options.current!.open = true
@@ -124,6 +138,15 @@ function StepFields({ r, final, change, errors }: {
             </select>
           </label>
         )}
+        {scroll && (
+          <label>
+            Direction
+            <select value={r.direction} onChange={(e) => change({ direction: e.currentTarget.value as Row["direction"] })}>
+              <option value="down">Down, toward the end</option>
+              <option value="up">Up, toward the start</option>
+            </select>
+          </label>
+        )}
         {find && (
           <label>
             Find by
@@ -132,6 +155,10 @@ function StepFields({ r, final, change, errors }: {
               <option value="id">Resource ID</option>
             </select>
           </label>
+        )}
+        {scroll && (
+          <Field label="Scroll limit" optional inputMode="numeric" value={r.most} change={(most) => change({ most })}
+            error={errors("maxScrolls")} help={"In pages, up to " + scrollLimit.most + ". Uses " + scrollLimit.standard + " if blank."} />
         )}
         {r.action === "permission" && (
           <label>
@@ -158,6 +185,7 @@ function StepFields({ r, final, change, errors }: {
           help={(r.blank.includes("text") ? "The old text was not copied. Enter new data. " : "") +
             "It is saved and can appear in screenshots. Never use real personal data, passwords or codes."} />
       )}
+      {scroll && <p class="muted small">Stops when one match is visible. It never taps, so add a tap or check next.</p>}
       {r.action === "type" && <p class="muted small">Tap an empty text field in the step before this one.</p>}
       {r.action === "permission" && (
         <label class="checkbox">
@@ -172,7 +200,11 @@ function StepFields({ r, final, change, errors }: {
         <div class="phone-fields">
           <Field label="Name in results" optional value={r.title} change={(v) => edit("title", v)} error={errors("stepTitle")}
             help={r.blank.includes("title") ? "The old name was left out because it may repeat private typed text." : undefined} />
-          {find && (
+          {scroll && (
+            <Field label="Scrolling area ID" optional value={r.within} change={(within) => change({ within })}
+              error={errors("within")} help="Looks only inside this area. Needed if more than one scrolls." />
+          )}
+          {find && !scroll && (
             <Field label="Wait up to (seconds)" optional inputMode="decimal" value={r.wait}
               change={(wait) => change({ wait })} error={errors("timeoutMs")} help="12 seconds if blank." />
           )}
@@ -190,6 +222,7 @@ function Guide() {
         <li>Open the app and copy one whole line exactly as shown. “Save” does not match “Save note”.</li>
         <li>For a button with only an icon, use its accessibility description. TalkBack reads it aloud.</li>
         <li>A tap needs one match. If a label appears twice, ask the app team for the control’s resource ID.</li>
+        <li>To reach something further down a list, scroll to it first. Then tap or check it.</li>
         <li>Add a check after each important tap. The first failed step stops the journey and keeps its screenshot.</li>
         <li>Type something easy to recognize, such as Test note 17. Use example.com for email addresses.</li>
         <li>The phone starts fresh and has no internet access. Create any data the path needs. Sign-in is not supported.</li>
@@ -314,8 +347,8 @@ function Editor({ app, reload }: { app: EditorStart; reload: () => Promise<void>
   })
   useLayoutEffect(() => {
     if (!approved) return
-    panel.current!.scrollTop = 0
-    panel.current!.focus()
+    panel.current!.focus({ preventScroll: true })
+    panel.current!.scrollIntoView({ block: "start" })
   }, [approved])
 
   function store(next: Draft) {
@@ -498,7 +531,7 @@ function Editor({ app, reload }: { app: EditorStart; reload: () => Promise<void>
             </fieldset>
           </section>
         </fieldset>
-        <aside class="work-surface verify-pad phone-review" ref={panel} tabIndex={-1} aria-label="Journey review">
+        <aside class={"work-surface verify-pad phone-review" + (approved ? "" : " phone-ready")} ref={panel} tabIndex={-1} aria-label="Journey review">
           <h2>{approved ? "Review exact steps" : "Review"}</h2>
           {approved ? (
             <>

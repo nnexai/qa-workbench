@@ -1,0 +1,8 @@
+<resources>
+  <item name="opened" type="id"/>
+  <item name="open_form" type="id"/>
+  <item name="parcels" type="id"/>
+  <item name="form" type="id"/>
+  <item name="form_status" type="id"/>
+  <item name="send" type="id"/>
+</resources>

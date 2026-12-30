@@ -1,0 +1,17 @@
+{
+  "title": "Find and open a parcel, then send the long form",
+  "package": "org.qa.list",
+  "steps": [
+    { "action": "scroll", "direction": "down", "label": "Parcel 02" },
+    { "action": "scroll", "direction": "down", "label": "Parcel 47", "within": "parcels" },
+    { "action": "tap", "label": "Parcel 47" },
+    { "action": "visible", "label": "Opened Parcel 47" },
+    { "action": "scroll", "direction": "up", "label": "Parcel 01" },
+    { "action": "tap", "id": "open_form" },
+    { "action": "scroll", "direction": "down", "id": "send" },
+    { "action": "tap", "id": "send" },
+    { "action": "visible", "label": "Form sent" },
+    { "action": "back" },
+    { "action": "visible", "label": "Opened Parcel 47", "title": "The list kept its result" }
+  ]
+}

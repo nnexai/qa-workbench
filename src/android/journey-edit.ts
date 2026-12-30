@@ -1,5 +1,5 @@
 import type { z } from "zod"
-import { stepTitle, type Journey, type Step } from "./spec.ts"
+import { scrollLimit, stepTitle, type Journey, type Step } from "./spec.ts"
 
 // Safe for the browser and the server. This module never reads a registration.
 export const maxSteps = 24
@@ -16,6 +16,9 @@ export type StartingStep = {
   timeoutMs?: number
   choice?: "allow" | "deny"
   optional?: boolean
+  direction?: "down" | "up"
+  maxScrolls?: number
+  within?: string
   blank: ("text" | "label" | "title")[]
 }
 export type EditorApp = {
@@ -61,11 +64,15 @@ export function startingSteps(journey: Journey): StartingStep[] {
       else start.title = step.title
     }
     if (step.action === "type") blank.push("text")
-    else if (step.action === "tap" || step.action === "visible") {
+    else if (step.action === "tap" || step.action === "visible" || step.action === "scroll") {
       if (step.id !== undefined) start.id = step.id
       else if (step.label === undefined || mayRepeat(step.label, typed)) blank.push("label")
       else start.label = step.label
-      start.timeoutMs = step.timeoutMs
+      if (step.action === "scroll") {
+        start.direction = step.direction
+        start.maxScrolls = step.maxScrolls
+        start.within = step.within
+      } else start.timeoutMs = step.timeoutMs
     } else if (step.action === "permission") {
       start.choice = step.choice
       start.optional = step.optional
@@ -81,6 +88,8 @@ export const fieldHelp = {
   text: "Enter 1 to 64 letters, digits, spaces or . @ _ - and start with a letter or digit.",
   stepTitle: "Use one line of up to 160 characters.",
   timeoutMs: "Choose a wait from 0.5 to 30 seconds.",
+  maxScrolls: "Choose a whole number from 1 to " + scrollLimit.most + ".",
+  within: "Enter the resource name of the scrolling area alone, such as note_list.",
 }
 export type Problem = { step?: number; field: string; message: string }
 
@@ -106,7 +115,7 @@ export function problems(error: z.ZodError): Problem[] {
 }
 
 const target = (step: Step) =>
-  step.action === "tap" || step.action === "visible"
+  step.action === "tap" || step.action === "visible" || step.action === "scroll"
     ? step.label
       ? "label “" + step.label + "”"
       : "resource ID " + step.id
@@ -119,6 +128,11 @@ export function exactAction(step: Step): string {
       return "Tap " + target(step)
     case "visible":
       return "Check that " + target(step) + " is visible"
+    case "scroll": {
+      const most = step.maxScrolls ?? scrollLimit.standard
+      return "Scroll " + step.direction + (step.within ? " inside resource ID " + step.within : "") + " until " +
+        target(step) + " is visible, up to " + most + (most === 1 ? " scroll" : " scrolls")
+    }
     case "type":
       return "Type “" + step.text + "”"
     default:
@@ -138,7 +152,8 @@ export function reviewNotes({ steps }: Journey): string[] {
       notes.push("Step " + (i + 1) + " looks like an email address. Use one at example.com.")
   })
   const last = steps.at(-1)!
-  const before = steps.findLastIndex((step) => step.action !== "visible")
+  // Scrolling only looks for something. It cannot produce the outcome.
+  const before = steps.findLastIndex((step) => step.action !== "visible" && step.action !== "scroll")
   const action = steps[before]
   if (!action) notes.push("This journey only checks the opening screen. Add a tap to cover a path.")
   else if (action.action === "tap" && target(action) === target(last))

@@ -15,22 +15,51 @@ const line = z
   .max(160)
   .regex(/^[^\p{Cc}\p{Cs}\u2028\u2029]+$/u)
 const title = line.optional()
+const resource = z
+  .string()
+  .max(128)
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Use the resource name without a prefix.")
+  .describe("Resource name in this app, without the package or :id/ prefix.")
+const label = line.describe("One exact line of visible text or accessibility description.")
+const oneTarget = (s: { label?: string; id?: string }) => Boolean(s.label) !== Boolean(s.id)
+const oneTargetMessage = "Specify either one label or one resource ID."
+const oneTargetSchema = { oneOf: [{ required: ["label"] }, { required: ["id"] }] }
+
+export const scrollLimit = { standard: 10, most: 20 }
 const stepSchema = z.discriminatedUnion("action", [
   z
     .strictObject({
       action: z.enum(["tap", "visible"]),
       title,
-      label: line.describe("One exact line of visible text or accessibility description.").optional(),
-      id: z
-        .string()
-        .max(128)
-        .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Use the resource name without a prefix.")
-        .describe("Resource name in this app, without the package or :id/ prefix.")
-        .optional(),
+      label: label.optional(),
+      id: resource.optional(),
       timeoutMs: z.number().int().min(500).max(30_000).optional(),
     })
-    .refine((s) => Boolean(s.label) !== Boolean(s.id), "Specify either one label or one resource ID.")
-    .meta({ oneOf: [{ required: ["label"] }, { required: ["id"] }] }),
+    .refine(oneTarget, oneTargetMessage)
+    .meta(oneTargetSchema),
+  z
+    .strictObject({
+      action: z.literal("scroll"),
+      title,
+      direction: z.enum(["down", "up"]).describe("Down moves toward later content. Up moves back."),
+      label: label.optional(),
+      id: resource.optional(),
+      maxScrolls: z
+        .number()
+        .int()
+        .min(1)
+        .max(scrollLimit.most)
+        .describe("Most pages to scroll. " + scrollLimit.standard + " if omitted.")
+        .optional(),
+      within: resource
+        .describe("Resource name of the scrolling area. Search and scroll only there.")
+        .optional(),
+    })
+    .refine(oneTarget, oneTargetMessage)
+    .meta({
+      ...oneTargetSchema,
+      description: "Scroll until exactly one match is visible. It never taps. Follow it with a tap or visible step.",
+    }),
   z.strictObject({
     action: z.literal("type"),
     title,
@@ -69,14 +98,17 @@ export type Observation = {
   image?: string
 }
 
+export const targetName = (step: { label?: string; id?: string }) =>
+  step.label ? "“" + step.label + "”" : "ID " + step.id
+
 export function stepTitle(step: Step): string {
   if (step.title) return step.title
   switch (step.action) {
     case "tap":
     case "visible":
-      return (
-        (step.action === "tap" ? "Tap " : "See ") + (step.label ? "“" + step.label + "”" : "ID " + step.id)
-      )
+      return (step.action === "tap" ? "Tap " : "See ") + targetName(step)
+    case "scroll":
+      return "Scroll " + step.direction + " to " + targetName(step)
     case "type":
       return "Enter synthetic text"
     case "back":

@@ -14,6 +14,12 @@ CONTROLLERS = {"com.google.android.permissioncontroller", "com.android.permissio
 PLAN = Path("/bench/plan.json")
 SERIAL = "emulator-5554"
 
+PROMPT = "An Android permission prompt is blocking the app. Add a permission step."
+NO_WINDOW = "Android could not inspect the foreground window."
+LEFT = "The tested app did not stay in the foreground."
+AMBIGUOUS = "More than one control matched. Use a unique label or resource ID."
+UNLABELED = "The app exposes no accessible labels or resource IDs."
+
 
 class Unavailable(Exception):
     """The device or journey could not supply a reliable measurement."""
@@ -59,16 +65,41 @@ def snapshot():
         return base64.b64encode(images[0].read_bytes()).decode("ascii")
 
 
-def inspect():
-    result = shell("am", "instrument", "-w", "-r", "qa.workbench.inspect/.Inspect")
+def instrument(names, *args):
+    result = shell("am", "instrument", "-w", "-r", *args, "qa.workbench.inspect/.Inspect")
     def field(name):
         data = re.search(r"(?m)^INSTRUMENTATION_STATUS: " + name + r"=([A-Za-z0-9+/=]+)", result)
         return base64.b64decode(data[1], validate=True).decode("utf-8") if data else None
-    owner, data = field("owner"), field("nodes")
-    if (not owner or not data or "INSTRUMENTATION_CODE: -1" not in result
+    fields = [field(name) for name in names]
+    if (not all(fields) or "INSTRUMENTATION_CODE: -1" not in result
             or "INSTRUMENTATION_STATUS: partial=yes" in result):
-        return None, []
-    return owner, [node for node in json.loads(data) if node["pkg"] == owner]
+        return None
+    return fields
+
+
+def owned(owner, data):
+    return [node for node in json.loads(data) if node["pkg"] == owner]
+
+
+def inspect():
+    fields = instrument(("owner", "nodes"))
+    return (fields[0], owned(*fields)) if fields else (None, [])
+
+
+def survey():
+    # Also read what covers the app, such as system bars and the keyboard.
+    fields = instrument(("owner", "nodes", "covers"), "-e", "covers", "yes")
+    return (fields[0], owned(*fields[:2]), json.loads(fields[2])) if fields else (None, [], [])
+
+
+def ask(package, node, action):
+    # Uses the app's own accessibility action. The inspector refuses if this
+    # node moved or another app came forward after Workbench read the screen.
+    fields = instrument(("acted",), "-e", "act", action, "-e", "node", str(int(node["n"])), "-e", "pkg", package,
+                        "-e", "bounds", " ".join(str(int(edge)) for edge in node["bounds"]))
+    if not fields or fields[0] not in ("yes", "no", "stale"):
+        raise Unavailable("Android did not confirm the scroll request.")
+    return fields[0]
 
 
 def matches(node, step, package):
@@ -169,7 +200,7 @@ def target(package, step, typed_in=None):
     optional = action == "permission" and step.get("optional")
     deadline = time.monotonic() + step.get("timeoutMs", 12000) / 1000
     unobstructed = None
-    no_window = Unavailable("Android could not inspect the foreground window.")
+    no_window = Unavailable(NO_WINDOW)
     problem = no_window
     while time.monotonic() < deadline:
         problem = no_window
@@ -191,7 +222,7 @@ def target(package, step, typed_in=None):
             elif action in ("tap", "visible"):
                 found = [n for n in nodes if matches(n, step, package)]
                 if action == "tap" and len(found) > 1:
-                    raise Unavailable("More than one control matched. Use a unique label or resource ID.")
+                    raise Unavailable(AMBIGUOUS)
                 if found and (action == "visible" or found[0]["enabled"]):
                     return found[0]
                 if found:
@@ -200,7 +231,7 @@ def target(package, step, typed_in=None):
                     problem = Mismatch("The expected " + ("resource ID" if "id" in step else "label")
                                        + " did not appear in the foreground app.")
                 else:
-                    problem = Unavailable("The app exposes no accessible labels or resource IDs.")
+                    problem = Unavailable(UNLABELED)
             elif action == "type":
                 focused = [n for n in nodes if n["editable"] and n["focused"] and n["enabled"]]
                 if len(focused) == 1:
@@ -214,7 +245,7 @@ def target(package, step, typed_in=None):
                 return nodes[0]
         elif owner in CONTROLLERS:
             if action != "permission":
-                raise Unavailable("An Android permission prompt is blocking the app. Add a permission step.")
+                raise Unavailable(PROMPT)
             buttons = {p + ":id/permission_" + step["choice"] + "_button" for p in CONTROLLERS}
             found = [node for node in nodes if node["id"] in buttons]
             if len(found) == 1:
@@ -222,13 +253,191 @@ def target(package, step, typed_in=None):
                 return found[0]
             problem = Unavailable("This Android permission prompt has no matching standard button.")
         elif owner:
-            problem = Mismatch("The tested app did not stay in the foreground.")
+            problem = Mismatch(LEFT)
         time.sleep(0.25)
     raise problem
 
 
+def inside(area, nodes):
+    # Nodes arrive in document order, so descendants directly follow the area.
+    after = nodes[nodes.index(area) + 1:]
+    for count, node in enumerate(after):
+        if node["depth"] <= area["depth"]:
+            return after[:count]
+    return after
+
+
+def vertical(area, nodes):
+    """True, False, or None when the app gives no evidence of the direction."""
+    kind, ways = area["class"].rsplit(".", 1)[-1], area["ways"]
+    if "vertical" in ways:
+        return True
+    if "sideways" in ways or kind in ("HorizontalScrollView", "ViewPager"):
+        return False
+    if kind.endswith(("ScrollView", "ListView", "GridView")):
+        return True
+    rows, columns = area["rows"], area["columns"]
+    if min(rows, columns) <= 1 < max(rows, columns):
+        return rows > columns
+    boxes = [n["bounds"] for n in inside(area, nodes) if n["depth"] == area["depth"] + 1]
+    if min(rows, columns) > 1:
+        # A grid hides rows or columns past its edge, depending on its direction.
+        more_rows = rows > len({box[1] for box in boxes})
+        more_columns = columns > len({box[0] for box in boxes})
+        return more_rows if more_rows != more_columns else None
+    pairs = [(a, b) for i, a in enumerate(boxes) for b in boxes[i + 1:]]
+    if any(a[3] <= b[1] or b[3] <= a[1] for a, b in pairs):
+        return True
+    return False if pairs else None
+
+
+class View:
+    """One settled reading of the screen, seen from a scroll step."""
+
+    def __init__(self, package, step, nodes, covers):
+        self.nodes, self.covers = nodes, covers
+        self.named, scope = None, nodes
+        areas = [n for n in nodes if "ways" in n and not n["editable"]]
+        if "within" in step:
+            named = [n for n in nodes if matches(n, {"id": step["within"]}, package)]
+            if len(named) > 1:
+                raise Unavailable("More than one control has the resource ID of the scrolling area.")
+            self.named = named[0] if named else None
+            scope = inside(self.named, nodes) if named else []
+            areas = [n for n in areas if n is self.named]
+        self.found = [n for n in scope if matches(n, step, package)]
+        # Ignore carousels. Keep an area of unknown direction only if there
+        # is nothing better, so that its hidden content is never judged.
+        ways = [(n, vertical(n, nodes)) for n in areas]
+        self.areas = [n for n, way in ways if way] or [n for n, way in ways if way is None]
+        self.known = any(way for _, way in ways)
+
+    def positions(self):
+        nodes = inside(self.areas[0], self.nodes) if len(self.areas) == 1 else self.nodes
+        return [(n["n"], n["bounds"][1], n["bounds"][3]) for n in nodes]
+
+    def content(self):
+        return [(n["id"], n["text"], n["desc"], n["bounds"][1], n["bounds"][3])
+                for n in inside(self.areas[0], self.nodes)]
+
+    def placement(self, node):
+        """Whether a tap would reach this node, and whether an edge may cut it off."""
+        left, top, right, bottom = node["bounds"]
+        x, y = (left + right) // 2, (top + bottom) // 2
+        frames = [a["bounds"] for a in self.areas if any(n is node for n in inside(a, self.nodes))]
+        reachable = (0 <= x < 540 and 0 <= y < 1140 and all(f[1] <= y < f[3] for f in frames)
+                     and not any(c[0] <= x < c[2] and c[1] <= y < c[3] for c in self.covers))
+        return reachable, any(top <= f[1] or bottom >= f[3] for f in frames)
+
+
+def settled(package, step):
+    """Read until two reads in a row agree, so a moving list is never judged."""
+    deadline = time.monotonic() + 12
+    before = None
+    while True:
+        owner, nodes, covers = survey()
+        if owner in CONTROLLERS:
+            raise Unavailable(PROMPT)
+        if owner == package and nodes:
+            # Text can keep ticking. Only vertical positions must hold still.
+            view = View(package, step, nodes, covers)
+            now = view.positions()
+            if now == before:
+                return view
+            before, problem = now, Unavailable("The screen kept moving, so its content could not be checked.")
+        else:
+            before, problem = None, Mismatch(LEFT) if owner and owner != package else Unavailable(NO_WINDOW)
+        if time.monotonic() >= deadline:
+            raise problem
+        time.sleep(0.25)
+
+
+def times(count):
+    return str(count) + (" scroll" if count == 1 else " scrolls")
+
+
+def scroll(package, step):
+    """Page one scrolling area until exactly one match can be seen and reached."""
+    way, limit = step["direction"], step.get("maxScrolls", 10)
+    if way not in ("down", "up") or not 1 <= limit <= 20:
+        raise Unavailable("Unsupported Android action.")
+    what = "expected " + ("resource ID" if "id" in step else "label")
+    started = time.monotonic()
+    grace = started + 12  # The first content may still be loading.
+    sent = stale = 0
+    before = kind = partly = None
+    blocked = False
+    while True:
+        view = settled(package, step)
+        if time.monotonic() - started > 180:
+            raise Unavailable("Scrolling took longer than three minutes.")
+        if len(view.found) > 1:
+            raise Unavailable(AMBIGUOUS)
+        if view.found:
+            node = view.found[0]
+            reachable, cut = view.placement(node)
+            if reachable and (partly or not cut):
+                if sent:
+                    return "Found the " + what + " after " + times(sent) + " " + way + "."
+                if partly and partly != node["bounds"]:
+                    return "The " + what + " was partly on screen. The app moved it fully into view."
+                return "The " + what + " was already on screen. No scroll was needed."
+            blocked = blocked or not reachable
+            if not partly:
+                partly = node["bounds"]
+                ask(package, node, "show")
+                time.sleep(0.35)
+                continue
+
+        if len(view.areas) > 1:
+            raise Unavailable("More than one area can scroll. Name one by its resource ID.")
+        area = view.areas[0] if view.areas else None
+        if area and view.known:
+            if kind not in (None, (area["id"], area["class"])):
+                raise Unavailable("A different scrolling area appeared during this step.")
+            if before is not None and before != view.content():
+                before, grace = None, time.monotonic() + 3
+            if before is None and way in area["ways"]:
+                if sent == limit:
+                    raise Unavailable("The " + what + " was not reached within " + times(sent) + " " + way
+                                      + ". There is more to scroll. Raise the limit or check the step.")
+                kind, seen = (area["id"], area["class"]), view.content()
+                if ask(package, area, way) == "stale":
+                    stale += 1
+                    if stale > 3:
+                        raise Unavailable("The screen kept changing before it could scroll.")
+                    continue
+                before, grace = seen, time.monotonic() + 3
+                sent, stale, partly = sent + 1, 0, None
+                time.sleep(0.35)
+                continue
+        # Nothing moved, or there is nothing further to scroll. Late content
+        # can change that, so decide only after a short wait.
+        if time.monotonic() < grace:
+            time.sleep(0.25)
+            continue
+        if area and not view.known:
+            raise Unavailable("Could not confirm that this area scrolls up and down. No scroll was sent.")
+        if kind and not area:
+            raise Unavailable("The scrolling area disappeared during this step.")
+        if area and way in area["ways"]:
+            raise Unavailable("The app was asked to scroll " + way + " but its content did not move.")
+        if blocked:
+            raise Unavailable("Found the " + what + " but it stayed under a system bar, the keyboard or an edge.")
+        if not any(n["text"] or n["desc"] or n["id"] for n in view.nodes):
+            raise Unavailable(UNLABELED)
+        if "within" in step and not view.named:
+            raise Mismatch("The named scrolling area did not appear in the foreground app.")
+        if sent:
+            raise Mismatch("The " + what + " did not appear before the " + ("bottom" if way == "down" else "top")
+                           + " of the scrolling area. Used " + times(sent) + ".")
+        raise Mismatch("The " + what + " did not appear, and there was nothing to scroll " + way + ".")
+
+
 def perform(package, step):
     action = step["action"]
+    if action == "scroll":
+        return scroll(package, step)
     node = target(package, step)
     if action == "visible":
         return "Found the expected " + ("resource ID" if "id" in step else "label") + " in the foreground app."

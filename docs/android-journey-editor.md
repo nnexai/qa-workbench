@@ -14,8 +14,17 @@ Use the editor to cover a new path in an app that is already registered. You nee
 - Copy one whole line as shown in the app, including capital letters. “Save” does not match “Save note”.
 - Use the accessibility description for a button with only an icon. TalkBack reads it aloud.
 - A tap needs exactly one match. If a label appears twice, ask the app team for the resource ID. Enter `note_title`, without the package or `:id/`.
+- For something further down a list, add **Scroll until visible** first. Then tap or check it.
 - Tap an empty text field before typing. Password fields are not supported.
 - Add a check after each important tap. End with something that appears only when the outcome worked.
+
+## Scroll to an item
+
+**Scroll until visible** moves one page at a time in the chosen direction and stops when exactly one match is visible. It never taps. **Scroll limit** is the most pages to try, up to 20, and is 10 if blank.
+
+If a screen has more than one scrolling area, open **Step options** and enter the **Scrolling area ID**. The step then looks only inside that area. Close the keyboard with **Press Back** before you scroll, because a match behind it is not accepted. The [scroll rules](android-driver.md#reach-something-further-down) list what passes, fails and stays inconclusive.
+
+## Fresh phone
 
 The phone starts fresh, without internet access. Create any data the path needs. After **Restart the phone and reopen the app**, add a check for saved data.
 
@@ -23,7 +32,7 @@ The phone starts fresh, without internet access. Create any data the path needs.
 
 Enter invented text such as `Test note 17`. Use 1–64 letters, digits, spaces or `. @ _ -`, starting with a letter or digit. New text is stored with the journey and can appear in screenshots and reports. Never enter real personal data, passwords or codes.
 
-Copying steps keeps the actions, order, resource IDs, wait times and safe labels. It never sends earlier typed text to the browser. Labels and step names that share text or a word with any earlier input are withheld as well. This can blank a harmless label. The editor explains each blank label or text field and requires a new value. It never fills in a substitute.
+Copying steps keeps the actions, order, resource IDs, wait times, scroll options and safe labels. It never sends earlier typed text to the browser. Labels and step names that share text or a word with any earlier input are withheld as well. This can blank a harmless label. The editor explains each blank label or text field and requires a new value. It never fills in a substitute.
 
 Unfinished work stays in the current browser tab. Reloading or closing the tab discards it.
 

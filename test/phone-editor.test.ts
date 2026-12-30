@@ -376,3 +376,97 @@ test("editor requests need the local page and expose no file or replacement opti
   assert.equal((await send("/save", { ...value, expect: review.expect })).status, 400)
   assert.deepEqual(readdirSync(registry), ["notes.json", "through-http.json"])
 })
+
+test("a scroll step is built by keyboard at 320 pixels, aligned, checked and saved as reviewed", { timeout: 60000 }, async (t) => {
+  register(t, "notes", {
+    steps: [
+      { action: "tap", label: "All notes" },
+      { action: "scroll", direction: "up", id: "note_12", maxScrolls: 4, within: "note_list" },
+      { action: "visible", label: "Note 12" },
+    ],
+  })
+  const { page, errors, button, step, final, base } = await open(t)
+  await page.goto(base + "android-journey/notes")
+  await button("Copy 3 steps").click()
+  // A copy keeps every scroll option and shows the ones kept under options.
+  assert.equal(await step(2).getByLabel("Action").inputValue(), "scroll")
+  assert.equal(await step(2).getByLabel("Direction").inputValue(), "up")
+  assert.equal(await step(2).getByRole("textbox", { name: "Resource ID" }).inputValue(), "note_12")
+  assert.equal(await step(2).getByLabel(/Scroll limit/).inputValue(), "4")
+  assert.equal(await step(2).getByLabel(/Scrolling area ID/).inputValue(), "note_list")
+  assert(await step(2).getByLabel(/Scrolling area ID/).isVisible())
+  await button("Clear steps").click()
+  await page.getByLabel("Journey title").fill("Open a note far down")
+
+  await button("Add step").press("Enter")
+  await page.keyboard.type("Scroll")
+  assert.equal(await step(1).getByLabel("Action").inputValue(), "scroll")
+  const focused = (name: RegExp) => step(1).getByLabel(name).evaluate((e) => document.activeElement === e)
+  for (const [name, text] of [[/Direction/, ""], [/Find by/, ""], [/Scroll limit/, "50"], [/Exact label/, "Note 31"]] as const) {
+    await page.keyboard.press("Tab")
+    assert(await focused(name), String(name))
+    if (text) await page.keyboard.type(text)
+  }
+  await page.keyboard.press("Tab")
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Tab")
+  await page.keyboard.press("Tab")
+  assert(await focused(/Scrolling area ID/))
+  await page.keyboard.type("app:id/list")
+  assert.equal(await step(1).getByLabel(/Wait up to/).count(), 0)
+  assert.equal(await final.getByLabel(/Direction|Scroll limit/).count(), 0)
+  await final.getByLabel("Exact label").fill("Note 31")
+  await button("Review journey").click()
+  await step(1).getByText("Choose a whole number from 1 to 20.").waitFor()
+  await step(1).getByText(/resource name of the scrolling area alone/).waitFor()
+  assert(await focused(/Scroll limit/))
+  await page.evaluate(axe.source)
+  await accessible(page)
+  await fits(page)
+  // Paired controls share one line and one size at every width with two columns.
+  for (const width of [320, 390, 812, 1024, 1320]) {
+    await page.setViewportSize({ width, height: 825 })
+    const boxes = await step(1).locator(".phone-fields").first().locator("select, input").evaluateAll((all) =>
+      all.map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height } }))
+    assert.equal(boxes.length, 4)
+    for (const [a, b] of width > 540 ? [[0, 1], [2, 3]] : [])
+      assert(Math.abs(boxes[a!]!.y - boxes[b!]!.y) < 1, JSON.stringify([width, boxes]))
+    for (const key of ["width", "height"] as const)
+      assert(Math.max(...boxes.map((b) => b[key])) - Math.min(...boxes.map((b) => b[key])) < 1.5, JSON.stringify([width, key, boxes]))
+  }
+  const shot = async (name: string, width: number) => {
+    if (!process.env.QA_TEST_SHOTS) return
+    await page.setViewportSize({ width, height: 825 })
+    await page.screenshot({ path: join(process.env.QA_TEST_SHOTS, name), fullPage: true })
+  }
+  await shot("scroll-errors-small.png", 320)
+  await step(1).getByLabel(/Scroll limit/).fill("12")
+  await step(1).getByLabel(/Scrolling area ID/).fill("note_list")
+  await button("Review journey").click()
+  await button("Save journey").waitFor()
+  assert.deepEqual(await page.getByRole("complementary", { name: "Journey review" }).getByRole("listitem").allInnerTexts(), [
+    "Scroll down inside resource ID note_list until label “Note 31” is visible, up to 12 scrolls",
+    "Check that label “Note 31” is visible",
+  ])
+  await page.getByText(/only checks the opening screen/).waitFor()
+  await accessible(page)
+  await page.setViewportSize({ width: 1320, height: 825 })
+  const top = (e: Element) => e.getBoundingClientRect().top
+  assert.equal(await page.locator(".phone-review").evaluate(top), await page.locator(".phone-form").evaluate(top))
+  await shot("scroll-review-wide.png", 1320)
+  await shot("scroll-review-small.png", 320)
+  // Nothing in the editor or its review scrolls inside the page.
+  for (const size of [{ width: 320, height: 500 }, { width: 1024, height: 400 }]) {
+    await page.setViewportSize(size)
+    assert.deepEqual(await page.locator(".phone-editor, .phone-editor *").evaluateAll((all) =>
+      all.filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map((e) => e.className)), [])
+  }
+  await button("Save journey").click()
+  await page.getByRole("heading", { name: "Journey · open-a-note-far-down" }).waitFor()
+  await page.getByText("Scroll down to “Note 31”").waitFor()
+  assert.deepEqual(read(config("open-a-note-far-down")).journey.steps, [
+    { action: "scroll", direction: "down", label: "Note 31", maxScrolls: 12, within: "note_list" },
+    { action: "visible", label: "Note 31" },
+  ])
+  assert.deepEqual(errors, [])
+})
