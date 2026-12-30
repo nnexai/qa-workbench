@@ -23,7 +23,7 @@ import {
 import { deleteWork, patchFor, pending, recent, stopWork, work } from "./store.ts"
 import { receipt } from "./summary.ts"
 import { draft } from "./intake.ts"
-import { openRequests, revise } from "./requests.ts"
+import { assign, openRequests, revise } from "./requests.ts"
 import { board } from "./insights.ts"
 import { sweep } from "./sweep.ts"
 import { sweepBrief } from "./sweep-brief.ts"
@@ -133,6 +133,7 @@ export async function workCommand(args: string[]) {
       "include",
       "patch",
       "from-trial",
+      "assign",
       "requirement",
       "expect",
       "controls",
@@ -311,10 +312,12 @@ export async function workCommand(args: string[]) {
     return report
   }
   if (op === "revise") {
-    if (v.plan) only("file", "plan")
-    else only("file", "summary", "background", "expect")
-    if (!v.file) throw new InputError("Choose the revised assignments with --file FILE or --file -.")
-    const { order, previous } = revise(id, objectInput(v.file))
+    if (v.plan) only("file", "assign", "plan")
+    else only("file", "assign", "summary", "background", "expect")
+    if ((v.file === undefined) === (v.assign === undefined))
+      throw new InputError("Choose either --assign 1=check,2=check/case or --file FILE.")
+    const { order, previous } =
+      v.assign === undefined ? revise(id, objectInput(v.file!)) : assign(id, csv(v.assign))
     if (v.plan) return prepareWork(order).plan
     const item = await submit(order, previous, !v.background, undefined, v.expect)
     return v.background ? summary(item) : result(item, v.summary)

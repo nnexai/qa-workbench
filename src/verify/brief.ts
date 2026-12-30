@@ -85,6 +85,14 @@ function details(s: Target, later?: Followup) {
     return ["Criterion " + (i + 1) + " " + state]
   })
   if (gaps.length) lines.push(sample(gaps))
+  const missing = s.criteria?.findIndex((c) => !c.checks.length) ?? -1
+  if (missing >= 0 && s.work && s.proof?.verified && !s.patch && !later) {
+    lines.push("Choose an installed check · " + code("qa project show " + s.id))
+    lines.push(
+      "Preview coverage · " +
+        code("qa work revise " + s.work + " --assign " + (missing + 1) + "=CHECK --plan"),
+    )
+  }
   const changes = s.changes
   if (changes?.review) {
     const { outside, partial, removed } = changes.tests
@@ -202,7 +210,13 @@ export function brief(v: VerificationResult) {
       "",
       "Follow-ups show later local work. The original verdict and ZIP cover only this verification.",
     )
-  if (!v.ready && !v.items.some((s) => s.patch))
+  const reviseFirst = v.items.some(
+    (s) =>
+      s.challenge?.faults.length === 0 ||
+      (s.criteria?.some((c) => !c.checks.length) &&
+        !v.followups?.some((f) => f.original === s.work && f.work !== s.work)),
+  )
+  if (!v.ready && !reviseFirst && !v.items.some((s) => s.patch))
     lines.push("", "Preview a repeat with " + code("qa verify --repeat " + v.id + " --plan") + ".")
   if (v.bundle?.intact && v.bundle.sha256) {
     const mode =

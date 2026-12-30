@@ -148,7 +148,7 @@ isolation and selected bindings without running project commands or installing d
   qa work plan|run|submit PROJECT [--affected | --since REF]
   qa work patch ID --out FILE.patch
   qa work list [--project ID] [--last N] [--open]
-  qa work revise ID --file FILE|- [--plan | --background | --summary]
+  qa work revise ID (--assign N=check,... | --file FILE|-) [--plan | --background | --summary] [--expect HASH]
   qa work board
   qa work sweep [--project ID,...] [--mode all|missing|attention|requests|updates]
                 [--plan | --background] [--expect HASH] [--brief]
@@ -181,7 +181,8 @@ for an order or --requirement for a text request. Prefix a criterion with
 [check/case] to assign a specific test. Draft suggests matches and returns an
 editable order without running checks. Supply the plan stamp with --expect HASH
 on run or submit to reject changed inputs. List --open finds unresolved requests.
-Revise accepts the original criteria with updated checks. Unmapped criteria block
+Revise --assign 1=check,2=check/case adds to numbered criteria on the original
+revision. Use --file to replace mappings. Unmapped criteria block
 a pass. Retry uses the original commit unless --ref is supplied. Resume picks
 up queued work only. Verify checks stored artifact hashes, independent of verdict.
 Board summarizes current defaults per commit. Sweep checks the default scope

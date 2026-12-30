@@ -179,13 +179,15 @@ function projectResult(
               ? "Inspect the failing examples and compare the fix against this revision."
               : data.gaps.length
                 ? "Assign checks to the uncovered criteria and verify the request again."
-                : trials && challengeVerdict(trials) !== "pass"
-                  ? "Inspect the deliberate faults. Strengthen the check or correct the fault and verify again."
-                  : data.changes?.review
-                    ? "Review the changed tests and areas outside this selection before accepting the result."
-                    : verdict === "review"
-                      ? "Compare test coverage and any contradictory results before accepting this work."
-                      : "Resolve the setup or evidence gap and run the unfinished checks again."
+                : trials && !trials.faults.length
+                  ? "Install a reviewed profile with controls for these checks, then start a new challenge."
+                  : trials && challengeVerdict(trials) !== "pass"
+                    ? "Inspect the deliberate faults. Strengthen the check or correct the fault and verify again."
+                    : data.changes?.review
+                      ? "Review the changed tests and areas outside this selection before accepting the result."
+                      : verdict === "review"
+                        ? "Compare test coverage and any contradictory results before accepting this work."
+                        : "Resolve the setup or evidence gap and run the unfinished checks again."
   if (investigation && data.reference) {
     const range = boundary(investigation, data.reference.commit, data.source.commit)
     if (range)

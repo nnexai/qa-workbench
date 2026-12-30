@@ -7,7 +7,7 @@ import { requests, work, reviewed, reviewContext, latestLinked, redelivery } fro
 import { acceptance } from "./summary.ts"
 import { suggestions } from "./proposal.ts"
 import { repairedRequest } from "./repairs.ts"
-import { criterion, orderSchema, refName, type Work } from "./types.ts"
+import { criterion, links, orderSchema, refName, type Work } from "./types.ts"
 
 const changes = z.strictObject({
   criteria: z.array(criterion).min(1).max(40),
@@ -19,7 +19,32 @@ const changes = z.strictObject({
 // Changing the mapping cannot remove a failed check from an open request.
 // Keep its original text, order, scope and reference, with a new receipt.
 export function revise(id: string, raw: unknown) {
+  return reviseRequest(work(id), raw)
+}
+
+// The compact CLI form is additive. Bind the ordinal to the selected
+// receipt once, including when the caller uses "latest".
+export function assign(id: string, additions: string[]) {
   const prior = work(id)
+  const criteria = structuredClone(prior.plan.order.criteria)
+  if (!criteria) throw new InputError("Choose a committed request with acceptance criteria.")
+  let changed = false
+  for (const pair of additions) {
+    const match = /^([1-9][0-9]?)=(.+)$/.exec(pair)
+    if (!match || !links.safeParse([match[2]]).success)
+      throw new InputError("Assign numbered criteria with --assign 1=check,2=check/case.")
+    const target = criteria[Number(match[1]) - 1]
+    if (!target) throw new InputError("No criterion " + match[1] + " on this request.")
+    const check = match[2]!
+    if (target.checks?.includes(check)) continue
+    target.checks = [...(target.checks ?? []), check]
+    changed = true
+  }
+  if (!changed) throw new InputError("Those checks are already assigned. Use retry to rerun this request.")
+  return reviseRequest(prior, { criteria })
+}
+
+function reviseRequest(prior: Work, raw: unknown) {
   const { plan } = prior
   if (!prior.ended) throw new InputError("The original work is still in progress.")
   if (plan.source.patch || !plan.order.criteria)

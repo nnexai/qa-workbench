@@ -121,7 +121,15 @@ Use **New test → Local project** or **Projects → New request**. Paste a stor
 
 **Open requests** and `qa work list --open` show unfinished, failed and unsupported criteria across projects, including disconnected checkouts. A healthy default suite does not resolve a separate request. Patch trials have their own results and never close committed requests.
 
-Select **Update coverage** to correct assignments. For a CLI follow-up, keep the same criterion text and order. The following example starts from a completed receipt. Edit the checks in the resulting JSON, leaving unassigned criteria without a checks field.
+Select **Update coverage** to correct assignments. To add a check from the terminal, use the criterion numbers in `qa verify --brief`, starting at 1. This example links the second criterion to one planner example and adds two checks to the third. Inspect the proposal before using the returned stamp.
+
+```sh
+qa project show family-week-planner
+qa work revise "$id" --assign 2=carry/completion,3=identity,3=storage --plan
+qa work revise "$id" --assign 2=carry/completion,3=identity,3=storage --expect STAMP --summary
+```
+
+`--assign` preserves every existing link, criterion and selected check on the original revision. Use the latest work ID for that request. To replace links or supply a new revision, edit the checks in the following JSON, keeping the criterion text and order. Leave unassigned criteria without a checks field.
 
 ```sh
 qa work show "$id" --summary |
