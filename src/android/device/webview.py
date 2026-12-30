@@ -16,8 +16,11 @@ from contextlib import contextmanager
 
 LIMIT = 256 * 1024
 WAIT = 5  # Seconds for one private debugging request.
+CONFIRM = 3  # Seconds for the page to report a touch that was sent.
+WORLD = "qa-workbench"
 NO_PAGE = "The app exposes no debuggable WebView page in its main process."
 NO_ANSWER = "The WebView debugging connection did not give a complete answer."
+MOVED = "The WebView kept moving. No tap was sent."
 
 # Runs in an isolated world, so the page cannot replace the functions it uses.
 # Values arrive as protocol arguments. They are never joined into this source.
@@ -90,16 +93,25 @@ LOOK = r"""function (o) {
   return { state: "ready", x: (x - left) * scale, y: (y - top) * scale, width: view.width * scale }
 }"""
 
-# Notice where one real Android touch lands. This never creates an event.
+# Report where one real Android touch lands. This never creates an event. The
+# report leaves through a function only this isolated world has, before the page
+# can react to the finished tap by leaving or closing.
 WATCH = r"""function (o) {
-  const el = document.getElementById(o.id)
-  globalThis.landed = "waiting"
-  window.addEventListener("pointerdown", (e) => {
-    globalThis.landed = e.isTrusted && el !== null && el.contains(e.target) ? "yes" : "no"
-  }, { capture: true, once: true })
+  const report = globalThis[o.report]
+  const only = () => {
+    const found = document.querySelectorAll("#" + CSS.escape(o.id))
+    return location.origin === o.origins[o.origin] && location.pathname === o.path && found.length === 1 ? found[0] : null
+  }
+  const el = only()
+  if (typeof report !== "function" || !el) return { state: "moved" }
+  const landed = (e) => {
+    if (!e.isTrusted) return // The page can create events, but not trusted ones.
+    window.removeEventListener("pointerdown", landed, true)
+    report(only() === el && el.contains(e.target) ? "yes" : "no")
+  }
+  window.addEventListener("pointerdown", landed, true)
   return { state: "watching" }
 }"""
-LANDED = "function () { return { state: globalThis.landed } }"
 
 MISSED = {
     "missing": "The expected HTML ID did not appear on the WebView page.",
@@ -240,17 +252,21 @@ class Session:
             elif code != 10:
                 raise Lost()
 
+    def read(self):
+        try:
+            reply = json.loads(self.message())
+        except (ValueError, RecursionError):
+            raise Lost() from None
+        return reply if isinstance(reply, dict) else {}
+
     def ask(self, method, **params):
         self.count += 1
         self.deadline = time.monotonic() + WAIT
         self.send(1, json.dumps(dict(id=self.count, method=method, params=params)).encode())
         # No event domain is enabled. Allow only a few unrelated messages.
         for _ in range(32):
-            try:
-                reply = json.loads(self.message())
-            except (ValueError, RecursionError):
-                raise Lost() from None
-            if isinstance(reply, dict) and reply.get("id") == self.count:
+            reply = self.read()
+            if reply.get("id") == self.count:
                 if not isinstance(reply.get("result"), dict):
                     raise Lost()
                 return reply["result"]
@@ -260,7 +276,7 @@ class Session:
         try:
             frame = self.ask("Page.getFrameTree")["frameTree"]["frame"]["id"]
             self.world = self.ask("Page.createIsolatedWorld", frameId=frame,
-                                  worldName="qa-workbench")["executionContextId"]
+                                  worldName=WORLD)["executionContextId"]
         except (KeyError, TypeError):
             raise Lost() from None
 
@@ -272,6 +288,17 @@ class Session:
         if "exceptionDetails" in reply or not isinstance(answer, dict):
             raise Lost()
         return answer
+
+    def heard(self, name):
+        """What this document's isolated world reported under this name."""
+        self.deadline = time.monotonic() + CONFIRM
+        for _ in range(32):
+            event = self.read()
+            said = event.get("params")
+            if (event.get("method") == "Runtime.bindingCalled" and isinstance(said, dict)
+                    and said.get("name") == name and said.get("executionContextId") == self.world):
+                return said.get("payload")
+        raise Lost()
 
 
 @contextmanager
@@ -382,22 +409,21 @@ def look(phone, session, want, place, screen):
 
 
 def touch(phone, session, want, spot):
-    session.call(WATCH, want)
+    """Send one touch. Only the page's own report of it counts as a hit."""
+    name = "qa" + os.urandom(16).hex()
+    session.ask("Runtime.addBinding", name=name, executionContextName=WORLD)
+    if session.call(WATCH, dict(want, report=name)).get("state") != "watching":
+        raise Later(phone.Unavailable(MOVED))
     phone.shell("input", "tap", str(spot[0]), str(spot[1]))
-    # From here on nothing is retried, so a tap can never be sent twice.
-    deadline = time.monotonic() + 3
-    while time.monotonic() < deadline:
-        try:
-            state = session.call(LANDED, {}).get("state")
-        except Lost:
-            state = "yes"  # The tap already replaced or closed this document.
-        if state == "yes":
-            time.sleep(0.35)
-            return
-        if state != "waiting":
-            break
-        time.sleep(0.1)
-    raise phone.Unavailable("Could not confirm that the tap reached the WebView control.")
+    # From here on nothing is retried, so a tap can never be sent twice. A report
+    # sent before the page left is still read, even if the connection has closed.
+    try:
+        landed = session.heard(name) == "yes"
+    except Lost:
+        landed = False
+    if not landed:
+        raise phone.Unavailable("Could not confirm that the tap reached the WebView control.")
+    time.sleep(0.35)
 
 
 def attempt(phone, package, want):
@@ -413,7 +439,7 @@ def attempt(phone, package, want):
             # complete reading agrees about the window, page and position.
             screen = window(phone, package)
             if page(phone, port, want) != (name, place) or look(phone, session, want, place, screen) != spot:
-                raise Later(phone.Unavailable("The WebView kept moving. No tap was sent."))
+                raise Later(phone.Unavailable(MOVED))
             touch(phone, session, want, spot)
             return "Tapped the unique visible control on the approved WebView page."
 

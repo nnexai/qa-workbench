@@ -6,6 +6,7 @@ import { mkdtempSync } from "node:fs"
 import { createServer, type Server } from "node:http"
 import { connect, type AddressInfo, type Socket } from "node:net"
 import { join } from "node:path"
+import type { Duplex } from "node:stream"
 import { after, before, test } from "node:test"
 import { chromium, type Browser, type Page } from "playwright-core"
 import { chrome } from "../src/browser.ts"
@@ -69,12 +70,27 @@ after(async () => {
   for (const s of servers) s.close()
 })
 
-type View = { package?: string; description?: object; copies?: number }
+type View = {
+  package?: string; description?: object; copies?: number
+  // What a touch does instead of an ordinary tap at its position.
+  touch?: (page: Page, tap: () => Promise<void>, link: Link) => Promise<unknown>
+}
+type Link = { close(): void; forge(message: object): void }
 // Adds what Android's WebView reports about itself. Everything after the
 // upgrade is the real browser's own debugging protocol.
 async function devtools(page: Page, view: View) {
   const session = await page.context().newCDPSession(page)
   const { targetInfo } = await session.send("Target.getTargetInfo")
+  const live = new Set<Duplex>()
+  const link: Link = {
+    close: () => { for (const s of live) s.end() }, // Whatever the browser already sent still arrives.
+    forge: (message) => {
+      const data = Buffer.from(JSON.stringify(message)), head = Buffer.from([0x81, 126, 0, 0])
+      head.writeUInt16BE(data.length, 2)
+      assert(data.length > 125)
+      for (const s of live) s.write(Buffer.concat([head, data]))
+    },
+  }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, "http://127.0.0.1")
     let body: unknown = {}
@@ -87,11 +103,15 @@ async function devtools(page: Page, view: View) {
       body = Array.from({ length: view.copies ?? 1 }, () => own).flat()
     }
     if (url.pathname === "/fake/screen") body = { web: await page.title() !== "native" }
-    if (url.pathname === "/fake/tap")
-      await page.touchscreen.tap(Number(url.searchParams.get("x")) / 1.5, (Number(url.searchParams.get("y")) - 60) / 1.5)
+    if (url.pathname === "/fake/tap") {
+      const tap = () => page.touchscreen.tap(Number(url.searchParams.get("x")) / 1.5, (Number(url.searchParams.get("y")) - 60) / 1.5)
+      await (view.touch ? view.touch(page, tap, link) : tap())
+    }
     res.end(JSON.stringify(body))
   })
   server.on("upgrade", (req, socket, head) => {
+    live.add(socket)
+    socket.on("close", () => live.delete(socket))
     const up = connect(engine, "127.0.0.1", () => {
       up.write(`GET ${req.url} HTTP/1.1\r\n` + req.rawHeaders.map((v, i) => i % 2 ? v + "\r\n" : v + ": ").join("") + "\r\n")
       up.write(head)
@@ -243,6 +263,65 @@ test("a tap never enters data, leaves the approved origins, reaches another app 
     { step: tap("buy"), phone: { frames: [[0, 900, 540, 1059]] }, status, reason: /another window/ },
     { step: tap("buy"), phone: { lost: true }, status, reason: /confirm that the tap/, taps: 1 },
   ])
+})
+
+test("only the page's own report of the touch confirms a tap, whatever happens to the connection", { timeout: 60_000 }, async () => {
+  const unclear = { status: "inconclusive", reason: /confirm that the tap/, taps: 1 }
+  const hit = { status: "pass", reason: /Tapped/, taps: 1 }
+  const leave = (page: Page) => page.goto(`http://127.0.0.1:${first}/done`)
+  await all([
+    // Lost, left or closed without a touch. Each of these looks like a tap that worked.
+    { step: tap("next"), ...unclear, view: { touch: async (_, __, link) => link.close() } },
+    { step: tap("next"), ...unclear, view: { touch: leave } },
+    { step: tap("next"), ...unclear, view: { touch: (page) => page.close() } },
+    { step: tap("next"), ...unclear, view: { touch: async (page, tap) => { await leave(page); await tap() } } },
+    // A real touch, but on another element or after the ID became ambiguous.
+    { step: tap("buy"), ...unclear, view: { touch: (page) => page.touchscreen.tap(20, 60) } },
+    { step: tap("buy"), ...unclear, view: { touch: async (page, tap) => {
+      await page.evaluate(() => { document.body.append(Object.assign(document.createElement("i"), { id: "buy" })) })
+      await tap()
+    } } },
+    // A report under another name or from another document.
+    { step: tap("buy"), ...unclear, view: { touch: async (_, __, link) => link.forge({
+      method: "Runtime.bindingCalled", params: { name: "qa" + "0".repeat(32), payload: "yes", executionContextId: 1, note: "x".repeat(40) },
+    }) } },
+    // The touch arrived first, then the page left, closed or lost its connection.
+    { step: tap("next"), ...hit, view: { touch: async (page, tap, link) => { await tap(); await page.waitForURL("**/done?*"); link.close() } } },
+    { step: tap("next"), ...hit, view: { touch: async (page, tap) => { await tap(); await page.waitForURL("**/done?*"); await page.close() } } },
+    { step: tap("buy"), ...hit, view: { touch: async (page, tap) => { await tap(); await page.close() } } },
+  ])
+})
+
+test("the page can neither see nor imitate the confirmation of a tap", { timeout: 30_000 }, async () => {
+  for (const real of [false, true]) {
+    const page = await open()
+    // The page forges touches on the control, calls every function that appears in its window
+    // and replaces the one a listener would need.
+    await page.evaluate(() => {
+      const added: string[] = [], buy = document.querySelector("#buy")!
+      Object.assign(window, { added, forged: 0, addEventListener: () => {} })
+      const known = new Set(Reflect.ownKeys(window))
+      setInterval(() => {
+        buy.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true }))
+        ;(window as any).forged++
+        for (const key of Reflect.ownKeys(window)) if (!known.has(key)) {
+          added.push(String(key))
+          try { (window as any)[key]("yes") } catch {}
+        }
+      }, 5)
+    })
+    let seen: { added: string[]; forged: number } | undefined
+    const { last, taps } = await drive(await devtools(page, { touch: async (page, tap) => {
+      const before = await page.evaluate(() => (window as any).forged)
+      await page.waitForFunction((n) => (window as any).forged > n + 5, before)
+      if (real) await tap()
+      seen = await page.evaluate(() => ({ added: (window as any).added, forged: (window as any).forged }))
+    } }), [tap("buy")])
+    assert.equal(last.status, real ? "pass" : "inconclusive", last.reason)
+    assert.equal(taps, 1)
+    assert.deepEqual(seen!.added, [])
+    await page.context().close()
+  }
 })
 
 test("broken, silent and oversized debugging answers end within the limits without their contents", { timeout: 60_000 }, async () => {
