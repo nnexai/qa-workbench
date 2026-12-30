@@ -21,7 +21,7 @@ export function needsAttention(verdict: Verdict) {
   return verdict === "fail" || verdict === "review" || verdict === "inconclusive"
 }
 
-function search(query?: string) {
+export function search(query?: string) {
   const terms = query?.trim().toLowerCase().split(/\s+/)
   return (fields: (string | undefined)[]) => {
     if (!terms?.[0]) return true

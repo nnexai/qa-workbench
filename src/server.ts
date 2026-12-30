@@ -141,7 +141,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
     ],
     "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
-    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey", "first-check", "readiness", "page-api", "stability", "api-strength"]
+    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey", "first-check", "readiness", "page-api", "stability", "api-strength", "runs"]
       .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }

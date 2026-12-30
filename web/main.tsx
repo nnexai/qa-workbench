@@ -17,7 +17,7 @@ import { ApiTest } from "./api-test.tsx"
 import { Readiness } from "./readiness.tsx"
 import { PageApiTest } from "./page-api.tsx"
 import { ApiStrength } from "./api-strength.tsx"
-import { Android } from "./android.tsx"
+import { Android, AndroidApps } from "./android.tsx"
 import { FirstCheck, firstCheckRoute } from "./first-check.tsx"
 import { PhoneEditor } from "./phone-editor.tsx"
 import { PhoneComparison } from "./phone-diff.tsx"
@@ -497,8 +497,8 @@ function App() {
             <Readiness key={report} {...shared} name={report} />
           ) : section === "runs" && selected === "page-api" && report ? (
             <PageApiTest key={report} {...shared} name={report} />
-          ) : section === "runs" && selected === "android" && report ? (
-            <Android key={report} name={report} />
+          ) : section === "runs" && selected === "android" ? (
+            report ? <Android key={report} name={report} /> : <AndroidApps />
           ) : section === "runs" && selected === "android-journey" ? (
             <PhoneEditor key={report} name={report} />
           ) : section === "runs" && selected === "phone-diff" && report ? (

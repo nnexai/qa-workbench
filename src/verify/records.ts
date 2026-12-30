@@ -158,6 +158,32 @@ export function latestRecords(limit = 50) {
     .all(limit)
     .map(listing)
 }
+// Only what each report recorded, for an index that never judges evidence.
+// A result that cannot be read adds no detail. Opening it explains why.
+export type Recorded = Pick<Verification["items"][number], "verdict" | "work"> & {
+  rows: Pick<Verification["items"][number]["rows"][number], "id" | "status">[]
+}
+export function recordedOutcomes(ids: string[]) {
+  const found = new Map<string, Recorded[]>()
+  if (!existsSync(file)) return found
+  const rows = db()
+    .prepare("SELECT id,result FROM verification WHERE result IS NOT NULL AND id IN (SELECT value FROM json_each(?))")
+    .all(JSON.stringify(ids))
+  for (const { id, result } of rows) {
+    try {
+      const { items } = JSON.parse(String(result)) as Verification
+      found.set(String(id), items.map(({ verdict, work, rows }) => ({
+        verdict,
+        work,
+        rows: rows.map(({ id, status }) => ({ id, status })),
+      })))
+    } catch {
+      continue
+    }
+  }
+  return found
+}
+
 // A suite covers several deployments, so match the subject at any position.
 // Read only progress here. Its recorded verdict belongs to the whole report.
 // Callers must open a record to check its digest before relying on a result.

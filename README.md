@@ -52,7 +52,7 @@ node src/cli.ts verify --out review.zip
 node src/cli.ts verify --audit review.zip
 ```
 
-**Runs** shows recent reports across the workbench above browser history. With local projects and no saved website tests, **Projects** opens first. Use **New request** to paste a ticket. Open requests, recent work and the latest report are at the top. `qa work sweep --mode attention` covers missing defaults and unresolved checks, including known issues in optional suites. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.
+**Runs** lists recent reports across the workbench above browser history. Active work comes first, then the latest results. Search the reports or filter them by type and by **Needs attention**. A report that did not pass leaves that filter once a newer one repeats the checks that did not pass. The list shows recorded results. Open a report to check its evidence again. With local projects and no saved website tests, **Projects** opens first. Use **New request** to paste a ticket. Open requests, recent work and the latest report are at the top. `qa work sweep --mode attention` covers missing defaults and unresolved checks, including known issues in optional suites. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.
 
 Open **Review updates** or run [`qa work sweep --mode updates`](docs/updates.md) after commits land. It follows changes since the last verified revision, checks open tickets and rechecks confirmed repairs. Recurring problems reopen the original request. Use `--plan` to preview the work.
 
@@ -165,7 +165,7 @@ Use **Evaluate** on a completed run to rate the test or ask for an independent s
 
 Open **Collections** to group related work by requirement, feature or release. A collection can span environments. An environment holds the address, access permissions and test data for one target.
 
-- Choose **Name, note & pin** on a result for a short display name or a follow-up note. Pin useful examples to the top of the history. Search includes names and notes. These stay in the local library and are excluded from model prompts, replay plans and exported reports.
+- Choose **Name, note & pin** on a result for a short display name or a follow-up note. Pin useful examples to the top of the history. The first two pins stay visible and the rest open on request. Search includes names and notes. These stay in the local library and are excluded from model prompts, replay plans and exported reports.
 - Use **Add to collection** on a result or saved test. You can group past runs in bulk with **Manage collection**.
 - Choose **Export results** in a collection for the latest evidence per requirement and target. The [external agent guide](docs/agent-exports.md#export-a-collection) covers Markdown, JSON and bundles with optional screenshots.
 - If an assumption was wrong, [flag the expectation and link a corrected run](docs/evaluating-tests.md#correct-a-mistaken-expectation) in the original run details. Fresh exports carry the warning. The original measurements remain available.

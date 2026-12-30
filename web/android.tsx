@@ -59,6 +59,15 @@ export function AndroidChoices() {
   )
 }
 
+export function AndroidApps() {
+  return (
+    <Layout>
+      <h1>Test an Android app</h1>
+      <AndroidChoices />
+    </Layout>
+  )
+}
+
 export function Android({ name }: { name: string }) {
   const [plan, setPlan] = useState<Preview>()
   const [title, setTitle] = useState("")

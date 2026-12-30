@@ -405,6 +405,7 @@ export function recent(
 // cannot crowd out independent runs or private patch trials.
 export function recordedWork(linked: string[], limit: number): Summary[] {
   if (!existsSync(file)) return []
+  recoverIfNeeded()
   return store()
     .prepare(
       "SELECT summary FROM work WHERE json_type(summary,'$.control') IS NULL " +
@@ -413,6 +414,30 @@ export function recordedWork(linked: string[], limit: number): Summary[] {
     )
     .all(JSON.stringify(linked), limit)
     .map((row) => JSON.parse(String(row.summary)))
+}
+// What each delivery set out to check. A plan never changes once it is queued.
+export type WorkScope = { id: string; project: string; ref: string; trial: boolean; checks: string[] }
+const scopes = new Map<string, WorkScope>()
+export function workScopes(ids: string[]) {
+  const unread = ids.filter((id) => !scopes.has(id))
+  if (unread.length && existsSync(file)) {
+    const rows = store()
+      .prepare(
+        "SELECT id,project,json_extract(detail,'$.plan.source.ref') AS ref,json_type(detail,'$.plan.source.patch') AS patch," +
+          "(SELECT json_group_array(json_extract(value,'$.id')) FROM json_each(detail,'$.plan.checks')) AS checks " +
+          "FROM work WHERE id IN (SELECT value FROM json_each(?))",
+      )
+      .all(JSON.stringify(unread))
+    for (const { id, project, ref, patch, checks } of rows)
+      scopes.set(String(id), {
+        id: String(id),
+        project: String(project),
+        ref: String(ref),
+        trial: !!patch,
+        checks: JSON.parse(String(checks)),
+      })
+  }
+  return scopes
 }
 export function pending(): Summary[] {
   if (!existsSync(file)) return []

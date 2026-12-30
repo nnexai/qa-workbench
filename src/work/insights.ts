@@ -6,7 +6,7 @@ import { fingerprint, project, projectList } from "./projects.ts"
 import { requestStatus } from "./requests.ts"
 import { selection as suite } from "./summary.ts"
 import { unresolved } from "./history.ts"
-import { pending, recent, recordedWork, reviewContext } from "./store.ts"
+import { pending, recent, reviewContext } from "./store.ts"
 import type { CheckResult, Summary, Work } from "./types.ts"
 
 type ProjectEntry = ReturnType<typeof projectList>["projects"][number]
@@ -269,29 +269,6 @@ function inspect(entry: ProjectEntry, active: Summary[], read: (w: Work) => Work
     latest: visible[0]?.id,
   }
 }
-
-export function activity(limit = 20) {
-  const records = latestRecords(limit)
-  const linked = records.flatMap((r) => r.targets.flatMap((t) => (t.work ? [t.work] : [])))
-  const reports = records.map(({ id, title, started, phase, recorded, targets }) => ({
-    id,
-    title,
-    started,
-    status: recorded ?? phase,
-    targets: targets.map(({ kind, id, title }) => ({ kind, id, title })),
-  }))
-  const projects = recordedWork(linked, limit).map((w) => ({
-    id: w.id,
-    title: w.title,
-    started: w.submitted,
-    status: w.stopped && !w.ended ? ("stopping" as const) : w.verdict,
-    project: w.name || w.project,
-    commit: w.commit.slice(0, 9),
-    trial: !!w.patch,
-  }))
-  return [...reports, ...projects].sort((a, b) => b.started.localeCompare(a.started)).slice(0, limit)
-}
-export type Activity = ReturnType<typeof activity>
 
 export function board(limit = 60, context = reviewContext()) {
   const active = pending()
