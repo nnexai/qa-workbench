@@ -200,7 +200,7 @@ function obstacles({ request: r, prepared }: SavedCase, row: Row, { from, to, so
 
   const names = usedSources(r)
   // Every browser test opens the start address, whatever it checks later.
-  if (row.widths.length || names.includes("entry")) {
+  if (r.path === undefined && (row.widths.length || names.includes("entry"))) {
     const [a, b] = [start(source), start(target)]
     if (a.exact !== b.exact)
       add(a.shown === b.shown
@@ -236,6 +236,7 @@ function copy({ request: r }: SavedCase, row: Row, to: string): Request {
   return {
     target: to,
     goal: r.goal,
+    path: r.path,
     responseOnly: r.responseOnly,
     checks: r.checks,
     widths: r.widths,
@@ -252,7 +253,7 @@ function copy({ request: r }: SavedCase, row: Row, to: string): Request {
 const effect = (p: Plan) =>
   plain([
     p.goal, p.effect, p.widths, p.account, p.fixture, p.skills, p.coverageGaps, p.scripts, Object.keys(p.models),
-    p.request.recording, p.request.assertions,
+    p.request.path, p.request.recording, p.request.assertions,
     p.checks.map((c) => [c.id, c.effect, c.scope, c.required, c.probes, c.sources?.map((s) => [s.name, s.kind, s.format]), c.adapters]),
   ])
 
@@ -367,6 +368,7 @@ async function draft(raw: unknown): Promise<Draft> {
         entry.notes.push("Its text mentions " + host + ". Wording and expected values are copied unchanged.")
       if (recording?.anchors?.some(Boolean))
         entry.notes.push("It stops if a control is built differently on " + to + ".")
+      if (request.path !== undefined) entry.notes.push("It opens " + request.path + " on " + to + ", not its start address.")
       const names = usedSources(request)
       for (const name of names)
         if (pair.target.sources?.[name]?.showValues && !pair.source.sources?.[name]?.showValues && !recording?.checkpoints.some((c) => c.api))
@@ -378,7 +380,8 @@ async function draft(raw: unknown): Promise<Draft> {
         steps: steps(saved, after),
         endpoints: names.map((name) => {
           const source = pair.target.sources?.[name]
-          return { name, path: name === "entry" || source?.kind !== "http" ? start(pair.target).shown : source.path }
+          const entry = request.path ?? start(pair.target).shown
+          return { name, path: name === "entry" || source?.kind !== "http" ? entry : source.path }
         }),
       } satisfies Partial<ReuseRow>)
     } catch (error) {

@@ -87,7 +87,7 @@ test("a keyboard user goes from an empty library to a verified page report and a
   await fits(page)
   assert.deepEqual(calls, [])
   assert.deepEqual([cases(), Object.keys(config().environments)], [[], []])
-  const site = page.getByLabel("Site name")
+  const site = page.getByLabel("App name")
   await site.fill("Bad Name")
   await site.press("Enter")
   await page.getByRole("alert").getByText(/lowercase/).waitFor()
@@ -129,8 +129,8 @@ test("collisions, a busy runner and lost replies keep one saved test with a clea
   await page.getByLabel(/Required field/).fill("/version")
   await button("Review test").click()
   await heading("Review test").waitFor()
-  assert(await page.getByRole("radio", { name: "New site" }).isChecked())
-  await page.getByLabel("Site name").fill("api")
+  assert(await page.getByRole("radio", { name: "New app" }).isChecked())
+  await page.getByLabel("App name").fill("api")
   await button("Save only").click()
   await page.getByRole("alert").getByText(/already in use/).waitFor()
   assert.deepEqual(added(), [0, 0])
@@ -152,10 +152,10 @@ test("collisions, a busy runner and lost replies keep one saved test with a clea
     release()
   }
   await page.getByRole("alert").getByText(/did not answer/).waitFor()
-  assert(await page.getByRole("radio", { name: "New site" }).isChecked())
+  assert(await page.getByRole("radio", { name: "New app" }).isChecked())
   assert.deepEqual(added(), [0, 0])
   await existing.check()
-  await page.getByLabel("Site name").waitFor({ state: "hidden" })
+  await page.getByLabel("App name").waitFor({ state: "hidden" })
   await page.getByLabel("Test name").fill("api-status")
   await accessible(page)
   await fits(page)
@@ -184,6 +184,8 @@ test("collisions, a busy runner and lost replies keep one saved test with a clea
   // A lost save is looked up, never repeated.
   await start("/", "Web page")
   await button("Review test").click()
+  await page.getByRole("radio", { name: "New app" }).check()
+  await page.getByLabel("App name").waitFor()
   let saves = 0
   await page.route("**/api/first-check/run", async (route) => {
     saves++
@@ -207,6 +209,8 @@ test("collisions, a busy runner and lost replies keep one saved test with a clea
   await page.unrouteAll()
   await start("/new")
   await button("Review test").click()
+  await page.getByRole("radio", { name: "New app" }).check()
+  await page.getByLabel("App name").waitFor()
   await page.route("**/api/first-check/run", (route) => route.abort())
   await button("Save and run").click()
   await page.getByRole("alert").getByText(/no test was saved/).waitFor()

@@ -99,7 +99,7 @@ test("an existing site is reused only by choice, unchanged and without its privi
   reset({
     team: { url, allowModels: true, allowScripts: true, agentWritePaths: ["/drafts"], accounts: { admin: "admin.json" }, screenshots: true },
     posts: { url, readPaths: ["/search"] },
-    other: { url: "https://team.invalid/" },
+    other: { url: "https://team.invalid:8443/home" },
   })
   const before = settings()
   const fresh = await reviewed(page(url))
@@ -201,5 +201,5 @@ test("a busy runner keeps the saved test and concurrent starts share one report"
   assert.equal((await open(run.report, true)).verified?.result.verdict, "fail")
   // Only guest tests of this kind can be started here.
   storeTest(["journey", { target: payload.site, goal: "Buy", checks: ["render"] }, "x"])
-  assert.match((await firstCheckPost("/api/first-check/start", { site: payload.site, test: "journey" }) as { problem: string }).problem, /Test a deployment/)
+  assert.match((await firstCheckPost("/api/first-check/start", { site: payload.site, test: "journey" }) as { problem: string }).problem, /from Apps/)
 })

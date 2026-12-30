@@ -1,6 +1,10 @@
 import type { Plan } from "./model.ts"
 
 export const smokeGoal = "Page smoke test"
+// Results are listed by goal. Name the page there, so a run of another page on
+// the same website is never mistaken for one of its start page.
+export const pageSmokeGoal = (path: string) => smokeGoal + " of " + path
+export const namesPath = (goal: string, path: string) => (" " + goal + " ").includes(" " + path + " ")
 export const responseGoal = "The target URL returns HTTP 200."
 export const smokeDescription = (s: string) => /^(?:quick )?(?:page )?smoke(?: test)?[.!]?$/i.test(s.trim())
 

@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { getRun, caseInventory, config, read, runPath } from "./local.ts"
 import { needsAttention } from "./history-view.ts"
 import type { Collection, Config, Listing, Plan, SavedCase } from "./model.ts"
-import { frozen, resolve, revision } from "./plan.ts"
+import { frozen, resolvePlan, revision } from "./plan.ts"
 
 // Keep prepared scripts local. Two tests with identical prose can have different
 // actions, data, scripts or assertions, even at the same target and width.
@@ -19,7 +19,7 @@ export function signature({ revision, request, prepared }: Pick<SavedCase, "revi
 
 // Finished run plans and their prepared inputs are immutable. Repeated catalog
 // refreshes should not parse entire event histories or keep their contents.
-type Scope = Pick<Plan, "checks" | "account" | "fixture" | "availableData" | "skills">
+type Scope = Pick<Plan, "target" | "request" | "checks" | "account" | "fixture" | "availableData" | "skills">
 const cache = new Map<string, { key: string; scope: Scope }>()
 function recorded(r: Listing, unreadable?: (r: Listing) => void) {
   const key = r.id + "/" + r.ended
@@ -50,8 +50,8 @@ function recorded(r: Listing, unreadable?: (r: Listing) => void) {
       request: frozen(plan),
       prepared: existsSync(file) ? read(file) : undefined,
     })
-    const { checks, account, fixture, availableData, skills } = plan
-    const value = { key: identity, scope: { checks, account, fixture, availableData, skills } }
+    const { target, request, checks, account, fixture, availableData, skills } = plan
+    const value = { key: identity, scope: { target, request, checks, account, fixture, availableData, skills } }
     if (r.ended) {
       if (cache.size >= 2048) cache.delete(cache.keys().next().value!)
       cache.set(key, value)
@@ -131,7 +131,7 @@ export function caseHistory(runs: Listing[], selected?: SavedCase[], unreadable?
     if (!validity.has(run.id)) {
       try {
         const scope = recorded(run)!.scope
-        const site = resolve(run.target, (cfg ??= config()))
+        const site = resolvePlan(scope, (cfg ??= config()))
         validity.set(run.id, revision(site, scope.checks, scope) === test.revision)
       } catch {
         validity.set(run.id, false)

@@ -60,7 +60,7 @@ export function Composer({
   const [screenshots, setScreenshots] = useState(req?.screenshots ?? true)
   const [json, setJson] = useState(req ? JSON.stringify(req, null, 2) : "")
   const [advanced, setAdvanced] = useState(
-    !!req && (!opts.describe || !!req.skills?.length) && !opts.inputKeys?.length,
+    !!req && (!opts.describe || !!req.skills?.length || req.path !== undefined) && !opts.inputKeys?.length,
   )
   const [widths, setWidths] = useState(req?.widths?.join(", ") || "")
   const [setupOpen, setSetupOpen] = useState(!!opts.configureSetup)
@@ -224,6 +224,8 @@ export function Composer({
           throw new Error("Recorded actions and saved plans can be edited in JSON mode.")
         if (value.probes?.length)
           throw new Error("Edit explicit source checks in JSON mode to keep their comparisons.")
+        if (value.path !== undefined)
+          throw new Error("This test opens another page of the website. Edit it in JSON mode to keep its path.")
         if (value.assertions?.length)
           throw new Error("Page assertions are available in JSON mode. Remove them before switching.")
         if (!value.target || !value.goal) throw new Error("Enter a target and goal first.")
@@ -360,6 +362,7 @@ export function Composer({
     setAdvanced(
       !!(
         request.assertions?.length ||
+        p.request.path !== undefined ||
         p.request.recording ||
         (p.request.skills?.length && !temporary) ||
         p.request.agentPlan ||

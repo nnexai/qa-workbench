@@ -34,7 +34,7 @@ import { measures } from "./metrics.ts"
 import { interruption } from "./interruption.ts"
 import { runtimeVersion } from "./meter.ts"
 import { startDraft, restoreDraft, preparedFiles } from "./scratch.ts"
-import { resolve, revision, plan, frozen, inputsFor } from "./plan.ts"
+import { resolvePlan, revision, plan, frozen, inputsFor } from "./plan.ts"
 import { coverage, outcome, summary } from "./results.ts"
 import { report } from "./report.ts"
 import { saveHandoff } from "./handoff.ts"
@@ -171,7 +171,7 @@ export function replay(id: string, fresh = false): Plan {
   const prior = getRun(id)
   const p = prior.plan
   inputsFor(p)
-  const resolved = resolve(p.target)
+  const resolved = resolvePlan(p)
   if (p.revision !== revision(resolved, p.checks, p))
     throw new InputError("The environment or recipe changed since this run. Review a new plan.")
   if (p.agent) {
@@ -243,7 +243,7 @@ export async function promote(
   }
   const p = run.plan
   inputsFor(p)
-  if (p.revision !== revision(resolve(p.target), p.checks, p))
+  if (p.revision !== revision(resolvePlan(p), p.checks, p))
     throw new InputError("The environment changed. Check a fresh run before saving this recording.")
   const next = await plan({
     target: p.target,
@@ -313,7 +313,7 @@ export function start(plan: Plan, opts: Options = {}) {
     throw new InputError("A submission must run alone at one width without replaying recorded actions.")
   if (submitting && !opts.allowCommit)
     throw new InputError("This plan submits a transaction. Authorize this one execution explicitly.")
-  if (plan.revision !== revision(resolve(plan.target), plan.checks, plan))
+  if (plan.revision !== revision(resolvePlan(plan), plan.checks, plan))
     throw new InputError("Environment changed. Refresh the plan first.")
   const inputs = inputsFor(plan)
   const id = randomUUID()

@@ -36,7 +36,9 @@ type Mutate = (action: "rate" | "review" | "cancel" | "resolve", args: object) =
 function replan({ plan }: Run, reviewHint: string) {
   return {
     input: {
-      target: plan.target,
+      // A model needs its own permission on a website. Open the measured page
+      // by its address instead of falling back to the website's start page.
+      target: plan.request.path === undefined ? plan.target : plan.destination,
       responseOnly: plan.request.responseOnly,
       goal: plan.goal,
       usePi: true,

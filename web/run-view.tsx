@@ -1199,7 +1199,7 @@ function Detail({
               class="btn small"
               onClick={() =>
                 open({
-                  input: smokeRun(r) ? ready : { ...request, target: ready, readPaths: undefined },
+                  input: smokeRun(r) && request.path === undefined ? ready : { ...request, target: ready, readPaths: undefined },
                   collections,
                   inputKeys: r.plan.inputKeys,
                   describe: !request.agentPlan && !request.assertions?.length && !request.recording,

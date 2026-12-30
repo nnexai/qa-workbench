@@ -2,17 +2,19 @@ import { createHash } from "node:crypto"
 import { config } from "./local.ts"
 import { key } from "./keys.ts"
 import { httpUrl, InputError } from "./model.ts"
-import { isSample } from "./plan.ts"
+import { isSample, resolve } from "./plan.ts"
 import { sources } from "./source-registry.ts"
 
 // Dedicated release checks and debug APKs use a stricter subset of source
 // permissions. Only a configured guest GET may return a JSON document.
-export function guestJsonSource(environment: string, name: string) {
+export function guestJsonSource(environment: string, name: string, path?: string) {
   const id = key.safeParse(environment)
   if (!id.success || isSample(id.data)) throw new InputError("Choose a configured website environment.")
   const environments = config().environments
-  const profile = Object.hasOwn(environments, id.data) ? environments[id.data] : undefined
-  if (!profile?.url) throw new InputError("Choose a configured website environment.")
+  const site = Object.hasOwn(environments, id.data) ? environments[id.data] : undefined
+  if (!site?.url) throw new InputError("Choose a configured website environment.")
+  // A saved check of another page must be repeated against that same page.
+  const profile = path === undefined ? site : resolve(id.data, config(), path).profile
   if (!httpUrl.safeParse(profile.url).success)
     throw new InputError("The site address must not contain credentials or access tokens.")
   const available = sources(profile)

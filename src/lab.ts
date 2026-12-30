@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { setTimeout as delay } from "node:timers/promises"
 import { z } from "zod"
 import { config, getRun, write } from "./local.ts"
-import { resolve } from "./plan.ts"
+import { resolvePlan } from "./plan.ts"
 import { InputError, roles, roleSchema, type Run } from "./model.ts"
 import { usageTotals, behaviorVerdict, type Span } from "./metrics.ts"
 import { receipt } from "./meter.ts"
@@ -20,7 +20,7 @@ import type { LabView, LabReview, Candidate, SecondOpinion } from "./lab-types.t
 
 function options(run: Run) {
   const cfg = config()
-  const { profile } = resolve(run.plan.target, cfg)
+  const { profile } = resolvePlan(run.plan, cfg)
   if (!profile.allowModels && !/^https?:\/\//i.test(run.plan.target))
     throw new InputError("Models are disabled for this environment. You can still rate the test.")
   const choices: Candidate[] = []

@@ -44,7 +44,7 @@ import {
 } from "./collections.ts"
 import { hasCase, config, getRun, init, loadCase, root, runPath } from "./local.ts"
 import { InputError, explain, key, type Plan } from "./model.ts"
-import { frozen, plan, resolve, revision } from "./plan.ts"
+import { frozen, plan, resolvePlan, revision } from "./plan.ts"
 import { readScratch, scratchFiles, preparedFiles } from "./scratch.ts"
 import { hasPi } from "./pi.ts"
 import { localUsage } from "./meter.ts"
@@ -603,7 +603,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       if (path === "/api/save") {
         if (!name) throw new InputError("Name your saved test.")
         const p = preview.plan
-        if (p.revision !== revision(resolve(p.target), p.checks, p))
+        if (p.revision !== revision(resolvePlan(p), p.checks, p))
           throw new InputError("The setup changed. Preview the saved test again.")
         if (overwrite) {
           if (preview.edit ? name !== preview.edit.name : !preview.reviewVersion || name !== preview.saved)

@@ -12,20 +12,21 @@ const common = {
   // By default compare in memory and expose only a match or a mismatch.
   showValues: z.boolean().optional(),
 }
+export const sitePath = z
+  .string()
+  .max(1024)
+  .regex(/^\/(?!\/)[^\s?#\\]*$/, "Use an exact path on this site without a query string.")
+  .refine((s) => {
+    try {
+      return !/%(?:2e|2f|5c|00)/i.test(s) && new URL(s, "https://example.invalid").pathname === s
+    } catch {
+      return false
+    }
+  }, "Use a plain path without traversal or encoded separators.")
 export const httpSource = z.strictObject({
   ...common,
   kind: z.literal("http"),
-  path: z
-    .string()
-    .max(1024)
-    .regex(/^\/(?!\/)[^\s?#\\]*$/, "Use an exact path on this site without a query string.")
-    .refine((s) => {
-      try {
-        return !/%(?:2e|2f|5c|00)/i.test(s) && new URL(s, "https://example.invalid").pathname === s
-      } catch {
-        return false
-      }
-    }, "Use a plain path without traversal or encoded separators."),
+  path: sitePath,
   format: sourceFormat.optional(),
 })
 export const fileSource = z.strictObject({

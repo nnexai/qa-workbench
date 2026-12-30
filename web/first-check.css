@@ -27,6 +27,8 @@
 .first-check .first-checks { margin: 0; padding-left: 20px; columns: 2 220px; column-gap: 24px; font-size: 14px; }
 .first-check .first-checks li { padding-block: 2px; break-inside: avoid; }
 .first-check .first-limit { margin-top: 12px; padding-left: 12px; border-left: 3px solid #dcd7eb; font-size: 14px; }
+.first-check .first-notes { margin: 10px 0 0; padding-left: 20px; font-size: 14px; overflow-wrap: anywhere; }
+.first-check .first-option b, .first-check .first-option small { overflow-wrap: anywhere; }
 .first-check .notice .link { white-space: normal; text-align: left; overflow-wrap: anywhere; margin-right: 10px; min-height: 28px; }
 .first-check .notice .btn { white-space: normal; overflow-wrap: anywhere; }
 .first-check .first-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 22px; }

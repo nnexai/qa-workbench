@@ -1,4 +1,4 @@
-import { type Traffic } from "./browser.ts"
+import { blockedLocation, type Traffic } from "./browser.ts"
 import { type Kit, probe } from "./checks.ts"
 import { type Check, type Finding } from "./model.ts"
 import { timingSummary } from "./metrics.ts"
@@ -27,15 +27,23 @@ export const smokeCheck: Check = {
   ],
 }
 
+const trimmed = (path: string) => path.replace(/\/+$/, "")
+
 // One document per width. The keyboard sample runs after the passive checks
 // so it cannot change the layout observed by the accessibility scan.
-export async function smoke(kit: Kit, traffic: Traffic) {
+export async function smoke(kit: Kit, traffic: Traffic, path?: string) {
   const { page } = kit
   // Capture an unmet readiness condition immediately. Otherwise leave a
   // short observation window for delayed rendering and layout shifts.
   if (!traffic.readyIssue) {
     await page.waitForLoadState("load", { timeout: 2000 }).catch(() => {})
     await page.waitForTimeout(300)
+  }
+  // A check that names one page cannot use another as evidence. Guests are often
+  // sent on to a sign-in or start page, which could pass everything here.
+  function moved() {
+    if (path === undefined || trimmed(new URL(page.url()).pathname) === trimmed(path)) return
+    return "The site opened " + blockedLocation(page.url(), page.url()) + " instead of " + path + ". That page was not checked."
   }
   let screenshot: string | undefined
   for (const [id, title] of pages) {
@@ -52,6 +60,18 @@ export async function smoke(kit: Kit, traffic: Traffic) {
         evidence,
         regions: evidence && boxes ? regions(boxes, page.viewportSize()) : undefined,
       }
+      const elsewhere = id === "render" && observation.status === "fail" ? undefined : moved()
+      if (elsewhere)
+        observation = {
+          id,
+          title,
+          status: "inconclusive",
+          blockedBy: "setup",
+          expected: "The site shows " + path + " to a guest.",
+          actual: elsewhere,
+          evidence: screenshot,
+          advice: "Open the address as a guest. If it should lead elsewhere, add a check for that page instead.",
+        }
     } catch {
       observation = {
         id,

@@ -41,7 +41,7 @@ function blocked(status: BatchReadiness["status"], allowModels?: boolean) {
 
 function batchOptions(test: SavedCase, cfg: Config) {
   const req = test.request
-  const site = resolve(req.target, cfg)
+  const site = resolve(req.target, cfg, req.path)
   const separate =
     test.requiresCommit || site.env.checks.some((c) => req.checks?.includes(c.id) && c.effect === "commit")
   const models = req.agentPlan || req.usePi || req.checks?.includes("agent")

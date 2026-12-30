@@ -349,14 +349,18 @@ async function impact(target: string, next: Config, measured: number[]) {
       ? "Signs in. This check did not see the signed-in page."
       : after.skills?.length
         ? "Uses a setup skill. This check did not run it."
-        : other.length
+        : other.length && after.request.path === undefined
           ? "Also runs at " + px(other) + ", which this check did not open."
           : undefined
     impacts.push({
       name: t.name,
       keep: true,
       covered: !gap,
-      note: gap ?? (api(after) ? "API test. It does not wait for this selector." : "Guest · " + px(after.widths)),
+      note: gap ?? (api(after)
+        ? "API test. It does not wait for this selector."
+        : after.request.path !== undefined
+          ? "Opens " + after.request.path + ". It does not wait for this selector."
+          : "Guest · " + px(after.widths)),
     })
   }
   return { impacts, revised }

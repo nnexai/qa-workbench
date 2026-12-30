@@ -27,6 +27,7 @@ import {
   downloadSchema,
   type DownloadProof,
   readSchema,
+  sitePath,
   sourceId,
   sourceSchema,
   type SourceProof,
@@ -418,6 +419,11 @@ export const requestSchema = z.strictObject({
   target: z
     .union([key, httpUrl.meta({ pattern: "^\\s*[Hh][Tt][Tt][Pp][Ss]?://\\S+" })])
     .describe("Saved environment name or a plain HTTP(S) URL without credentials or access tokens."),
+  path: sitePath
+    .optional()
+    .describe(
+      "Exact path on a saved website for a guest smoke test or response check. Omit to use its own address. Never changes the website or its other tests.",
+    ),
   responseOnly: z
     .boolean()
     .optional()

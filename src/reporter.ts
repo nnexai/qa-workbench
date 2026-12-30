@@ -6,7 +6,7 @@ import { receipt } from "./meter.ts"
 import { behaviorVerdict, usageTotals, type Span } from "./metrics.ts"
 import { InputError, type Row, type Run } from "./model.ts"
 import { askPiWithPrompt, requirementScrubber, scrubber } from "./pi.ts"
-import { resolve } from "./plan.ts"
+import { resolvePlan } from "./plan.ts"
 import { selectedValues } from "./test-data.ts"
 
 export const reporterInstructions = [
@@ -122,7 +122,7 @@ export async function summarize(id: string) {
   const r = getRun(id)
   if (!r.ended) throw new InputError("Choose a completed run.")
   const cfg = config()
-  const { profile } = resolve(r.plan.target, cfg)
+  const { profile } = resolvePlan(r.plan, cfg)
   if (!profile.allowModels && !/^https?:\/\//i.test(r.plan.target))
     throw new InputError("Models are disabled for this environment.")
   const reporter = cfg.models.reporter

@@ -76,7 +76,7 @@ async function locate(name: string): Promise<Scope> {
     throw new InputError("This test compares with saved test data. Choose a test with public expected values.")
   if (list.some((q) => q.read.op === "status" && (Number(q.read.value) < 200 || Number(q.read.value) > 299)))
     throw new InputError("This test expects an HTTP status outside 200–299. Changes need a successful JSON response.")
-  const { profile, source, binding } = guestJsonSource(target, names[0]!)
+  const { profile, source, binding } = guestJsonSource(target, names[0]!, request.path)
   const stamp = createHash("sha256")
     .update(JSON.stringify(["qa.api-strength/v1", name, test.updated, signature(test), p.revision, binding, preview.host]))
     .digest("hex")

@@ -15,8 +15,8 @@ import {
   type Profile,
   type Request,
 } from "./model.ts"
-import { environments, frozen, isSample, plan, resolve, revision } from "./plan.ts"
-import { address, smokeGoal } from "./request.ts"
+import { environments, frozen, isSample, plan, resolvePlan, revision } from "./plan.ts"
+import { address, pageSmokeGoal, smokeGoal } from "./request.ts"
 import { active } from "./run.ts"
 import { condition, probes } from "./scopes.ts"
 import { smokeTitles } from "./smoke.ts"
@@ -26,7 +26,8 @@ import { latestRecords } from "./verify/records.ts"
 import { hash } from "./work/projects.ts"
 
 // One new address, one guest test. This path never accepts a method, header,
-// credential, account, script or model, and never edits an existing site.
+// credential, account, script or model, and never edits an existing site. A
+// chosen site on the same origin can hold the test under the page's own path.
 const screens = { phone: 390, desktop: 1280 } as const
 const common = { url: z.string().max(4096), site: key.optional() }
 export const firstCheckInput = z.discriminatedUnion("kind", [
@@ -110,12 +111,16 @@ function newProfile(url: URL, input: Input) {
   })
 }
 
-// An existing site qualifies only if its entry is this exact address. A page
-// check would also inherit approved read-only POST paths, so refuse those.
+// An existing site qualifies if it has the same scheme, host and port. A test
+// of its own address uses its settings as they are. A page check would also
+// inherit approved read-only POST paths there, so refuse those. Any other page
+// gets a path and only the guest settings, without those permissions.
+const start = (profile: Profile) => new URL(profile.url)
 function obstacle(profile: Profile, url: URL, kind: Input["kind"]) {
-  if (!profile.url || new URL(profile.url).href !== url.href) return "It has a different address."
-  if (kind === "page" && profile.readPaths?.length) return "It allows POST requests."
+  if (!profile.url || start(profile).origin !== url.origin) return "It has a different address."
+  if (start(profile).href === url.href && kind === "page" && profile.readPaths?.length) return "It allows POST requests."
 }
+const otherPage = (profile: Profile, url: URL) => (start(profile).href === url.href ? undefined : url.pathname)
 function reusable(cfg: Config, name: string, url: URL, kind: Input["kind"]) {
   const profile = !isSample(name) && Object.hasOwn(cfg.environments, name) && cfg.environments[name]
   if (!profile) throw new InputError("The chosen site is no longer available. Review the test again.")
@@ -157,13 +162,15 @@ async function prepare(input: Input, cfg: Config) {
   const url = guestAddress(input.url)
   if (input.kind === "page" && !input.screens.length) throw new InputError("Choose at least one screen size.")
   const profile = input.site ? reusable(cfg, input.site, url, input.kind) : newProfile(url, input)
+  const path = input.site ? otherPage(profile, url) : undefined
   // The plan does not depend on the name. Use a stand-in until it is saved.
   const target = input.site ?? "new-site"
   const request: Request =
     input.kind === "page"
       ? {
           target,
-          goal: smokeGoal,
+          goal: path === undefined ? smokeGoal : pageSmokeGoal(path),
+          path,
           checks: ["smoke"],
           widths: [...new Set(input.screens)].map((s) => screens[s]),
           screenshots: input.screenshots,
@@ -173,9 +180,12 @@ async function prepare(input: Input, cfg: Config) {
       : {
           target,
           goal:
-            "The guest endpoint returns HTTP " +
+            "The guest endpoint " +
+            (path === undefined ? "" : path + " ") +
+            "returns HTTP " +
             input.status +
             (input.body === "none" ? "." : " and " + { json: "valid JSON", object: "a JSON object", array: "a JSON list" }[input.body] + "."),
+          path,
           responseOnly: true,
           environmentData: false,
           usePi: false,
@@ -188,6 +198,7 @@ async function prepare(input: Input, cfg: Config) {
   return {
     url,
     profile,
+    path,
     plan: p,
     request: saved,
     stamp: hash(JSON.stringify(["qa.first-check/v1", url.href, profile, saved, p.revision])),
@@ -221,11 +232,11 @@ function unique(base: string, taken: (name: string) => boolean) {
     if (!taken(name)) return name
   }
 }
-function suggest(url: URL, kind: Input["kind"], cfg: Config, site?: string) {
+function suggest({ url, path }: Pick<Prepared, "url" | "path">, kind: Input["kind"], cfg: Config, site?: string) {
   const sites = usedNames(cfg)
   const host = url.host.replace(/^www\./, "")
   const tail = kind === "page" ? "-smoke" : "-api"
-  const named = site ?? setupKey(host + " " + decoded(url.pathname), "site")
+  const named = site ? (path === undefined ? site : setupKey(site + " " + decoded(path), site)) : setupKey(host + " " + decoded(url.pathname), "site")
   const subject = named.endsWith(tail) ? named.slice(0, -tail.length) : named
   return {
     site: site ?? unique(setupKey(host, "site"), (s) => sites.has(s)),
@@ -233,36 +244,87 @@ function suggest(url: URL, kind: Input["kind"], cfg: Config, site?: string) {
   }
 }
 
+// Every site that already covers this scheme, host and port, with what it
+// measures at this exact address. A named source or test there is only shown.
+function related(url: URL, cfg: Config) {
+  const { available } = caseInventory()
+  return Object.entries(cfg.environments).flatMap(([name, profile]) => {
+    if (isSample(name) || !profile.url || start(profile).origin !== url.origin) return []
+    const tests = available.filter((t) => t.request.target === name)
+    const path = otherPage(profile, url)
+    const sources = Object.entries(profile.sources ?? {}).filter(
+      ([, s]) => s.kind === "http" && new URL(s.path, url.origin).href === url.href,
+    )
+    return [{
+      name,
+      profile,
+      path,
+      tests: tests.length,
+      same: tests.filter((t) =>
+        t.request.path === undefined ? path === undefined : t.request.path === url.pathname),
+      sources: sources.map(([id]) => ({
+        id,
+        tests: tests.filter((t) => t.request.probes?.some((p) => p.read.source === id)).map((t) => t.name),
+      })),
+    }]
+  })
+}
+// Settings the user asked for, or that apply to the site's own tests, which
+// this test does not get. Nothing is added to the site to make up for it.
+function limits(input: Input, { profile, path }: Prepared) {
+  const list: string[] = []
+  if (!input.site || input.kind !== "page") return list
+  const allowed = new Set(profile.resources.map((s) => new URL(s).origin))
+  const hosts = newProfile(guestAddress(input.url), input).resources.filter((s) => !allowed.has(s))
+  if (hosts.length)
+    list.push("Files from " + hosts.join(", ") + " stay blocked. " + input.site + " does not allow them.")
+  if (input.screenshots && !profile.screenshots) list.push("No screenshots are kept. They are off for " + input.site + ".")
+  if (path === undefined) return list
+  if (profile.ready)
+    list.push("The ready marker of " + input.site + " belongs to its start page. This check waits for visible content instead.")
+  if (profile.readPaths?.length)
+    list.push("The POST requests approved for " + input.site + " stay blocked in this check.")
+  return list
+}
+
 // Local reads only. The target is first contacted by the verification worker.
 export async function reviewFirstCheck(raw: unknown) {
   const input = firstCheckInput.parse(raw)
   const cfg = config()
   const p = await prepare(input, cfg)
-  const sites = Object.entries(cfg.environments).filter(
-    ([name, profile]) => !isSample(name) && profile.url && new URL(profile.url).href === p.url.href,
-  )
+  const all = related(p.url, cfg)
+  const sites = all.filter((s) => s.path === undefined)
   return {
     format: "qa.first-check/v1" as const,
     stamp: p.stamp,
     kind: input.kind,
     address: p.url.href,
     site: input.site,
-    names: suggest(p.url, input.kind, cfg, input.site),
+    /** Set if the chosen site starts at another address. */
+    path: p.path,
+    limits: limits(input, p),
+    names: suggest(p, input.kind, cfg, input.site),
     widths: p.plan.widths,
     checks: input.kind === "page" ? smokeTitles : probes(p.plan).map((c) => condition(c.read)),
     screenshots: p.plan.screenshots,
     hosts: input.kind === "page" ? [...new Set(p.profile.resources.map((s) => new URL(s).origin))] : [],
-    ready: input.kind === "page" && !!p.profile.ready,
+    ready: input.kind === "page" && p.path === undefined && !!p.profile.ready,
     locale: p.plan.locale,
     timezone: p.plan.timezone,
     // Offer these by name. Nothing is reused unless the user picks one.
-    sites: sites.map(([name, profile]) => ({ name, issue: obstacle(profile, p.url, input.kind) })),
-    saved: sites.flatMap(([site]) =>
-      caseInventory().available
+    sites: sites.map(({ name, profile }) => ({ name, issue: obstacle(profile, p.url, input.kind) })),
+    // The same origin with another start page. A query can hold an identifier.
+    // Show that there is one, never its value.
+    nearby: all
+      .filter((s) => s.path !== undefined)
+      .map(({ name, profile, tests }) => ({ name, start: start(profile).pathname + (start(profile).search && "?…"), tests })),
+    sources: input.kind === "json"
+      ? all.flatMap((s) => s.sources.map((source) => ({ site: s.name, ...source }))) : [],
+    saved: all.flatMap((s) =>
+      s.same
         .filter(({ request: r }) =>
-          r.target === site &&
-          (input.kind === "json" ? r.responseOnly && same(r.probes, p.request.probes) : r.checks?.join() === "smoke" && same(r.widths, p.request.widths)))
-        .map((t) => ({ site, test: t.name })),
+          input.kind === "json" ? r.responseOnly && same(r.probes, p.request.probes) : r.checks?.join() === "smoke" && same(r.widths, p.request.widths))
+        .map((t) => ({ site: s.name, test: t.name })),
     ),
   }
 }
@@ -294,7 +356,7 @@ function store(input: Input, site: string, test: string, p: Prepared): FirstSave
     // The same pair can only come from this review, or an identical one.
     // Report it as saved and leave the decision to run it to the user.
     if (matches && sameTest(test, site, p)) return { saved: true, already: true, site, test }
-    const names = suggest(p.url, input.kind, cfg, input.site)
+    const names = suggest(p, input.kind, cfg, input.site)
     if (!input.site && usedNames(cfg).has(site))
       return { saved: false, reason: "name", field: "site", suggestion: names.site,
         message: "That site name is already in use. Nothing was saved." }
@@ -303,7 +365,7 @@ function store(input: Input, site: string, test: string, p: Prepared): FirstSave
         message: "That test name is already in use. Nothing was saved." }
     if (!input.site) {
       cfg.environments[site] = p.profile
-      if (revision(resolve(site, cfg), p.plan.checks, p.plan) !== p.plan.revision) return changed
+      if (revision(resolvePlan({ target: site, request: p.request }, cfg), p.plan.checks, p.plan) !== p.plan.revision) return changed
       saveConfig(cfg)
     }
     try {
@@ -335,8 +397,9 @@ function verification(site: string, test: string) {
   const { request } = loadCase(test)
   const profile = config().environments[site]
   if (!profile?.url || request.target !== site || !(request.responseOnly || request.checks?.join() === "smoke"))
-    throw new InputError("Open this test from Test a deployment to run it.")
-  const { host, pathname } = new URL(profile.url)
+    throw new InputError("Open this test from Apps to run it.")
+  const { host, pathname: own } = start(profile)
+  const pathname = request.path ?? own
   const place = (host + (pathname === "/" ? "" : pathname)).slice(0, 200)
   return {
     format: "qa.verify/v1" as const,

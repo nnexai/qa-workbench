@@ -52,7 +52,7 @@ import {
   type Recipe,
 } from "./model.ts"
 
-import { splitRequest, responseGoal, smokeGoal, smokeDescription } from "./request.ts"
+import { namesPath, pageSmokeGoal, splitRequest, responseGoal, smokeGoal, smokeDescription } from "./request.ts"
 import { smokeCheck } from "./smoke.ts"
 import { checkSources } from "./source-checks.ts"
 import { adapterVersion, describeSources } from "./source-registry.ts"
@@ -279,10 +279,23 @@ function fromRecipe(id: string, r: Recipe): Check {
     required: r.required ?? r.steps!.flatMap((step) => ("id" in step ? [step.id] : [])),
   }
 }
-export function resolve(target: string, cfg = config()): Resolved {
+// Another page of a saved website, for guest reads only. Start from what such a
+// check needs instead of removing what it must not have. The ready selector
+// describes the start page, and POST paths were approved for other tests. A
+// revision of this profile covers the exact address and every setting it uses.
+function guestPage({ url, locale, timezone, widths, screenshots, masks, resources }: Profile, path: string) {
+  const { origin } = new URL(url)
+  const page = new URL(path, origin)
+  if (page.href !== origin + path) throw new InputError("Use an exact path on this website, such as /delivery.")
+  return profileSchema.parse({ url: page.href, locale, timezone, widths, screenshots, masks, resources })
+}
+/** Resolve the exact page a plan measures. Use this to check its revision. */
+export const resolvePlan = (p: Pick<Plan, "target" | "request">, cfg = config()) =>
+  resolve(p.target, cfg, p.request.path)
+export function resolve(target: string, cfg = config(), path?: string): Resolved {
   const builtin = isSample(target)
   const adHoc = httpUrl.safeParse(target).success
-  const profile = builtin
+  let profile = builtin
     ? target === "workshop"
       ? workshopProfile()
       : sampleProfile()
@@ -291,6 +304,10 @@ export function resolve(target: string, cfg = config()): Resolved {
       : cfg.environments[target]
   if (!profile || !(builtin || adHoc || Object.hasOwn(cfg.environments, target)))
     throw new InputError(`Unknown environment “${target}”. Add it in Environment setup or paste an HTTP(S) URL.`)
+  if (path !== undefined) {
+    if (builtin || adHoc || !profile.url) throw new InputError("A path needs a saved website. Use the full address instead.")
+    profile = guestPage(profile, path)
+  }
   const recipes = Object.entries(profile.recipes).map(([id, r]) => fromRecipe(id, r))
   if (
     recipes.some(
@@ -575,7 +592,7 @@ export async function plan(
   const req = parse(input)
   const extraValues = options.values === undefined ? undefined : fixtureValues.parse(options.values)
   if (extraValues) checkTestData(extraValues)
-  const res = resolve(req.target, cfg)
+  const res = resolve(req.target, cfg, req.path)
   const { profile, env } = res
   const adHoc = httpUrl.safeParse(req.target).success
   const noPage = req.responseOnly || env.localOnly
@@ -641,6 +658,29 @@ export async function plan(
       )
     req.usePi = false
     env.checks.push(smokeCheck)
+  }
+  if (req.path !== undefined) {
+    if (
+      !(req.responseOnly ? req.probes : req.checks?.join() === "smoke") ||
+      req.usePi ||
+      req.agentPlan ||
+      req.account ||
+      req.fixture ||
+      req.skills?.length ||
+      req.recording ||
+      req.assertions ||
+      req.scripts ||
+      req.maxSteps ||
+      req.allowSimulation ||
+      extraValues ||
+      options.allowCommit
+    )
+      throw new InputError(
+        "A path works only with a guest page smoke test or explicit response checks. Remove the other settings.",
+      )
+    if (!req.responseOnly && smokeDescription(req.goal)) req.goal = pageSmokeGoal(req.path)
+    if (!namesPath(req.goal, req.path))
+      throw new InputError("Name " + req.path + " in the goal, so that results show which page was tested.")
   }
   const enabled = profile.allowModels || adHoc
   const preferAgents =
@@ -872,7 +912,11 @@ export async function plan(
   if (visibility?.assertions.length) req.assertions = visibility.assertions
   const warnings: string[] = []
   const coverageGaps: string[] = visibility?.gaps ?? []
-  if (req.checks?.includes("smoke") && !smokeDescription(req.goal))
+  if (
+    req.checks?.includes("smoke") &&
+    !smokeDescription(req.goal) &&
+    !(req.path !== undefined && req.goal === pageSmokeGoal(req.path))
+  )
     coverageGaps.push(
       "A page smoke test cannot confirm a separate requirement. Run the requirement with an agent or explicit assertions.",
     )
@@ -1354,7 +1398,7 @@ export async function plan(
     destination: res.fixtureApp
       ? "Offline example"
       : profile.url
-        ? new URL(profile.url).origin
+        ? new URL(profile.url).origin + (req.path ?? "")
         : "Local sources",
     goal: req.goal,
     checks,

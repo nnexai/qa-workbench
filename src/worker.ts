@@ -45,7 +45,7 @@ import {
   type Role,
   type Recording,
 } from "./model.ts"
-import { resolve, revision } from "./plan.ts"
+import { resolvePlan, revision } from "./plan.ts"
 import { scrubber, requirementScrubber } from "./pi.ts"
 import { executeAgent, reportRoles } from "./agent.ts"
 import { BrowserSession } from "./session.ts"
@@ -108,7 +108,7 @@ process.once("disconnect", () => {
 })
 
 async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
-  const resolved = resolve(p.target)
+  const resolved = resolvePlan(p)
   if (p.revision !== revision(resolved, p.checks, p))
     throw new InputError("The environment changed. Review a new plan before running.")
   const { profile } = resolved
@@ -293,7 +293,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             },
           }
           const recipe = profile.recipes[check.id]
-          if (check.id === "smoke") await smoke(kit, traffic)
+          if (check.id === "smoke") await smoke(kit, traffic, p.request.path)
           else if (check.id === "agent" || check.id === "recording") {
             quality = new QualityMonitor(
               kit,

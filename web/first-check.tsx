@@ -9,13 +9,14 @@ const deployment = (site: string) => "#runs/deployment/" + site
 const bodies = { json: "Any valid JSON", object: "A JSON object", array: "A JSON list", none: "Status only" }
 type Screen = "phone" | "desktop"
 type Saved = Extract<FirstSave, { saved: true }>
-type Problem = { text: string; field?: "url" | "site" | "test"; suggestion?: string }
+type Problem = { text: string; field?: "url" | "place" | "site" | "test"; suggestion?: string }
 
 // A dropped connection or a cut-off reply says nothing about the outcome.
 // Every deliberate refusal arrives as an ordinary error message.
 const lost = (e: unknown) => e instanceof TypeError || e instanceof SyntaxError
 
-function Option({ name, checked, choose, title, children }: {
+function Option({ id, name, checked, choose, title, children }: {
+  id?: string
   name: string
   checked: boolean
   choose: () => void
@@ -24,7 +25,7 @@ function Option({ name, checked, choose, title, children }: {
 }) {
   return (
     <label class={"first-option" + (checked ? " selected" : "")}>
-      <input type="radio" name={name} checked={checked} onChange={choose} />
+      <input id={id} type="radio" name={name} checked={checked} onChange={choose} />
       <span>
         <b>{title}</b>
         {children && <small>{children}</small>}
@@ -47,6 +48,9 @@ export function FirstCheck({ refresh, initial }: { refresh?: Refresh; initial?: 
   const [reviewed, setReviewed] = useState<{ review: FirstReview; input: object }>()
   // Reflect the selection immediately. Only a completed review can change the save target.
   const [pendingSite, setPendingSite] = useState<string>()
+  // An app at the same host is never picked for the user, and neither is another
+  // copy of it. Saving waits for an explicit choice of one or the other.
+  const [decided, setDecided] = useState(false)
   // Suggestions follow the review. A name the user typed stays put.
   const [names, setNames] = useState<{ site?: string; test?: string }>({})
   const [saved, setSaved] = useState<Saved>()
@@ -55,6 +59,7 @@ export function FirstCheck({ refresh, initial }: { refresh?: Refresh; initial?: 
   const [problem, setProblem] = useState<Problem>()
   const top = useRef<HTMLDivElement>(null)
   const review = reviewed?.review
+  const open = !!review?.nearby.length && !decided && pendingSite === undefined
   const selectedSite = pendingSite ?? review?.site
   const step = saved ? "saved" : review ? "review" : "form"
   const site = review?.site ?? names.site ?? review?.names.site ?? ""
@@ -96,9 +101,9 @@ export function FirstCheck({ refresh, initial }: { refresh?: Refresh; initial?: 
     } else if (from instanceof HTMLElement && from.isConnected && document.activeElement === document.body) from.focus()
   }, [problem, busy])
 
-  async function preview(chosen?: string) {
+  async function preview(chosen?: string, choice = false) {
     if (busy) return
-    if (reviewed) setPendingSite(chosen ?? "")
+    if (choice) setPendingSite(chosen ?? "")
     begin("review")
     try {
       if (kind === "json" && !/^[1-5]\d\d$/.test(status)) throw new Error("Enter an expected status from 100 to 599.")
@@ -108,6 +113,7 @@ export function FirstCheck({ refresh, initial }: { refresh?: Refresh; initial?: 
           : { kind, url, site: chosen, status: Number(status), body: reply, field: reply === "none" ? "" : field.trim() }
       const review = await api<FirstReview>("first-check/review", input)
       setReviewed({ review, input })
+      setDecided(choice)
       setUnsure(false)
     } catch (e) {
       const text = lost(e) ? "The local app did not answer. Check that it is still running." : message(e)
@@ -129,6 +135,7 @@ export function FirstCheck({ refresh, initial }: { refresh?: Refresh; initial?: 
   }
   async function save(run: boolean) {
     if (busy || !reviewed) return
+    if (open) return setProblem({ text: "Choose where to save this test.", field: "place" })
     begin(run ? "run" : "save")
     const here = location.hash
     const payload = { input: reviewed.input, expect: reviewed.review.stamp, site, test }
@@ -353,28 +360,53 @@ export function FirstCheck({ refresh, initial }: { refresh?: Refresh; initial?: 
                 <Notice>
                   This address already has the same kind of test.{" "}
                   {review.saved.slice(0, 3).map((s) => (
-                    <a class="link" key={s.test} href={deployment(s.site)}>Open {s.test}</a>
+                    <a class="link" key={s.test} href={deployment(s.site)}>Open {s.test} in {s.site}</a>
                   ))}
                 </Notice>
               )}
+              {review.sources.map((s) => (
+                <Notice key={s.site + " " + s.id}>
+                  {s.site} already reads this address as the endpoint <b>{s.id}</b>
+                  {s.tests.length ? " in " + s.tests.slice(0, 3).join(", ") + (s.tests.length > 3 ? " and " + (s.tests.length - 3) + " more" : "") : ""}. It stays unchanged.
+                </Notice>
+              ))}
               <div class="first-group">
                 <h3 id="first-save">Save as</h3>
-                {!!review.sites.length && (
-                  <div class="first-options" role="radiogroup" aria-labelledby="first-save">
-                    <Option name="site" title="New site" checked={!selectedSite} choose={() => void preview()}>Keeps existing sites unchanged</Option>
+                {!!review.nearby.length && (
+                  <p class="muted small">
+                    {review.nearby.length > 1 ? "These apps use" : "This app uses"} the same host. Tests in one app can run together.
+                  </p>
+                )}
+                {!!(review.sites.length || review.nearby.length) && (
+                  <div class="first-options" role="radiogroup" aria-labelledby="first-save" {...invalid("place")}>
+                    {review.nearby.map((s, i) => (
+                      <Option key={s.name} id={i ? undefined : "first-place"} name="site" title={"Add to " + s.name}
+                        checked={selectedSite === s.name} choose={() => void preview(s.name, true)}>
+                        Starts at {s.start} · {s.tests === 1 ? "1 test" : s.tests + " tests"}
+                      </Option>
+                    ))}
                     {review.sites.filter((s) => !s.issue).map((s) => (
-                      <Option key={s.name} name="site" title={"Use " + s.name} checked={selectedSite === s.name} choose={() => void preview(s.name)}>
+                      <Option key={s.name} name="site" title={"Use " + s.name} checked={selectedSite === s.name} choose={() => void preview(s.name, true)}>
                         Adds a guest test. Its settings and sign-ins stay unchanged.
                       </Option>
                     ))}
+                    <Option name="site" title="New app" checked={!open && !selectedSite} choose={() => void preview(undefined, true)}>Keeps existing apps unchanged</Option>
                   </div>
+                )}
+                {review.path !== undefined && (
+                  <p class="first-limit">
+                    Only this test opens <b>{review.path}</b>. The start address, settings and other tests of {review.site} stay unchanged.
+                  </p>
+                )}
+                {!!review.limits.length && (
+                  <ul class="first-notes">{review.limits.map((text) => <li key={text}>{text}</li>)}</ul>
                 )}
                 {review.sites.some((s) => s.issue) && (
                   <p class="muted small">{review.sites.filter((s) => s.issue).map((s) => s.name).join(", ")} cannot be reused because POST requests are allowed there.</p>
                 )}
-                <div class="first-fields first-names">
+                {!open && <div class="first-fields first-names">
                   {!review.site && (
-                    <label>Site name
+                    <label>App name
                       <input id="first-site" value={site} maxLength={48} autoComplete="off" autoCapitalize="none" spellcheck={false} {...invalid("site")}
                         onInput={(e) => { setNames({ ...names, site: e.currentTarget.value }); setProblem(undefined) }} />
                     </label>
@@ -383,8 +415,8 @@ export function FirstCheck({ refresh, initial }: { refresh?: Refresh; initial?: 
                     <input id="first-test" value={test} maxLength={48} autoComplete="off" autoCapitalize="none" spellcheck={false} {...invalid("test")}
                       onInput={(e) => { setNames({ ...names, test: e.currentTarget.value }); setProblem(undefined) }} />
                   </label>
-                </div>
-                <p class="muted small">Use lowercase letters, digits and hyphens.</p>
+                </div>}
+                {!open && <p class="muted small">Use lowercase letters, digits and hyphens.</p>}
               </div>
               {error}
               <div class="first-actions">
@@ -422,10 +454,10 @@ export function FirstCheck({ refresh, initial }: { refresh?: Refresh; initial?: 
                   <Icon name="play" /> {busy ? "Starting…" : "Run saved test"}
                 </button>
               )}
-              <a class="btn" href={deployment(saved.site)}>Open site tests</a>
+              <a class="btn" href={deployment(saved.site)}>Open all {saved.site} tests</a>
               <button class="link" disabled={!!busy} onClick={again}>Test another URL</button>
             </div>
-            <p class="muted small">Run it again for any release from Test a deployment.</p>
+            <p class="muted small">Run it with the other tests of this app from Apps.</p>
           </>
         )}
       </div>
