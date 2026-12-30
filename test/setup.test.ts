@@ -417,9 +417,10 @@ test("phone setup saves generic data for later and includes restricted values on
   await page.reload()
   const direct = page.getByRole("dialog", { name: "Test setup · preview" })
   await direct.getByRole("button", { name: "Test a requirement" }).click()
-  await page.waitForURL(/#environments$/)
   await page.getByRole("dialog", { name: "Test a requirement" }).getByRole("button", { name: "Cancel" }).click()
-  await page.getByRole("button", { name: "Test here", exact: true }).first().click()
+  await page.getByRole("link", { name: "Back to preview" }).click()
+  await page.waitForURL(/#runs\/deployment\/preview$/)
+  await page.getByRole("button", { name: "New web test" }).click()
   const draft = page.getByRole("dialog", { name: "Test a requirement" })
   const description = draft.getByRole("textbox", { name: "What should we test?" })
   const goal = 'heading "Browse"'

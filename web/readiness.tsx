@@ -378,7 +378,7 @@ function Done({ result, site, open, heading }: {
             {review.map((t) => (
               <li key={t.name}>
                 <b>{t.name}</b> {t.reason}{" "}
-                <button class="link small" aria-label={"Review test " + t.name} onClick={() => open({ saved: t.name })}>Review test</button>
+                <button class="link small" aria-label={"Preview test " + t.name} onClick={() => open({ saved: t.name })}>Preview test</button>
               </li>
             ))}
           </ul>

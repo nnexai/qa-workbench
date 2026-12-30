@@ -144,7 +144,6 @@ code {
 .checkbox,
 .metadata span,
 .footer,
-.helperbox,
 .live {
   display: flex;
   align-items: center;
@@ -894,8 +893,7 @@ legend,
   line-height: 1.32;
 }
 .card p,
-.role span,
-.helperbox {
+.role span {
   color: var(--muted);
   font-size: 13px;
 }
@@ -906,37 +904,10 @@ legend,
   margin-top: auto;
   padding-top: 24px;
 }
-.rows {
-  display: grid;
-  gap: 8px;
-  margin: 17px 0 2px;
-  padding: 14px 0 0;
-  border-top: 1px solid var(--line);
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.rows b {
-  color: var(--text);
-  font-weight: 500;
-  text-align: right;
-}
-.env-symbol {
-  display: grid;
-  place-items: center;
-  background: var(--pale);
-  color: var(--purple);
-  height: 39px;
-  width: 39px;
-  border-radius: 11px;
-}
 .overline {
   color: #5d4fb3;
   font-size: 11px;
   letter-spacing: 0.05em;
-}
-.helperbox {
-  margin: 26px 0;
-  gap: 10px;
 }
 .settings {
   max-width: 920px;
@@ -2828,4 +2799,41 @@ dialog > .pop > .danger { border-top: 1px solid var(--line); }
 @media (max-width: 370px) {
   .tabs { gap: 0 4px; padding-inline: 10px; justify-content: space-between; }
   .tabs button { font-size: 11.5px; }
+}
+
+/* Environment setup. Rows match the list of sites in Apps. */
+.env-page { overflow-wrap: anywhere; }
+.env-page .verification-back { max-width: 100%; white-space: normal; }
+.env-page > section, .env-examples { margin-top: 28px; }
+.env-page h2 { margin-bottom: 10px; }
+.env-page ul { list-style: none; margin: 0; padding: 0; }
+.env-page .search { margin: 0; max-width: 520px; }
+.env-page .count { flex: none; white-space: nowrap; }
+.env-page .notice, .env-page .verify-next { margin-bottom: 16px; }
+.env-page p .link { display: inline; white-space: normal; font-size: inherit; }
+.env-none { padding: 16px 18px; font-size: 14px; }
+.env-hint { font-size: 13px; color: var(--muted); }
+.env-hint + ul { margin-top: 10px; }
+h2 + .env-hint { margin-top: -6px; }
+.env-android { margin-top: 24px; }
+.env-examples { margin-top: 10px; }
+.env-examples summary { width: fit-content; min-height: 32px; padding-block: 5px; font-size: 13px; font-weight: 550; color: var(--text); }
+.env-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 226px; gap: 10px 24px; align-items: start; padding: 15px 18px; }
+.env-row + .env-row { border-top: 1px solid var(--line); }
+.env-row p { font-size: 13px; color: var(--text); }
+.env-row :is(h2, h3) { margin: 0; font-size: 15px; line-height: 1.4; letter-spacing: 0; }
+.env-about .deploy-quiet { gap: 3px; }
+.env-row dl { display: grid; gap: 2px; margin: 0; font-size: 13px; color: var(--text); }
+.env-row dl div { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; }
+.env-row dt { color: var(--muted); }
+.env-row dd { margin: 0; }
+.env-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; grid-column: 3; }
+@media (max-width: 880px) {
+  .env-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .env-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+@media (max-width: 570px) {
+  .env-row { grid-template-columns: minmax(0, 1fr); padding: 14px 16px; }
+  .env-page .search input { font-size: 16px; }
+  .env-actions .btn { min-height: 40px; }
 }
