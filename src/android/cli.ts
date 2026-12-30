@@ -28,6 +28,7 @@ function registered(app: AndroidPlan) {
 }
 
 export async function androidCommand(args: string[]) {
+  if (args[0] === "explore") return (await import("./explore.ts")).exploreCommand(args.slice(1))
   const { p, v, only } = cliArgs(args,
     ["apk", "journey", "visible", "visible-id", "title", "confirm", "environment", "source", "expect", "staging"],
     ["replace", "plan", "schema", "offline", "allow-commit", "list"])

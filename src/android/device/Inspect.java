@@ -19,7 +19,7 @@ import org.json.JSONObject;
 /**
  * Read just the active window. Omit hidden labels and password contents.
  * With "webs" it reads only where WebViews are and never enters a web page.
- * With "act" it asks one node from an earlier read to scroll or show itself.
+ * With "act" it asks one node from an earlier read to scroll, show itself or click.
  * That uses the app's accessibility actions. It sends no touch or coordinates.
  */
 public final class Inspect extends Instrumentation {
@@ -103,6 +103,10 @@ public final class Inspect extends Instrumentation {
                 .put("bounds", box(r))
                 .put("editable", node.isEditable() && !node.isPassword())
                 .put("focused", node.isFocused()).put("enabled", node.isEnabled());
+            if (request.containsKey("covers")) {
+                if (node.isClickable()) item.put("clickable", true);
+                if (node.isPassword()) item.put("private", true);
+            }
             if (node.isScrollable()) scrolling(node, item);
             nodes.put(item);
         }
@@ -151,6 +155,9 @@ public final class Inspect extends Instrumentation {
             case "show":
                 choices = new AccessibilityAction[] {AccessibilityAction.ACTION_SHOW_ON_SCREEN};
                 break;
+            case "click":
+                choices = new AccessibilityAction[] {AccessibilityAction.ACTION_CLICK};
+                break;
             default:
                 return null;
         }
@@ -191,13 +198,28 @@ public final class Inspect extends Instrumentation {
             if (node != null && node.isVisibleToUser() && here(root) && here(node)) {
                 Rect r = new Rect();
                 node.getBoundsInScreen(r);
-                AccessibilityAction action = action(node, request.getString("act"));
+                String act = request.getString("act");
+                AccessibilityNodeInfo target = "click".equals(act) ? control(node) : node;
+                AccessibilityAction action = target == null ? null : action(target, act);
                 if (action != null && r.flattenToString().equals(request.getString("bounds")))
-                    return node.performAction(action.getId()) ? "yes" : "no";
+                    return target.performAction(action.getId()) ? "yes" : "no";
             }
             android.os.SystemClock.sleep(120);
         }
         return "stale";
+    }
+
+    /** The control a tap on this still identically named node would reach. */
+    private AccessibilityNodeInfo control(AccessibilityNodeInfo node) {
+        if (node.isPassword()) return null;
+        String name = value(node.getViewIdResourceName()) + "\n" + value(node.getText()) + "\n"
+            + value(node.getContentDescription());
+        if (!encode(name).equals(request.getString("is"))) return null;
+        for (AccessibilityNodeInfo at = node; at != null; at = at.getParent()) {
+            if (at.isEditable() || at.isPassword() || !at.isEnabled() || !here(at)) return null;
+            if (at.isClickable()) return at;
+        }
+        return null;
     }
 
     private boolean here(AccessibilityNodeInfo node) {

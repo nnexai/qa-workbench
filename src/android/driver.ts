@@ -23,6 +23,7 @@ import { InputError } from "../model.ts"
 import { guestPipe, type GuestDelivery, type GuestReader } from "./device/guest.ts"
 import { isWebStep, journeySchema, packageSchema, stepTitle, type Journey, type Observation } from "./spec.ts"
 import type { DeviceGateway } from "./staging-run.ts"
+import type { Exploration } from "./explore-agent.ts"
 import { firstDevicePort, type StageProof } from "./staging-spec.ts"
 
 const bwrap = "/usr/bin/bwrap"
@@ -33,7 +34,7 @@ const sharedRig = resolve(import.meta.dirname, "../work/android")
 const rig = join(import.meta.dirname, "device")
 const scripts = ["boot.sh", "compile.sh", "AndroidManifest.xml"]
   .map((file) => join(sharedRig, file))
-  .concat(["Inspect.java", "check.py", "guest.py", "guest-boot.sh", "webview.py"].map((file) => join(rig, file)))
+  .concat(["Inspect.java", "check.py", "guest.py", "guest-boot.sh", "webview.py", "explore.py"].map((file) => join(rig, file)))
 const MiB = 1024 ** 2
 
 export type { GuestDelivery, GuestReader } from "./device/guest.ts"
@@ -47,6 +48,7 @@ export type JourneyOptions = {
   progress?: (message: string) => void
   readGuestJson?: GuestReader
   gateway?: DeviceGateway
+  explore?: Exploration
 }
 export type JourneyResult = { observations: Observation[]; error?: string; guest?: GuestDelivery; staging?: StageProof }
 
@@ -352,14 +354,14 @@ function writeScreen(output: string, index: number, encoded: string) {
 // result at a time, so cancellation can still retain completed observations.
 async function execute(
   args: string[],
-  { journey, output, signal, progress, readGuestJson, gateway }: JourneyOptions,
+  { journey, output, signal, progress, readGuestJson, gateway, explore }: JourneyOptions,
 ): Promise<JourneyResult> {
   const observations: Observation[] = []
-  const child = readGuestJson
+  const child = readGuestJson || explore
     ? spawn(bwrap, args, { cwd: "/", env })
     : spawn(bwrap, args, { cwd: "/", env, stdio: ["ignore", "pipe", "pipe"] })
   const guest = readGuestJson && guestPipe(readGuestJson, (line) => child.stdin!.write(line), stop)
-  child.stdin?.on("error", () => stop("Could not send the Android JSON response."))
+  child.stdin?.on("error", () => stop(explore ? "Android exploration stopped." : "Could not send the Android JSON response."))
   let error: string | undefined
   let pending = false,
     done = false
@@ -383,6 +385,11 @@ async function execute(
     const step = journey.steps[index]
     const finished = !step || (index > 0 && observations.at(-1)?.status !== "pass")
     if (done || raw.length > 4 * MiB) throw new Error()
+    if (explore) {
+      if (record.done === true && explore.ended && Object.keys(record).length === 1) done = true
+      else explore.receive(record, (reply) => child.stdin!.write(reply), stop)
+      return
+    }
     if ("guest" in record) {
       if (!guest || Object.keys(record).length !== 1 || (!pending && !index)) throw new Error()
       guest.event(record.guest)
@@ -451,7 +458,7 @@ async function execute(
   const incomplete = guest?.finish()
   const last = observations.at(-1)
   if (last?.status === "inconclusive") error ??= last.reason
-  error ??= incomplete
+  error ??= incomplete ?? explore?.error
   return { observations, ...(error ? { error } : {}), ...(guest ? { guest: guest.proof } : {}) }
 }
 
@@ -468,6 +475,9 @@ export async function runJourney(options: JourneyOptions): Promise<JourneyResult
   const journey = parsed.data
   if (journey.steps.some((step) => isWebStep(step) && (!gateway || (step.origin ?? 0) >= gateway.ports)))
     return { observations: [], error: "A WebView step needs its origin in the reviewed Android staging policy." }
+  if (options.explore && (gateway || options.readGuestJson || journey.steps.length !== 1 ||
+      journey.steps[0]!.action !== "visible"))
+    throw new InputError("Explore one expected screen on an offline Android app.")
   let temp: string | undefined
   try {
     signal?.throwIfAborted()
@@ -492,6 +502,7 @@ export async function runJourney(options: JourneyOptions): Promise<JourneyResult
       join(temp, "plan.json"),
       JSON.stringify({
         ...journey, activity: info.activity, guest: Boolean(options.readGuestJson),
+        ...(options.explore && { explore: { limit: options.explore.limit } }),
         ...(gateway && { staging: { first: firstDevicePort, count: gateway.ports, screenshots: gateway.screenshots } }),
       }),
       {

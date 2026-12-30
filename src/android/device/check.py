@@ -568,7 +568,11 @@ def steps(plan):
 
 
 def run(plan):
-    if plan.get("guest"):
+    if plan.get("explore"):
+        import runpy
+        explore = runpy.run_path(str(Path(__file__).with_name("explore.py")))["explore"]
+        explore(plan, globals())
+    elif plan.get("guest"):
         # Python runs with -I. Load only the read-only, workbench-owned file.
         import runpy
         serve = runpy.run_path(str(Path(__file__).with_name("guest.py")))["serve"]
