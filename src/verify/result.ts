@@ -1,7 +1,7 @@
 import { isDeepStrictEqual as equal } from "node:util"
 import { z } from "zod"
 import { InputError, key } from "../model.ts"
-import { changeSummary } from "../work/change-types.ts"
+import { changeSummary, testChangesSchema } from "../work/change-types.ts"
 import { challengeSchema, challengeVerdict, validChallenge } from "./challenge-types.ts"
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
@@ -47,6 +47,7 @@ const subject = z.strictObject({
       run: z.uuidv4().optional(),
       simulated: z.literal(true).optional(),
       failures: z.array(z.string()).optional(),
+      movement: testChangesSchema.optional(),
       comparison: label.optional(),
       confirmation: label.optional(),
     }),
@@ -131,6 +132,21 @@ export function checkedResult(input: unknown) {
     if (subjects.has(id) || new Set(s.rows.map((r) => r.id)).size !== s.rows.length) mismatch()
     subjects.add(id)
     if (s.proof && s.proof.folder !== "proof/" + String(i + 1).padStart(2, "0") + "/") mismatch()
+    for (const row of s.rows) {
+      if (!row.movement) continue
+      const { nowPassing, stillFailing, newFailures } = row.movement
+      const failed = [...stillFailing, ...newFailures]
+      if (
+        s.kind !== "project" ||
+        !s.proof ||
+        !s.reference ||
+        !equal(failed.sort(), [...(row.failures ?? [])].sort()) ||
+        (!nowPassing.length && !failed.length) ||
+        new Set([...nowPassing, ...failed]).size !== nowPassing.length + failed.length ||
+        (failed.length ? row.status !== "fail" || row.confirmation !== "reproduced" : row.status !== "pass")
+      )
+        mismatch()
+    }
     if (s.kind === "project") {
       if (
         s.challenge &&

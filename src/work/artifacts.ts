@@ -200,6 +200,13 @@ function matchesLog(w: Work, a: Attempt, logs: Map<string, Buffer>) {
     logs.get("stderr.log")?.toString() ?? "",
     w.plan.control?.failure,
   )
+  // Older receipts kept only an aggregate failure digest. They can still
+  // verify the original result, without attributing individual changes.
+  if (measured.tests && !a.tests?.failureIds) {
+    delete measured.tests.failureIds
+    for (const [i, detail] of (measured.tests.diagnostics ?? []).entries())
+      if (!a.tests?.diagnostics?.[i]?.values) delete detail.values
+  }
   return (
     measured.outcome === a.outcome &&
     measured.reason === a.reason &&
@@ -214,7 +221,10 @@ export function auditEvidence(w: Work, cache = false) {
   for (const r of w.results)
     for (const attempt of r.attempts) {
       const signature =
-        r.outcome === "pass"
+        r.outcome === "pass" ||
+        (r.attempts.some((t) => t.tests?.failureIds?.length) &&
+          !attempt.issues?.length &&
+          (attempt.outcome === "pass" || attempt.outcome === "fail"))
           ? hash(
               JSON.stringify([
                 w.id,

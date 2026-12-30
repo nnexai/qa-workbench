@@ -34,6 +34,10 @@
 .changed-files p,.changed-files details { margin:6px 0 0; }
 .changed-files details summary { color:var(--purple); font-weight:600; cursor:pointer; }
 .changed-files code { white-space:normal; }
+.test-changes { display:grid; gap:9px; margin:9px 0 12px; font-size:13px; overflow-wrap:anywhere; }
+.test-changes > div { border-inline-start:3px solid #dcd7eb; padding-inline-start:10px; }
+.test-changes ul { margin:2px 0 0; padding:0; list-style:none; }
+.test-changes li { line-height:1.55; }
 .verification .fault-review { border-block:1px solid var(--line); padding-block:12px; }
 .verification .fault-review.review summary { color:#785218; }
 .verification .fault-review .verify-row { margin-top:10px; }

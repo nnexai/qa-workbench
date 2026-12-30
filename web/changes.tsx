@@ -1,5 +1,24 @@
 import type { ChangeSummary } from "../src/work/change-types.ts"
 import { changeLabel, changeNotes } from "../src/work/change-notes.ts"
+import { changeGroups, type TestChanges } from "../src/work/movement.ts"
+
+export function ChangedTests({ changes }: { changes?: TestChanges }) {
+  if (!changes) return null
+  return (
+    <div class="test-changes" role="group" aria-label="Compared with the reference">
+      {changeGroups(changes).map(({ label, names }) => (
+        <div key={label}>
+          <strong>{label}</strong>
+          <ul>
+            {names.map((name) => (
+              <li key={name}>{name}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 export function ChangedFiles({ changes: c }: { changes?: ChangeSummary }) {
   if (!c) return null

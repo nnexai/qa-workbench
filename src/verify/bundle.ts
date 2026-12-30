@@ -134,6 +134,7 @@ function checkProject(s: Subject, nested: Files, mode: Inclusion) {
             row.confirmation === observed.confirmation &&
             row.comparison === observed.comparison &&
             row.reason === observed.reason &&
+            equal(row.movement, observed.movement) &&
             equal(row.failures, observed.failures)
         : row.status === "inconclusive" && r.unfinished.includes(row.id),
     )

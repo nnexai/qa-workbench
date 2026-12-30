@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
-import { ChangedFiles } from "./changes.tsx"
+import { ChangedFiles, ChangedTests } from "./changes.tsx"
 import { FaultResults } from "./verify-challenge.tsx"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
@@ -161,9 +161,11 @@ function TargetCard({ item: s, previous }: { item: Target; previous?: Verificati
                       .join(" · ")}
                   </small>
                 )}
-                {r.failures?.map((text) => (
-                  <div class="verify-failure">Failed test · {text}</div>
-                ))}
+                {r.movement ? (
+                  <ChangedTests changes={r.movement} />
+                ) : (
+                  r.failures?.map((text) => <div class="verify-failure">Failed test · {text}</div>)
+                )}
                 {r.run && (
                   <a class="link small" href={"#runs/" + r.run}>
                     Open browser run

@@ -247,7 +247,14 @@ export type Tests = {
   failed: number
   skipped: number
   failures: string[]
-  diagnostics?: { test: string; message: string; location?: string }[]
+  /** Full parser identities parallel to the bounded display names. */
+  failureIds?: string[]
+  diagnostics?: {
+    test: string
+    message: string
+    location?: string
+    values?: { expected: string; actual: string }
+  }[]
   namesHash?: string
   failuresHash?: string
   expected?: Outcome

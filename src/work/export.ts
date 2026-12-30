@@ -1,3 +1,4 @@
+import { isDeepStrictEqual as equal } from "node:util"
 import { pack, unpack, bundleLimit, fileLimit, maxFiles } from "../proof-zip.ts"
 import { z } from "zod"
 import { md } from "../handoff.ts"
@@ -5,7 +6,8 @@ import { InputError, key } from "../model.ts"
 import { auditEvidence, evidence } from "./artifacts.ts"
 import { supportsPass } from "./consistency.ts"
 import { changeNotes, changeLabel } from "./change-notes.ts"
-import { changeSummary } from "./change-types.ts"
+import { changeSummary, testChangesSchema } from "./change-types.ts"
+import { changeGroups, testChanges } from "./movement.ts"
 import { demonstratedFault } from "./control-result.ts"
 import { hash } from "./projects.ts"
 import { receipt } from "./summary.ts"
@@ -60,6 +62,10 @@ const observation = attempt.extend({
     .object({
       ...countFields,
       failures: z.array(z.string()),
+      failureIds: z
+        .array(z.string().regex(/^[0-9a-f]{64}$/))
+        .max(20)
+        .optional(),
       namesHash: z
         .string()
         .regex(/^[a-f0-9]{64}$/)
@@ -103,6 +109,7 @@ const summary = z.object({
         outcome,
         reason: z.string(),
         attempts: z.int().positive().max(3),
+        movement: testChangesSchema.optional(),
         cases,
         confirmation: z.enum(["reproduced", "consistent", "changed", "unverified"]).optional(),
         comparison: z.enum(["regression", "improved", "still-failing", "unchanged", "uncertain"]).optional(),
@@ -140,6 +147,7 @@ function consistent(result: z.infer<typeof summary>) {
     seen.add(c.id)
     const measurements = result.bundle.attempts.filter((a) => a.check === c.id)
     if (measurements.length !== c.attempts || measurements[0]?.kind !== "candidate") return false
+    if (c.movement && (!result.reference || !equal(c.movement, testChanges(measurements)))) return false
     const t = measurements[0].tests
     if (t) for (const k of ["passed", "failed", "skipped"] as const) totals[k] += t[k]
     if (c.outcome === "pass" && !supportsPass(c, measurements, !!result.reference, c.cases)) return false
@@ -280,6 +288,8 @@ function brief(r: Packet) {
   for (const c of r.checks) {
     lines.push("## " + md(c.title) + " · " + md(c.id), "", "**" + md(c.outcome) + "** · " + md(c.reason), "")
     if (comparison(c)) lines.push(md(comparison(c)), "")
+    for (const { label, names } of changeGroups(c.movement))
+      for (const name of names) lines.push("- **" + label + "** · " + md(name))
     for (const t of c.cases ?? []) {
       lines.push(`- **${md(t.outcome)}** · ${md(c.id + "/" + t.id)} · ${md(t.title)}`)
       if (t.reason) lines.push("  " + md(t.reason))
@@ -288,7 +298,7 @@ function brief(r: Packet) {
       ))
         lines.push(`  - [${md(f.name)}](${f.path})`)
     }
-    for (const name of c.failures) lines.push("- " + md(name))
+    if (!c.movement) for (const name of c.failures) lines.push("- " + md(name))
     for (const f of r.bundle.files.filter((f) => f.check === c.id))
       lines.push(`- ${md(f.kind)} · [${md(f.name)}](${f.path})`)
     lines.push("")
@@ -358,6 +368,9 @@ ${r.checks
       c,
     ) => `<article id="check/${e(c.id)}"><div class="line">${badge(c.outcome)}<h3>${e(c.title)}</h3><code>${e(c.id)}</code></div>
 <p>${e(c.reason)}</p>${comparison(c) ? `<p><b>${e(comparison(c))}</b></p>` : ""}
+${changeGroups(c.movement)
+  .flatMap(({ label, names }) => names.map((name) => `<p><b>${label}</b> · ${e(name)}</p>`))
+  .join("")}
 ${(c.cases ?? [])
   .map(
     (

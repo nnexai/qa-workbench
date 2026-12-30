@@ -104,6 +104,7 @@ export function reopen(original: Verification): Verified {
       }
     } catch {
       delete item.proof
+      for (const row of item.rows) delete row.movement
       for (const f of item.challenge?.faults ?? [])
         if (f.proof) {
           delete f.proof

@@ -1,5 +1,6 @@
 import type { Outcome } from "../model.ts"
 import { controlResult } from "./control-result.ts"
+import { testChanges } from "./movement.ts"
 import type { Attempt, CheckResult, Work } from "./types.ts"
 
 export function selection(item: Work, result: CheckResult) {
@@ -85,6 +86,13 @@ export function failureNames(a?: Attempt) {
   return a?.tests?.failures ?? []
 }
 
+export function exampleChanges(w: Work, result: CheckResult) {
+  if (!w.ended || w.error || w.stopped || w.integrity || w.plan.control || !w.plan.reference) return
+  if (result.outcome !== "pass" && !(result.outcome === "fail" && result.confirmation === "reproduced"))
+    return
+  return testChanges(result.attempts)
+}
+
 export function receipt(w: Work) {
   return {
     format: "qa.work.receipt/v1",
@@ -115,6 +123,7 @@ export function receipt(w: Work) {
     criteria: acceptance(w),
     checks: w.results.map(({ attempts, ...result }) => ({
       ...result,
+      movement: exampleChanges(w, { ...result, attempts }),
       cases: namedCases(w, result.id),
       failures: failureNames(attempts[0]),
       diagnostics: attempts[0]?.tests?.diagnostics,

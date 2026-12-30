@@ -1,5 +1,6 @@
 import { md } from "../handoff.ts"
 import { changeLabel, changeNotes } from "../work/change-notes.ts"
+import { changeGroups } from "../work/movement.ts"
 import { challengeLabel, uncovered } from "./challenge-notes.ts"
 import type { Target, Verification } from "./run.ts"
 
@@ -116,8 +117,10 @@ export function brief(v: Verification) {
       lines.push("- **" + md(label(r.status)) + "** · " + md(r.title))
       if (r.simulated) lines.push("  - Simulated environment")
       if (r.recorded) lines.push("  - Recorded outcome · " + md(label(r.recorded)))
-      for (const text of [r.reason, r.confirmation, r.comparison, ...(r.failures ?? [])])
+      for (const text of [r.reason, r.confirmation, r.comparison, ...(r.movement ? [] : (r.failures ?? []))])
         if (text) lines.push("  - " + md(text))
+      for (const { label, names } of changeGroups(r.movement))
+        for (const name of names) lines.push("  - **" + label + "** · " + md(name))
       if (r.run && s.proof)
         lines.push("  - [Run " + r.run + "](" + s.proof.folder + "runs/" + r.run + "/brief.md)")
     }
@@ -155,7 +158,13 @@ function card(s: Target, i: number, v: Verification) {
         .filter(Boolean)
         .join(" · ")
       const proof = r.run && s.proof ? `<a href="${s.proof.folder}runs/${r.run}/brief.md">Run report</a>` : ""
-      return `<li>${badge(r.status)}<div><b>${e(r.title)}</b>${notes ? `<small>${e(notes)}</small>` : ""}${(r.failures ?? []).map((f) => `<div class="failure">Failed test · ${e(f)}</div>`).join("")}${proof}</div></li>`
+      const groups = r.movement
+        ? changeGroups(r.movement)
+        : [{ label: "Failed test", names: r.failures ?? [] }]
+      const examples = groups
+        .flatMap(({ label, names }) => names.map((f) => `<div><b>${label}</b> · ${e(f)}</div>`))
+        .join("")
+      return `<li>${badge(r.status)}<div><b>${e(r.title)}</b>${notes ? `<small>${e(notes)}</small>` : ""}${examples}${proof}</div></li>`
     })
     .join("")
   const proof = s.proof ? `<a href="${proofPage(s)}">Supporting report ↗</a>` : ""

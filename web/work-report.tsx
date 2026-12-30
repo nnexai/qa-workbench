@@ -6,8 +6,8 @@ import { ProjectForm } from "./work-form.tsx"
 import { controlResult } from "../src/work/control-result.ts"
 import { FaultState } from "./calibration.tsx"
 import { FindChange } from "./isolate.tsx"
-import { ChangedFiles } from "./changes.tsx"
-import { acceptance, evidenceCount, namedCases, testCounts } from "../src/work/summary.ts"
+import { ChangedFiles, ChangedTests } from "./changes.tsx"
+import { acceptance, evidenceCount, exampleChanges, namedCases, testCounts } from "../src/work/summary.ts"
 import { api, Badge, displayDate, duration, Icon, message, Modal, Notice } from "./ui.tsx"
 
 export function State({ value }: { value: Work["verdict"] | "untested" }) {
@@ -180,6 +180,12 @@ function AttemptFiles({ a, w, selected }: { a: Attempt; w: Work; selected?: stri
                 {detail ? (
                   <>
                     <strong>{detail.message}</strong>
+                    {detail.values && (
+                      <div>
+                        Expected <code>{detail.values.expected}</code> · Observed{" "}
+                        <code>{detail.values.actual}</code>
+                      </div>
+                    )}
                     <div>{name}</div>
                     {detail.location && <small>{detail.location}</small>}
                   </>
@@ -264,6 +270,7 @@ function Result({ w, result: r, focus }: { w: Work; result: CheckResult; focus: 
         <Icon name="down" />
       </summary>
       <div class="work-check-body">
+        <ChangedTests changes={exampleChanges(w, r)} />
         {r.attempts.length > 1 && (
           <div class="row wrap" aria-label="Attempts">
             {r.attempts.map((t) => (

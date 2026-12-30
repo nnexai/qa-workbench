@@ -53,15 +53,19 @@ function complete(tests: Tests, names: string[], failed: string[]): Report {
   }
   return { tests }
 }
-function failure(tests: Tests, name: string) {
+function failure(tests: Tests, name: string, identity?: string) {
   const title = name
     .replace(/[\p{Cc}\p{Cf}]+/gu, " ")
     .trim()
     .slice(0, 200)
-  if (title && tests.failures.length < 20 && !tests.failures.includes(title)) tests.failures.push(title)
+  if (title && tests.failures.length < 20 && !tests.failures.includes(title)) {
+    tests.failures.push(title)
+    if (identity) (tests.failureIds ??= []).push(hash([canonical(identity)]))
+  }
 }
 
-function diagnostic(tests: Tests, test: string, value?: string, at?: string) {
+type Values = NonNullable<Tests["diagnostics"]>[number]["values"]
+function diagnostic(tests: Tests, test: string, value?: string, at?: string, values?: Values) {
   const clean = (s: string) => s.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim()
   const message = value && clean(value).slice(0, 360)
   if (!message || (tests.diagnostics?.length ?? 0) >= 5) return
@@ -70,11 +74,18 @@ function diagnostic(tests: Tests, test: string, value?: string, at?: string) {
     clean(at)
       .replace(/^\/work\//, "")
       .slice(0, 240)
-  ;(tests.diagnostics ??= []).push({ test: clean(test).slice(0, 200), message, location })
+  ;(tests.diagnostics ??= []).push({
+    test: clean(test).slice(0, 200),
+    message,
+    location,
+    ...(values && { values }),
+  })
 }
 type TapResult = {
   depth: number
   name: string
+  identity?: string
+  values?: Values
   suite: boolean
   failed: boolean
   skipped: boolean
@@ -114,13 +125,14 @@ function tapIdentities(
     names.push(identity)
     if (row.failed) {
       failed.push(identity)
+      row.identity = identity
       row.name = titles[depth]!
     }
   }
   for (const row of results)
     if (row.failed && !row.aggregate) {
-      failure(tests, row.name)
-      diagnostic(tests, row.name, row.message, row.location)
+      failure(tests, row.name, row.identity)
+      diagnostic(tests, row.name, row.message, row.location, row.values)
     }
   return gap ? { tests, gap } : complete(tests, names, failed)
 }
@@ -193,6 +205,7 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
       cause = "",
       message = "",
       location = ""
+    const values: Partial<NonNullable<Values>> = {}
     if (rows[i + 1] === pad + "---") {
       i++
       while (++i < rows.length && rows[i] !== pad + "...") {
@@ -205,6 +218,12 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
         // text or stack traces to decide the result or match the tests.
         if (detail.startsWith(pad + "location: "))
           location = detail.slice(pad.length + 10).replace(/^'|'$/g, "")
+        // Keep only small scalar observations in the private diagnostic.
+        // Never collect application strings or a structured payload here.
+        const field = /^(actual|expected): (-?\d{1,15}(?:\.\d{1,12})?|true|false|null)$/.exec(
+          detail.slice(pad.length),
+        )
+        if (field) values[field[1] as "actual" | "expected"] = field[2]!
         if (detail.startsWith(pad + "error: ")) {
           const value = detail.slice(pad.length + 7)
           message = /^\|[-+]?$/.test(value)
@@ -227,6 +246,8 @@ function tap(stdout: string, observe?: Observe): Report | undefined {
       aggregate: cause === "'subtestsFailed'",
       message,
       location,
+      values:
+        values.actual && values.expected ? { expected: values.expected, actual: values.actual } : undefined,
     })
     if (suite) {
       suites++
@@ -336,7 +357,9 @@ function unittest(stdout: string, stderr: string, observe?: Observe): Report | u
       }
       previous = method ?? ""
       failed.push(name)
-      failure(tests, name)
+      // A subtest suffix describes a particular parameter, not the method's
+      // identity in the overall test set. Do not infer a fix from its absence.
+      failure(tests, name, method ? undefined : name)
     }
   }
   if (
@@ -421,7 +444,7 @@ function vitest(stdout: string, observe?: Observe): Report | undefined {
         tests.failed++
         failed.push(identity)
         const name = path.join(" > ")
-        failure(tests, name)
+        failure(tests, name, identity)
         if (typeof row.failureMessages[0] === "string")
           diagnostic(tests, name, row.failureMessages[0].split(/\r?\n/, 1)[0], location)
       } else return
@@ -518,7 +541,7 @@ function flutter(stdout: string, observe?: Observe): Report | undefined {
           if (event.skipped) return
           tests.failed++
           failed.push(test.identity)
-          failure(tests, test.name)
+          failure(tests, test.name, test.identity)
         } else if (errors.has(key)) return
         else if (event.skipped) tests.skipped++
         else if (!event.hidden) tests.passed++

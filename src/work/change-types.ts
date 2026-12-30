@@ -1,6 +1,13 @@
 import { z } from "zod"
 import { key } from "../keys.ts"
 
+const examples = z.array(z.string().min(1).max(240)).max(20)
+export const testChangesSchema = z.strictObject({
+  nowPassing: examples,
+  stillFailing: examples,
+  newFailures: examples,
+})
+
 // Repository-relative paths and simple wildcards only. These patterns never
 // reach a shell. Only a locally installed profile can declare them.
 const path = z

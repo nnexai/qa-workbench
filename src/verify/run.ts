@@ -114,6 +114,7 @@ function projectResult(
       status: measured.outcome,
       reason: measured.reason,
       failures: measured.failures,
+      movement: audit.intact ? measured.movement : undefined,
       comparison: measured.comparison,
       confirmation: measured.confirmation,
     }
