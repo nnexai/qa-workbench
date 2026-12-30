@@ -2,16 +2,20 @@ import { release, saveCheck, sites, suite } from "./suite-fixture.ts"
 import { hours, interrupted, minutes, report } from "./reports-fixture.ts"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { once } from "node:events"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { DatabaseSync } from "node:sqlite"
 import { beforeEach, test } from "node:test"
 import { PNG } from "pngjs"
 import { phoneDir, phoneResult } from "../src/android/evidence.ts"
-import { loadCase, runPath } from "../src/local.ts"
+import { init, loadCase, runPath, saveConfig } from "../src/local.ts"
 import { editCollection, storeTest } from "../src/collections.ts"
 import { editMarker } from "../src/marker.ts"
-import { plan as planRun } from "../src/plan.ts"
+import { configSchema } from "../src/model.ts"
+import { frozen, plan as planRun } from "../src/plan.ts"
 import { newerRuns } from "../src/result-list.ts"
 import { start } from "../src/run.ts"
 import { catalog } from "../src/workspace.ts"
@@ -342,6 +346,120 @@ test("a named release is not settled by an older one or by a check that names no
   shop.healthy = true
   const again = await on("rc-3")
   assert.deepEqual(state(plain.id), settled(again.id))
+})
+
+test("a rollback cannot settle a failure when the older build was first seen in a report without an answer", async (t) => {
+  const { state: site } = await sites(t, "shop", "api")
+  const shop = site.shop!
+  const check = (expected: string) => ({ environment: "shop", tests: ["shop-health"], release: { ...release, expected } })
+  const on = async (build: string, healthy = true) => {
+    Object.assign(shop, { build, healthy, hold: undefined })
+    return run(check(build))
+  }
+  const first: Record<string, () => Promise<string>> = {
+    // The next build arrives while the tests of this one run.
+    moved: async () => {
+      Object.assign(shop, { build: "rc-1", healthy: true })
+      shop.hold = (path) => { if (path === "/health") shop.build = "rc-2" }
+      const result = await run(check("rc-1"))
+      assert.equal(result.verdict, "inconclusive")
+      return result.id
+    },
+    // This site finished, then someone stopped the suite.
+    stopped: async () => {
+      Object.assign(shop, { build: "rc-1", healthy: true, hold: undefined })
+      const stop = new AbortController()
+      site.api!.hold = () => stop.abort()
+      const { result } = await execute({ input: suite(check("rc-1"), { environment: "api", tests: ["api-health"] }) }, { signal: stop.signal })
+      assert.deepEqual([result.verdict, result.items[0]!.verdict], ["cancelled", "pass"])
+      return result.id
+    },
+    // The coordinator exited after a run had started, so there is no result.
+    interrupted: async () => {
+      const { id } = await on("rc-1")
+      sql("UPDATE verification SET verdict=NULL,result=NULL,error='Interrupted',progress=json_remove(progress,'$.digest') WHERE id=?", id)
+      return id
+    },
+  }
+  for (const [name, see] of Object.entries(first))
+    await t.test(name, async () => {
+      if (existsSync(ledger)) sql("DELETE FROM verification")
+      await see()
+      const failed = await on("rc-2", false)
+      assert.equal(failed.verdict, "fail")
+      assert.equal((await on("rc-1")).verdict, "pass")
+      assert.deepEqual(state(failed.id), open)
+      const fixed = await on("rc-3")
+      assert.deepEqual(state(failed.id), settled(fixed.id))
+    })
+})
+
+test("only the same path on the site can settle a failure of a guest page or endpoint", { timeout: 60000 }, async (t) => {
+  init()
+  const site = { build: "rc-2", healthy: true, moved: false }
+  const server = createServer((req, res) => {
+    const json = (status: number, body: unknown) =>
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body))
+    if (req.url === "/build") return json(200, { version: site.build })
+    if (req.url === "/api/status") return json(site.healthy ? 200 : 503, { ok: site.healthy })
+    if (req.url === "/delivery" && site.moved) return res.writeHead(302, { location: "/" }).end()
+    if (req.url !== "/" && req.url !== "/delivery") return res.writeHead(204).end()
+    res.writeHead(200, { "content-type": "text/html" }).end(
+      '<!doctype html><html lang="en"><title>Shop</title><meta name="viewport" content="width=device-width"><main><h1>Shop</h1><button style="min-height:44px">Browse</button></main></html>')
+  }).listen(0, "127.0.0.1")
+  await once(server, "listening")
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const { port } = server.address() as AddressInfo
+  saveConfig(configSchema.parse({ environments: { paths: {
+    url: "http://127.0.0.1:" + port + "/", widths: [390],
+    sources: { build: { kind: "http", path: "/build", title: "Build id", format: "json" } },
+  } } }))
+  // A saved name can move to another path. It is then another check.
+  const save = async (name: string, request: object) => {
+    const p = await planRun({ target: "paths", usePi: false, environmentData: false, ...request })
+    storeTest([name, frozen(p), p.revision])
+  }
+  const status = { id: "http-status", title: "HTTP status", read: { source: "entry", op: "status", value: 200 } }
+  const api = (path?: string) => save("status", {
+    goal: "The endpoint " + (path ?? "/") + " returns HTTP 200.", path, responseOnly: true, probes: [status] })
+  const page = (path?: string) => save("page", {
+    goal: "Page smoke test" + (path ? " of " + path : ""), path, checks: ["smoke"] })
+  const check = () => run({ environment: "paths", tests: ["status", "page"], release })
+  await api("/api/status")
+  await page("/delivery")
+  Object.assign(site, { healthy: false, moved: true })
+  const failed = await check()
+  const verdicts = (r: typeof failed) => r.items[0]!.rows.map((row) => row.status)
+  assert.deepEqual(verdicts(failed), ["fail", "inconclusive"], JSON.stringify(failed.items))
+
+  await api()
+  await page()
+  const start = await check()
+  assert.deepEqual(verdicts(start), ["pass", "pass"], JSON.stringify(start.items))
+  assert.deepEqual(state(failed.id), { ...open, changed: start.id })
+  // The original report cannot be repeated against the moved tests.
+  const blocked = (await prepareJob({ repeat: failed.id })).subjects[0]!
+  assert("blocked" in blocked && /saved journeys changed/.test(blocked.blocked))
+
+  await api("/api/status")
+  await page("/delivery")
+  Object.assign(site, { healthy: true })
+  const half = await check()
+  assert.deepEqual(verdicts(half), ["pass", "inconclusive"])
+  assert.equal(state(failed.id).attention, true)
+  site.moved = false
+  const passed = await check()
+  assert.equal(passed.verdict, "pass", JSON.stringify(passed.items))
+  assert.deepEqual(state(failed.id), settled(passed.id))
+})
+
+test("a stopped phone journey still dates its APK", () => {
+  phone(9 * hours, "original", "pass", "v1", true)
+  const failed = phone(8 * hours, "original", "fail", "v2")
+  phone(7 * hours, "original", "pass", "v1")
+  assert.deepEqual(state(failed), open)
+  const fixed = phone(6 * hours, "original", "pass", "v3")
+  assert.deepEqual(state(failed), settled(fixed))
 })
 
 test("a withdrawn expectation neither answers for a failure nor keeps one open", async (t) => {

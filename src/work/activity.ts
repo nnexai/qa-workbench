@@ -50,6 +50,9 @@ function reportParts(r: Listing, { items, planned, builds }: Recorded, scopes: M
         : checks.length ? checks.map(({ id, definition }) => ({ id, definition }))
         : planned?.[i]
     return {
+      // Runs start only after the release matched, and only a measured phone
+      // has a journey. The build was there even if nothing usable came back.
+      seen: item?.journey || t.runs?.length ? part.build : undefined,
       settled: item?.verdict === "pass" || (r.recorded === "cancelled" && !open?.length),
       open: { ...part, checks: open?.length ? new Map(open.map((row) => [row.id, row])) : undefined },
       answer: {
@@ -58,12 +61,16 @@ function reportParts(r: Listing, { items, planned, builds }: Recorded, scopes: M
       },
     }
   })
-  return { open: parts.filter((p) => !p.settled).map((p) => p.open), answers: parts.map((p) => p.answer) }
+  return {
+    open: parts.filter((p) => !p.settled).map((p) => p.open),
+    answers: parts.map((p) => p.answer),
+    seen: parts.flatMap((p) => p.seen ?? []),
+  }
 }
 
-// A build is as new as the first report that tested it. Its label or digest
-// has no order of its own. An older build, or an unnamed one, says nothing
-// about a failure on this one.
+// A build is as new as the first report that tested it, even one that was
+// stopped or returned no answer. Its label or digest has no order of its own.
+// An older build, or an unnamed one, says nothing about a failure on this one.
 type Builds = Map<string, string>
 function follows(newer: string | undefined, older: string | undefined, since: string, builds: Builds) {
   if (!older || newer === older) return true
@@ -159,7 +166,7 @@ type Known = { scopes: Map<string, WorkScope>; apps: Map<string, string>; series
 function fromReport(r: Listing, recorded: Recorded = { intact: false }, { scopes, apps, series }: Known) {
   const { items, intact, identities } = recorded
   const status: Status = r.recorded ?? r.phase
-  const { open, answers } = reportParts(r, recorded, scopes)
+  const { open, answers, seen } = reportParts(r, recorded, scopes)
   const item = {
     id: r.id,
     title: r.title,
@@ -189,6 +196,7 @@ function fromReport(r: Listing, recorded: Recorded = { intact: false }, { scopes
     after: deployed ? r.ended! : r.started,
     open: intact ? open : [],
     answers: intact && items && r.recorded !== "cancelled" ? answers : undefined,
+    seen: intact ? seen : [],
   }
 }
 
@@ -216,7 +224,7 @@ function fromWork(w: Summary, scopes: Map<string, WorkScope>) {
   const result = (id: string) => (w.failures.includes(id) ? "fail" : w.passed + w.failures.length === w.total ? "pass" : "review")
   const answer: Answer = { ...part, checks: new Map(checks.map((id) => [id, { status: result(id) }])) }
   const open: Open = { ...part, checks: new Map(failed.map((id) => [id, {}])) }
-  return { item, unreadable: false, failed: false, after: w.submitted, open: [open], answers: finished ? [answer] : undefined }
+  return { item, unreadable: false, failed: false, after: w.submitted, open: [open], answers: finished ? [answer] : undefined, seen: [] }
 }
 
 // Active work leads. Everything else follows in the order it finished, so a
@@ -243,8 +251,8 @@ export function activity(limit = activityLimit) {
     .flatMap(({ item: { id, started }, answers }) => (answers ? [{ id, started, answers }] : []))
     .sort((a, b) => b.started.localeCompare(a.started))
   const builds: Builds = new Map()
-  for (const { started, answers } of latest)
-    for (const { build, checks } of answers) if (build && checks.size) builds.set(build, started)
+  for (const { item: { started }, seen } of entries)
+    for (const build of seen) if (started < (builds.get(build) ?? "~")) builds.set(build, started)
   const correction = corrections()
   return entries.slice(0, limit).map(({ item, unreadable, failed, open, after }) => {
     const unanswered = unreadable || failed || unresolved(item.status)
