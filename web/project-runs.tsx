@@ -79,6 +79,24 @@ function subjectScope(e: Entry, subject: string) {
     .join(" · ")
 }
 
+// A site report often has the same title as the last one, even when it
+// checked a different path. Name the tests in the row, using only the runs
+// that belong to this report. A partial set could misrepresent the selection.
+function rowScope(e: Entry, subject: string) {
+  if ("report" in e && "targets" in e.report) {
+    const [site, other] = e.report.targets
+    if (
+      !other && site?.kind === "environment" && site.title === e.title &&
+      !e.report.unreadable && e.runs.length && e.runs.length === e.report.checks?.total &&
+      e.runs.every((run) => run.target === site.id && run.saved)
+    ) {
+      const names = e.runs.slice(0, 2).map((run) => run.saved).join(", ")
+      return "Report · " + names + (e.runs.length > 2 ? " and " + (e.runs.length - 2) + " more" : "")
+    }
+  }
+  return subject ? subjectScope(e, subject) : scope(e)
+}
+
 export function state(status: Status) {
   if (status === "queued") return "Queued"
   if (status === "stopping") return "Stopping…"
@@ -337,7 +355,7 @@ function Row({ entry: e, subject, hits, partial, open }: { entry: Entry; subject
   const at = resultTime(e)
   const finished = at === e.ended
   const note = detail(e)
-  const covered = subject ? subjectScope(e, subject) : scope(e)
+  const covered = rowScope(e, subject)
   const about = partial ? covered.replace("Single run", "Run") : covered
   const runs = "report" in e ? e.runs : []
   const shown = all ? runs : (hits ?? [])

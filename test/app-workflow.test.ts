@@ -78,6 +78,9 @@ test("saved checks run from Apps, lead to their evidence and repeat with the sam
   const results = page.getByRole("region", { name: "Results" })
   await results.locator('a[href="#runs/report/' + second.id + '"]').first().waitFor()
   await results.locator('a[href="#runs/report/' + first.id + '"]').first().waitFor()
+  // The rows identify what ran, even when both report titles are the same.
+  const scope = results.locator('.result-link[href="#runs/report/' + second.id + '"] .result-scope')
+  assert.equal(await scope.innerText(), "Report · " + rows.map((r) => r.id).join(", "))
   assert.deepEqual(errors, [])
 })
 
