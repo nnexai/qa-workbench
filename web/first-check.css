@@ -1,0 +1,44 @@
+/* One address, one review and one saved guest test. */
+.first-check { max-width: 720px; }
+.first-check fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.first-check h2:focus { outline: none; }
+.first-check h2 { font-size: 17px; }
+.first-check :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { display: block; width: 100%; min-width: 0; margin-top: 6px; }
+.first-check input[aria-invalid] { border-color: #9e2c36; }
+.first-check label { font-size: 14px; }
+.first-check .checkbox { width: fit-content; margin: 0; padding-block: 8px 2px; }
+.first-check form p.small { margin-top: 7px; }
+.first-check .first-group { margin-top: 24px; }
+.first-check .advanced { margin-top: 20px; }
+.first-check .advanced > label:not(.checkbox) { display: block; margin-top: 14px; }
+.first-check .first-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; margin-top: 10px; }
+.first-check .first-option { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid #bec5d4; border-radius: 9px; cursor: pointer; min-width: 0; }
+.first-check .first-option.selected { border-color: var(--purple); background: var(--pale); }
+.first-check .first-option:focus-within { outline: 2px solid var(--purple); outline-offset: 2px; }
+.first-check .first-option input { flex: none; width: 17px; height: 17px; margin: 2px 0 0; padding: 0; box-shadow: none; accent-color: var(--purple); }
+.first-check .first-option span { min-width: 0; }
+.first-check .first-option small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: #596278; }
+.first-check .first-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 12px; }
+.first-check .first-names label:only-child { grid-column: 1 / -1; }
+.first-check .first-fields label { margin: 0; }
+.first-check .first-field { display: block; margin-top: 14px; }
+.first-check .first-target { display: grid; gap: 4px; margin: 14px 0 18px; padding: 13px 15px; border-radius: 9px; background: var(--paper); overflow-wrap: anywhere; }
+.first-check .first-target strong { font-size: 16px; }
+.first-check .first-checks { margin: 0; padding-left: 20px; columns: 2 220px; column-gap: 24px; font-size: 14px; }
+.first-check .first-checks li { padding-block: 2px; break-inside: avoid; }
+.first-check .first-limit { margin-top: 12px; padding-left: 12px; border-left: 3px solid #dcd7eb; font-size: 14px; }
+.first-check .notice .link { white-space: normal; text-align: left; overflow-wrap: anywhere; margin-right: 10px; min-height: 28px; }
+.first-check .notice .btn { white-space: normal; overflow-wrap: anywhere; }
+.first-check .first-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 22px; }
+.first-entry { display: flex; align-items: center; gap: 14px; margin-bottom: 26px; padding: 16px 19px; color: inherit; text-decoration: none; }
+.first-entry:hover { border-color: var(--purple); }
+.first-entry svg { flex: none; color: var(--purple); }
+.first-entry > span { flex: 1; min-width: 0; }
+.first-entry strong, .first-entry span > span { display: block; }
+.first-entry span > span { font-size: 14px; color: var(--muted); }
+@media (max-width: 540px) {
+  .first-check .first-names { grid-template-columns: minmax(0, 1fr); }
+  .first-check :is(input:not([type="checkbox"], [type="radio"]), select, textarea, .btn) { min-height: 44px; font-size: 16px; }
+  .first-check .checkbox { min-height: 44px; padding-block: 11px; }
+  .first-check .first-actions .btn { flex: 1 1 100%; justify-content: center; }
+}

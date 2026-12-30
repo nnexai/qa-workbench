@@ -14,6 +14,7 @@ import { DeploymentHistory } from "./deployment-history.tsx"
 import { Suite } from "./suite.tsx"
 import { ApiTest } from "./api-test.tsx"
 import { Android } from "./android.tsx"
+import { FirstCheck, firstCheckRoute } from "./first-check.tsx"
 import { PhoneEditor } from "./phone-editor.tsx"
 import { PhoneComparison } from "./phone-diff.tsx"
 import { JourneyBuilder } from "./journey.tsx"
@@ -160,6 +161,7 @@ function Saved({ data, open, refresh }: Shared) {
           <Icon name="save" size={30} />
           <h2>No saved tests yet</h2>
           <p>Preview a plan and choose Save as test.</p>
+          <a class="btn primary" href={firstCheckRoute}>Test a URL</a>
           <button class="btn" onClick={() => open({ input: data.exampleRequest })}>
             Try the example
           </button>
@@ -471,6 +473,8 @@ function App() {
             />
           ) : section === "runs" && selected === "suite" ? (
             <Suite data={catalog} />
+          ) : section === "runs" && selected === "test-url" ? (
+            <FirstCheck refresh={refresh} />
           ) : section === "runs" && selected === "api" && report ? (
             <ApiTest key={report} {...shared} name={report} />
           ) : section === "runs" && selected === "journey" && report ? (

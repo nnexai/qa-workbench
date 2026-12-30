@@ -43,6 +43,7 @@ live events, local web app, JSON, HTML, Markdown and usage receipts
 
 ## Where to change things
 
+- [first-check.ts](../src/first-check.ts) turns one [new URL](test-a-url.md) into a guest site and saved test, then hands it to the combined verification. It holds the configuration lock across both writes.
 - [Skills](skills.md) are selected during planning. [skills.ts](../src/skills.ts) loads metadata and checks data access. [skill-runtime.ts](../src/skill-runtime.ts) prepares each selected package in a fresh context. [browser.ts](../src/browser.ts) applies the resulting destination and any explicitly enabled host simulation to the test page.
 
 - [Independent checks](independent-checks.md) use the same plan, runner and verdict as browser observations. The shared scope functions enumerate a check at each browser width or once per run. Source registration, reading and comparison have separate modules. Local adapters emit data and the runner decides the outcome.

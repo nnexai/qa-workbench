@@ -9,6 +9,7 @@ import { Layout, count, runReport, testFacts } from "./verify-shared.tsx"
 import { AndroidChoices } from "./android.tsx"
 import { historyLink } from "./deployment-history.tsx"
 import { EditJourney } from "./journey.tsx"
+import { FirstCheckEntry } from "./first-check.tsx"
 
 type Props = { data: Catalog; name?: string; tests?: string; open: Open }
 const route = (id: string) => "#runs/deployment/" + id
@@ -38,6 +39,7 @@ export function Deployment({ data, name, tests, open }: Props) {
             Choose a website, API or Android app to preview the checks before starting. To cover several in one report,{" "}
             <a class="link" href="#runs/suite">build a release suite</a>.
           </p>
+          <FirstCheckEntry />
           <h2 class="deployment-heading">Websites and APIs</h2>
           <div class="deployment-sites">
             {sites.map((s) => {

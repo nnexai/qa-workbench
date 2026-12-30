@@ -14,6 +14,7 @@ const pages = [
   ["keyboard", "Keyboard navigation"],
   ["health", "Browser errors"],
 ] as const
+export const smokeTitles = [...pages.map(([, title]) => title), "Loading and layout stability"]
 export const smokeCheck: Check = {
   id: "smoke",
   title: smokeGoal,

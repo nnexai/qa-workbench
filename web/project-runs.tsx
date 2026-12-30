@@ -4,6 +4,7 @@ import type { Activity } from "../src/work/insights.ts"
 import { api, displayDate, Icon, message, statuses } from "./ui.tsx"
 import { isDeployment } from "../src/verify/site-notes.ts"
 import { link as reportLink } from "./verify-shared.tsx"
+import { firstCheckRoute } from "./first-check.tsx"
 
 const kinds = { project: "Project", collection: "Collection", environment: "Environment", android: "Android" }
 function reportPath(item: Activity[number]) {
@@ -59,7 +60,12 @@ export function RecentReports({ data }: { data: Catalog }) {
       <Icon name="globe" size={15} /> Test a deployment
     </a>
   )
-  if (!items.length && !error) return <div class="recent-reports">{deploy}</div>
+  if (!items.length && !error) return (
+    <div class="recent-reports row wrap">
+      {deploy}
+      <a class="btn" href={firstCheckRoute}>Test a URL</a>
+    </div>
+  )
   return (
     <section class="recent-reports" aria-label="Recent reports">
       <div class="row wrap spread">
