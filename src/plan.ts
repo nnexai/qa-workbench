@@ -290,7 +290,7 @@ export function resolve(target: string, cfg = config()): Resolved {
       ? profileSchema.parse({ url: target })
       : cfg.environments[target]
   if (!profile || !(builtin || adHoc || Object.hasOwn(cfg.environments, target)))
-    throw new InputError(`Unknown environment “${target}”. Add it in Environments or paste an HTTP(S) URL.`)
+    throw new InputError(`Unknown environment “${target}”. Add it in Environment setup or paste an HTTP(S) URL.`)
   const recipes = Object.entries(profile.recipes).map(([id, r]) => fromRecipe(id, r))
   if (
     recipes.some(

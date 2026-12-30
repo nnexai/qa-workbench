@@ -1,6 +1,6 @@
 # Configure a test environment
 
-Start with **Environments → Add environment**. Choose a URL you are authorized to test, an alias such as `staging`, viewport widths and an optional selector that only appears when the page is ready. The UI writes an entry to your local `workspace.json`. Run `node src/cli.ts doctor` to find it.
+Start with **Environment setup → Add environment**. Choose a URL you are authorized to test, an alias such as `staging`, viewport widths and an optional selector that only appears when the page is ready. The UI writes an entry to your local `workspace.json`. Run `node src/cli.ts doctor` to find it.
 
 A pasted URL always starts anonymously, even if it matches a configured environment. With a requirement and a configured model, the app selects agent interaction for a new URL. You can uncheck it before planning. From the CLI use `run --agent` for this option. Select the alias to use the environment's permissions and fixtures. Use ordinary URLs without secrets, personal identifiers or signed parameters. Local reports retain the request.
 
@@ -31,7 +31,7 @@ Each assertion waits up to 2.5 seconds after the page readiness check. Configure
 }
 ```
 
-Paste this into **New test → JSON**, or put a file outside the checkout and pass it with `run --file`. Explicit check IDs control scope. Each simple assertion inspects the initial rendered page. For multi-step work, choose an agent goal or a journey.
+Paste this into **Test a requirement → JSON**, or put a file outside the checkout and pass it with `run --file`. Explicit check IDs control scope. Each simple assertion inspects the initial rendered page. For multi-step work, choose an agent goal or a journey.
 
 ## Test data, accounts, skills and journeys
 
@@ -39,7 +39,7 @@ Start with a URL or an environment and describe the behavior you want to test. N
 
 ### Give tests useful context
 
-Choose **Test setup → Add data** in **Environments** or while writing a test. Your draft stays open. Use the same form for any site.
+Choose **Test setup → Add data** in **Environment setup** or while writing a test. Your draft stays open. Use the same form for any site.
 
 | Field | What it does |
 | --- | --- |
@@ -128,9 +128,9 @@ Treat each file in `accounts/` next to `workspace.json` as a credential. The bro
 
 In **Network permissions**, configure only the endpoints the test needs. The default blocks writes. A search form may need a read-only POST. An editor may need a draft save endpoint. Expand **Submissions that need approval** only for a final action such as submitting a sandbox form. **External submission origins** is for a handoff to another service. An ordinary test on one site can leave it blank.
 
-Open **Environments → Permissions** or edit the named entry inside `environments` in the local workspace. From a report, use **Run options → Environment permissions** for a named site or **Save as environment** for a pasted URL. A blocked request appears with its method and path, without query parameters. Check that the task needs the request. The app lists those paths for reference and leaves new grants empty until you fill them in.
+Open **Environment setup → Permissions** or edit the named entry inside `environments` in the local workspace. From a report, use **Run options → Environment permissions** for a named site or **Save as environment** for a pasted URL. A blocked request appears with its method and path, without query parameters. Check that the task needs the request. The app lists those paths for reference and leaves new grants empty until you fill them in.
 
-Saving changes leaves the prior evidence intact. Choose **Test with these settings** to start a new draft. To check a pasted address without saving anything, stay in **New test**.
+Saving changes leaves the prior evidence intact. Choose **Test with these settings** to start a new draft. To check a pasted address without saving anything, stay in **Test a requirement**.
 
 | Setting | Meaning |
 | --- | --- |

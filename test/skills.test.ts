@@ -552,7 +552,8 @@ test("a model can propose a stand-in but cannot start it, save it or release res
   p.setDefaultTimeout(7500)
   await p.goto(ui.url)
   const button = (name: string) => p.getByRole("button", { name, exact: true })
-  await p.locator("header").getByRole("button", { name: "New test" }).click()
+  await p.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Tests" }).click()
+  await p.getByRole("button", { name: "Test a requirement", exact: true }).click()
   await p
     .getByRole("dialog")
     .getByRole("textbox", { name: "What should we test?" })
@@ -613,7 +614,8 @@ test("a model can propose a stand-in but cannot start it, save it or release res
   })
   await p.goto(ui.url)
   await p.reload()
-  await p.locator("header").getByRole("button", { name: "New test" }).click()
+  await p.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Tests" }).click()
+  await p.getByRole("button", { name: "Test a requirement", exact: true }).click()
   await p
     .getByRole("dialog")
     .getByRole("textbox", { name: "What should we test?" })
@@ -970,7 +972,8 @@ test("editing a preview retains explicit setup and its arguments", async (t) => 
   const p = await b.newPage({ viewport: { width: 390, height: 844 } })
   p.setDefaultTimeout(5000)
   await p.goto(ui.url)
-  await p.locator("header").getByRole("button", { name: "New test" }).click()
+  await p.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Tests" }).click()
+  await p.getByRole("button", { name: "Test a requirement", exact: true }).click()
   const modal = p.getByRole("dialog")
   const button = (name: string) => modal.getByRole("button", { name, exact: true })
   const skills = [{ name: "selection", args: { section: "Culture" } }]

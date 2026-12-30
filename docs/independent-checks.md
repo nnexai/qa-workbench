@@ -6,7 +6,7 @@ A test can use a browser, read independent evidence or do both. A requirement li
 
 ## Build an API test without a model
 
-1. In **Runs**, open **Test a deployment**, choose a website and select **Add test → New API test**.
+1. In **Apps**, choose a website and select **Add test → New API test**.
 2. Choose **Entry URL** for the site's configured starting address. To check a different path, choose **Add endpoint**, enter a name and a safe path such as `/api/catalog`, then select **Add source**. This registers the endpoint on that site. It makes no request.
 3. Set the expected HTTP status. Use **Add check** for a response budget, a media type or a field comparison. To check every product ID, choose **JSON type** and **Every item**, enter `/items` for the list and `/id` for the item, then select `integer`. Use public expected values because reports include them.
 4. Choose **Preview test** and review the endpoint and conditions. **Save test** adds the definition to the deployment and returns to its list. **Run once** makes a single guest GET without saving the definition.
@@ -19,7 +19,7 @@ Previewing and saving do not contact the site. At execution, all checks use the 
 
 A page can load without errors and still show the wrong entry. This test opens the page and compares every visible label with a registered JSON endpoint on the same site. It finds an entry that is wrong, missing, repeated, out of order or out of date. No model is involved.
 
-1. In **Runs**, open **Test a deployment**, choose a website and select **Add test → Compare page with API**.
+1. In **Apps**, choose a website and select **Add test → Compare page with API**.
 2. Choose the JSON endpoint or register one with **Add endpoint**.
 3. Select **Find matching lists**. Workbench opens the page as a guest, reads the endpoint once and suggests lists that share their labels. A list with a defect can still be suggested if at least half its labels match. Pick a suggestion or open **Selector and pointers** to enter your own.
 4. Choose whether order matters. For a paginated page, set **Page size** to the number of entries it should show.
@@ -65,7 +65,7 @@ Add `first` for a page size and `ignoreCase: true` to ignore letter case. The ru
 
 ## Start with a URL
 
-In **New test**, choose **Check the URL response only**. With no description, the check expects HTTP 200. With a description, the planner works from your requirement. It never needs a browser preview of the response. State the expected field names and values. The test fetches the exact address once at execution time. For a terminal, use `--response`. Add `--agent` to plan a free-form requirement.
+In **Tests → Test a requirement**, choose **Check the URL response only**. With no description, the check expects HTTP 200. With a description, the planner works from your requirement. It never needs a browser preview of the response. State the expected field names and values. The test fetches the exact address once at execution time. For a terminal, use `--response`. Add `--agent` to plan a free-form requirement.
 
 For explicit comparisons, save this request as a JSON file and run `node src/cli.ts run --file request.json --json` after substituting the target. No model or saved environment is necessary.
 
@@ -114,7 +114,7 @@ node src/cli.ts export latest --json
 
 Change the second state to `pending` and run `node src/cli.ts replay latest` in the same shell. The new comparison should fail with exit code 1. The source is read again on every run. When done, `unset QA_WORKBENCH_HOME` to return to the original workspace.
 
-For free-form tests, configure Pi in **Models**, open **Environments → Permissions** and enable agent tests for that environment. In **New test**, choose the environment and paste the requirement. Describe field names and units in the source note so the planner can choose meaningful checks. It can select an existing source and a comparison. It cannot provide a new file location, command or URL. Previewing a local-only plan does not open the data file or execute an adapter.
+For free-form tests, configure Pi in **Model settings**, open **Environment setup → Permissions** and enable agent tests for that environment. In **Tests → Test a requirement**, choose the environment and paste the requirement. Describe field names and units in the source note so the planner can choose meaningful checks. It can select an existing source and a comparison. It cannot provide a new file location, command or URL. Previewing a local-only plan does not open the data file or execute an adapter.
 
 ## Choose a source
 

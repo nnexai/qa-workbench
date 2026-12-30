@@ -1,0 +1,65 @@
+/* The header is one row on a desktop and two on a phone. It wraps before it
+   ever scrolls sideways. */
+.top { border-bottom: 1px solid var(--line); background: white; }
+.top .shell { display: flex; align-items: center; gap: 24px; min-height: 71px; }
+.main-tabs { display: flex; align-self: stretch; gap: 26px; margin-left: 14px; }
+.main-tabs a,
+.workspace-menu > button { position: relative; display: inline-flex; align-items: center; font-weight: 550; font-size: 13.5px; color: #596278; }
+.main-tabs a:hover,
+.workspace-menu > button:hover,
+.top [aria-current] { color: var(--purple); }
+.main-tabs a[aria-current]::after,
+.workspace-menu > button[aria-current]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; border-radius: 1px; background: var(--purple); }
+/* Starting a run changes this label. Hold its place so Workspace stays put. */
+.header-status { margin-left:auto; min-width: 72px; min-height: 36px; font-size: 12px; justify-content: flex-start; }
+
+.workspace-menu { position: relative; align-self: stretch; display: flex; }
+.workspace-menu > button { gap: 6px; }
+.workspace-menu > button svg { transition: transform 0.14s; }
+.workspace-menu > button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.workspace-menu ul { position: absolute; z-index: 6; top: calc(100% - 9px); right: 0; width: min(290px, 88vw); margin: 0; padding: 6px; list-style: none; border: 1px solid var(--line); border-radius: 11px; background: white; box-shadow: 0 8px 24px #17203a26; }
+.workspace-menu li a { display: block; padding: 9px 11px; border-radius: 7px; }
+.workspace-menu li a:hover { background: var(--paper); }
+.workspace-menu li a[aria-current] { background: var(--pale); }
+.workspace-menu li a:focus-visible { outline-offset: -3px; }
+.workspace-menu strong { display: block; font-size: 13.5px; font-weight: 600; }
+.workspace-menu small { color: #596278; }
+
+.subnav { display: flex; gap: 6px; max-width: 1120px; margin: 0 auto 18px; }
+.subnav a { padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 550; color: #596278; }
+.subnav a:hover { background: #eceef4; }
+.subnav a[aria-current] { background: #e8e5fb; color: #482fad; }
+
+.home-note { max-width: 1120px; margin: 0 auto 14px; font-size: 13px; color: #596278; }
+.home-note .link { display: inline; }
+
+@media (max-width: 980px) {
+  .top .shell { gap: 18px; }
+  .top .local { display: none; }
+  .header-status { min-width: 0; }
+}
+@media (max-width: 800px) {
+  .top .shell { flex-wrap: wrap; gap: 0 14px; min-height: 0; padding-top: 7px; }
+  .top .brand { margin-right: auto; font-size: 16px; gap: 8px; }
+  .top .shell::before { content: ""; order: 1; flex-basis: 100%; }
+  .main-tabs { order: 2; margin: 0; gap: 22px; }
+  .main-tabs a { min-height: 46px; }
+  .workspace-menu > button { min-height: 44px; }
+  .workspace-menu > button[aria-current]::after { bottom: 7px; }
+  .workspace-menu ul { top: 100%; }
+  .workspace-menu li a { padding-block: 11px; }
+  .subnav { margin-bottom: 12px; }
+  .subnav a { padding-block: 10px; }
+}
+@media (max-width: 380px) {
+  /* Active work matters more than the name beside the logo. */
+  .top .shell:has(a.header-status) .brand { font-size: 0; }
+}
+@media (max-width: 364px) {
+  .top .shell { column-gap: 8px; }
+  .main-tabs { gap: 14px; }
+  .main-tabs a { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-menu > button svg { transition: none; }
+}

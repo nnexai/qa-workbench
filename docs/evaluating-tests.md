@@ -7,7 +7,7 @@ Open a completed run and choose **Evaluate**. The original measurements and verd
 3. Compare another model on the same input. Follow the links in each opinion back to the original measurements. Rate whether the review was useful, too strict, missed an issue or made an unsupported claim.
 4. To change the test, choose **Replan from request** when a concern is available. The fresh editor shows the review hint separately. Edit the requirement as needed. Choose any sign-in and restricted data again. To verify a product fix with the same test, choose **Run again** on the original result.
 
-**Models** summarizes ratings, same-evidence comparisons, tokens, cost and timing. **Run insights** in a collection narrows feedback to the runs in that collection. Agreement measures consistency. Neither model agreement nor human ratings rewrite the original result.
+**Model settings** summarizes ratings, same-evidence comparisons, tokens, cost and timing. **Run insights** in a collection narrows feedback to the runs in that collection. Agreement measures consistency. Neither model agreement nor human ratings rewrite the original result.
 
 The Checks tab surfaces the reason when a reviewer disputes the verdict or finds missing evidence. Evaluate opens with the opinions and their evidence links. If you mark an opinion too strict, unsupported or missing an issue, its objection stays in the review history and stops prompting a replan. A fresh opinion from that model setting replaces its previous advice.
 
@@ -17,7 +17,7 @@ To find out whether a saved API test can fail when it should, [try changes to it
 
 Rate a test **Missing evidence**, **Misleading result** or **Blocked by setup** to open a private follow-up. For example, a test may pass by counting two bookings without checking that both were confirmed. The measured count remains a pass, and the evidence still needs review. Model opinions alone do not open or resolve feedback.
 
-Find **Open feedback** in **Models**, or open **Run insights** in a collection. **Inspect evidence** opens the exact run. **Review feedback** opens its evaluation. **Replan** opens an editable draft with the original question and screen sizes. It leaves out private notes, saved accounts, data selections, previous actions and approvals. No check or model review runs automatically.
+Find **Open feedback** in **Model settings**, or open **Run insights** in a collection. **Inspect evidence** opens the exact run. **Review feedback** opens its evaluation. **Replan** opens an editable draft with the original question and screen sizes. It leaves out private notes, saved accounts, data selections, previous actions and approvals. No check or model review runs automatically.
 
 Use **Resolve feedback** only after inspecting the evidence and deciding it answers the question. This keeps the original rating, note and measurement. **Reopen feedback** or save a new negative rating to put it back on the list. A withdrawal removes that run from the open list while its expectation is withdrawn. Running a different test does not resolve feedback on the original evidence.
 

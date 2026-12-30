@@ -11,7 +11,7 @@ qa verify onlink-v5 --ref origin/main --against origin/main~1 --affected
 qa verify qa-workbench --since :empty --plan
 ```
 
-**Projects → Combined reports → Add checks for changed files** gives the same preview. Open a result to inspect selected files and the reasons for any additional checks. Review the omissions and the actual test failures before accepting the work. On the command line a preview returns 3 for a change that needs review and 2 for missing assignments or a blocked target. `qa work plan` returns the underlying plan directly.
+**Local projects → Combined reports → Add checks for changed files** gives the same preview. Open a result to inspect selected files and the reasons for any additional checks. Review the omissions and the actual test failures before accepting the work. On the command line a preview returns 3 for a change that needs review and 2 for missing assignments or a blocked target. `qa work plan` returns the underlying plan directly.
 
 ## What changes are included?
 

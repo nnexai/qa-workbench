@@ -2,7 +2,7 @@
 
 Use the editor to cover a new path in an app that is already registered. You need no JSON, code or Android SDK. [Import or replace an APK](android-driver.md) with the CLI.
 
-1. Open **Runs → Test a deployment → New Android journey** and choose an app build. You can also choose **New journey for this app** on an existing journey.
+1. Open **Apps → New Android journey** and choose an app build. You can also choose **New journey for this app** on an existing journey.
 2. Enter the outcome as the title. Check the short name used by links and the CLI.
 3. Add steps, or copy the steps from the chosen journey. Use the arrows to change their order. **Undo** restores removed, cleared or replaced steps until the next edit.
 4. Fill in the final check. Every journey ends with it, so it cannot be moved or removed.

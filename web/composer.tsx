@@ -458,7 +458,9 @@ export function Composer({
             ? "Add to requirement"
             : opts.reuse
               ? "Reuse requirement"
-              : "New test"
+              : (req && !opts.describe) || source
+                ? "New test"
+                : "Test a requirement"
       }
       onClose={close}
     >

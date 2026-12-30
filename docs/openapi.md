@@ -32,7 +32,7 @@ You need an OpenAPI 3.0 or 3.1 document as JSON and a website from `qa env list`
    qa verify --result ID --wait --brief
    ```
 
-This verification sends the first requests, one guest GET per test. Open the **OpenAPI contract** report under **Runs** to inspect each response check. You can also select the tests in **Runs → Test a deployment**. After a fix, use `qa verify --repeat ID --plan`.
+This verification sends the first requests, one guest GET per test. Open the **OpenAPI contract** report under **Results** to inspect each response check. You can also select the tests in **Apps**. After a fix, use `qa verify --repeat ID --plan`.
 
 Requests always go to the registered website. Servers in the document are ignored. If the API lives under a prefix, add `--base-path /api/v1` to every import command. Use the listed paths, which include that prefix, with `--paths`. Add `--json` for structured output.
 

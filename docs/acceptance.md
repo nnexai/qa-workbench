@@ -1,6 +1,6 @@
 # Turn a ticket into a test
 
-Open **New test → Local project**, choose a [registered project](projects.md) and paste the ticket. Put each requirement on its own line. Keep background above **Acceptance criteria**. An **Additional acceptance criterion** heading extends an existing list, including earlier numbered items.
+Open **Test a requirement → Local project**, choose a [registered project](projects.md) and paste the ticket. Put each requirement on its own line. Keep background above **Acceptance criteria**. An **Additional acceptance criterion** heading extends an existing list, including earlier numbered items.
 
 ## Review the proposed evidence
 

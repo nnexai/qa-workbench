@@ -2,7 +2,7 @@
 
 Starting with a new address? Use [Test a URL](test-a-url.md).
 
-Select **Runs → Test a deployment**. Start with a URL, a release suite or an Android app at the top, or choose a registered website. Each website shows its web and API tests, how many failed and when they last ran. With more than eight, search by name or host, or filter to the ones that need attention.
+Select **Apps**. Start with a URL, a release suite or an Android app, or choose a registered website. Each website shows its web and API tests, how many failed and when they last ran. With more than eight, search by name or host, or filter to the ones that need attention.
 
 Open a website to see its tests. The list includes every saved test bound to that environment, even if it belongs to several collections or none. Review the host, account, screen widths and any [independent API checks](independent-checks.md). Choose **Add test** for **New web test**, [**Build a journey**](journeys.md), **New API test** or a page and API comparison. An empty site shows these choices directly. For APIs, you can also [import tests from an OpenAPI document](openapi.md).
 
@@ -14,7 +14,7 @@ All tests are selected initially. **Select all** clears or restores the list. **
 
 With more than eight tests, search by name or requirement, or filter by last result, type, blocked tests or a collection. A filter changes what you see, not what is selected. Hidden tests keep their selection and still run. **Select only these** narrows the check to the filtered tests. For example, filter to **Failed last run** and choose **Select only these** to repeat only the failures.
 
-Choose **Run checks** and leave the page if needed. On a phone or narrow window the button stays at the bottom of the screen, and **Options** jumps to the report title, release ID and stability check. The local worker runs fresh checks in order. **Runs** shows the report and the underlying browser and API attempts. A report links to its own evidence even when a newer test exists. Open [Deployment history](release-history.md) to see what regressed or recovered since earlier reports.
+Choose **Run checks** and leave the page if needed. On a phone or narrow window the button stays at the bottom of the screen, and **Options** jumps to the report title, release ID and stability check. The local worker runs fresh checks in order. **Results** shows the report and the underlying browser and API attempts. A report links to its own evidence even when a newer test exists. Open [Deployment history](release-history.md) to see what regressed or recovered since earlier reports.
 
 To check several sites and Android journeys in one report, build a [release suite](release-suites.md). A suite can also [confirm every release ID](release-suites.md#confirm-every-release-around-the-whole-suite) before its first test and after its last.
 
@@ -22,7 +22,7 @@ To cover a second website with the same guest checks, choose [Reuse on another s
 
 ## What needs attention
 
-**Runs → Needs attention** lists recent reports that failed, need review, were interrupted or have no conclusive result. A report leaves the list once one newer report repeats every check that did not pass, whether the new result is a pass, a failure or a review. If it did not pass, the newer report is on the list instead.
+**Results → Needs attention** lists recent reports that failed, need review, were interrupted or have no conclusive result. A report leaves the list once one newer report repeats every check that did not pass, whether the new result is a pass, a failure or a review. If it did not pass, the newer report is on the list instead.
 
 A newer result counts only if it answers the same question.
 
@@ -41,7 +41,7 @@ The list shows what was recorded. It checks each saved record but opens no scree
 
 An environment can name a [ready selector](configuration.md). Browser tests start only after its first match is visible. If a redesign removes that element, every browser test is held even though the site works.
 
-1. Open the site under **Runs → Test a deployment** and choose **Check page readiness**. The link is below the test list, or at the top when a browser test could not finish. This page reads local settings only.
+1. Open the site under **Apps** and choose **Check page readiness**. The link is below the test list, or at the top when a browser test could not finish. This page reads local settings only.
 2. Choose **Diagnose page**. Workbench opens the site as a guest at each environment width and at the widths of its current saved tests, up to eight. The usual origin and write limits apply. It clicks nothing and saves no page content.
 3. Choose a suggestion or enter your own CSS selector, then **Test replacement**. Fresh guest pages use the same wait as a test run. The selector must match one visible element at every width and stay after the page settles.
 4. Review the current and new selector and the affected tests, then approve.

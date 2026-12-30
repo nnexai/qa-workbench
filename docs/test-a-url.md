@@ -2,12 +2,12 @@
 
 Use this to check a page or JSON endpoint that is not in Workbench yet. You get a permanent report and a saved test for later releases. No account, model or project setup is needed.
 
-1. Open **Runs → Test a deployment → Test a URL**. An empty library links there too.
+1. Open **Apps → Test a URL**. An empty library links there too.
 2. Enter an address you are allowed to test. Choose **Web page** or **JSON endpoint**.
 3. Choose **Review test**. Check the exact address, screen sizes, conditions and names. This step reads local settings only and does not contact the site.
 4. Choose **Save and run**. The report opens while the check runs in the background. **Save only** keeps the test for later.
 
-To check the next release, open the site under **Test a deployment** and choose **Run checks**, or use `qa verify --environment SITE --tests TEST`. See [deployments](deployments.md) for release jobs and [verification](verification.md) for exports.
+To check the next release, open the site under **Apps** and choose **Run checks**, or use `qa verify --environment SITE --tests TEST`. See [deployments](deployments.md) for release jobs and [verification](verification.md) for exports.
 
 ## What runs
 
@@ -26,7 +26,7 @@ For a JSON endpoint with another media type, or for more conditions, open the sa
 
 Enter the final address. A redirect to another host, or from HTTP to HTTPS, stops the check. Bare names use HTTPS, except for localhost.
 
-Query strings, fragments, user names, passwords and path segments that look like tokens or email addresses are refused. The error never repeats what you typed, and nothing is saved. The token check is cautious and can refuse a harmless long identifier. For such a page, add the site under **Environments**.
+Query strings, fragments, user names, passwords and path segments that look like tokens or email addresses are refused. The error never repeats what you typed, and nothing is saved. The token check is cautious and can refuse a harmless long identifier. For such a page, add the site under **Environment setup**.
 
 ## Names and existing sites
 

@@ -6,7 +6,7 @@ The site receives one guest GET and never sees a change. The saved test, its res
 
 ## Try it
 
-1. In **Runs → Test a deployment**, choose a website.
+1. In **Apps**, choose a website.
 2. Select **Check reliability** beside a saved API test. Opening the page does not contact the site.
 3. Review the endpoint and the changes, then select **Read once and try changes**.
 4. Under **Checks to add**, choose the rules your API must follow.

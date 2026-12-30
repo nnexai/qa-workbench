@@ -183,7 +183,7 @@ async function prepare(input: Input, cfg: Config) {
         }
   const p = await plan(request, { environments: { [target]: profile }, models: {} })
   if (p.effect !== "inspect" || p.account || p.coverageGaps.length || Object.keys(p.models).length)
-    throw new InputError("This address needs a separate test plan. Use New test instead.")
+    throw new InputError("This address needs a separate test plan. Use Test a requirement instead.")
   const saved = frozen(p)
   return {
     url,

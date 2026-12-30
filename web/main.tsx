@@ -1,6 +1,6 @@
 import { matchesCase } from "../src/history-view.ts"
 import { render } from "preact"
-import { useCallback, useEffect, useState } from "preact/hooks"
+import { useCallback, useEffect, useLayoutEffect, useState } from "preact/hooks"
 import type { Catalog, Models, Role } from "../src/model.ts"
 import { RecentUsage } from "./agent-work.tsx"
 import { ReviewStats } from "./evaluation.tsx"
@@ -25,12 +25,13 @@ import { PhoneComparison } from "./phone-diff.tsx"
 import { JourneyBuilder } from "./journey.tsx"
 import { Report } from "./verify-report.tsx"
 import { Requirement, Runs } from "./run-view.tsx"
+import { Header, TestsNav } from "./navigation.tsx"
+import { place, tabs, workspace } from "./routes.ts"
 import {
   api,
   Badge,
   displayDate,
   Icon,
-  Mark,
   message,
   Modal,
   Notice,
@@ -59,8 +60,17 @@ function Saved({ data, open, refresh }: Shared) {
   )
   return (
     <section class="page">
-      <h1>Saved tests</h1>
-      <p class="lede">Rerun the same checks and widths without asking a model to plan again.</p>
+      <div class="row wrap spread">
+        <h1>Saved tests</h1>
+        <button class="btn" onClick={() => open({})}>
+          <Icon name="plus" size={16} />
+          Test a requirement
+        </button>
+      </div>
+      <p class="lede">
+        Rerun the same checks and widths without asking a model to plan again. Android journeys stay{" "}
+        <a class="link" href="#runs/android">with their app</a>.
+      </p>
       <UnavailableTests names={data.unavailableCases} />
       {data.cases.length > 0 && (
         <div class="row wrap saved-filters">
@@ -165,9 +175,8 @@ function Saved({ data, open, refresh }: Shared) {
         <div class="empty">
           <Icon name="save" size={30} />
           <h2>No saved tests yet</h2>
-          <p>Preview a plan and choose Save as test.</p>
-          <a class="btn primary" href={firstCheckRoute}>Test a URL</a>
-          <button class="btn" onClick={() => open({ input: data.exampleRequest })}>
+          <p>Describe a requirement or <a class="link" href={firstCheckRoute}>test a URL</a> to save your first check.</p>
+          <button class="link" onClick={() => open({ input: data.exampleRequest })}>
             Try the example
           </button>
         </div>
@@ -339,11 +348,8 @@ function App() {
   const [compose, setCompose] = useState<OpenTest>()
   const [hash, setHash] = useState(location.hash)
   const [tab, selected, report, detail] = hash.slice(1).split("/")
-  const hasWebTests = catalog?.environments.some(
-    (e) => !e.builtin && !e.localOnly && catalog.cases.some((c) => c.request.target === e.name),
-  )
-  const home = catalog?.localProjects && !hasWebTests ? "projects" : "runs"
-  const section = tab || home
+  const at = place(hash)
+  const section = at === "apps" && tab !== "runs" ? "apps" : tab
   const refresh = useCallback(async () => {
     try {
       const data = await api<Catalog>("catalog")
@@ -375,84 +381,14 @@ function App() {
   function select(id?: string) {
     location.hash = id ? "runs/" + id : "runs"
   }
+  useLayoutEffect(() => {
+    document.title = (at in tabs ? tabs[at as keyof typeof tabs] : workspace[at as keyof typeof workspace][0]) + " · QA Workbench"
+  }, [at])
+  const gitOnly = catalog?.localProjects && !catalog.environments.some((e) => !e.builtin && !e.localOnly)
   const shared = catalog && { data: catalog, refresh, open: setCompose }
   return (
     <>
-      <header class="top">
-        <div class="shell">
-          <a class="brand" href={"#" + home}>
-            <img width="31" height="31" src="/mark.svg" alt="" />
-            QA Workbench
-          </a>
-          <nav aria-label="Workspace">
-            {[
-              ["runs", "Runs"],
-              ["projects", "Projects"],
-              ["collections", "Collections"],
-              ["saved", "Saved tests", "Saved"],
-              ["environments", "Environments"],
-              ["models", "Models"],
-            ].map(([key, title, short]) => (
-              <a
-                key={key}
-                href={"#" + key}
-                aria-label={title}
-                aria-current={
-                  section === key || (section === "planning" && key === "runs") ? "page" : undefined
-                }
-              >
-                {short ? (
-                  <>
-                    <span class="full-nav">{title}</span>
-                    <span class="short-nav">{short}</span>
-                  </>
-                ) : (
-                  title
-                )}
-              </a>
-            ))}
-          </nav>
-          <div class="grow" />
-          {catalog?.active ? (
-            <button class="link small" title="View current run" onClick={() => select(catalog.active)}>
-              <Mark value="running" />
-              Running
-            </button>
-          ) : catalog?.planning ? (
-            <a
-              class="link small planning-link"
-              title={catalog.planning.stage === "review" ? "Review proposed plan" : "View planning progress"}
-              href={"#planning/" + catalog.planning.id}
-            >
-              <Mark value={catalog.planning.stage === "review" ? "review" : "running"} />
-              {catalog.planning.stage === "review" ? "Plan ready" : "Planning"}
-            </a>
-          ) : (
-            <span class="local">
-              <span class="dot pass" />
-              Local
-            </span>
-          )}
-          {section === "runs" && !selected ? (
-            <a class="btn primary" href="#runs/deployment">Test a deployment</a>
-          ) : (section === "saved" || section === "collections") && (
-            <button
-              class="btn primary"
-              onClick={() =>
-                setCompose(
-                  section === "collections" && selected && catalog?.collections.some((g) => g.id === selected)
-                    ? { collections: [selected] }
-                    : {},
-                )
-              }
-              disabled={!catalog}
-            >
-              <Icon name="plus" size={17} />
-              New test
-            </button>
-          )}
-        </div>
-      </header>
+      <Header at={at} data={catalog} />
       <main class="shell">
         {error && (
           <Notice kind="error">
@@ -462,8 +398,17 @@ function App() {
             </button>
           </Notice>
         )}
+        {at === "tests" && <TestsNav collections={section === "collections"} />}
+        {section === "apps" && gitOnly && (
+          <p class="home-note">
+            Your Git projects are in the Workspace menu.{" "}
+            <a class="link" href="#projects">Open Local projects</a>
+          </p>
+        )}
         {shared ? (
-          section === "planning" && selected ? (
+          section === "apps" ? (
+            <Deployment {...shared} />
+          ) : section === "planning" && selected ? (
             <Planning key={selected} id={selected} select={select} open={setCompose} refresh={refresh} />
           ) : section === "collections" ? (
             <Collections {...shared} selected={selected} />

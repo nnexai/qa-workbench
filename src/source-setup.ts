@@ -37,7 +37,7 @@ function register(raw: z.infer<typeof localBinding>) {
     let profile = cfg.environments[target]
     if (profile && enableModels)
       throw new InputError(
-        "Use --enable-models only when creating a local environment. Edit existing permissions in Environments.",
+        "Use --enable-models only when creating a local environment. Edit existing permissions in Environment setup.",
       )
     if (!profile) {
       if (replace || source.kind === "http")

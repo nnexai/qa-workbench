@@ -296,7 +296,7 @@ export function TestSetup({
             disabled={!!clash || chosen.length > 12}
             onClick={() => use(selections)}
           >
-            {initial ? "Done" : "New test"}
+            {initial ? "Done" : "Test a requirement"}
             <Icon name="arrow" size={15} />
           </button>
         </div>

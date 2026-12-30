@@ -238,10 +238,6 @@ dialog.wide:has(.project-form) { width: min(94vw, 780px); }
 .work-footer dd { margin: 0; font-family: monospace; }
 .work-audit { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; color: var(--text); font-weight: 550; }
 .work-audit > .row > svg { color: #087154; }
-@media (min-width: 961px) and (max-width: 1070px) {
-  .top .shell { gap: 14px; }
-  nav { gap: 16px; margin-left: 8px; }
-}
 @media (max-width: 900px) {
   .project-columns { grid-template-columns: minmax(0, 1fr); }
 }
@@ -278,8 +274,6 @@ dialog.wide:has(.project-form) { width: min(94vw, 780px); }
   .work-report > .row:first-child .btn { font-size: 12px; padding: 8px 9px; }
 }
 @media (max-width: 385px) {
-  nav { gap: 8px; overflow-x: auto; scrollbar-width: thin; }
-  nav a { flex-shrink: 0; font-size: 12px; }
   .work-entry { grid-template-columns: 100px minmax(0, 1fr) 14px; }
   .work-entry .badge { font-size: 11px; padding-inline: 5px; }
   .work-entry time { font-size: 11px; }

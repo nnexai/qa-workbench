@@ -1,10 +1,10 @@
 # One request, one result
 
-For a deployed site use [`qa verify --environment staging`](deployments.md). For an installable app use [`qa verify --android NAME`](android-driver.md). For several of these together use a [release suite](release-suites.md). **Runs** links directly to the reports. All accept the same background, evidence, repeat and export controls as project jobs.
+For a deployed site use [`qa verify --environment staging`](deployments.md). For an installable app use [`qa verify --android NAME`](android-driver.md). For several of these together use a [release suite](release-suites.md). **Results** links directly to the reports. All accept the same background, evidence, repeat and export controls as project jobs.
 
 Run `qa verify` from anywhere inside a [registered project](projects.md). Workbench resolves its Git revision, runs the installed checks in private copies and repeats failed measurements. A combined request can include several projects and existing browser collections. The response names each measured revision, the included and omitted checks, outstanding criteria, proof links and the next step for any unsuccessful target.
 
-In the local app open **Projects → Combined reports**. Select projects and saved browser collections or load a JSON request up to 256 KiB. **Review selection** shows the pinned scope without starting work. Expand **Inspect coverage** to see assignments and omissions. **Run verification** starts a background request. **Verify all projects** on the project board starts the registered defaults directly.
+In the local app open **Local projects → Combined reports**. Select projects and saved browser collections or load a JSON request up to 256 KiB. **Review selection** shows the pinned scope without starting work. Expand **Inspect coverage** to see assignments and omissions. **Run verification** starts a background request. **Verify all projects** on the project board starts the registered defaults directly.
 
 ## Choose a scope
 

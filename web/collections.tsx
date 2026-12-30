@@ -667,7 +667,7 @@ function Detail({ data, group, open, refresh }: Context & { group: Group }) {
           </button>
           <button class="btn primary" onClick={() => open({ collections: [group.id] })}>
             <Icon name="plus" size={16} />
-            New test here
+            Test a requirement here
           </button>
         </div>
       </div>

@@ -155,8 +155,8 @@ function verifySteps(preview: ImportPreview) {
     "  3. Read the result with the returned ID",
     "     " + verify.result,
     "",
-    "The report titled OpenAPI contract appears under Runs in qa ui. To choose the tests there,",
-    "open Runs → Test a deployment → " + preview.environment + ".",
+    "The report titled OpenAPI contract appears under Results in qa ui. To choose the tests there,",
+    "open Apps → " + preview.environment + ".",
   ]
 }
 

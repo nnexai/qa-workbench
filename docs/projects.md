@@ -1,6 +1,6 @@
 # Verify a local project
 
-Use **Projects** to answer “What did this commit actually pass?”, investigate a failure or test a patch before applying it. A work item records its request, exact inputs, measurements and evidence. No model or running UI is required. The existing [browser workflows](cli.md) handle a live URL or a saved environment.
+Use **Local projects** to answer “What did this commit actually pass?”, investigate a failure or test a patch before applying it. A work item records its request, exact inputs, measurements and evidence. No model or running UI is required. The existing [browser workflows](cli.md) handle a live URL or a saved environment.
 
 ## First run
 
@@ -16,7 +16,7 @@ qa ui
 
 Inspect reads a local Git revision, proposes a check profile and lists the fixture hashes. Register only trusted projects and commands. Registration saves the profile and copies its fixture scripts into private configuration. It never installs dependencies, changes the checkout or starts a test. Doctor checks source snapshots, mounts and lockfile metadata. The first run tests whether the actual build, tools and checks work.
 
-With a project registered, **Projects** becomes the home page. **Runs** opens browser history and **New test** opens the browser form. For a first project, choose **Local project** and paste the request. You can leave the form open while you register the checkout. Workbench refreshes on return and selects a sole available project.
+Open **Workspace → Local projects**. **Apps** stays the home page and points here while no website is set up. **Results** lists project and app reports together, and **Tests → Test a requirement** opens the browser form. For a first project, choose **Local project** and paste the request. You can leave the form open while you register the checkout. Workbench refreshes on return and selects a sole available project.
 
 Use **New request** to paste a ticket. Click a project name to see evidence for each check. **Verify** runs the defaults. The controls beside it select a different revision, check set or acceptance criteria. A passed subset does not turn untested defaults green. The summary distinguishes the default count from outstanding optional checks. Open requests stay separate. Use **Assign missing checks** for a coverage gap, **Recheck evidence** to audit stored files, and **Run again** for a fresh measurement.
 
@@ -117,7 +117,7 @@ Read stdout even after a nonzero test exit. `--summary` returns a `qa.work.recei
 
 ### Follow an open request
 
-Use **New test → Local project** or **Projects → New request**. Paste a story or load a Markdown file. Pick the suggestions you can justify. Add multiple links if a requirement needs more than one test. The browser previews the actual revision and rechecks the plan at submission. A changed ref, patch or project setup needs a fresh preview. CLI users can supply a plan's `stamp` with `--expect HASH` on submission.
+Use **Tests → Test a requirement → Local project** or **Local projects → New request**. Paste a story or load a Markdown file. Pick the suggestions you can justify. Add multiple links if a requirement needs more than one test. The browser previews the actual revision and rechecks the plan at submission. A changed ref, patch or project setup needs a fresh preview. CLI users can supply a plan's `stamp` with `--expect HASH` on submission.
 
 **Open requests** and `qa work list --open` show unfinished, failed and unsupported criteria across projects, including disconnected checkouts. A healthy default suite does not resolve a separate request. Patch trials have their own results and never close committed requests.
 
@@ -171,7 +171,7 @@ The board distinguishes current measurements, failures that reproduced in clean 
 
 ## Check that the tests can catch faults
 
-Open **Projects → Test reliability** or run the commands below. Each built-in profile supplies small, deliberate faults in project code. A control tests whether the named check can detect one specific regression. For example, the Onlink controls challenge publication consent and billing.
+Open **Local projects → Test reliability** or run the commands below. Each built-in profile supplies small, deliberate faults in project code. A control tests whether the named check can detect one specific regression. For example, the Onlink controls challenge publication consent and billing.
 
 ```sh
 qa work calibrate --plan

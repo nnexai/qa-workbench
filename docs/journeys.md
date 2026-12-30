@@ -4,7 +4,7 @@ A journey repeats what a visitor does on a deployed site and checks what they se
 
 ## Your first journey
 
-1. Open **Runs → Test a deployment**, choose a website and select **Add test → Build a journey**.
+1. Open **Apps**, choose a website and select **Add test → Build a journey**.
 2. Say what the journey proves, such as "Visitors can find a product by name". Choose a phone size, a desktop size or both.
 3. Select **Read the page**. Workbench opens the site and lists the buttons, fields and headings it finds. **Click**, **Fill** or **Check** adds a step for that name. You can also start from an example or type the names yourself.
 4. Select **Try steps and read page** to run the steps so far. Each step shows whether it worked, and the list updates to the screen you reached.
@@ -53,7 +53,7 @@ A journey needs a check of something the page must show, and a check after its l
 | Review | The checks held or need judgment, and something else needs a look, such as an unnamed button. A deployment check is not ready while this remains |
 | Inconclusive | A step could not run, or the site needed a blocked request. This never counts as a pass |
 
-Open the run to see the screenshots, then select **Edit journey** to change the steps. You can also choose **Edit** beside the test in the deployment list. An update replaces the saved steps. Earlier runs stay in **Runs**. Change the test name to keep both versions. If someone else saved the test while you were editing, Workbench keeps their version and asks you to reopen it.
+Open the run to see the screenshots, then select **Edit journey** to change the steps. You can also choose **Edit** beside the test in the deployment list. An update replaces the saved steps. Earlier runs stay in **Results**. Change the test name to keep both versions. If someone else saved the test while you were editing, Workbench keeps their version and asks you to reopen it.
 
 Unsaved steps stay in the browser tab until you save or discard them.
 

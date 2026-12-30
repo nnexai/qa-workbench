@@ -254,29 +254,12 @@ code {
   width: min(1240px, 93%);
   margin: 0 auto;
 }
-.top {
-  border-bottom: 1px solid var(--line);
-  background: white;
-}
-.top .shell {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  min-height: 71px;
-}
 .brand {
   font-size: 17px;
   letter-spacing: -0.038em;
   gap: 10px;
   white-space: nowrap;
 }
-nav {
-  display: flex;
-  align-self: stretch;
-  gap: 24px;
-  margin-left: 20px;
-}
-nav a,
 .tabs button {
   font-weight: 550;
   font-size: 13.5px;
@@ -286,13 +269,10 @@ nav a,
   position: relative;
   color: var(--muted);
 }
-nav a:hover,
 .tabs button:hover,
-nav a[aria-current="page"],
 .tabs .current {
   color: var(--purple);
 }
-nav a[aria-current="page"]:after,
 .tabs .current:after {
   content: "";
   position: absolute;
@@ -1643,12 +1623,8 @@ legend small {
     gap: 16px;
     grid-template-columns: 245px minmax(0, 1fr);
   }
-  .top .shell {
-    gap: 16px;
-  }
-  nav {
-    margin-left: 5px;
-    gap: 16px;
+  .item {
+    padding: 13px;
   }
   .finding-detail {
     padding-left: 17px;
@@ -1670,41 +1646,8 @@ legend small {
   }
 }
 @media (max-width: 800px) {
-  .top .shell {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    gap: 13px;
-    padding: 13px 0 0;
-    min-height: 0;
-  }
   .shell {
     width: 94%;
-  }
-  .top .grow {
-    display: none;
-  }
-  .brand {
-    gap: 8px;
-    font-size: 16px;
-  }
-  nav {
-    grid-row: 2;
-    grid-column: 1/-1;
-    margin: 0;
-    gap: 24px;
-    min-height: 35px;
-  }
-  nav a {
-    font-size: 13px;
-    padding-bottom: 9px;
-  }
-  .top .local {
-    justify-self: end;
-  }
-  .top .btn.primary {
-    padding: 8px 11px;
-    grid-column: 3;
-    grid-row: 1;
   }
   main.shell {
     padding-top: 17px;
@@ -1753,21 +1696,6 @@ legend small {
   }
 }
 @media (max-width: 520px) {
-  .top .local {
-    display: none;
-  }
-  nav {
-    justify-content: space-between;
-    gap: 5px;
-  }
-  .top .shell {
-    gap: 9px;
-  }
-  .top .link.small {
-    font-size: 0;
-    gap: 0;
-    padding: 0;
-  }
   .detail {
     --pad: 15px;
     border-radius: 12px;
@@ -1921,19 +1849,6 @@ legend small {
 @media (max-width: 365px) {
   .advanced .grid3 {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .top .shell {
-    gap: 8px 5px;
-  }
-  .top .brand {
-    font-size: 15px;
-    gap: 5px;
-  }
-  .top .btn.primary {
-    padding-inline: 8px;
-  }
-  nav a {
-    font-size: 12px;
   }
   .modal-body > .footer {
     padding-inline: 8px;
@@ -2453,27 +2368,6 @@ legend small {
 .item time { flex: none; }
 
 /* Collections are workspace labels. They never inherit a site's settings. */
-.short-nav { display: none; }
-@media (min-width: 801px) and (max-width: 960px) {
-  nav { gap: 12px; }
-  nav a { font-size: 13px; }
-  .top .shell { gap: 10px; }
-  .top .local { display: none; }
-  .brand { font-size: 16px; }
-}
-@media (max-width: 540px), (min-width: 801px) and (max-width: 880px) {
-  .full-nav { display: none; }
-  .short-nav { display: inline; }
-}
-@media (max-width: 540px) {
-  nav { justify-content: space-between; gap: 5px; }
-}
-@media (max-width: 364px) {
-  .top nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 6px; }
-  .top nav a { min-height: 36px; padding: 5px 0; }
-  .top .full-nav { display: inline; }
-  .top .short-nav { display: none; }
-}
 .collection-filter { margin: 0 0 10px; font-size: 13px; }
 .run-history .search { margin: 14px 0 9px; }
 .memberships {

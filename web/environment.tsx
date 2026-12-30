@@ -292,7 +292,7 @@ export function Environments({
   return (
     <section class="page">
       <div class="row spread wrap">
-        <h1>Environments</h1>
+        <h1>Environment setup</h1>
         <button class="btn" onClick={() => edit({ kind: "create" })}>
           <Icon name="plus" />
           Add environment

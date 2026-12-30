@@ -250,7 +250,7 @@ test(
   },
 )
 test(
-  "a ticket moves from New test through an unassigned request to a linked verification in Chrome",
+  "a ticket moves from Test a requirement through an unassigned request to a linked verification in Chrome",
   { ...linux, timeout: 55000 },
   async (t) => {
     const { commit } = register("ticket")
@@ -267,7 +267,8 @@ test(
     const dialog = page.getByRole("dialog")
     const brief = "# Verify an edit\n- A saved item should leave drafts\n- Keep a nonempty file"
     await page.goto(ui.url + "/#projects")
-    await button("New test").click()
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Tests" }).click()
+    await button("Test a requirement").click()
     await dialog.getByLabel("What should we test?").fill(brief)
     await button("Local project").click()
     await dialog.getByLabel("Local project").selectOption("ticket")

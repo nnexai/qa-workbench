@@ -1,6 +1,6 @@
 # Compare deployments
 
-Open **Runs → Deployment history** to see whether the latest deployment regressed. The page starts with the environment or Android app checked most recently. Use **Deployment** to choose another. Deployment pages and reports link to the same view. If the newest report is a [release suite](release-suites.md), the page starts with a target that did not pass.
+Open **Results → Deployment history** to see whether the latest deployment regressed. The page starts with the environment or Android app checked most recently. Use **Deployment** to choose another. Deployment pages and reports link to the same view. If the newest report is a [release suite](release-suites.md), the page starts with a target that did not pass.
 
 The page reads existing reports. It never contacts the site, starts an emulator, calls a model or runs a check. **Preview all checks** and **Preview affected tests** open the usual preview. Nothing runs until you start it there.
 

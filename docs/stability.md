@@ -4,11 +4,11 @@ A deployed check that failed once and passed on the next run has not been fixed.
 
 ## Use the app
 
-Open **Runs → Test a deployment**, choose the site and tests, then select **Measure stability**. A deployment report has the same link. It keeps the exact tests and release check of that report.
+Open **Apps**, choose the site and tests, then select **Measure stability**. A deployment report has the same link. It keeps the exact tests and release check of that report.
 
 1. Choose 2 to 5 runs and review the tests. Nothing is sent before **Start**. If a test or the site changes after the preview, the start is refused and you review it again.
 2. Follow the current run. Finished results appear as they arrive, and unfinished ones stay marked as waiting. **Stop series** keeps what it has.
-3. Read the finding. Each result opens its original run, each check opens the matching observation, and every run is also an ordinary report under **Runs**.
+3. Read the finding. Each result opens its original run, each check opens the matching observation, and every run is also an ordinary report under **Results**.
 
 You can leave the page. The series runs inside the open app, one at a time, and quitting Workbench stops it. The address of the results page lists its reports and the planned number of runs. Open it again after a restart to see the finished results and the gaps.
 
@@ -26,7 +26,7 @@ qa stability --environment staging --tests checkout,service-status --runs 3 \
 
 The preview does not contact the site. It lists the tests, screen widths, endpoints and anything that blocks the selection. The stamp covers the saved tests, the site, the release settings and the number of runs. A changed selection needs a new preview. Omit `--tests` to measure the whole environment, up to 100 test runs in total. The default is three runs.
 
-Each measurement is an ordinary verification. Open it under **Runs** or with `qa verify --result ID`. To share the full evidence, export it with `qa verify --result ID --include evidence --out FILE.zip`. Its ID is printed to stderr when it starts.
+Each measurement is an ordinary verification. Open it under **Results** or with `qa verify --result ID`. To share the full evidence, export it with `qa verify --result ID --include evidence --out FILE.zip`. Its ID is printed to stderr when it starts.
 
 ## What can be measured
 
@@ -48,7 +48,7 @@ A stable series cannot rule out a rare failure. A test that fails one time in fi
 
 ## When a series ends early
 
-- You stop it with **Stop series**, Ctrl+C, `qa verify --stop ID` or **Runs**.
+- You stop it with **Stop series**, Ctrl+C, `qa verify --stop ID` or **Results**.
 - A saved test, the site or its settings change.
 - The expected release is not confirmed before and after a measurement.
 

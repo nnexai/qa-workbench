@@ -219,7 +219,7 @@ export async function readPage(raw: unknown, abort: AbortSignal): Promise<PageRe
     abort.throwIfAborted()
     if (signal.aborted) throw new InputError("The page took too long to read. Try fewer steps.")
     if (e instanceof InputError) throw e
-    throw new InputError("Could not open the site. Check its address in Environments and that it is running.")
+    throw new InputError("Could not open the site. Check its address in Environment setup and that it is running.")
   } finally {
     signal.removeEventListener("abort", stop)
     await browser?.close().catch(() => {})

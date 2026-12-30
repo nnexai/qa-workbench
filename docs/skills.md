@@ -6,7 +6,7 @@ For example, consider an editor where the newest draft in each section changes d
 
 ## Start with an explanation
 
-Open **Environments → Test setup → Skills → Add skill**.
+Open **Environment setup → Test setup → Skills → Add skill**.
 
 | Field | Example |
 | --- | --- |

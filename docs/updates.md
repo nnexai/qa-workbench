@@ -1,6 +1,6 @@
 # Check what changed across projects
 
-Open **Projects → Review updates** to inspect the proposed runs before queuing them. The same one-off sweep is available from the terminal.
+Open **Local projects → Review updates** to inspect the proposed runs before queuing them. The same one-off sweep is available from the terminal.
 
 ```sh
 qa work sweep --mode updates --plan --json
