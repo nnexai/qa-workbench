@@ -125,6 +125,46 @@ test("only reviewed requests reach staging and no request values appear in its r
   assert.doesNotMatch(JSON.stringify(proof), /synthetic-private-value|hidden=value/)
 })
 
+test("the issuer can return the exact device callback the app supplied", async (t) => {
+  const callback = "http://127.0.0.1:18766/callback"
+  const accepted = callback + "?code=synthetic-code&state=synthetic-state"
+  let destination = accepted
+  const issuer = await service(t, (_req, res) => {
+    res.writeHead(303, { Location: destination })
+    res.end()
+  })
+  const app = await service(t, (_req, res) => res.end("returned"))
+  site(app.origin, { resources: [issuer.origin] })
+  const pin = select([
+    { method: "GET", path: "/authorize", origin: issuer.origin, query: ["redirect_uri"] },
+    { method: "GET", path: "/callback", query: ["code", "state"] },
+  ])
+  const consent = (gate: DeviceGateway) => visit(gate, "/authorize?redirect_uri=" + encodeURIComponent(callback), { port: 1 })
+  const ok = await stagedJourney(pin, false, async (gate) => {
+    const res = await consent(gate)
+    assert.equal(res.status, 303)
+    assert.equal(res.headers.location, accepted)
+    assert.equal(app.calls.length, 0)
+    const target = new URL(res.headers.location)
+    assert.equal((await visit(gate, target.pathname + target.search)).text, "returned")
+    return passed
+  }, busy)
+  assert.equal(ok.error, undefined)
+  assert.ok(completeTraffic(ok.staging))
+  assert.doesNotMatch(JSON.stringify(ok), /synthetic-code|synthetic-state/)
+  for (destination of [accepted.replace("18766", "18768"), accepted.replace("callback", "other"),
+    accepted + "&extra=1", accepted + "&code=second", accepted + "#fragment"]) {
+    const blocked = await stagedJourney(pin, false, async (gate) => {
+      assert.equal((await consent(gate)).status, 502)
+      return passed
+    }, busy)
+    assert.equal(blocked.error, undefined)
+    assert.equal(blocked.staging.problem?.kind, "redirect")
+    assert.ok(!completeTraffic(blocked.staging))
+  }
+  assert.equal(app.calls.length, 1)
+})
+
 test("a redirect stays on reviewed device ports and the next origin needs its own grant", async (t) => {
   const next = await service(t, (_req, res) => res.end("ok"))
   let remote = next.origin

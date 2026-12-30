@@ -3,7 +3,7 @@
 // it on the primary site also ends the sign-in. See two-sites.md.
 import { readFileSync } from "node:fs"
 import type { IncomingMessage } from "node:http"
-import { deskRoutes, issuer as primary, issuerRoutes, Refused, runId, serve, type Run } from "./server.ts"
+import { deskRoutes, issuerRoutes, Refused, runId, serve, type Run } from "./server.ts"
 
 // What a --two-sites build of the app sees. The gateway gives the first
 // additional origin in the policy the second port.
@@ -27,7 +27,7 @@ export async function startPair(tls: { key: string; cert: string }) {
     seen.issuer.push(key)
     return run
   }
-  const signIn = await serve(issuerRoutes(deviceIssuer, { here: desk.origin, app: primary }), alone, 0, tls)
+  const signIn = await serve(issuerRoutes(deviceIssuer), alone, 0, tls)
     .catch(async (e: unknown) => { await desk.close(); throw e })
   return {
     primary: desk.origin, issuer: signIn.origin, seen,

@@ -156,11 +156,17 @@ export function reply(pin: StagingBinding, call: Outbound, res: Awaited<ReturnTy
 function follow(pin: StagingBinding, call: Outbound, status: number, location?: string) {
   if (!location) throw bad("redirect")
   const dest = new URL(location, call.url)
-  const index = pin.origins.indexOf(dest.origin)
+  // An issuer may return the exact loopback redirect_uri the phone gave it.
+  // Resolve only the assigned ports. Both forms still need a reviewed route
+  // and a valid query, and every follow-up travels through that device port.
+  const site = pin.origins.indexOf(dest.origin)
+  const port = pin.origins.findIndex((_, i) => deviceOrigin(i) === dest.origin)
+  if (site >= 0 && port >= 0 && site !== port) throw bad("redirect")
+  const index = site >= 0 ? site : port
   const method = [307, 308].includes(status) ? call.method : "GET"
   const rule = pin.policy.routes[routeAt(pin, index, method, dest.pathname)]
   if (index < 0 || !rule || dest.username || dest.password || dest.hash ||
-      (dest.origin !== call.url.origin && (method === "POST" || call.headers.Authorization))) throw bad("redirect")
+      (pin.origins[index] !== call.url.origin && (method === "POST" || call.headers.Authorization))) throw bad("redirect")
   return address(deviceOrigin(index), rule, dest.search).href
 }
 

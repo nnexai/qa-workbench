@@ -41,7 +41,7 @@ QA_TEST_TWO_SITES_APK="$sample/two-sites.apk" node --test test/android-hybrid-or
 
 [two-sites.ts](two-sites.ts) adds the issuer's `origin` to the sign-in routes of [policy.json](policy.json) and `"origin": 1` to the sign-in steps of [journey.json](journey.json). The environment lists the issuer in `commitOrigins`. Its `agentCommitPaths` cover `/reserve` and `/release` only.
 
-The issuer names itself by the address the app sees, as the app checks that exact value. It redirects to the primary site's address on the runner, which the gateway turns into port 18766. Browsers also apply `form-action` to that redirect, so the consent page allows `http://127.0.0.1:18766` besides itself. Your own staging issuer needs the same three settings.
+The app checks the issuer's exact identifier. The issuer sends its 303 back to the same `http://127.0.0.1:18766/callback` address that the app passed as `redirect_uri`. The gateway checks this destination against the primary site's reviewed routes and query keys. The consent page also allows the primary origin in its `form-action` policy.
 
 The certificate is valid for one day and cannot sign others. Only the test's child processes read it through [`NODE_EXTRA_CA_CERTS`](https://nodejs.org/api/cli.html#node_extra_ca_certsfile). Nothing is installed, and the test deletes the certificate and its key.
 

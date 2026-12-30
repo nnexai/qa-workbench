@@ -109,6 +109,8 @@ The environment is the outer limit. The policy narrows it to a fixed set of meth
 
 ### Sign-in limits
 
+For a separate issuer, register the exact test callback, such as `http://127.0.0.1:18766/callback`. List its GET route and query keys on the primary site. Workbench accepts a redirect to this assigned phone address or to the reviewed staging origin. It checks the destination again when the phone follows it. See the [two-site policy and journey](../examples/android/hybrid/two-sites.ts).
+
 The sample uses a synthetic authorization-code exchange with PKCE, state, a nonce and a signed ID token verified in the APK. Its embedded consent page is a sandbox fixture. Use a staging issuer that understands the reviewed test endpoints and callbacks. An unmodified app with hard-coded production URLs, third-party cookie-based SSO, interaction in another app's Custom Tab, device attestation, a physical security key or real MFA is outside this setup. Production native OAuth uses an external user-agent as specified in [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html).
 
 ## Read the result and recover cleanup

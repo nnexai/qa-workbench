@@ -57,16 +57,16 @@ function page(name: string, script = "", forms = "'self'"): Reply {
 }
 
 /**
- * The sign-in half. A separate issuer passes its own name as the app sees it,
- * and the primary site's address here and in the app. The answer goes nowhere else.
+ * The sign-in half. Return the exact registered redirect_uri that was
+ * validated at authorization, including when the issuer is a separate site.
  */
-export function issuerRoutes(name = issuer, primary?: { here: string; app: string }): Record<string, Route> {
+export function issuerRoutes(name = issuer): Record<string, Route> {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
   const kid = randomBytes(8).toString("hex")
   const { n, e } = publicKey.export({ format: "jwk" })
   const jwks = json({ keys: [{ kty: "RSA", use: "sig", alg: "RS256", kid, n, e }] })
   // Browsers apply form-action to the redirect after the form as well.
-  const consent = page("authorize.html", "", primary && "'self' " + primary.app)
+  const consent = page("authorize.html", "", name === issuer ? undefined : "'self' " + issuer)
 
   function identity(nonce: string) {
     const now = Math.floor(Date.now() / 1000)
@@ -101,7 +101,7 @@ export function issuerRoutes(name = issuer, primary?: { here: string; app: strin
           run.code = { ...pending, value: secret(), until: Date.now() + codeLife }
           answer.set("code", run.code.value)
         } else answer.set("error", "access_denied")
-        return { status: 303, headers: { Location: (primary?.here ?? "") + "/callback?" + answer } }
+        return { status: 303, headers: { Location: (name === issuer ? "/callback" : callback) + "?" + answer } }
       },
     },
     "GET /jwks": { handle: () => jwks },
