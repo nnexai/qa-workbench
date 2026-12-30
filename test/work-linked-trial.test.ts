@@ -3,7 +3,7 @@ import { git, linux } from "./work-fixture.ts"
 import { invoice } from "./work-invoice.ts"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { unzipSync } from "fflate"
@@ -135,6 +135,50 @@ test(
     assert.equal(work(replayed.id).trialRemoved, true)
     assert.equal(work(replayed.id).previousRemoved, undefined)
     assert.throws(() => retry(replayed.id), /original work was removed/)
+  },
+)
+
+test(
+  "an earlier fix can be rechecked only while the newest failed revision has its own proof",
+  options,
+  async () => {
+    const project = "trial-baseline"
+    const { dir, order, fix, commit } = invoice(project)
+    const original = await submit(order, undefined, true)
+    fix()
+    const trial = await submitTrial(original.id, "tracked")
+    assert.equal(trial.verdict, "pass")
+    git(dir, "restore", "invoice.json")
+    writeFileSync(join(dir, "README.md"), "Invoice amounts\n")
+    const head = commit("Document the invoice without fixing it")
+    const latest = await retry(original.id, "HEAD", undefined, true)
+    assert.equal(latest.verdict, "fail")
+    assert.notEqual(latest.plan.source.commit, original.plan.source.commit)
+    const request = () => openRequests(project)[0]!
+    const change = { fromTrial: trial.id }
+    assert.equal(request().earlierCandidate?.work, trial.id)
+    const { plan } = prepareTrial(latest.id, change)
+    assert.equal(plan.reference?.commit, head)
+
+    const proof = evidenceDir(latest.id)
+    const backup = join(temp, "missing-baseline")
+    renameSync(proof, backup)
+    try {
+      assert.ok(work(latest.id).integrity)
+      assert.equal(request().verdict, "fail")
+      assert.equal(request().earlierCandidate, undefined)
+      const next = cli(["show", original.id, "--summary"]).followup
+      assert.equal(next.work, latest.id)
+      assert.equal(next.earlierCandidate, undefined)
+      assert.throws(() => prepareTrial(latest.id, change), /proof is unavailable/)
+    } finally {
+      renameSync(backup, proof)
+    }
+
+    assert.equal(request().earlierCandidate?.work, trial.id)
+    const repeated = await submitTrial(latest.id, change, { expect: plan.stamp })
+    assert.equal(repeated.verdict, "pass")
+    assert.equal(request().candidate?.work, repeated.id)
   },
 )
 

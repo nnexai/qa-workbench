@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { key } from "../keys.ts"
-import type { Attempt, CheckResult } from "./types.ts"
+import type { Attempt, CheckResult, Work } from "./types.ts"
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/)
 const baseline = z.strictObject({
@@ -23,6 +23,17 @@ export const trialSchema = z.strictObject({
     .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length),
 })
 export type Trial = z.infer<typeof trialSchema>
+
+// Both execution and local suggestions receive an already assessed receipt.
+// A recorded failure can stay open after its proof stops supporting a trial.
+export function trialBaselineIssue(w: Work) {
+  if (w.plan.control || w.plan.isolation || w.plan.source.patch)
+    return "Choose original committed work. A private trial cannot be the base for another patch."
+  if (!w.ended || w.stopped || w.verdict === "cancelled")
+    return "Choose finished, uncancelled work before checking a fix."
+  if (w.integrity || w.error || w.results.length !== w.plan.checks.length)
+    return "The original work is incomplete or its proof is unavailable. Recheck that revision first."
+}
 
 // A linked trial tests the new edit against the original candidate, even
 // when that candidate was previously compared with a different revision.

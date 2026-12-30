@@ -1,23 +1,13 @@
 import { isDeepStrictEqual as equal } from "node:util"
 import { work } from "./store.ts"
 import { acceptance, exampleChanges, testCounts } from "./summary.ts"
-import { expectation, matchesOriginal } from "./trial-proof.ts"
+import { expectation, matchesOriginal, trialBaselineIssue } from "./trial-proof.ts"
 import type { Work } from "./types.ts"
 
 // A passing trial can help the owner review a fix. It never advances the
 // request, changes the project verdict or assumes the change was committed.
 export function proposal(original: Work, history: Work[]) {
-  if (
-    !original.ended ||
-    original.verdict !== "fail" ||
-    original.error ||
-    original.integrity ||
-    original.stopped ||
-    original.plan.gaps.length ||
-    original.plan.source.patch ||
-    original.results.length !== original.plan.checks.length
-  )
-    return
+  if (original.verdict !== "fail" || original.plan.gaps.length || trialBaselineIssue(original)) return
   // Only surface the latest linked attempt. Never silently fall back to
   // an older pass after a retry is stopped, inconclusive or contradictory.
   const latest = history.find((w) => w.plan.trial?.id === original.id)
@@ -84,6 +74,7 @@ export function proposal(original: Work, history: Work[]) {
 // of one request. It is historical until tried against the new receipt.
 // A later failed or interrupted trial always takes precedence.
 export function suggestions(current: Work, group: Work[], history: Work[]) {
+  if (trialBaselineIssue(current)) return {}
   const links = new Map(group.filter((w) => !w.removed).map((w) => [w.id, w]))
   const latest = history.find((w) => w.plan.trial && links.has(w.plan.trial.id))
   const id = latest?.plan.trial?.id

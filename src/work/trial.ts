@@ -3,23 +3,15 @@ import { type PatchInput } from "./git.ts"
 import { fingerprint, hash, prepareWork, project } from "./projects.ts"
 import { latestLinked, patchFor, work } from "./store.ts"
 import { openRequests } from "./requests.ts"
-import { expectation } from "./trial-proof.ts"
+import { expectation, trialBaselineIssue } from "./trial-proof.ts"
 
 export type Edit = PatchInput | "tracked" | { fromTrial: string }
 
 export function prepareTrial(id: string, change: Edit, budget?: number, replayStamp?: string) {
   const prior = work(id)
   const { plan: before } = prior
-  if (before.control || before.isolation || before.source.patch)
-    throw new InputError(
-      "Choose original committed work. A private trial cannot be the base for another patch.",
-    )
-  if (!prior.ended || prior.stopped || prior.verdict === "cancelled")
-    throw new InputError("Choose finished, uncancelled work before checking a fix.")
-  if (prior.integrity || prior.error || prior.results.length !== before.checks.length)
-    throw new InputError(
-      "The original work is incomplete or its proof is unavailable. Recheck that revision first.",
-    )
+  const issue = trialBaselineIssue(prior)
+  if (issue) throw new InputError(issue)
   // Only an exact replay of retained inputs can revisit a superseded request.
   if (prior.request && replayStamp === undefined) {
     const latest = latestLinked(prior.id)
