@@ -1,13 +1,13 @@
 {
   "format": "qa.project/v1",
   "name": "Onlink world replay",
-  "description": "Replay six multiplayer browser journeys against the same generated worlds.",
+  "description": "Replay eleven browser journeys against the same generated worlds.",
   "nodeMajor": 22,
   "defaults": ["network"],
   "checks": [
     {
       "id": "network",
-      "title": "Neighbours, guests and a shared fader",
+      "title": "Neighbours, a shared fader and the extension phone",
       "browser": true,
       "command": [
         "node",
@@ -18,13 +18,14 @@
         "--test-reporter=/bench/fixtures/worlds.mjs",
         "--test-reporter-destination=/proofs/worlds.json",
         "--test-concurrency=2",
-        "--test-name-pattern=^(knock-knock-(320|390|1440)|somebody-on-your-line-(390|1440)|nobody-home)$",
+        "--test-name-pattern=^(knock-knock-(320|390|1440)|somebody-on-your-line-(390|1440)|nobody-home|ring-for-a-stranger|ring-the-wheelhouse|ring-on-a-small-phone|find-the-phone-(320|1440))$",
         "test/network-next-door.e2e.mjs",
-        "test/network-overdub.e2e.mjs"
+        "test/network-overdub.e2e.mjs",
+        "test/network-extension.e2e.mjs"
       ],
       "report": "tap",
-      "minimum": 6,
-      "timeout": 360,
+      "minimum": 11,
+      "timeout": 540,
       "artifacts": ["worlds.json"],
       "replayArtifact": "worlds.json"
     }

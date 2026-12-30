@@ -15,7 +15,14 @@ const fixtures = join(root, "examples/replay/onlink")
 const { default: report, checked } = await import(pathToFileURL(join(fixtures, "worlds.mjs")).href)
 const door = ["knock-knock-320", "knock-knock-390", "knock-knock-1440"]
 const line = ["somebody-on-your-line-390", "somebody-on-your-line-1440", "nobody-home"]
-const id = (n: number) => "0000000" + n + "-0000-4000-8000-000000000000"
+const phone = [
+  "ring-for-a-stranger",
+  "ring-the-wheelhouse",
+  "ring-on-a-small-phone",
+  "find-the-phone-320",
+  "find-the-phone-1440",
+]
+const id = (n: number) => n.toString(16).padStart(8, "0") + "-0000-4000-8000-000000000000"
 
 test("the Onlink reporter pairs late diagnostics with the right file, width and failed test", async () => {
   const events = []
@@ -28,15 +35,21 @@ test("the Onlink reporter pairs late diagnostics with the right file, width and 
       { type: "test:diagnostic", data: { ...b, message: "world · " + id(i + 4) } },
       { type: "test:diagnostic", data: { ...a, message: "world · " + id(i + 1) } },
     )
-  const worlds = Object.fromEntries([...door, ...line].map((name, i) => [name, id(i + 1)]))
+  const c = { file: "/work/test/network-extension.e2e.mjs", line: 61, nesting: 0 }
+  for (const [i, name] of phone.entries())
+    events.push(
+      { type: i === 1 ? "test:fail" : "test:pass", data: { ...c, name } },
+      { type: "test:diagnostic", data: { ...c, message: "world · " + id(i + 7) } },
+    )
+  const worlds = Object.fromEntries([...door, ...line, ...phone].map((name, i) => [name, id(i + 1)]))
   assert.equal((await report(events).next()).value, JSON.stringify(worlds) + "\n")
   await assert.rejects(report(events.slice(0, -1)).next(), /Missing or invalid/)
   await assert.rejects(report([...events, events.at(-1)]).next(), /Ambiguous/)
   assert.throws(() => checked({ ...worlds, "nobody-home": "invalid" }), /invalid/)
-  assert.throws(() => checked({ ...worlds, untracked: id(7) }), /six/)
+  assert.throws(() => checked({ ...worlds, untracked: id(7) }), /11 Onlink/)
 })
 
-// Exercise the actual opt-in fixture with two synthetic files and no browser
+// Exercise the actual opt-in fixture with three synthetic files and no browser
 // dependency. The reference revision deliberately rejects every opening.
 test(
   "invalid opening conditions block the Onlink test body instead of choosing another world",
@@ -50,6 +63,7 @@ test(
     for (const [file, names] of [
       ["next-door", door],
       ["overdub", line],
+      ["extension", phone],
     ] as const) {
       writeFileSync(
         join(dir, "test/network-" + file + ".e2e.mjs"),
@@ -77,7 +91,7 @@ test(
     installProject(inspectProject(dir, { id: project, profile, fixtures }).project)
     const w = await submit({ project, against: base }, undefined, true)
     const r = w.results[0]!
-    assert.equal(r.attempts[0]!.tests?.passed, 6)
+    assert.equal(r.attempts[0]!.tests?.passed, 11)
     assert.ok(r.attempts[0]!.replay)
     assert.equal(w.verdict, "inconclusive")
     assert.equal(r.comparison, "uncertain")

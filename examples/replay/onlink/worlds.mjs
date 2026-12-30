@@ -1,4 +1,4 @@
-// These six top-level tests use the same opening time and postsAreUp predicate.
+// These top-level tests use the same opening time and postsAreUp predicate.
 // File and test name identify a case even when several widths share a line.
 const cases = new Map([
   ["knock-knock-320", "next-door"],
@@ -7,6 +7,11 @@ const cases = new Map([
   ["somebody-on-your-line-390", "overdub"],
   ["somebody-on-your-line-1440", "overdub"],
   ["nobody-home", "overdub"],
+  ["ring-for-a-stranger", "extension"],
+  ["ring-the-wheelhouse", "extension"],
+  ["ring-on-a-small-phone", "extension"],
+  ["find-the-phone-320", "extension"],
+  ["find-the-phone-1440", "extension"],
 ])
 export function identify(file, name) {
   if (!cases.has(name) || file !== "/work/test/network-" + cases.get(name) + ".e2e.mjs")
@@ -16,7 +21,7 @@ export function identify(file, name) {
 
 export function checked(worlds) {
   if (!worlds || typeof worlds !== "object" || Object.keys(worlds).length !== cases.size)
-    throw Error("Expected one world for each of the six Onlink tests.")
+    throw Error("Expected one world for each of the " + cases.size + " Onlink tests.")
   const sorted = {}
   for (const name of cases.keys()) {
     const id = worlds[name]
