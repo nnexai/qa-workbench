@@ -78,4 +78,4 @@ After building the sample, run the following command. It starts its own temporar
 QA_TEST_HYBRID_APK="$sample/hybrid.apk" node --test test/android-hybrid-kvm.test.ts
 ```
 
-The first journey signs in, reserves the desk and confirms the result on the backend. The second deliberately expects the wrong confirmation after reserving the desk. The third checks a rejected reservation. All three inspect the evidence ZIP and independently check that no reservation remains.
+The first journey signs in, reserves the desk and confirms the result on the backend. The second deliberately expects the wrong confirmation after reserving the desk. The third checks a rejected reservation. The fourth uploads the APK without a journey file, discovers a route from a goal and verifies it on a separate emulator. All four inspect the evidence ZIP and independently check that no reservation remains.
