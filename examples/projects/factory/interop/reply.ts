@@ -23,6 +23,12 @@ function audit(item: ReturnType<typeof agreement>, map: unknown, folder: string,
   const { text, receipt: r } = review(item, map, zip)
   if (!saved.equals(Buffer.from(text))) throw Error("The note does not match the reviewed summary.")
   if (r.verdict === "queued" || r.verdict === "running") throw Error("Wait for a completed measurement.")
+  const criteria = r.criteria!.map(({ checks, outcome }, i) => {
+    const { proof, observer } = item.specification.current.criteria[i]!
+    return { number: i + 1, proof, observer, checks, outcome }
+  })
+  const numbers = (select: (c: (typeof criteria)[number]) => boolean) =>
+    criteria.filter(select).map((c) => c.number)
   return {
     format: "qa.factory.reply/v1",
     intact: true,
@@ -36,10 +42,22 @@ function audit(item: ReturnType<typeof agreement>, map: unknown, folder: string,
     profile: r.profile,
     verdict: r.verdict,
     tests: r.tests,
-    criteria: r.criteria!.map(({ checks, outcome }, i) => {
-      const { proof, observer } = item.specification.current.criteria[i]!
-      return { number: i + 1, proof, observer, checks, outcome }
-    }),
+    criteria,
+    attention: {
+      assign: numbers((c) => c.proof === "Test" && !c.checks.length),
+      independent: numbers((c) => c.proof !== "Test"),
+      failed: numbers((c) => c.outcome === "fail"),
+      review: numbers((c) => c.outcome === "review"),
+      incomplete: numbers((c) => c.checks.length > 0 && c.outcome === "inconclusive"),
+      // An unlinked assertion in a suite can fail while all linked cases pass.
+      checks: [
+        ...new Set([
+          ...r.checks.filter((c) => c.outcome !== "pass").map((c) => c.id),
+          ...(r.concerns ?? []).map((c) => c.check),
+          ...r.unfinished,
+        ]),
+      ],
+    },
     summary: { name: summary, sha256 },
     attachment: {
       name: attachment,
@@ -100,7 +118,10 @@ if (import.meta.main) {
       e instanceof InputError || (e instanceof Error && e.constructor === Error)
         ? e.message
         : "Check the selected files, options and installed project."
-    console.log(JSON.stringify({ error }))
+    const hint = e instanceof InputError && error.includes("delivery key")
+      ? "Review the installed checks. For a fresh request use bridge.ts prepare ITEM NEW_MAP --again MAP."
+      : undefined
+    console.log(JSON.stringify({ error, hint }))
     process.exitCode = 2
   }
 }

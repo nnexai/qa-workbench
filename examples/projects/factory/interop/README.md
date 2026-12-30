@@ -39,14 +39,39 @@ Use a locally saved `Store.item()` detail from a trusted source, or the reduced 
 
 ```sh
 example=examples/projects/factory/interop
-node "$example/bridge.ts" map saved-item.json > mapping.json
+node "$example/bridge.ts" prepare saved-item.json mapping.json
 # Read the objective and decisions. Fill in the applicable checks arrays.
 node "$example/reply.ts" run saved-item.json mapping.json reply > result.json
 ```
 
-Assign only installed check or case IDs that cover each numbered Test, as in [mapping.json](mapping.json). At least one Test needs a mapping. Unassigned tests and all Screenshot, Observation, Source and Diagram requirements stay visible. The agreement supplies no executable commands. Regenerate the map after any agreement or revision change.
+`prepare` needs no workspace. It writes a new private mapping file and prints a summary. Read `open` by criterion number. An `assign` row needs a check or case ID. An `independent` row needs separate proof, including the requested observer for a screenshot. If all rows need independent proof, leave the item with the reviewer. The `map ITEM` command still prints just the blank mapping.
+
+Assign only installed IDs that cover the numbered Test, as in [mapping.json](mapping.json). At least one Test needs a mapping to run. The agreement supplies no executable commands. Save the agreement and mapping beside the reply directory. The directory itself must contain only the two generated files.
 
 Only `run` starts Workbench work. Use `plan` and `run --expect` as above to pin a reviewed selection. Choose a new output directory each time. Repeating an identical order in the same workspace reuses its recorded work and checks the original evidence again. A changed installation cannot satisfy an earlier plan.
+
+## Revisit a queued item
+
+When a human updates the agreement or the Git revision moves, compare both snapshots before running again.
+
+```sh
+node "$example/bridge.ts" prepare updated.json next-map.json --from saved-item.json mapping.json
+# Inspect changed, carried, dropped and open. Review or edit next-map.json.
+node "$example/reply.ts" plan updated.json next-map.json > next-plan.json
+```
+
+Use snapshots from the same trusted Factory history. `--from` requires the same item, project and kind. It carries an explicit assignment only when the objective and decisions stayed identical and the Test text occurs exactly once in each agreement. A moved Test keeps its links. Reworded, duplicate or changed proof requirements need a new decision. `dropped` lists old criterion numbers. `open` lists current ones. No outcome carries over, even on the same commit.
+
+For a fresh measurement of the **same snapshot**, including after an installed profile changes, start from the latest mapping.
+
+```sh
+node "$example/bridge.ts" prepare saved-item.json fresh-map.json --again mapping.json
+node "$example/reply.ts" plan saved-item.json fresh-map.json > fresh-plan.json
+```
+
+`--again` keeps the exact links and advances the local request number. Repeating it with the same input produces the same delivery key. Review the installed assertions, then use `run --expect` with that new map and plan. The earlier reply still audits against its original map.
+
+Both `run` and `audit` return an `attention` index. Route `assign` and `independent` as above. Inspect the numbered `failed`, `review` and `incomplete` results. Check `attention.checks` too. A suite can fail outside its linked cases. Always read `intact` and the overall `verdict` before using the index.
 
 ## Check the reply offline
 

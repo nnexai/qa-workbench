@@ -24,7 +24,7 @@ function cli(code: number, entry: string, ...args: string[]) {
   const proc = spawnSync(process.execPath, [entry, ...args], {
     encoding: "utf8",
     timeout: 20000,
-    env: args[0] === "audit" ? { ...process.env, QA_WORKBENCH_HOME: offline } : process.env,
+    env: args[0] === "audit" || args[0] === "prepare" ? { ...process.env, QA_WORKBENCH_HOME: offline } : process.env,
   })
   assert.equal(proc.status, code, proc.stderr + proc.stdout.slice(0, 500))
   return JSON.parse(proc.stdout)
@@ -96,6 +96,31 @@ test("extract selects one current agreement and rejects superseded, qualified an
   ]) assert.throws(() => extract({ ...detail, ...patch }))
 })
 
+test("prepare needs no workspace and creates only a new, private map", () => {
+  const source = join(example, "item.json")
+  const out = join(temp, "blank-map.json")
+  const result = cli(0, bridge, "prepare", source, out)
+  assert.deepEqual(result.open.map((c: { number: number }) => c.number), [1, 2, 3])
+  assert.deepEqual(read(out), template(sample))
+  assert.equal(statSync(out).mode & 0o077, 0)
+  const next = join(temp, "must-not-exist.json")
+  for (const args of [
+    [out, "--again", join(example, "mapping.json")],
+    [next, "--from", source],
+    [next, "--again", out],
+    [next, "--again", out, "--from", source, out],
+  ]) {
+    const result = spawnSync(process.execPath, [bridge, "prepare", source, ...args], {
+      env: { ...process.env, QA_WORKBENCH_HOME: offline },
+      timeout: 5000,
+    })
+    assert.equal(result.status, 2)
+    assert(!existsSync(next))
+    assert.deepEqual(read(out), template(sample))
+  }
+  assert(!existsSync(offline))
+})
+
 test("a reviewed reply pins the project, preserves idempotence and can be verified without a workspace", linux, () => {
   const project = directory()
   git(project, "init", "-q")
@@ -153,9 +178,31 @@ test("a reviewed reply pins the project, preserves idempotence and can be verifi
   assert.match(cli(2, reply, "run", ...files, dir).error, /new reply directory/)
   assert.deepEqual(cli(0, reply, "run", ...files, dir + "-again"), result)
   install(project, "release", true)
-  assert.match(cli(2, reply, "run", ...files, dir + "-new").error, /different preview/)
+  const blocked = cli(2, reply, "run", ...files, dir + "-new")
+  assert.match(blocked.error, /different preview/)
+  assert.match(blocked.hint, /--again/)
   assert(!existsSync(dir + "-new"))
   assert.equal(recent("release").length, 1)
+  // A changed profile needs a fresh delivery key even when the agreement
+  // and all its links are identical. Preparation alone submits nothing.
+  const second = join(temp, "second-map.json")
+  const report = cli(0, bridge, "prepare", files[0], second, "--again", files[1])
+  assert.equal(report.request, 2)
+  assert.equal(statSync(second).mode & 0o077, 0)
+  const newer = cli(0, reply, "plan", files[0], second)
+  assert.notEqual(newer.stamp, plan.stamp)
+  assert.match(cli(2, reply, "run", files[0], second, dir + "-new", "--expect", plan.stamp).error, /changed/)
+  assert.equal(recent("release").length, 1)
+  const rerun = cli(2, reply, "run", files[0], second, dir + "-new", "--expect", newer.stamp)
+  assert.equal(rerun.intact, true)
+  assert.equal(rerun.verdict, "inconclusive")
+  assert.deepEqual(rerun.attention.incomplete, [1, 2])
+  assert.deepEqual(rerun.attention.checks, ["marker"])
+  assert.notEqual(rerun.work, result.work)
+  assert.deepEqual(cli(2, reply, "run", files[0], second, dir + "-resend"), rerun)
+  assert.equal(recent("release").length, 2)
+  assert.match(cli(2, reply, "audit", files[0], second, dir).error, /exact unpatched/)
+  assert.deepEqual(cli(0, reply, "audit", ...files, dir), result)
   assert.match(cli(2, reply, "audit", ...files, dir, "--expect", "1".repeat(64)).error, /digest/)
   writeFileSync(join(dir, result.attachment.name), "A different review")
   assert.match(cli(2, reply, "audit", ...files, dir).error, /note does not match/)
@@ -208,6 +255,9 @@ test("the Factory Desk receives a real reply and fences the next agreement", {
   assert.deepEqual(cli(0, bridge, "map", detail), template(item))
   const result = cli(1, reply, "run", detail, files[1], dir)
   assert.deepEqual(result.tests, { passed: 1, failed: 1, skipped: 0 })
+  assert.deepEqual(result.attention, {
+    assign: [], independent: [3], failed: [2], review: [], incomplete: [], checks: ["marker"],
+  })
   assert.deepEqual(result.criteria.map((c: { outcome: string }) => c.outcome), ["pass", "fail", "inconclusive"])
   assert.deepEqual(result.criteria[2], {
     number: 3,
@@ -228,4 +278,23 @@ test("the Factory Desk receives a real reply and fences the next agreement", {
   const revised = inputs(updated)
   assert.match(cli(2, reply, "audit", revised[0], files[1], dir).error, /exact snapshot/)
   assert.match(cli(2, reply, "audit", ...revised, dir).error, /exact unpatched/)
+  const newMap = join(temp, "new-agreement.json")
+  const change = cli(0, bridge, "prepare", detail, newMap, "--from", ...files)
+  assert.deepEqual(change.changed, ["message"])
+  assert.deepEqual(change.carried.map((r: { number: number }) => r.number), [1, 2])
+  assert.deepEqual(change.open.map((r: { number: number }) => r.number), [3])
+  assert.deepEqual(read(newMap), read(revised[1]))
+  const current = cli(1, reply, "run", detail, newMap, dir + "-current")
+  assert.notEqual(current.work, result.work)
+  assert.equal(current.agreement, updated.specification.current.message)
+  assert.deepEqual(current.attention, result.attention)
+  // A failing suite still needs attention if the failure is outside
+  // the named cases assigned to this agreement.
+  const partial = template(updated)
+  partial.tests[0]!.checks.push("marker/shape")
+  write(revised[1], partial)
+  const limited = cli(1, reply, "run", ...revised, dir + "-partial")
+  assert.deepEqual(limited.attention, {
+    assign: [2], independent: [3], failed: [], review: [], incomplete: [], checks: ["marker"],
+  })
 })
