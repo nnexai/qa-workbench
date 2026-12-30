@@ -44,6 +44,20 @@ function bytes(n: number) {
       : (n / 1024 ** 2).toFixed(1) + " MB"
 }
 type OpenFile = { file: Artifact; url: string }
+function patchLines(text: string) {
+  const lines = text.split(/(?<=\n)/)
+  if (lines.length > 2000) return text
+  return lines.map((line) => {
+    const type = line.startsWith("+")
+      ? "added"
+      : line.startsWith("-")
+        ? "removed"
+        : /^(?:diff --git |@@ )/.test(line)
+          ? "heading"
+          : undefined
+    return type ? <span class={"patch-" + type}>{line}</span> : line
+  })
+}
 function Viewer({ files, start, close }: { files: OpenFile[]; start: number; close: () => void }) {
   const [index, setIndex] = useState(start)
   const { file, url } = files[index]!
@@ -62,7 +76,7 @@ function Viewer({ files, start, close }: { files: OpenFile[]; start: number; clo
     if (!image)
       void fetch(url, { signal: controller.signal })
         .then(async (res) => {
-          if (!res.ok) throw new Error()
+          if (!res.ok || res.headers.get("X-QA-SHA256") !== file.sha256) throw new Error()
           const text = await res.text()
           if (controller.signal.aborted) return
           setContent(
@@ -123,7 +137,9 @@ function Viewer({ files, start, close }: { files: OpenFile[]; start: number; clo
             </button>
           </div>
         ) : (
-          <pre>{content || "Loading…"}</pre>
+          <pre tabIndex={0}>
+            {!content ? "Loading…" : file.name.endsWith(".patch") ? patchLines(content) : content}
+          </pre>
         )}
         <small>SHA-256 · {file.sha256}</small>
       </div>
@@ -664,6 +680,19 @@ export function WorkReport({ id }: { id: string }) {
           </div>
         )}
         {w.error && <Notice kind="warn">{w.error}</Notice>}
+        {w.ended && plan.source.patch && w.patchIntact && !control && (
+          <Notice>
+            This private patch was tested on <code>{plan.source.commit.slice(0, 12)}</code>. Review it for
+            private content before sharing.{" "}
+            <button type="button" class="link" onClick={() => setAction("patch")}>
+              View changes
+            </button>
+            {" · "}
+            <a class="link" href={"/api/work/" + w.id + "/change.patch"} download>
+              Download tested patch
+            </a>
+          </Notice>
+        )}
         {w.patchIntact === false && (
           <Notice kind="warn">
             The stored patch is missing or changed. The original measurements remain available, but this trial
@@ -794,6 +823,22 @@ export function WorkReport({ id }: { id: string }) {
         </details>
       </footer>
       {action === "export" && <ExportDialog w={w} close={() => setAction("")} />}
+      {action === "patch" && !control && plan.source.patch && (
+        <Viewer
+          files={[
+            {
+              file: {
+                name: plan.order.project + "-" + w.id.slice(0, 8) + ".patch",
+                size: plan.source.patch.size,
+                sha256: plan.source.patch.sha256,
+              },
+              url: "/api/work/" + w.id + "/change.patch",
+            },
+          ]}
+          start={0}
+          close={() => setAction("")}
+        />
+      )}
       {action === "trial" && <TrialDialog work={w} close={() => setAction("")} />}
       {action === "revise" && <ProjectForm prior={w} close={() => setAction("")} />}
       {(action === "remove" || action === "compare") && (

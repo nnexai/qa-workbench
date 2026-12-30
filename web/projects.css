@@ -205,6 +205,9 @@ dialog.wide:has(.project-form) { width: min(94vw, 780px); }
   padding: 12px;
 }
 .work-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.work-preview .patch-added { color: #15583b; background: #e0f6ea; }
+.work-preview .patch-removed { color: #8d2438; background: #fde4e7; }
+.work-preview .patch-heading { color: #3e3782; background: #edeaff; font-weight: 650; }
 .work-preview small { overflow-wrap: anywhere; }
 .work-photo { line-height: 0; text-align: center; }
 .work-photo button { max-width: 100%; cursor: zoom-in; }

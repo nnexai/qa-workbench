@@ -5,6 +5,7 @@ import { pinnedBase } from "./change-types.ts"
 import { assignmentHold, qualification } from "./qualification.ts"
 import { requests, work, reviewed, reviewContext } from "./store.ts"
 import { acceptance } from "./summary.ts"
+import { proposal } from "./proposal.ts"
 import { criterion, orderSchema, refName, type Work } from "./types.ts"
 
 const changes = z.strictObject({
@@ -89,6 +90,8 @@ function inspect(group: Work[], read: (w: Work) => Work, context: ReturnType<typ
     submitted: w.submitted,
     verdict: conflict || (challenge && w.verdict === "pass") ? ("review" as const) : w.verdict,
     action,
+    candidate:
+      action === "fix" && !challenge ? proposal(w, context.history(w.plan.order.project)) : undefined,
     reason,
     total: criteria.length,
     passed: criteria.length - open.length,

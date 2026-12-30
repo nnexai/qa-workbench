@@ -10,7 +10,7 @@ import { board } from "./insights.ts"
 import { draft, draftInput } from "./intake.ts"
 import { planWork, prepareWork } from "./projects.ts"
 import { revise } from "./requests.ts"
-import { deleteWork, stopWork, work } from "./store.ts"
+import { deleteWork, patchFor, stopWork, work } from "./store.ts"
 import { sweep } from "./sweep.ts"
 import { calibrate } from "./calibrate.ts"
 import { isolate, latestIsolation } from "./isolate.ts"
@@ -27,7 +27,7 @@ export function workGet(path: string, res: ServerResponse) {
   const search = /^\/api\/work\/([0-9a-f-]+)\/isolate\/([a-z][a-z0-9-]{0,47})$/.exec(path)
   if (search) return json(latestIsolation(z.uuidv4().parse(search[1]), search[2]) ?? null)
   const match =
-    /^\/api\/work\/([0-9a-f-]+)(?:\/(verify|result\.json|(?:summary|evidence|all)\.zip|files\/([a-z0-9-]+)\/([a-z]+)\/(\d+)))?$/.exec(
+    /^\/api\/work\/([0-9a-f-]+)(?:\/(verify|result\.json|change\.patch|(?:summary|evidence|all)\.zip|files\/([a-z0-9-]+)\/([a-z]+)\/(\d+)))?$/.exec(
       path,
     )
   if (!match) throw new InputError("Unknown work resource.")
@@ -35,6 +35,16 @@ export function workGet(path: string, res: ServerResponse) {
   const w = work(id!)
   if (!asset) return json(w)
   if (asset === "verify") return json({ ...auditEvidence(w), work: w })
+  if (asset === "change.patch") {
+    if (!w.ended || w.plan.control || !w.plan.source.patch)
+      throw new InputError("Choose a completed private patch trial.")
+    const change = patchFor(w)
+    res.setHeader("Content-Disposition", 'attachment; filename="qa-change-' + w.id + '.patch"')
+    res.setHeader("Content-Type", "application/octet-stream")
+    res.setHeader("X-QA-SHA256", w.plan.source.patch.sha256)
+    res.end(change.bytes)
+    return
+  }
   if (asset.endsWith(".zip")) {
     const mode = z.enum(["summary", "evidence", "all"]).parse(asset.slice(0, -4))
     const bytes = exportBundle(w, mode)

@@ -68,6 +68,7 @@ test(
       newFailures: ["refund"],
     })
     assert.equal(attempted.checks[1].comparison, "uncertain")
+    assert.equal(openRequests(project)[0]!.candidate, undefined)
     assert.equal(verifyBundle(exportBundle(work(attempted.id))).intact, true)
     const patch = join(temp, "linked.patch")
     fix()
@@ -90,6 +91,12 @@ test(
     assert.equal(checked.verdict, "pass")
     assert.equal(checked.results[1]?.comparison, "improved")
     assert.equal(checked.plan.order.budget, 120)
+    const candidate = cli(["list", "--open", "--project", project])[0].candidate
+    assert.equal(candidate.work, checked.id)
+    assert.equal(candidate.commit, bad)
+    assert.equal(candidate.recovered, 2)
+    assert.equal(candidate.passed, 4)
+    assert.equal(candidate.sha256, checked.plan.source.patch!.sha256)
     const zip = exportBundle(checked)
     assert.equal(verifyBundle(zip).intact, true)
     assert.match(Buffer.from(unzipSync(zip)["brief.md"]!).toString(), new RegExp(id))
@@ -98,6 +105,9 @@ test(
     assert.equal(again.plan.stamp, checked.plan.stamp)
     assert.deepEqual(again.plan.trial, checked.plan.trial)
     assert.equal(again.verdict, "pass")
+    assert.equal(board().requests.find((r) => r.id === id)?.candidate?.work, again.id)
+    rmSync(evidenceDir(again.id), { recursive: true })
+    assert.equal(openRequests(project)[0]!.candidate, undefined)
     assert.throws(() => retry(checked.id, "HEAD"), /exact original/)
     assert.equal(openRequests(project)[0]!.id, id)
     assert.equal(
@@ -118,7 +128,7 @@ test(
     assert.equal(result.items[0]!.reference, good)
     assert.deepEqual(openRequests(project), [])
     assert.throws(() => prepareTrial(id, "tracked"), /newer measurement/)
-    const replayed = await retry(again.id, undefined, undefined, true)
+    const replayed = await retry(checked.id, undefined, undefined, true)
     assert.equal(replayed.plan.stamp, checked.plan.stamp)
     assert.equal(replayed.verdict, "pass")
     deleteWork(id)
@@ -164,6 +174,7 @@ test(
     assert.equal(pinned.verdict, "pass")
     assert.equal(pinned.plan.source.commit, base.plan.source.commit)
     assert.notEqual(pinned.plan.source.checkout, pinned.plan.source.commit)
+    assert.equal(openRequests(id)[0]!.candidate?.work, pinned.id)
     const original = project(id)
     const changed = structuredClone(original)
     changed.profile.checks[0]!.command = ["test", "-f", "invoice.json"]
@@ -171,6 +182,7 @@ test(
     assert.throws(() => prepareTrial(base.id, { origin: "file", bytes }), /profile changed/)
     installProject(original, true)
     rmSync(evidenceDir(base.id), { recursive: true })
+    assert.equal(openRequests(id)[0]!.candidate, undefined)
     assert.throws(() => prepareTrial(base.id, { origin: "file", bytes }), /proof is unavailable/)
     assert.equal(git(dir, "status", "--porcelain"), "")
   },
@@ -253,9 +265,39 @@ test(
     const item = work(recent("trial-web")[0]!.id)
     assert.equal(item.plan.trial!.id, original.id)
     assert.equal(item.plan.source.patch!.origin, "file")
+    await button("View changes").click()
+    await modal.locator(".patch-added").first().waitFor()
+    assert.equal(await modal.locator("pre").textContent(), buffer.toString())
+    await fits(page)
+    await accessible(page)
+    await page.keyboard.press("Escape")
+    await modal.waitFor({ state: "detached" })
+    const download = page.waitForEvent("download")
+    await page.getByRole("link", { name: "Download tested patch" }).click()
+    assert.deepEqual(readFileSync(await (await download).path()), buffer)
     await page.getByRole("link", { name: "Original work", exact: true }).click()
     await button("Test a private fix").waitFor()
     assert.equal(openRequests("trial-web")[0]!.id, original.id)
+    const passed = await submitTrial(original.id, "tracked")
+    assert.equal(passed.verdict, "pass")
+    await page.goto(ui.url + "/#projects")
+    const proposal = page.getByRole("link", { name: /Review tested patch · 2 tests now pass/ })
+    await proposal.waitFor()
+    assert.equal(await proposal.getAttribute("href"), "#projects/" + passed.id)
+    await fits(page)
+    await accessible(page)
+    await proposal.click()
+    await page.getByRole("link", { name: "Download tested patch" }).waitFor()
+    assert.deepEqual(
+      await page.evaluate(
+        async (path) => {
+          const request = await fetch(path)
+          return { ok: request.ok, hash: request.headers.get("X-QA-SHA256") }
+        },
+        "/api/work/" + passed.id + "/change.patch",
+      ),
+      { ok: true, hash: passed.plan.source.patch!.sha256 },
+    )
     assert.deepEqual(errors, [])
   },
 )

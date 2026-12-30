@@ -202,6 +202,11 @@ function Requests({ data, refresh }: { data: Board; refresh?: (message: string) 
               Earlier evidence <Icon name="right" size={14} />
             </a>
           )}
+          {r.candidate && (
+            <a class="link project-earlier" href={r.candidate.view}>
+              Review tested patch · {r.candidate.recovered} {r.candidate.recovered === 1 ? "test now passes" : "tests now pass"} <Icon name="right" size={14} />
+            </a>
+          )}
           {r.challenge?.view && (
             <a class="link project-earlier" href={r.challenge.view}>
               Review challenge <Icon name="right" size={14} />

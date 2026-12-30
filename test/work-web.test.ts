@@ -100,7 +100,10 @@ test("project API enforces the local boundary from review to file retrieval and 
   assert.equal((await post("calibrate", { project: "api", path: "value", after: "draft" })).status, 400)
   assert.equal((await post("calibrate", { project: "api" }, "https://outside.invalid")).status, 403)
   assert.equal((await post("add", { id: "api" })).status, 400)
-  assert.equal((await post("draft", { project: "api", brief: "A request", ref: "HEAD" })).status, 400)
+  const story = { project: "api", brief: "A request", ref: "HEAD" }
+  assert.equal((await (await post("draft", story)).json()).order.ref, story.ref)
+  assert.equal((await post("draft", { ...story, ref: "-a" })).status, 400)
+  assert.equal((await post("draft", { ...story, command: ["ls"] })).status, 400)
   assert.equal((await post("queue", { order })).status, 400)
   const preview = await (await post("preview", { order })).json()
   assert.equal(
@@ -122,6 +125,8 @@ test("project API enforces the local boundary from review to file retrieval and 
   assert.equal((await (await get()).json()).results[0].confirmation, "reproduced")
   assert.equal((await (await get("/verify")).json()).intact, true)
   assert.equal((await (await get("/result.json")).json()).id, id)
+  assert.equal((await get("/change.patch")).status, 400)
+  assert.equal((await fetch(url + "/" + id + "/change.patch")).status, 403)
   assert.equal((await get("/files/save/bogus/1")).status, 400)
   assert.equal((await get("/files/save/candidate/999")).status, 400)
   const attempt = done.results[0]!.attempts[0]!
