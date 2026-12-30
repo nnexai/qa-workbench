@@ -40,6 +40,9 @@
 .phone-choices summary, .phone-page summary { padding-block: 3px; }
 .phone-builds-list details { margin: 0; padding: 0 clamp(16px, 2.4vw, 25px) 16px; }
 .phone-builds-list code { display: block; margin-top: 8px; padding: 9px; }
+.phone-builds-list .phone-commands { margin-top: 14px; padding: 0; }
+.phone-moved { outline: none; }
+.phone-moved:not(:empty) { margin-bottom: 16px; }
 .phone-others { margin-top: 18px; }
 @media (max-width: 720px) {
   .phone-journeys li { grid-template-columns: minmax(0, 1fr); }
@@ -57,6 +60,16 @@
 .phone-choices .apk-import .btn { margin-top: 16px; }
 .apk-import .link { min-height: 30px; margin-top: 16px; }
 .apk-status:not(:empty) { margin-top: 14px; }
+.apk-move .btn { margin-top: 16px; }
+.apk-move .notice { margin: 14px 0 0; }
+.apk-review h4 { margin: 16px 0 6px; font-size: 14px; }
+.apk-review ul { margin: 0; padding-left: 20px; }
+.apk-review li { overflow-wrap: anywhere; }
+.apk-review li + li { margin-top: 5px; }
+.apk-review li small { display: block; color: var(--muted); font-size: 13px; }
+.apk-review dd small { display: block; font-size: 12px; }
+.apk-move .apk-review > p { margin-top: 14px; }
+.apk-move .apk-review > .row { gap: 0 18px; }
 .apk-review h3:focus { outline: none; }
 .apk-review dl { margin: 12px 0; border-block: 1px solid var(--line); }
 .apk-review dl > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 2px 14px; padding: 8px 0; }

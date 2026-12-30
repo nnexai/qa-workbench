@@ -11,7 +11,7 @@ import { configured, describe, editRegistry, registrations, revision, switchBuil
 
 const staging = join(dataDir, "android", "updates")
 const maxJourneys = 50
-type Inspect = (apk: string) => Promise<ApkInfo>
+type Inspect = (apk: string, signal?: AbortSignal) => Promise<ApkInfo>
 
 // Find what one update changes. The stamp covers the exact APK bytes, each
 // complete registration to change, and everything else shown for this app.
@@ -56,7 +56,7 @@ type Survey = ReturnType<typeof survey>
 
 function approved(found: Survey, expect: string) {
   if (found.stamp !== expect)
-    throw new InputError("The APK or the Android journeys changed since the preview. No journey was changed. Review --plan again.")
+    throw new InputError("The APK or the Android journeys changed since the preview. No journey was changed. Preview the update again.")
   if (found.blocked.length)
     throw new InputError("No journey was changed. " + found.blocked.map((b) => b.name + ": " + b.reason).join(" "))
   return found
@@ -80,8 +80,8 @@ function summary({ from, targets, excluded, unavailable }: Survey, to: ApkInfo) 
   }
 }
 
-async function inspected(file: string, copy: { sha256: string; size: number }, from: ApkInfo, inspect: Inspect) {
-  const info = await inspect(file)
+async function inspected(file: string, copy: { sha256: string; size: number }, from: ApkInfo, inspect: Inspect, signal?: AbortSignal) {
+  const info = await inspect(file, signal)
   if (info.sha256 !== copy.sha256 || info.size !== copy.size)
     throw new InputError("The private APK copy changed while being inspected. Try again.")
   if (info.package !== from.package)
@@ -106,12 +106,12 @@ async function withStage<T>(fn: (dir: string) => Promise<T>) {
   }
 }
 
-export async function planUpdate(name: string, apk: string, inspect: Inspect = inspectApk) {
+export async function planUpdate(name: string, apk: string, inspect: Inspect = inspectApk, signal?: AbortSignal) {
   configured(name)
   return withStage(async (dir) => {
     const file = join(dir, "new.apk")
-    const copy = await snapshotApk(apk, file)
-    const info = await inspected(file, copy, survey(name, copy.sha256).from, inspect)
+    const copy = await snapshotApk(apk, file, signal)
+    const info = await inspected(file, copy, survey(name, copy.sha256).from, inspect, signal)
     // The inspection takes seconds. Describe the registrations as they are now.
     const found = survey(name, copy.sha256)
     return {
@@ -121,14 +121,19 @@ export async function planUpdate(name: string, apk: string, inspect: Inspect = i
   })
 }
 
-export async function updateAndroid(name: string, apk: string, expect: string, inspect: Inspect = inspectApk) {
+export type UpdatePlan = Awaited<ReturnType<typeof planUpdate>>
+
+// A signal stops the update at any point before the switch, never after it.
+export async function updateAndroid(
+  name: string, apk: string, expect: string, inspect: Inspect = inspectApk, signal?: AbortSignal,
+) {
   if (!/^[0-9a-f]{64}$/.test(expect)) throw new InputError("Use the complete stamp from --plan.")
   configured(name)
   return withStage(async (dir) => {
     const file = join(dir, "new.apk")
-    const copy = await snapshotApk(apk, file)
+    const copy = await snapshotApk(apk, file, signal)
     const { from, targets } = approved(survey(name, copy.sha256), expect)
-    const info = await inspected(file, copy, from, inspect)
+    const info = await inspected(file, copy, from, inspect, signal)
     // Each journey owns its APK, so removing one can never break another.
     const disk = statfsSync(dir)
     const needed = copy.size * (targets.length - 1)
@@ -137,11 +142,12 @@ export async function updateAndroid(name: string, apk: string, expect: string, i
     const copies = new Map<string, string>()
     for (const [index, app] of targets.entries()) {
       const dest = index ? join(dir, app.name + ".copy") : file
-      if (index && (await snapshotApk(file, dest)).sha256 !== copy.sha256)
+      if (index && (await snapshotApk(file, dest, signal)).sha256 !== copy.sha256)
         throw new InputError("The private APK copy changed. No journey was changed. Try again.")
       copies.set(app.name, dest)
     }
     return editRegistry(() => {
+      signal?.throwIfAborted()
       const found = approved(survey(name, copy.sha256), expect)
       const settled = switchBuild(info, found.targets.map((app) => ({ app, copy: copies.get(app.name)! })))
       return {
@@ -154,3 +160,4 @@ export async function updateAndroid(name: string, apk: string, expect: string, i
     })
   })
 }
+export type UpdateResult = Awaited<ReturnType<typeof updateAndroid>>

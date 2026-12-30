@@ -13,6 +13,13 @@ export const apkInput = z.strictObject({
   value: z.string().max(400),
   trusted: z.literal(true),
 })
+// Names the build shown on the page. Its journeys are found again on the host,
+// so nothing the browser lists can add to or remove from the group.
+export const moveInput = z.strictObject({
+  from: z.string().regex(/^[0-9a-f]{64}$/),
+  trusted: z.literal(true),
+})
+export type MoveInput = z.infer<typeof moveInput>
 export type ApkInput = z.infer<typeof apkInput>
 export type ApkReview = Omit<EditorReview, "notes">
 

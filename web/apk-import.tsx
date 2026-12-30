@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { apkHeader, apkLimit, openingProblem, type ApkInput, type ApkReview } from "../src/android/apk-input.ts"
 import { exactAction } from "../src/android/journey-edit.ts"
@@ -9,7 +10,10 @@ import { Icon, message, Notice } from "./ui.tsx"
 type Step = "review" | "save"
 type Errors = Partial<Record<"file" | "value" | "name" | "trusted", string>>
 
-async function send(step: Step, file: File, input: ApkInput & { expect?: string }, signal: AbortSignal) {
+/** No readable answer arrived. The host may or may not have finished. */
+export class Unanswered extends Error {}
+
+export async function sendApk<T>(step: string, file: File, input: object, signal: AbortSignal) {
   const res = await fetch("/api/android/import/" + step, {
     method: "POST",
     signal,
@@ -20,11 +24,60 @@ async function send(step: Step, file: File, input: ApkInput & { expect?: string 
       [apkHeader]: encodeURIComponent(JSON.stringify(input)),
     },
   }).catch(() => {
-    throw new Error("The APK could not be sent. If the file changed or moved, choose it again.")
+    throw new Unanswered("The APK could not be sent. If the file changed or moved, choose it again.")
   })
-  const data = await res.json()
+  const data = await res.json().catch(() => {
+    throw new Unanswered("The answer from Workbench was interrupted. Try again.")
+  })
   if (!res.ok) throw new Error(data.error || "Request failed.")
-  return data as ApkReview
+  return data as T
+}
+
+export const apkSize = (size: number) => Math.max(0.1, size / 1024 ** 2).toFixed(1) + " MB"
+export const apkProblem = (file?: File) =>
+  !file ? "Choose an APK file." : !file.size || file.size > apkLimit ? "Choose one APK file of at most 160 MiB." : undefined
+export const untrusted = "Confirm that you trust this build before it is sent."
+
+export function ApkFile({ id, label = "APK file", error, choose }: {
+  id: string; label?: string; error?: string; choose: (file?: File) => void
+}) {
+  const last = useRef<File>()
+  function picked(input: HTMLInputElement) {
+    const next = input.files?.[0]
+    if (next !== last.current) choose((last.current = next))
+  }
+  return (
+    <div class="phone-field">
+      <label for={id + "input"}>{label}</label>
+      <input
+        id={id + "input"} type="file" accept=".apk,application/vnd.android.package-archive"
+        aria-invalid={!!error || undefined}
+        aria-describedby={(error ? id + "file " : "") + id + "help"}
+        onChange={(e) => picked(e.currentTarget)}
+        // Chrome reports a rebuilt file at the same path as cancelled.
+        onCancel={(e) => picked(e.currentTarget)}
+      />
+      {error && <p class="phone-error" id={id + "file"}>{error}</p>}
+      <p class="muted small" id={id + "help"}>One standalone build of up to 160 MiB. Split APKs and app bundles do not work.</p>
+    </div>
+  )
+}
+
+export function ApkTrust({ id, error, trusted, change, children }: {
+  id: string; error?: string; trusted: boolean; change: (trusted: boolean) => void; children: ComponentChildren
+}) {
+  return (
+    <div class="phone-field">
+      <label class="checkbox">
+        <input type="checkbox" checked={trusted} aria-invalid={!!error || undefined}
+          aria-describedby={(error ? id + "trusted " : "") + id + "where"}
+          onChange={(e) => change(e.currentTarget.checked)} />
+        I trust this build and where it came from
+      </label>
+      {error && <p class="phone-error" id={id + "trusted"}>{error}</p>}
+      <p class="muted small" id={id + "where"}>{children}</p>
+    </div>
+  )
 }
 
 /** Add one app from an APK on this device. It only appears if the server allows it. */
@@ -66,13 +119,13 @@ export function ApkImport({ refresh }: { refresh: () => void }) {
   async function submit(step: Step) {
     if (busy) return
     const found: Errors = {}
-    if (!file) found.file = "Choose an APK file."
-    else if (!file.size || file.size > apkLimit) found.file = "Choose one APK file of at most 160 MiB."
+    const unusable = apkProblem(file)
+    if (unusable) found.file = unusable
     const problem = openingProblem({ by, value })
     if (problem) found.value = problem
     if (!nameSchema.safeParse(name).success)
       found.name = "Start with a lowercase letter. Use up to 48 lowercase letters, digits and hyphens."
-    if (!trusted) found.trusted = "Confirm that you trust this build before it is sent."
+    if (!trusted) found.trusted = untrusted
     if (!file || Object.keys(found).length) return invalid(found)
 
     const ctrl = (request.current = new AbortController())
@@ -83,7 +136,7 @@ export function ApkImport({ refresh }: { refresh: () => void }) {
     focus.current = ".apk-cancel"
     try {
       const input: ApkInput = { name, by, value: value.trim(), trusted: true }
-      const result = await send(step, file, step === "save" ? { ...input, expect: review!.expect } : input, ctrl.signal)
+      const result = await sendApk<ApkReview>(step, file, step === "save" ? { ...input, expect: review!.expect } : input, ctrl.signal)
       if (ctrl.signal.aborted) return
       setStatus("")
       if (step === "save") {
@@ -111,28 +164,17 @@ export function ApkImport({ refresh }: { refresh: () => void }) {
     refresh()
   }
 
-  const errorText = (field: "file" | "trusted") => errors[field] && <p class="phone-error" id={id + field}>{errors[field]}</p>
   return (
     <div class="apk-import" ref={area}>
       <form hidden={!!review} noValidate aria-label="Add an app from an APK" onSubmit={(e) => { e.preventDefault(); void submit("review") }}>
         <fieldset disabled={!!busy}>
           <p>Choose a signed APK and something its opening screen should show. This starts no phone.</p>
-          <div class="phone-field">
-            <label for={id + "input"}>APK file</label>
-            <input
-              id={id + "input"} type="file" accept=".apk,application/vnd.android.package-archive"
-              aria-invalid={!!errors.file || undefined}
-              aria-describedby={(errors.file ? id + "file " : "") + id + "help"}
-              onChange={(e) => {
-                setFile(e.currentTarget.files?.[0])
-                // Trust belongs to one build, not to the next file chosen.
-                setTrusted(false)
-                edited("file")
-              }}
-            />
-            {errorText("file")}
-            <p class="muted small" id={id + "help"}>One standalone build of up to 160 MiB. Split APKs and app bundles do not work.</p>
-          </div>
+          <ApkFile id={id} error={errors.file} choose={(next) => {
+            setFile(next)
+            // Trust belongs to one build, not to the next file chosen.
+            setTrusted(false)
+            edited("file")
+          }} />
           <div class="phone-fields">
             <label>
               Find by
@@ -147,18 +189,9 @@ export function ApkImport({ refresh }: { refresh: () => void }) {
           </div>
           <Field label="Short name" value={name} error={errors.name} change={(v) => { setName(v); edited("name") }}
             help="Used in links and by the CLI. It cannot replace an existing journey." />
-          <div class="phone-field">
-            <label class="checkbox">
-              <input type="checkbox" checked={trusted} aria-invalid={!!errors.trusted || undefined}
-                aria-describedby={(errors.trusted ? id + "trusted " : "") + id + "where"}
-                onChange={(e) => { setTrusted(e.currentTarget.checked); edited("trusted") }} />
-              I trust this build and where it came from
-            </label>
-            {errorText("trusted")}
-            <p class="muted small" id={id + "where"}>
-              The file goes to the computer running Workbench. Screenshots from later runs stay with the reports there.
-            </p>
-          </div>
+          <ApkTrust id={id} error={errors.trusted} trusted={trusted} change={(on) => { setTrusted(on); edited("trusted") }}>
+            The file goes to the computer running Workbench. Screenshots from later runs stay with the reports there.
+          </ApkTrust>
         </fieldset>
         {!busy && <button class="btn primary apk-submit">Review app <Icon name="right" /></button>}
       </form>
@@ -168,7 +201,7 @@ export function ApkImport({ refresh }: { refresh: () => void }) {
           <dl>
             <div><dt>Package</dt><dd>{review.journey.package}</dd></div>
             <div><dt>Version</dt><dd>{review.version}</dd></div>
-            <div><dt>Size</dt><dd>{Math.max(0.1, review.size / 1024 ** 2).toFixed(1)} MB</dd></div>
+            <div><dt>Size</dt><dd>{apkSize(review.size)}</dd></div>
             <div><dt>Opening check</dt><dd>{exactAction(review.journey.steps[0]!)}</dd></div>
             <div><dt>Short name</dt><dd>{review.name}</dd></div>
             <div><dt>APK SHA-256</dt><dd>{review.sha256}</dd></div>

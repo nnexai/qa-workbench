@@ -10,6 +10,7 @@ import { appResults } from "./project-runs.tsx"
 import { count, Inspect, runReport } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
 import { ApkImport } from "./apk-import.tsx"
+import { ApkMove } from "./apk-move.tsx"
 import { maxPhones, phoneSuiteLink } from "./suite.tsx"
 
 const home = "#runs/android"
@@ -31,7 +32,14 @@ function useApps() {
   const [data, setData] = useState<Apps & { apkImport?: boolean }>()
   const [error, setError] = useState("")
   const request = useRef<AbortController>()
+  const held = useRef(false)
+  // While a move is applied, its form must stay to receive the answer.
+  const hold = useCallback((on: boolean) => {
+    held.current = on
+    if (on) request.current?.abort()
+  }, [])
   const refresh = useCallback(async () => {
+    if (held.current) return
     request.current?.abort()
     const ctrl = (request.current = new AbortController())
     try {
@@ -39,6 +47,7 @@ function useApps() {
       if (ctrl.signal.aborted) return
       setData(next)
       setError("")
+      return next as Apps
     } catch (e) {
       if (!ctrl.signal.aborted) setError(message(e))
     }
@@ -57,7 +66,7 @@ function useApps() {
     const timer = setInterval(() => { if (!document.hidden) void refresh() }, 5000)
     return () => clearInterval(timer)
   }, [active])
-  return { data, error, refresh }
+  return { data, error, refresh, hold }
 }
 
 function Page({ title, links, children }: { title: string; links?: ComponentChildren; children: ComponentChildren }) {
@@ -272,7 +281,10 @@ function suggested(journeys: JourneyStatus[]) {
   return journeys.filter((j) => j.result?.verdict !== "pass").slice(0, maxPhones).map((j) => j.name)
 }
 
-function Build({ build, only, same, searched }: { build: AppBuild; only: boolean; same: boolean; searched?: number }) {
+type Move = Omit<Parameters<typeof ApkMove>[0], "build" | "running">
+function Build({ build, only, same, searched, move }: {
+  build: AppBuild; only: boolean; same: boolean; searched?: number; move?: Move
+}) {
   const { journeys, sha256, version } = build
   const [picked, setPicked] = useState<string[]>()
   const names = journeys.map((j) => j.name)
@@ -280,6 +292,12 @@ function Build({ build, only, same, searched }: { build: AppBuild; only: boolean
   const several = journeys.length > 1
   const full = chosen.length >= maxPhones
   const id = "build-" + shortSha(sha256)
+  const commands = (
+    <>
+      <p>Preview the change on the Workbench host. {several ? "All " + journeys.length + " journeys" : "The journey"} on this APK will move and must be run again.</p>
+      <code>qa android update {names[0]} --apk new.apk --plan</code>
+    </>
+  )
   const review = !several || chosen.length === 1 ? page(chosen[0] ?? names[0]!) : phoneSuiteLink(chosen)
   return (
     <section class="work-surface" aria-labelledby={id}>
@@ -318,15 +336,26 @@ function Build({ build, only, same, searched }: { build: AppBuild; only: boolean
       </div>
       <details>
         <summary>Move {several ? "these journeys" : "this journey"} to a new build</summary>
-        <p>Preview the change on the Workbench host. {several ? "All " + journeys.length + " journeys" : "The journey"} on this APK will move and must be run again.</p>
-        <code>qa android update {names[0]} --apk new.apk --plan</code>
+        {move ? (
+          <>
+            <ApkMove {...move} build={build} running={journeys.some(running)} />
+            <details class="phone-commands">
+              <summary>Use the command line instead</summary>
+              {commands}
+            </details>
+          </>
+        ) : commands}
       </details>
     </section>
   )
 }
 
 function AndroidAppPage({ id }: { id: string }) {
-  const { data, error } = useApps()
+  const { data, error, refresh, hold } = useApps()
+  // The moved journeys leave their old build, so the outcome is shown here.
+  const [moved, setMoved] = useState("")
+  const outcome = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (moved) outcome.current?.focus() }, [moved])
   const app = data?.apps.find((a) => a.package === id)
   const versions = app?.builds.map((b) => b.version) ?? []
   const split = versions.length > 1
@@ -351,10 +380,12 @@ function AndroidAppPage({ id }: { id: string }) {
             Results are shown as recorded, for the exact APK and steps registered now.
             {split && " This app has " + versions.length + " registered builds. Each one is tested on its own."}
           </p>
+          <div class="phone-moved" ref={outcome} tabIndex={-1}>{moved && <Notice>{moved}</Notice>}</div>
           <div class="phone-builds-list">
             {app.builds.map((build) => (
               <Build key={build.sha256} build={build} only={!split} searched={data!.searched}
-                same={versions.filter((v) => v === build.version).length > 1} />
+                same={versions.filter((v) => v === build.version).length > 1}
+                move={data!.apkImport ? { refresh, hold, report: setMoved } : undefined} />
             ))}
           </div>
         </>
@@ -364,7 +395,7 @@ function AndroidAppPage({ id }: { id: string }) {
 }
 
 export function Android({ name }: { name: string }) {
-  return name.includes(".") ? <AndroidAppPage id={name} /> : <Journey name={name} />
+  return name.includes(".") ? <AndroidAppPage key={name} id={name} /> : <Journey name={name} />
 }
 
 function Journey({ name }: { name: string }) {
@@ -457,6 +488,7 @@ function Journey({ name }: { name: string }) {
           <button class="link small" disabled={busy} onClick={() => { setApproved(""); setAttempt(attempt + 1); void refresh() }}>
             <Icon name="refresh" size={14} /> Refresh build
           </button>
+          {data?.apkImport && app && <a class="link small" href={page(app.package)}><Icon name="phone" size={14} /> Move to a new build</a>}
         </aside>
       </div>
       {!!others.length && (

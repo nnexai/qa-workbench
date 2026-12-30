@@ -41,7 +41,7 @@ Unfinished work stays in the current browser tab. Reloading or closing the tab d
 - The review is tied to the registered package, APK SHA-256 and complete source journey. A changed build or journey needs another review. Your steps stay in the editor.
 - Saving reads the whole private APK again. Missing, linked or altered files are refused, even at the same size.
 - The new journey gets its own private APK copy. Temporary files are removed after success, failure or cancellation. The original journey never changes.
-- Existing names are refused, including unreadable registrations. The web app cannot edit, replace or remove a journey.
+- Existing names are refused, including unreadable registrations. The web app cannot edit or remove a journey.
 - A journey has 1–24 steps and must end with a visible check. The review also points out checks that could pass without proving the outcome.
 
-Use `qa android add NAME --apk new.apk --replace` for one journey. To [update every journey on the same APK](android-updates.md), preview `qa android update NAME --apk new.apk --plan`. Only offline Android journeys can be used in the editor.
+Use `qa android add NAME --apk new.apk --replace` for one journey. To [update every journey on the same APK](android-updates.md), preview `qa android update NAME --apk new.apk --plan` or [use the web app](android-updates.md#in-the-web-app). Only offline Android journeys can be used in the editor.

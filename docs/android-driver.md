@@ -39,7 +39,8 @@ Turn it on only where everyone who can open the web app is trusted to add builds
 - The SDK reads the manifest and verifies the signature in a private sandbox without network access. An intact signature does not prove who made the app.
 - The review keeps no file. Saving sends the APK again and inspects it again. If the bytes, name or check differ from the review, nothing is saved.
 - One APK of at most 160 MiB is accepted at a time. The file must arrive within five minutes. Cancelled and refused files are removed. If the server is killed during an upload, the next start with this setting on removes the partial file.
-- The web app cannot replace, update or remove a registration, connect a JSON endpoint, or read a path or address on the host. Use the CLI for those.
+- For a later release, [move the journeys to the new APK](android-updates.md#in-the-web-app) with the same setting.
+- The web app cannot change one journey of a shared build alone, remove a registration, connect a JSON endpoint, or read a path or address on the host. Use the CLI for those.
 
 ## Cover more of the app
 

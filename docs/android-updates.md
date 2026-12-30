@@ -1,6 +1,28 @@
 # Move Android journeys to a new APK
 
-When several journeys test the same app build, update them together. Name any one of them.
+When several journeys test the same app build, update them together. Use the web app or the CLI. Both make the same change.
+
+## In the web app
+
+This needs a server started with [`QA_WORKBENCH_APK_IMPORT=1`](android-driver.md#add-an-app-in-the-web-app). Without it the page shows the CLI command only.
+
+1. Open the app under **Apps**. If it has one journey, choose **Move to a new build** beside it.
+2. Under the build to replace, open **Move these journeys to a new build**.
+3. Choose the new APK. Confirm that you trust it, then choose **Review move**.
+4. Compare the version and SHA-256 of both builds. Check the journeys that will move and any listed under **Not included**.
+5. Choose **Move journeys**. The button shows how many will move.
+
+Nothing runs. The journeys appear under the new build as not tested, with a link to their earlier result. Review and run them when you are ready.
+
+- A review changes nothing and keeps no file. Moving sends the APK again. If its bytes differ, or a journey on this app was edited, added or removed, nothing moves and you review again.
+- If you rebuilt the APK after choosing it, choose it again. Trust applies to one file.
+- **Cancel** stops a move that has not switched yet. The page then reads the registrations again and says which build they use.
+- Let a running check finish first. Journeys in it that have not started are blocked after a move.
+- A server killed during a move can leave private APK copies. The next start with this setting on removes the upload. The next review, move or `qa android update` removes the rest.
+
+## With the CLI
+
+Name any one of the journeys.
 
 ```sh
 qa android update notes --apk /path/to/notes-2.1.apk --plan

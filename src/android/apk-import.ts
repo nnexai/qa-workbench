@@ -8,13 +8,17 @@ import { dataDir, write } from "../local.ts"
 import { InputError } from "../model.ts"
 import { identity, live } from "../process-owner.ts"
 import { parseJson } from "../request-json.ts"
-import { apkHeader, apkInput, apkLimit, openingProblem, type ApkReview } from "./apk-input.ts"
+import { apkHeader, apkInput, apkLimit, moveInput, openingProblem, type ApkReview } from "./apk-input.ts"
 import { inspectApk } from "./driver.ts"
 import { openingCheck } from "./opening.ts"
-import { build, configFile, definition, editRegistry, revision, type Definition } from "./registry.ts"
+import { build, configFile, definition, editRegistry, registrations, revision, type Definition } from "./registry.ts"
+import { planUpdate, updateAndroid, type UpdatePlan, type UpdateResult } from "./update.ts"
 
 const builds = join(dataDir, "android", "builds")
-const saveInput = apkInput.extend({ expect: z.string().regex(/^[0-9a-f]{64}$/, "Review the app again.") })
+const reviewed = (again: string) => ({ expect: z.string().regex(/^[0-9a-f]{64}$/, again) })
+const saveInput = apkInput.extend(reviewed("Review the app again."))
+const applyInput = moveInput.extend(reviewed("Review the move again."))
+type Answer = ApkReview | UpdatePlan | UpdateResult
 const taken = "That Android journey name is taken. Choose another name."
 
 function metadata(req: IncomingMessage): unknown {
@@ -65,20 +69,27 @@ function publish(next: Definition, temp: string, signal: AbortSignal) {
   })
 }
 
-async function handle(save: boolean, req: IncomingMessage, signal: AbortSignal): Promise<ApkReview> {
+// Keep one upload as a private file for as long as it is being used.
+async function received<T>(req: IncomingMessage, signal: AbortSignal, use: (file: string, sha256: string) => Promise<T>) {
+  const size = Number(req.headers["content-length"])
+  if (!size || size > apkLimit) throw new InputError("Choose one APK file of at most 160 MiB.")
+  mkdirSync(builds, { recursive: true, mode: 0o700 })
+  const temp = join(builds, "upload-" + identity(process.pid).replaceAll("/", "_") + "-" + randomUUID() + ".apk")
+  try {
+    return await use(temp, await receive(req, temp, signal))
+  } finally {
+    rmSync(temp, { force: true })
+  }
+}
+
+async function add(save: boolean, req: IncomingMessage, signal: AbortSignal): Promise<ApkReview> {
   const raw = metadata(req)
   const { expect, ...input } = save ? saveInput.parse(raw) : { ...apkInput.parse(raw), expect: undefined }
   const { name, by, value } = input
   const problem = openingProblem(input)
   if (problem) throw new InputError(problem)
   if (existsSync(configFile(name))) throw new InputError(taken)
-  const size = Number(req.headers["content-length"])
-  if (!size || size > apkLimit) throw new InputError("Choose one APK file of at most 160 MiB.")
-
-  mkdirSync(builds, { recursive: true, mode: 0o700 })
-  const temp = join(builds, "upload-" + identity(process.pid).replaceAll("/", "_") + "-" + randomUUID() + ".apk")
-  try {
-    const sha256 = await receive(req, temp, signal)
+  return received(req, signal, async (temp, sha256) => {
     const info = await inspectApk(temp, signal)
     if (info.sha256 !== sha256) throw new InputError("The APK changed while being inspected. Try again.")
     const journey = { ...openingCheck({ [by]: value.trim() }), package: info.package }
@@ -90,15 +101,42 @@ async function handle(save: boolean, req: IncomingMessage, signal: AbortSignal):
       publish(next, temp, signal)
     }
     return { name, journey: next.journey, version: info.version, sha256, size: info.size, expect: stamp }
-  } finally {
-    rmSync(temp, { force: true })
-  }
+  })
+}
+
+// Any journey on the build names the same group and gives the same stamp.
+function onBuild(sha256: string) {
+  const app = registrations().apps.find((app) => app.info.sha256 === sha256)
+  if (!app) throw new InputError("No journey uses this build any more. No journey was changed. Refresh the page to see their current builds.")
+  return app.name
+}
+
+// The same plan, stamp and switch as qa android update.
+async function move(apply: boolean, req: IncomingMessage, signal: AbortSignal) {
+  const raw = metadata(req)
+  const { from, expect } = apply ? applyInput.parse(raw) : { ...moveInput.parse(raw), expect: undefined }
+  onBuild(from)
+  return received(req, signal, async (file) => {
+    // The upload can take minutes. Find the group as it is now.
+    const name = onBuild(from)
+    if (expect) return updateAndroid(name, file, expect, inspectApk, signal)
+    const plan = await planUpdate(name, file, inspectApk, signal)
+    if (plan.from.sha256 !== from) throw new InputError("The journeys changed during the review. Review the move again.")
+    return plan
+  })
+}
+
+const operations: Record<string, (req: IncomingMessage, signal: AbortSignal) => Promise<Answer>> = {
+  review: (req, signal) => add(false, req, signal),
+  save: (req, signal) => add(true, req, signal),
+  "move/review": (req, signal) => move(false, req, signal),
+  "move/apply": (req, signal) => move(true, req, signal),
 }
 
 // Only a server that was started with the import enabled creates this. Nothing
-// is remembered between a review and a save. The browser sends the file twice.
+// is remembered between a review and its approval. The browser sends the file twice.
 export function apkImporter() {
-  let active: Promise<ApkReview> | undefined
+  let active: Promise<Answer> | undefined
   // A killed server cannot clean up. Leave uploads of other live servers alone.
   if (existsSync(builds))
     for (const file of readdirSync(builds)) {
@@ -107,10 +145,10 @@ export function apkImporter() {
     }
   return {
     async post(path: string, req: IncomingMessage, signal: AbortSignal) {
-      const step = /^\/api\/android\/import\/(review|save)$/.exec(path)?.[1]
-      if (!step) throw new InputError("Unknown Android import operation.")
+      const step = path.slice("/api/android/import/".length)
+      if (!Object.hasOwn(operations, step)) throw new InputError("Unknown Android import operation.")
       if (active) throw new InputError("Another APK is being checked. Try again when it finishes.")
-      active = handle(step === "save", req, signal)
+      active = operations[step]!(req, signal)
       try {
         return await active
       } finally {

@@ -38,7 +38,7 @@ The first three need no model. Journeys can use a [saved sign-in](docs/configura
 
 ### An Android app
 
-On a private host with [APK imports enabled](docs/android-driver.md), open **Apps → Android apps**. Choose an APK, enter a label you expect on the opening screen and confirm that you trust the build. Choose **Review app**, check its package and SHA-256, then **Save app**. Choose **Run journey** when you are ready to start the emulator.
+On a private host with [APK imports enabled](docs/android-driver.md), open **Apps → Android apps**. Choose an APK, enter a label you expect on the opening screen and confirm that you trust the build. Choose **Review app**, check its package and SHA-256, then **Save app**. Choose **Run journey** when you are ready to start the emulator. After a release, [move its journeys to the new APK](docs/android-updates.md#in-the-web-app) on the same page.
 
 Android checks need Linux x86_64 with KVM, JDK 21 and a local Android SDK. `android doctor` lists what is missing. To register the same opening test from the terminal, run the following commands.
 
