@@ -26,6 +26,8 @@ If browser discovery fails, set `CHROME` to the executable path. Run `npm run qa
 
 ## Verify a project
 
+Follow [a request through eight reproduced failures and three tested repairs](docs/field-study.md), or load [the 15 acceptance criteria](examples/regressions.json) in **Projects → Combined reports** after registering the projects.
+
 Run `qa verify --affected` to [select extra checks from changed files](docs/changes.md). Use `--since HEAD~5` for a wider range. Workbench keeps the defaults and flags changed tests outside the selected commands.
 
 Add [`--challenge`](docs/verification.md#check-that-the-tests-can-fail) to test whether those checks catch known faults in two disposable copies. The report shows any missed faults alongside the product results.

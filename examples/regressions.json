@@ -1,0 +1,87 @@
+{
+  "format": "qa.verify/v1",
+  "title": "Shared screens, report navigation and phone recovery",
+  "projects": [
+    {
+      "project": "family-week-planner",
+      "title": "Two household screens stay in sync as the week changes",
+      "checks": ["storage", "identity", "carry", "routine", "meals", "daily-live", "meal-conflicts"],
+      "criteria": [
+        {
+          "text": "Carrying a task withdraws the offer from a second open screen.",
+          "checks": ["carry/live-offer"]
+        },
+        {
+          "text": "Completing or reopening a routine updates a second open week.",
+          "checks": ["routine/live"]
+        },
+        {
+          "text": "A first meal appears on the other open planner.",
+          "checks": ["daily-live/meal"]
+        },
+        {
+          "text": "A first dog walk appears on the other open planner.",
+          "checks": ["daily-live/walk"]
+        },
+        {
+          "text": "An older Undo cannot overwrite a newer visible meal status.",
+          "checks": ["meal-conflicts/visible"]
+        },
+        {
+          "text": "An Undo already in flight cannot overwrite the latest meal status.",
+          "checks": ["meal-conflicts/pending"]
+        },
+        {
+          "text": "Changes to another day still allow Undo.",
+          "checks": ["meal-conflicts/independent"]
+        }
+      ]
+    },
+    {
+      "project": "onlink-v5",
+      "title": "Phone recovery keeps its promise after the loading timer expires",
+      "checks": ["return", "neighbours", "gift", "ferry", "retry", "late-retry"],
+      "criteria": [
+        {
+          "text": "A phone player can recover immediately from a missing script using the keyboard.",
+          "checks": ["retry"]
+        },
+        {
+          "text": "The recovery button keeps keyboard focus through the 12 second timeout.",
+          "checks": ["late-retry"]
+        },
+        {
+          "text": "Two guests exchange numbers on 320 pixel screens.",
+          "checks": ["neighbours/phone-small"]
+        },
+        {
+          "text": "The payer is billed once and the recipient can use both lines after a restart.",
+          "checks": ["gift"]
+        },
+        {
+          "text": "The booth opens on publication and pays only the two operators.",
+          "checks": ["ferry"]
+        }
+      ]
+    },
+    {
+      "project": "timekeeper",
+      "title": "A touch on Next advances the report with accessibility enabled",
+      "checks": ["tracking", "reports", "editing", "download", "navigation"],
+      "criteria": [
+        {
+          "text": "Next moves to the following period without exporting the current report.",
+          "checks": ["navigation"]
+        },
+        {
+          "text": "The downloaded export keeps whole sessions while the weekly report clips them.",
+          "checks": ["reports/whole", "download"]
+        },
+        {
+          "text": "The midnight split keeps the saved data for both halves.",
+          "checks": ["editing/split"]
+        }
+      ]
+    }
+  ]
+}

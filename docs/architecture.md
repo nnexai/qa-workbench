@@ -12,6 +12,12 @@
 
 [Evidence](../src/work/artifacts.ts) is bound to the check and attempt. The [board](../src/work/insights.ts) considers current profiles and revisions, keeping patch trials separate. [Bundles](../src/work/export.ts) can be inspected without access to the original workspace.
 
+### What a pass can settle
+
+[Open requests](../src/work/requests.ts) follow their current linked measurement. A [trial](../src/work/trial.ts) compares a private edit with a fresh copy of the failing revision. [Follow-ups](../src/work/followup.ts) can point to that tested edit while preserving the original verdict. Only a new measurement of committed code can close the request.
+
+[Challenges](../src/verify/challenge.ts) measure whether an installed check catches a specific fault twice. [Qualification](../src/work/qualification.ts) keeps a missed fault or missing proof visible even after an ordinary pass. [Update selection](../src/work/updates.ts) reconstructs verified Git ranges from retained work, adds changed-file and unresolved checks, and handles linked requests separately. The [field study](field-study.md) walks through the complete flow.
+
 ## Browser and response runs
 
 The same headless functions serve two clients. The CLI runs directly and exits with a result code. The local web app keeps the worker running if the browser tab closes. Restarting the server interrupts any worker it owns.
