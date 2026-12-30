@@ -1,7 +1,8 @@
 import { behaviorVerdict, measures, runMode } from "./metrics.ts"
 import { coverageRef, scheduled } from "./scopes.ts"
+import { provesMatch } from "./page-api-spec.ts"
 import { networkHighlight } from "./network-summary.ts"
-import type { Coverage, Listing, Outcome, Row, Run, Verdict } from "./model.ts"
+import type { Aim, Coverage, Listing, Outcome, Row, Run, Verdict } from "./model.ts"
 
 export const wordingLabels = {
   supports: "Supports the request",
@@ -41,7 +42,7 @@ export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
   )
   for (const { width, checkpoint } of followUps(r))
     expected.push("agent/" + checkpoint.id + " @ " + width + "px")
-  const criteria = new Map(
+  const criteria = new Map<string, Aim>(
     (r.plan.agent?.checkpoints ?? r.plan.request?.recording?.checkpoints ?? []).map((c) => [c.id, c]),
   )
   const observed = new Set(
@@ -51,6 +52,7 @@ export function coverage(r: Pick<Run, "plan" | "rows" | "activity">): Coverage {
         if (row.check === "sources") return !!row.proof?.snapshot && !row.proof.blockedBy
         if (row.check !== "agent" && row.check !== "recording") return true
         const criterion = criteria.get(row.id)
+        if (criterion?.api || row.apiProof) return !!criterion?.api && provesMatch(row, criterion.api)
         const live = criterion?.live
         const download = criterion?.download
         const against = live?.against ?? download?.against

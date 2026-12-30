@@ -10,6 +10,7 @@ import { dismissTarget } from "./focus.ts"
 import { wordingExample } from "./criteria.ts"
 import { Prices } from "./prices.ts"
 import { LiveReadings } from "./live-values.ts"
+import type { ApiMatches } from "./page-api.ts"
 import type { QualityMonitor } from "./quality.ts"
 import { actionSchema, descriptions, priceStates, stepCost, type Action, type Assertion, type Target } from "./actions.ts"
 import { entry, type Traffic } from "./browser.ts"
@@ -43,6 +44,7 @@ type Options = {
   reference?: (field: string) => void
   onAction?: (s: import("./metrics.ts").Span) => void
   quality?: QualityMonitor
+  apiMatches?: ApiMatches
   freshGuest?: () => Promise<void>
   guestTab?: (tab: GuestTab) => Promise<void>
   kit: Kit
@@ -426,6 +428,8 @@ export class BrowserSession {
       throw new InputError(
         "Use qa_live for the planned relative checks, including the baseline. Use the planned id and a stable target.",
       )
+    if (!!planned?.api !== (a.op === "match_api"))
+      throw new InputError("Use match_api for the planned comparisons with an API.")
     if (planned?.download)
       throw new InputError("This check requires the actual file. Use qa_download once for this group.")
     if (planned?.condition === "reversed-responses" && a.op !== "overlap")
@@ -443,7 +447,8 @@ export class BrowserSession {
         ? wordingExample(requirement, a.text)
         : undefined
     const interpret = wording && (!!example || a.text === undefined)
-    const expected = (interpret && requirement) || planned?.expected || a.expected
+    const expected =
+      this.options.apiMatches?.expected(a.id) || (interpret && requirement) || planned?.expected || a.expected
     if (!title || !expected)
       throw new InputError("Supply both title and expected for additional checks, or use a planned id.")
     let boxes: Box[] | undefined
@@ -460,6 +465,7 @@ export class BrowserSession {
       | "order"
       | "live"
       | "listProof"
+      | "apiProof"
       | "sumProof"
       | "priceProof"
     >
@@ -468,6 +474,13 @@ export class BrowserSession {
       if (rule.against && !this.findings.some((f) => f.id === rule.against && measuredBaseline(f)))
         throw new InputError("Measure the baseline first with qa_live in this session.")
       data = { source: "browser", ...(await this.live.check(this.view, a, rule, clean)) }
+    } else if (a.op === "match_api") {
+      if (!this.options.apiMatches || !hasTarget(a))
+        throw new InputError("Choose a planned page list and API endpoint.")
+      const compared = await this.options.apiMatches.compare(a.id, this.view, this.view.locate(a), clean)
+      const { boxes: found, ...facts } = compared
+      highlight = found
+      data = { source: "browser", ...facts }
     } else if (a.op === "overlap") {
       if (
         !browserAims(this.options.plan).some((c) => c.id === a.id && c.condition === "reversed-responses") &&
@@ -680,9 +693,11 @@ export class BrowserSession {
               this.view.describe(a.result)
             : a.op === "watch_reload"
               ? "Reload and watch for " + JSON.stringify(a.text)
-              : a.op === "audit"
-                ? "Run " + a.probe
-                : "Observe " + title
+              : a.op === "match_api"
+                ? "Compare " + title + " with the API"
+                : a.op === "audit"
+                  ? "Run " + a.probe
+                  : "Observe " + title
     this.log(a.op, detail)
     const { plan } = this.options
     const mismatch = data.listProof?.firstUnexpected ?? data.listProof?.firstMoved
@@ -776,6 +791,7 @@ export class BrowserSession {
         return this.captureDownload(a)
       case "checkpoint":
       case "live":
+      case "match_api":
       case "overlap":
       case "watch_reload":
       case "audit":
@@ -1090,7 +1106,7 @@ export class BrowserSession {
         throw new InputError(
           "The recorded control changed. Stopped before interacting with a different target.",
         )
-      const interactive = !["look", "wait", "audit", "observe", "checkpoint", "live"].includes(a.op)
+      const interactive = !["look", "wait", "audit", "observe", "checkpoint", "live", "match_api"].includes(a.op)
       const context: NetworkContext | undefined = interactive ? {} : undefined
       if (context) {
         this.options.traffic.interaction = context
@@ -1106,7 +1122,7 @@ export class BrowserSession {
           : await this.perform(a)
       if (context && this.history.length > previousSteps) context.step = this.history.length
       if (a.op !== "look" && a.op !== "wait") this.initialVisit = false
-      if (!["look", "live", "checkpoint", "audit", "observe"].includes(a.op)) this.live.advanced()
+      if (!["look", "live", "match_api", "checkpoint", "audit", "observe"].includes(a.op)) this.live.advanced()
       this.view.assertScope()
       await checkHost(kit.page, res.prepared)
       if (this.options.quality && !signal.aborted) {
@@ -1180,6 +1196,7 @@ export class BrowserSession {
     for (const schema of actionSchema.options) {
       const op = schema.shape.op.value
       if (op === "live" && !this.required.some((c) => c.live)) continue
+      if (op === "match_api") continue
       if (op === "guest_tab" && !this.canUseTabs) continue
       if (op === "download" && !browserAims(this.options.plan).some((c) => c.download)) continue
       if (op === "overlap" && !this.required.some((c) => c.condition === "reversed-responses")) continue

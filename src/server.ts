@@ -46,6 +46,7 @@ import { changeSummary } from "./insights.ts"
 import { Preparations } from "./preparation.ts"
 import { visualJob } from "./visual-job.ts"
 import { planJourney, readPage, type Edit } from "./journey-run.ts"
+import { findLists } from "./page-api-finder.ts"
 import { beginBatch, previewBatch } from "./batch.ts"
 import { editMarker, getMarker } from "./marker.ts"
 import { cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
@@ -138,7 +139,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
     ],
     "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
-    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey", "first-check", "readiness"]
+    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor", "deployment-history", "phone-diff", "suite", "journey", "first-check", "readiness", "page-api"]
       .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }
@@ -376,6 +377,13 @@ export async function serve(port: number, signIn = new SignIn()) {
         if (!res.writableEnded) request.abort()
       })
       return json(res, await workPost(path, raw, request.signal))
+    }
+    if (path === "/api/page-api/find") {
+      const request = new AbortController()
+      res.once("close", () => {
+        if (!res.writableEnded) request.abort()
+      })
+      return json(res, await findLists(raw, request.signal))
     }
     if (path === "/api/mark") return json(res, editMarker(raw))
     if (path === "/api/lab/rate") {

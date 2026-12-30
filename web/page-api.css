@@ -1,0 +1,109 @@
+.page-api .page-api-intro {
+  margin: 0 0 18px;
+  color: var(--muted);
+}
+.page-api .page-api-source {
+  margin-top: 14px;
+}
+.page-api .page-api-step {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 40px;
+  gap: 10px;
+  align-items: end;
+  margin-top: 12px;
+}
+.page-api .page-api-step .icon {
+  width: 40px;
+  height: 40px;
+}
+.page-api .page-api-open {
+  margin-top: 10px;
+  text-align: left;
+}
+.page-api .page-api-find {
+  margin-top: 16px;
+}
+.page-api .page-api-status {
+  font-size: 14px;
+}
+.page-api .page-api-status:not(:empty) {
+  margin-top: 12px;
+}
+.page-api .page-api-matches,
+.page-api .page-api-widths {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.page-api .page-api-matches legend,
+.page-api .page-api-widths legend {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.page-api .page-api-matches input {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 2px 0 0;
+  accent-color: var(--purple);
+}
+.page-api .page-api-matches b,
+.page-api .page-api-matches small,
+.page-api code {
+  overflow-wrap: anywhere;
+}
+.page-api .page-api-matches .page-api-differs {
+  color: #7c4a03;
+}
+.page-api .page-api-manual {
+  margin-top: 16px;
+}
+.page-api .page-api-manual summary {
+  padding-block: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.page-api .page-api-manual p {
+  margin: 5px 0 12px;
+}
+.page-api .page-api-options {
+  margin: 14px 0 8px;
+}
+.page-api .page-api-widths .row {
+  gap: 4px 22px;
+}
+.page-api .page-api-widths .verify-option {
+  margin: 0;
+  padding-inline: 0;
+}
+.page-api .api-destination dl {
+  margin: 10px 0 0;
+}
+.page-api .api-destination dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.page-api .api-destination dd {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.api-evidence ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.api-evidence code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .page-api .page-api-step {
+    grid-template-columns: 92px minmax(0, 1fr) 40px;
+    gap: 8px;
+  }
+  .page-api :is(input[type="checkbox"], input[type="radio"]) {
+    min-height: 0;
+  }
+}

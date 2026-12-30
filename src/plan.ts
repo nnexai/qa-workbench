@@ -11,6 +11,8 @@ import { z } from "zod"
 import { signInVersion } from "./account-session.ts"
 import { trustedSite } from "./login-store.ts"
 import { downloadGroup } from "./download.ts"
+import { matchedSources, planApiMatches } from "./page-api.ts"
+import { matchExpectation, pointerLabel } from "./page-api-spec.ts"
 import {
   availableEntries,
   checkTestData,
@@ -371,7 +373,7 @@ export function revision(
   resolved: Resolved,
   checks: Check[],
   using: Pick<Plan, "account" | "fixture" | "availableData" | "skills">,
-  sourceNames = probes({ checks }).map((p) => p.read.source),
+  sourceNames = [...probes({ checks }).map((p) => p.read.source), ...matchedSources(checks)],
 ) {
   const { profile, fixtureApp } = resolved
   // Adding a data entry or sign-in must not invalidate unrelated tests.
@@ -776,6 +778,8 @@ export async function plan(
       const criterion = recorded.find((c) => c.id === action.id)
       if (!!criterion?.live !== (action.op === "live"))
         throw new InputError("Use a live action for every relative measurement, including the baseline.")
+      if (!!criterion?.api !== (action.op === "match_api"))
+        throw new InputError("Use a match_api action for every comparison with an API.")
     }
     const ids = actions.flatMap((a) => {
       if (a.op === "download") {
@@ -809,14 +813,30 @@ export async function plan(
       throw new InputError(
         "Invalid browser recording. Save a completed, measured run with unique checkpoints.",
       )
+    const matched = planApiMatches(req.recording, profile, {
+      account: req.account,
+      skills: !!supplied?.length,
+      builtin: env.builtin,
+    })
     req.checks = ["recording"]
     env.checks.push({
       id: "recording",
-      title: "Recorded browser test",
-      effect: "interact",
+      title: matched ? "Page and API comparison" : "Recorded browser test",
+      // Inspect denies every write, including paths approved for journeys.
+      effect: matched ? "inspect" : "interact",
+      ...(matched ? { sources: matched } : {}),
       required: ids,
       instructions: req.recording.checkpoints.map((c) => {
         const chosen = accepted.find((a) => a.id === c.id)
+        if (c.api)
+          return (
+            c.title +
+            " · " +
+            matchExpectation(c.api, matched!.find((s) => s.name === c.api!.source)!.title) +
+            " API field " +
+            pointerLabel(c.api) +
+            "."
+          )
         return chosen ? c.title + " · Accept “" + chosen.quote + "” and review other wording" : c.title
       }),
     })
@@ -1195,6 +1215,10 @@ export async function plan(
     )
       throw new InputError("The recording needs the total and its line prices for each price-sum check.")
   }
+  if (req.recording?.checkpoints.some((c) => c.api))
+    warnings.push(
+      "The API is read as a guest before and after the page at each width. No sign-in, redirects or writes. API values stay hidden.",
+    )
   const conditioned = aims.filter((c) => c.condition === "reversed-responses")
   const overlaps = req.recording?.actions.filter((a) => a.op === "overlap") ?? []
   if (conditioned.length || overlaps.length) {
@@ -1359,7 +1383,7 @@ export async function plan(
       res,
       [],
       { fixture, account: req.account, skills },
-      reads.map((p) => p.read.source),
+      [...reads.map((p) => p.read.source), ...matchedSources(checks)],
     ),
   }
   if (extraValues) privateValues.set(result, extraValues)

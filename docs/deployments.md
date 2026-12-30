@@ -4,6 +4,8 @@ Starting with a new address? Use [Test a URL](test-a-url.md).
 
 Select **Runs → Test a deployment**. Choose a registered website. The list includes every saved test bound to that environment, even if it belongs to several collections or none. Review the host, account, screen widths and any [independent API checks](independent-checks.md). Save a test with **New web test** or [**Build a journey**](journeys.md) if the list is empty. For APIs, you can also [import tests from an OpenAPI document](openapi.md).
 
+To check that a list on the page agrees with its data, choose [Compare page with API](independent-checks.md#compare-a-page-with-its-api). The saved test joins this list and runs in the same report.
+
 All tests are selected initially. **Ready only** excludes tests that need attention. Individual selections are useful for a smoke test. The report shows the selected scope. A pass for a subset covers that subset only. A test needing a model, a submission, a simulated setup, a withdrawn expectation or a stale plan cannot count as a deployment pass. Open **Review test** to check an individual plan.
 
 Choose **Run checks** and leave the page if needed. The local worker runs fresh checks in order. **Runs** shows the report and the underlying browser and API attempts. A report links to its own evidence even when a newer test exists. Open [Deployment history](release-history.md) to see what regressed or recovered since earlier reports.

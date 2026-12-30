@@ -192,6 +192,9 @@ function Site({ data, site, tests, open }: Props & { site: Environment }) {
               <a class="link small" href={"#runs/api/" + site.name}>
                 <Icon name="plus" size={14} /> New API test
               </a>
+              <a class="link small" href={"#runs/page-api/" + site.name}>
+                <Icon name="plus" size={14} /> Compare page with API
+              </a>
             </div>
           </div>
           {!all && !error && <p class="verify-pad" role="status">Checking saved plans…</p>}

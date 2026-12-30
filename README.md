@@ -147,6 +147,8 @@ Both paths retain the source collections. In the app, change the selection befor
 
 When the page says a choice was saved, you can check what an independent record actually contains. Add a read-only endpoint in **Test setup → Evidence sources** or register a local file or trusted adapter with the CLI. Tell the planner what you want to confirm. A single run can check both the page and the stored result.
 
+To catch a wrong, missing or stale entry without a model, open **Runs → Test a deployment** and choose **Compare page with API**. Workbench can [find the matching list](docs/independent-checks.md#compare-a-page-with-its-api) for you.
+
 You can also [check an export without launching Chrome](docs/independent-checks.md). The same coverage, verdict, recheck, reporting and export features apply.
 
 For a guest page, try asking “Click Export to download the CSV. It should have three data rows, each with a Status of Ready.” Workbench can [check the actual file](docs/independent-checks.md#download-a-file-from-the-page) on that click. Multiple comparisons share the same download. No file setup is needed.

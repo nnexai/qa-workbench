@@ -14,6 +14,7 @@ import { DeploymentHistory } from "./deployment-history.tsx"
 import { Suite } from "./suite.tsx"
 import { ApiTest } from "./api-test.tsx"
 import { Readiness } from "./readiness.tsx"
+import { PageApiTest } from "./page-api.tsx"
 import { Android } from "./android.tsx"
 import { FirstCheck, firstCheckRoute } from "./first-check.tsx"
 import { PhoneEditor } from "./phone-editor.tsx"
@@ -482,6 +483,8 @@ function App() {
             <JourneyBuilder key={report + "/" + detail} {...shared} name={report} test={detail} />
           ) : section === "runs" && selected === "ready" && report ? (
             <Readiness key={report} {...shared} name={report} />
+          ) : section === "runs" && selected === "page-api" && report ? (
+            <PageApiTest key={report} {...shared} name={report} />
           ) : section === "runs" && selected === "android" && report ? (
             <Android key={report} name={report} />
           ) : section === "runs" && selected === "android-journey" ? (

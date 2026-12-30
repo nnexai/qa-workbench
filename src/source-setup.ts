@@ -87,7 +87,8 @@ export function removeSource(raw: unknown, local = false) {
       .filter(
         ({ request: r }) =>
           r.target === target &&
-          [...(r.probes ?? []), ...(r.agentPlan?.checkpoints ?? [])].some((c) => c.read?.source === name),
+          ([...(r.probes ?? []), ...(r.agentPlan?.checkpoints ?? [])].some((c) => c.read?.source === name) ||
+            r.recording?.checkpoints.some((c) => c.api?.source === name)),
       )
       .map((c) => c.name)
       .sort()

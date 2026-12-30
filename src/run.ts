@@ -278,7 +278,12 @@ export type Options = {
 export function timeoutFor(plan: Plan) {
   const reads =
     (plan.skills?.length ?? 0) * 60000 +
-    plan.checks.reduce((n, c) => n + (c.sources?.length ?? 0), 0) * 10_000
+    plan.checks.reduce(
+      // An API comparison reads its endpoint twice at every width.
+      (n, c) => n + (c.sources?.length ?? 0) * (c.scope === "run" ? 1 : 2 * plan.widths.length),
+      0,
+    ) *
+      10_000
   if (plan.agent)
     return Math.min(
       4 * 60 * 60 * 1000,

@@ -11,6 +11,7 @@ import {
 import { useEffect, useRef, useState } from "preact/hooks"
 import { findingDraft } from "../src/draft.ts"
 import { selectedNames, selectedTitle } from "../src/data-selection.ts"
+import { ApiEvidence } from "./page-api.tsx"
 import { ExportDialog } from "./export.tsx"
 import { Comparison } from "./comparison.tsx"
 import { RecentReports } from "./project-runs.tsx"
@@ -360,6 +361,7 @@ function Evidence({
                   </p>
                 </div>
               )}
+              {row.apiProof && <ApiEvidence proof={row.apiProof} counts={row.listProof} />}
               {row.order && (
                 <div class="metric">
                   <label>Controlled timing</label>

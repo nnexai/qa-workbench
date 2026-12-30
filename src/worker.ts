@@ -10,6 +10,8 @@ import {
   sumProofSchema,
 } from "./actions.ts"
 import { downloadProofSchema } from "./evidence-spec.ts"
+import { ApiMatches } from "./page-api.ts"
+import { apiProofSchema } from "./page-api-spec.ts"
 import { scheduled } from "./scopes.ts"
 import { pathToFileURL } from "node:url"
 import { dataReferences, fieldsFor, selectedValues } from "./test-data.ts"
@@ -56,6 +58,7 @@ const findingSchema = z.strictObject({
   priceProof: priceProofSchema.optional(),
   order: orderProofSchema.optional(),
   downloadProof: downloadProofSchema.optional(),
+  apiProof: apiProofSchema.optional(),
   id: key,
   title: z.string().min(1).max(240),
   status: z.enum(["pass", "fail", "review", "inconclusive"]),
@@ -231,6 +234,13 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
         record(await explore(resolved, id, width, signal))
       } else {
         if (!browser) throw new InputError("The browser could not start. Browser checks remain unverified.")
+        const apiMatches =
+          check.id === "recording" && check.sources
+            ? new ApiMatches(profile, p.request.recording!, signal)
+            : undefined
+        // Read before the page loads, so a later change is not blamed on it.
+        if (apiMatches) event("Reading the API before opening the page.", "system")
+        await apiMatches?.prepare()
         let { page, context, tabs } = await openPage(
           browser!,
           p,
@@ -300,6 +310,7 @@ async function execute(id: string, p: Plan, inputs?: Record<string, string>) {
             const session = new BrowserSession({
               kit,
               quality,
+              apiMatches,
               guestTab: tabs
                 ? async (tab) => {
                     if (!tabs) throw new InputError("The original guest session has ended.")

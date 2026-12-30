@@ -66,7 +66,7 @@ export function mediaType(value: string) {
   if (/^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/.test(type)) return type
 }
 const scalar = z.union([z.string().max(500), z.number().finite(), z.boolean(), z.null()])
-const pointer = z
+export const pointer = z
   .string()
   .max(350)
   .regex(

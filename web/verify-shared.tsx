@@ -47,7 +47,7 @@ type SavedTest = Extract<Subject, { kind: "environment"; plan: unknown }>["plan"
 export const testFacts = (t: SavedTest) =>
   (t.widths.length
     ? [t.widths.join(" / ") + " px", t.account ?? "Guest", t.effect === "inspect" ? "View only" : t.effect === "interact" ? "Interact" : "", t.screenshots && "Screenshots"].filter(Boolean).join(" · ")
-    : "API · Guest GET") + (t.endpoints?.length ? " · " + t.endpoints.join(", ") : "")
+    : "API · Guest GET") + (t.endpoints?.length ? (t.widths.length ? " · API " : " · ") + t.endpoints.join(", ") : "")
 
 export function Inspect({ s, window = false }: { s: Subject; window?: boolean }) {
   const failed = "blocked" in s

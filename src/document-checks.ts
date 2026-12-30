@@ -26,11 +26,17 @@ function lookup(root: unknown, tokens: string[]) {
   return value
 }
 export function documentLabels(document: unknown, path?: string, itemPath?: string) {
+  return documentList(document, path, itemPath).labels
+}
+// A page can show the leading part of a longer list. Only that part has to be
+// readable. The total still describes the whole array.
+export function documentList(document: unknown, path?: string, itemPath?: string, first?: number) {
   const values = lookup(document, parts(path))
   if (!Array.isArray(values))
     throw new InputError("The chosen field did not contain a list. Check the document path.")
   const field = parts(itemPath)
-  return normalizedLabels(values.map((entry) => lookup(entry, field)))
+  const labels = normalizedLabels(values.slice(0, first).map((entry) => lookup(entry, field)))
+  return { labels, total: values.length }
 }
 
 function valueType(value: unknown) {

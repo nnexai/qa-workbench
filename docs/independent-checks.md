@@ -15,6 +15,54 @@ For a JSON endpoint, [Suggest checks](suggested-checks.md) can propose field typ
 
 Previewing and saving do not contact the site. At execution, all checks use the same response, without sign-in, redirect following, a browser or model calls. Only the status comparison can verify a response outside the 200–299 range.
 
+## Compare a page with its API
+
+A page can load without errors and still show the wrong entry. This test opens the page and compares every visible label with a registered JSON endpoint on the same site. It finds an entry that is wrong, missing, repeated, out of order or out of date. No model is involved.
+
+1. In **Runs**, open **Test a deployment**, choose a website and select **Compare page with API**.
+2. Choose the JSON endpoint or register one with **Add endpoint**.
+3. Select **Find matching lists**. Workbench opens the page as a guest, reads the endpoint once and suggests lists that share their labels. A list with a defect can still be suggested if at least half its labels match. Pick a suggestion or open **Selector and pointers** to enter your own.
+4. Choose whether order matters. For a paginated page, set **Page size** to the number of entries it should show.
+5. **Preview test**, then **Save test** or **Run once**.
+
+If the list appears only after a click, choose **The list is behind a link, button or tab** and give the visible name of up to three controls. Previewing and saving do not contact the site.
+
+At each width the runner reads the API, opens the page, waits up to five seconds for the lists to agree, then reads the API again.
+
+| Result | Meaning |
+| --- | --- |
+| Pass | Every label and its number of occurrences match the latest API read, in the requested order. |
+| Fail | The page list was steady, both API reads agreed and the lists differ. |
+| Inconclusive | The API was unavailable, returned a status other than 200 or changed during the test. The same applies to a page list that is empty, masked, ambiguous or still changing. |
+
+The result quotes a short label that the page displayed. A value found only in the API is reported by its position and stays hidden, even if the endpoint allows measured values in results. The screenshot marks the first entry on the page that differs. For a missing entry it outlines the list. Evidence keeps the status, time and size of both reads, never the response.
+
+The test allows no sign-in, setup skills, form input or writes, including on paths approved for other journeys. A click that triggers a write is blocked and leaves the run inconclusive. Changing the endpoint registration requires a new review.
+
+Labels are compared as text after normalizing whitespace and Unicode composition. **Ignore letter case** helps when the page style capitalizes labels. A number, date or price that the page formats differently cannot match. Lists are bounded to 500 labels, 500 characters per label and 64,000 characters in total. A longer or virtualized list needs a page size.
+
+In a request file, use a `match_api` action with a selector for one label per entry and an `api` checkpoint with the same ID. A test can compare up to five lists.
+
+```json
+{
+  "target": "staging",
+  "goal": "The catalog shows every item from the API in order.",
+  "recording": {
+    "actions": [{ "op": "match_api", "id": "catalog", "selector": "ul.catalog > li > strong" }],
+    "checkpoints": [
+      {
+        "id": "catalog",
+        "title": "Catalog names",
+        "expected": "The page and the API list the same items.",
+        "api": { "source": "items", "path": "/items", "itemPath": "/name", "order": "same" }
+      }
+    ]
+  }
+}
+```
+
+Add `first` for a page size and `ignoreCase: true` to ignore letter case. The runner states the measured expectation in the result, regardless of the wording in `expected`.
+
 ## Start with a URL
 
 In **New test**, choose **Check the URL response only**. With no description, the check expects HTTP 200. With a description, the planner works from your requirement. It never needs a browser preview of the response. State the expected field names and values. The test fetches the exact address once at execution time. For a terminal, use `--response`. Add `--agent` to plan a free-form requirement.

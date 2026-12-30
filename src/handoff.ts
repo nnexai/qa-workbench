@@ -2,6 +2,7 @@ import { blocker, hostVisit } from "./skill-spec.ts"
 import { blockerLabels, hostNotes, simulated, skillLabels } from "./run-context.ts"
 import { plannedCriteria, widthLabel, widthsLabel, scopeLabel } from "./scopes.ts"
 import { comparator, itemProofSchema, downloadProofSchema } from "./evidence-spec.ts"
+import { apiProofSchema } from "./page-api-spec.ts"
 import { createHash } from "node:crypto"
 import { networkSchema } from "./http-observations.ts"
 import { interruption } from "./interruption.ts"
@@ -66,6 +67,11 @@ const groupSchema = z.strictObject({
           .optional()
           .describe(
             "Guest browser download at this width. Comparisons sharing a snapshot used the same file. No filename or document is included.",
+          ),
+        api: apiProofSchema
+          .optional()
+          .describe(
+            "Page list compared with a registered endpoint at this width. Only outcome compared is a result. In listProof, initial counts the page and observed counts the API. No API value is included.",
           ),
         network: networkSchema
           .optional()
@@ -286,6 +292,16 @@ export function handoff(r: Run): Handoff {
       ...(o.sumProof ? { sumProof: o.sumProof } : {}),
       ...(o.priceProof ? { priceProof: o.priceProof } : {}),
       ...(o.downloadProof ? { download: o.downloadProof } : {}),
+      ...(o.apiProof
+        ? {
+            api: {
+              ...o.apiProof,
+              title: clean(o.apiProof.title).slice(0, 100),
+              ...(o.apiProof.path && { path: clean(o.apiProof.path) }),
+              ...(o.apiProof.itemPath && { itemPath: clean(o.apiProof.itemPath) }),
+            },
+          }
+        : {}),
       ...(o.proof
         ? { proof: { ...o.proof, title: clean(o.proof.title), path: o.proof.path && clean(o.proof.path) } }
         : {}),

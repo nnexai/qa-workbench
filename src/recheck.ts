@@ -1,5 +1,6 @@
 import type { Plan, Row, Run } from "./model.ts"
 import { sameSelection } from "./data-selection.ts"
+import { sameMatch } from "./page-api-spec.ts"
 import { interruption } from "./interruption.ts"
 import { observationRef, probes, browserAims } from "./scopes.ts"
 
@@ -137,6 +138,7 @@ export function recheck(before: Run, after: Run, a: Map<string, Row>, b: Map<str
           !next.downloadProof ||
           JSON.stringify(browserAims(before.plan).find((c) => c.id === prev.id)?.download) !==
             JSON.stringify(browserAims(after.plan).find((c) => c.id === next.id)?.download))) ||
+      ((prev.apiProof || next.apiProof) && !sameMatch(prev.apiProof, next.apiProof)) ||
       (prev.check === "sources" && reading(before.plan, prev.id) !== reading(after.plan, next.id)) ||
       !!next.quality !== !!prev.quality ||
       normalize(prev.expected) !== normalize(next.expected)

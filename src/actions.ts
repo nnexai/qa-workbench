@@ -204,6 +204,7 @@ export const actionSchema = z.discriminatedUnion("op", [
         "For text or integer only. Select one field in a visibly separated line by its literal divider and zero-based index.",
       ),
   }),
+  target.pick({ selector: true, role: true }).extend({ op: z.literal("match_api"), ...point }),
   target.extend({ op: z.literal("focus") }),
   target.extend({ op: z.literal("hover") }),
   z.strictObject({
@@ -334,6 +335,7 @@ export function stepCost(a: Action) {
 export type Target = z.infer<typeof target>
 export type Assertion = Extract<Action, { op: "checkpoint" }>
 export const descriptions: Record<Action["op"], string> = {
+  match_api: "Compare one visible text label per entry with a planned API list. Only for a saved recording.",
   live: 'Measure a planned live checkpoint by id. Use a stable target independent of its value. For text or integer select one field. If a line contains multiple fields separated by a divider, use part, for example {"separator":"|","index":0} for the first field. For a count or list use a selector or role for all matching visible rows without name, nth or ref. For a list select one text label per entry. The runner compares fresh values at this width.',
   download:
     "Click the single export control for a planned download id. All comparisons for that file run together. Give one planned id and the triggering control. Do not first click or repeat that export.",

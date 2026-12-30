@@ -32,6 +32,7 @@ import {
   type SourceProof,
   type SourceInfo,
 } from "./evidence-spec.ts"
+import { apiMatchSchema, type ApiMatch, type ApiProof } from "./page-api-spec.ts"
 
 export { key }
 
@@ -270,7 +271,18 @@ export const aimSchema = z.strictObject({
     ),
   requirement: z.string().trim().min(1).max(600).optional(),
 })
-export type Aim = z.infer<typeof aimSchema>
+// Only a saved recording can compare a page with an API. Models never plan one.
+export type Aim = z.infer<typeof aimSchema> & { api?: ApiMatch }
+const recordedAim = aimSchema
+  .extend({
+    api: apiMatchSchema
+      .optional()
+      .describe("Compare a visible list with a registered JSON endpoint, using a match_api action."),
+  })
+  .refine(
+    (c) => !c.api || !(c.live || c.download || c.condition),
+    "Use one type of measurement per checkpoint.",
+  )
 const criterion = aimSchema.extend({ read: readSchema.optional() })
 function validateLive(checks: z.infer<typeof criterion>[], ctx: z.RefinementCtx) {
   const known = new Map<string, string>()
@@ -388,7 +400,7 @@ export const recordingSchema = z
       )
       .max(MAX_STEPS)
       .optional(),
-    checkpoints: z.array(aimSchema).min(1).max(MAX_STEPS).superRefine(validateLive),
+    checkpoints: z.array(recordedAim).min(1).max(MAX_STEPS).superRefine(validateLive),
     waitMs: z
       .number()
       .int()
@@ -596,6 +608,7 @@ export type Finding = {
   proof?: SourceProof
   downloadProof?: DownloadProof
   listProof?: ListProof
+  apiProof?: ApiProof
   sumProof?: SumProof
   priceProof?: PriceProof
   live?: LiveRule

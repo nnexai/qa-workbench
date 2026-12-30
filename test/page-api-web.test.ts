@@ -1,0 +1,150 @@
+import "./support.ts"
+import assert from "node:assert/strict"
+import { test, type TestContext } from "node:test"
+import axe from "axe-core"
+import { launch } from "../src/browser.ts"
+import { config, getRun, init, loadCase, saveConfig } from "../src/local.ts"
+import { serve } from "../src/server.ts"
+import { open } from "../src/verify/jobs.ts"
+import { configure, names, shop } from "./page-api-fixture.ts"
+import { accessible, fits } from "./web-checks.ts"
+
+init()
+async function workbench(t: TestContext, more: object = {}) {
+  const site = await shop(t)
+  configure(site, more)
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 825 } })
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  page.setDefaultTimeout(9000)
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  return { site, page, button, errors, base: ui.url + "/#runs/" }
+}
+
+test("author, save, fail and retest a comparison from the deployment page", { timeout: 60000 }, async (t) => {
+  const { site, page, button, errors, base } = await workbench(t, { sources: undefined })
+  await page.goto(base + "deployment/store")
+  await page.getByRole("link", { name: "Compare page with API" }).click()
+  await page.getByRole("heading", { name: "Compare page with API" }).waitFor()
+  assert(await button("Preview test").isDisabled())
+  await button("Add endpoint").click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByLabel("Name", { exact: true }).fill("Items API")
+  await dialog.getByLabel(/Path on this site/).fill("/api/items")
+  await button("Add source").click()
+  await dialog.waitFor({ state: "hidden" })
+  assert.equal(site.reads, 0)
+  await button("Find matching lists").click()
+  await page.getByText("1 matching list found.").waitFor()
+  assert.equal(site.reads, 1)
+  assert(await page.getByRole("radio", { name: /Amber lamp.*same order.*4 on the page/ }).isChecked())
+  await page.evaluate(axe.source)
+  await accessible(page)
+  await page.getByText("Selector and pointers").click()
+  await fits(page)
+  await button("Preview test").click()
+  await page.getByText(/The page shows every entry in “Items API” in the same order/).waitFor()
+  await accessible(page)
+  await fits(page)
+  // Any edit withdraws the reviewed plan.
+  await page.getByLabel("Page size (if paginated)").fill("900")
+  assert.equal(await button("Save test").count(), 0)
+  await button("Preview test").click()
+  await page.getByRole("alert").getByText(/1 to 500/).waitFor()
+  await page.getByLabel("Page size (if paginated)").fill("")
+  await button("Preview test").click()
+  await page.getByLabel("Test name").fill("catalog-match")
+  await button("Save test").click()
+  await page.getByRole("checkbox", { name: "catalog-match" }).waitFor()
+  await page.getByText(/View only.*API items-api/).waitFor()
+  assert.equal(site.reads, 1)
+  assert.doesNotMatch(JSON.stringify(loadCase("catalog-match")), /ApiOnlyCanary|Amber/)
+  await button("Review test catalog-match").click()
+  await page.getByRole("dialog").getByText(/API field \/items → \/name/).waitFor()
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click()
+
+  site.set({ page: [names[0]!, "Old desk", ...names.slice(2)] })
+  await button("Run checks").click()
+  await page.waitForURL(/#runs\/report\//)
+  const report = await open(page.url().split("/").at(-1)!, true)
+  const id = report.verified!.result.items[0]!.rows[0]!.run!
+  assert.equal(getRun(id).verdict, "fail")
+  await page.goto(base + id)
+  await page.getByText(/Page entry 2, "Old desk", is not in the API list/).first().waitFor()
+  await page.getByText("4 on the page · 4 in the API · 3 matched").waitFor()
+  await page.getByText(/After the list.*HTTP 200/).waitFor()
+  await page.locator(".finding.expanded .region").first().waitFor()
+  await page.evaluate(axe.source)
+  await accessible(page)
+  await fits(page)
+
+  site.set({})
+  await page.goto(base + "deployment/store")
+  await page.getByRole("checkbox", { name: "catalog-match" }).waitFor()
+  await button("Run checks").click()
+  await page.waitForURL(/#runs\/report\//)
+  const again = await open(page.url().split("/").at(-1)!, true)
+  assert.equal(again.verified!.result.ready, true, JSON.stringify(again.verified!.result))
+  assert.deepEqual(errors, [])
+})
+
+test("the form explains uncertain lists and refuses a changed endpoint", { timeout: 50000 }, async (t) => {
+  const { site, page, button, errors, base } = await workbench(t, { widths: [390, 1024] })
+  site.set({ page: names.slice(0, 3), style: "@media(max-width:600px){strong{display:none}}" })
+  await page.goto(base + "page-api/store")
+  await button("Find matching lists").click()
+  await page.getByText("Matches the first 3 API entries").waitFor()
+  await page.getByText("No readable list at 390 px").waitFor()
+  await page.evaluate(axe.source)
+  await accessible(page)
+  await button("Use a page size of 3").click()
+  assert.equal(await page.getByLabel("Page size (if paginated)").inputValue(), "3")
+
+  site.set({ page: [...names].reverse() })
+  await button("Find again").click()
+  await page.getByText("Same entries in a different order").waitFor()
+  assert.equal(await page.getByRole("combobox", { name: "Order", exact: true }).inputValue(), "same")
+  assert.equal(await page.getByLabel("Page size (if paginated)").inputValue(), "")
+  await page.getByText(/this test would fail/).waitFor()
+  await page.getByRole("combobox", { name: "Order", exact: true }).selectOption("any")
+
+  await button("The list is behind a link, button or tab").click()
+  await page.waitForFunction(() => document.activeElement?.closest(".page-api-step"))
+  assert.equal(await page.getByRole("radio").count(), 0)
+  await button("Find matching lists").click()
+  await page.getByRole("alert").getByText(/visible name/).waitFor()
+  await page.getByLabel("Visible name").fill("Absent")
+  await button("Find matching lists").click()
+  await page.getByRole("alert").getByText(/Could not open the link “Absent”/).waitFor({ timeout: 15000 })
+  await button("Remove step 1").click()
+
+  site.set({ status: 503 })
+  await button("Find matching lists").click()
+  await page.getByRole("alert").getByText(/HTTP 503/).waitFor()
+
+  // The earlier suggestion belonged to a different page state.
+  await button("Preview test").click()
+  await page.getByRole("alert").getByText(/Find a matching list or enter/).waitFor()
+  await page.getByLabel("Page selector").fill("ul.catalog strong")
+  await page.getByLabel("List pointer").fill("items")
+  await button("Preview test").click()
+  await page.getByRole("alert").getByText(/Start each pointer/).waitFor()
+  await page.getByLabel("List pointer").fill("/items")
+  await page.getByLabel("Text field pointer").fill("/name")
+  await button("Preview test").press("Enter")
+  await button("Save test").waitFor()
+  assert(await page.locator(".api-review").evaluate((e) => document.activeElement === e))
+  const cfg = config()
+  cfg.environments.store!.sources!.items = { kind: "http", title: "Items API", path: "/api/other" }
+  saveConfig(cfg)
+  await button("Save test").click()
+  await page.getByRole("alert").getByText(/setup changed/i).waitFor()
+  assert.equal(await button("Save test").count(), 0)
+  await page.goto(base + "page-api/control")
+  await page.getByRole("alert").getByText(/saved website/).waitFor()
+  assert.deepEqual(errors, [])
+})
