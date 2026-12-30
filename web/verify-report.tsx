@@ -305,7 +305,7 @@ type Detail = {
   phoneRepeats?: { id: string; started: string }[]
   followups?: Followup[]
 }
-export function Report({ id }: { id: string }) {
+export function Report({ id, target }: { id: string; target?: string }) {
   const fromRuns = location.hash.startsWith("#runs/")
   const reportLink = fromRuns ? runReport : link
   const [detail, setDetail] = useState<Detail>()
@@ -344,6 +344,10 @@ export function Report({ id }: { id: string }) {
       generation.current++
     }
   }, [!!detail?.progress.ended])
+  // Links from the history of one deployment open a suite at that target.
+  useEffect(() => {
+    if (target && detail) jumpTo("target-" + target)
+  }, [target, !!detail])
   async function repeatRequest(stamp?: string, addControls = repeat?.addControls) {
     if (busy) return
     setBusy("repeat")
@@ -480,7 +484,8 @@ export function Report({ id }: { id: string }) {
         </div>
       )}
       {v?.items[0]?.android && (
-        <PhoneCompareLinks id={id} previous={!!detail.previousAvailable} later={detail.phoneRepeats} />
+        <PhoneCompareLinks id={id} previous={!!detail.previousAvailable && (v.items.length === 1 || !!v.previous?.targets[0]!.apk)}
+          later={detail.phoneRepeats} suite={v.items.length > 1} />
       )}
       {notice && (
         <p role="status" class="verify-update">

@@ -103,6 +103,10 @@ A stopped suite is reported as cancelled. Otherwise one failure makes the suite 
 
 Each browser or API run must belong to the environment that reports it. Opening the report and auditing the ZIP both check this. If evidence for one target is lost, only that target loses its pass, and the suite is no longer ready.
 
+## Follow a target over time
+
+Each target links to its own [deployment history](release-history.md), which includes suites and single checks. After a repeat, use **Compare Android with previous run** to [compare the journey's steps and screens](android-comparison.md#release-suites). Both views name the suite's result separately from the target's.
+
 ## Repeat after a fix
 
 Use **Repeat verification** on the report or `qa verify --repeat ID --plan`. A repeat measures every original target again, including the ones that were blocked. A site whose host or saved tests changed is blocked until you review a new suite. A new build of the same Android app can be repeated if its journey is unchanged.

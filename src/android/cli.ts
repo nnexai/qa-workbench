@@ -2,6 +2,7 @@ import { z } from "zod"
 import { cliArgs, objectInput } from "../cli-input.ts"
 import { InputError } from "../model.ts"
 import { code } from "../results.ts"
+import { reportVerdict } from "../verify/phone-diff-notes.ts"
 import { phonePixels } from "../verify/phone-pixels.ts"
 import { doctor } from "./driver.ts"
 import { androidList, previewAndroid, registerAndroid, removeAndroid } from "./registry.ts"
@@ -50,9 +51,10 @@ export async function androidCommand(args: string[]) {
     }
     if (op === "compare") {
       only()
-      const { diff, screens } = await phonePixels(name)
-      // Follow the later report. A comparison can never upgrade its result.
-      process.exitCode = diff.state === "compared" ? code(diff.after.verdict) : 2
+      const { diff, screens } = await phonePixels(name, undefined, true)
+      // Follow the whole later report. A comparison can never upgrade its
+      // result, even when only another target of a suite failed.
+      process.exitCode = diff.state === "compared" ? code(reportVerdict(diff.after)) : 2
       return { ...diff, screens, view: "#runs/phone-diff/" + diff.after.id }
     }
     if (op === "remove") {

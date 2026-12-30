@@ -1,6 +1,6 @@
 # Compare deployments
 
-Open **Runs → Deployment history** to see whether the latest deployment regressed. The page starts with the environment or Android app checked most recently. Use **Deployment** to choose another. Deployment pages and reports link to the same view.
+Open **Runs → Deployment history** to see whether the latest deployment regressed. The page starts with the environment or Android app checked most recently. Use **Deployment** to choose another. Deployment pages and reports link to the same view. If the newest report is a [release suite](release-suites.md), the page starts with a target that did not pass.
 
 The page reads existing reports. It never contacts the site, starts an emulator, calls a model or runs a check. **Preview all checks** and **Preview affected tests** open the usual preview. Nothing runs until you start it there.
 
@@ -19,6 +19,18 @@ The page reads existing reports. It never contacts the site, starts an emulator,
 One break and one fix is a normal release cycle, so it does not count as unreliable. A website regression with at least three changes stays under **Regressed** and carries a note.
 
 The heading says **No regression** only for the tests it could compare. Gaps, a newer unfinished check, edited or new saved tests and an untested APK all keep the answer incomplete.
+
+If the release changes during testing or before the final suite reading, a passing test stays visible as recorded. History marks the result as a gap and compares later runs with the last confirmed build.
+
+## Release suites
+
+Each environment and Android app in a suite has its own history. It uses only that target's tests, runs and screenshots. The verdict in the timeline and the picker is the verdict of that target. The suite's recorded verdict is listed separately, with a link to every other target. A clean answer for one site does not mean that the suite passed.
+
+A check of one site alone and a suite that includes the site share one history, because the same test definition gives the same measurement. The timeline marks which reports were suites. A suite with fewer tests lists the others as not included.
+
+A running suite has progress but no results. They appear when the suite ends. If a suite is stopped, the targets that finished keep their results. Lost evidence for one target affects that target only. If the saved report itself changed, it supplies no verdict for any target and is marked **Unreadable**.
+
+**Preview all checks** covers the chosen site alone. Use **Repeat verification** on the report to check the whole suite again.
 
 ## What is comparable
 
@@ -43,4 +55,4 @@ qa verify --history --android my-app
 
 The first command lists the deployments with reports. The others return `qa.deployment.history/v1`. The local app serves the same data at `/api/verify/history` and `/api/verify/history/environment/staging`.
 
-`answer` is `regressed`, `failing`, `unreliable`, `partial`, `clear` or `unknown`. Read `attempt` as well. It names a newer check that is still running or was interrupted. `affected` lists the saved tests worth previewing again. The command exits 0 when the history can be read, whatever the answer.
+`answer` is `regressed`, `failing`, `unreliable`, `partial`, `clear` or `unknown`. Read `attempt` as well. It names a newer check that is still running or was interrupted. `attempt.target` is the progress of this deployment and never a result. In `reports`, `recorded` is the verdict of this deployment and `suite` holds the recorded verdict of the whole suite and its other targets. `affected` lists the saved tests worth previewing again. The command exits 0 when the history can be read, whatever the answer.

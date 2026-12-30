@@ -15,6 +15,7 @@ import { execute, open, prepareJob } from "../src/verify/jobs.ts"
 import { junit } from "../src/verify/junit.ts"
 import { previewGaps, previewVerification, verificationSchema } from "../src/verify/plan.ts"
 import { windowNotes } from "../src/verify/release-window-notes.ts"
+import { releaseHistory } from "../src/verify/release-history.ts"
 import { checkedResult, totals, type Verification } from "../src/verify/result.ts"
 import type { Progress } from "../src/verify/run.ts"
 import { hash } from "../src/work/projects.ts"
@@ -195,6 +196,10 @@ test("a site that moves after its turn is caught only by the suite-wide reading"
     assert(shop.proof)
     assert.equal(shop.release?.after?.status, "match")
     assert.match(shop.issues.join(), /After the suite · /)
+    const history = releaseHistory({ kind: "environment", id: "shop" })
+    assert.equal(history.latest, result.id)
+    assert.equal(history.tests.find((t) => t.id === shop.rows[0]!.id)?.points[0]?.outcome, "gap")
+    assert.equal(releaseHistory({ kind: "environment", id: "api" }).tests[0]?.points[0]?.outcome, "pass")
     assert.match(windowNotes(result)!.headline, /1 of 2 release checks not confirmed after the suite/)
     const zip = makeBundle(done)
     assert(verifyPackage(zip).intact)

@@ -53,7 +53,10 @@
 .phone-diff-runs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
 .phone-diff-run { display: grid; align-content: start; justify-items: start; gap: 6px; padding: clamp(16px, 2.4vw, 25px); }
 .phone-diff-run > .row { width: 100%; }
+.phone-diff-suite { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; overflow-wrap: anywhere; }
+.phone-diff .notice .link { display: inline; white-space: normal; font-size: inherit; }
 .phone-diff-history { gap: 10px 20px; }
+.phone-diff-history .link { white-space: normal; text-align: left; }
 .phone-diff details ul { padding-left: 20px; margin: 8px 0; }
 .phone-diff details li { margin-top: 5px; }
 @media (min-width: 881px) {

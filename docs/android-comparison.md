@@ -27,11 +27,17 @@ The page opens at the first changed step. If no outcome changed, it opens at the
 
 A journey stops at its first problem. Later steps then have no result, which is never counted as a regression.
 
+## Release suites
+
+An Android journey in a repeated [release suite](release-suites.md) is compared in the same way. The labels, steps and screens cover only the journey. The page also states the result of the whole suite and names each target that did not pass, so a recovered journey cannot be read as a passed release. The sites are not compared here. Open their [deployment history](release-history.md) instead.
+
+Evidence for the other targets of the later suite is checked again. If it is lost, the suite is no longer shown as passed. The earlier suite's result is shown as recorded. Missing site evidence does not affect the comparison of an intact journey.
+
 ## Which runs can be compared
 
-A comparison needs the exact report recorded by `qa verify --repeat` or **Repeat verification**. The registration name, package, journey, ordered steps, earlier APK hash and earlier verdict must all agree. Workbench rechecks both receipts and every screenshot hash each time. It never substitutes a similar run.
+A comparison needs the exact report recorded by `qa verify --repeat` or **Repeat verification**. The registration name, package, journey, ordered steps, earlier APK hash and earlier verdict must all agree. For a suite this includes the order and earlier verdict of every target. A journey checked alone is never paired with one in a suite. Workbench rechecks both receipts and every screenshot hash each time. It never substitutes a similar run.
 
-- **No comparison available** means the link is missing, the earlier report was removed or unreadable, the journey differs, or one run stopped before the phone started. The page gives the reason.
+- **No comparison available** means the link is missing, the earlier report was removed or unreadable, the journey differs, or Android did not start in one of the runs. The other targets of a suite can still have results. The page gives the reason.
 - **These outcomes cannot be compared** means a receipt or screenshot is missing or changed. Recorded outcomes stay visible as history without a claim about what changed. Screens from the intact report remain available.
 
 Two runs of the same APK check repeatability. A changed outcome there cannot come from a new build. If two different APKs report the same version, confirm that you imported the intended build.
@@ -46,6 +52,6 @@ Two runs of the same APK check repeatability. A changed outcome there cannot com
 
 ## Use the result in a script
 
-`qa android compare ID` prints JSON with `state`, `build`, `first`, ordered `steps` and pixel counts in `screens`. The exit code follows the later report, so a repeated failure still returns 1. It returns 2 when the pair is unavailable or its evidence is unverified.
+`qa android compare ID` prints JSON with `state`, `build`, `first`, ordered `steps` and pixel counts in `screens`. The exit code follows the whole later report, so a repeated failure still returns 1. A suite with a failed site also returns 1 when its Android journey passed. Read `after.verdict` for the journey, `after.suite.verdict` for the suite and `scope` for a summary. It returns 2 when the pair is unavailable or its evidence is unverified.
 
 The local app uses `GET /api/verify/ID/phone-diff` for outcomes, `/phone-diff/screens` for pixel counts and `/phone-diff/02.png` for one difference overlay. These use the same local access checks as the reports. Screenshots come from the existing report image routes. Nothing is uploaded or added to an exported report.

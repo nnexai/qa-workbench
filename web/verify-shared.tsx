@@ -7,7 +7,9 @@ import { Badge, Icon, Notice } from "./ui.tsx"
 
 export const home = "#projects/verify"
 export const link = (id: string) => home + "/" + id
-export const runReport = (id: string) => "#runs/report/" + id
+// Name a target to open a suite at that part of the report.
+export const runReport = (id: string, target?: { kind: string; id: string }) =>
+  "#runs/report/" + id + (target ? "/" + target.kind + "-" + target.id : "")
 export const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s")
 export const status = (s: string) => {
   if (

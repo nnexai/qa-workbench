@@ -25,12 +25,17 @@ const groups: [title: string, states: TrendState[], detail?: string][] = [
   ["Gaps", ["review", "gap", "absent"], "These have no usable result in the latest report."],
   ["Recovered", ["recovered"]],
   ["Passing", ["first", "steady"]],
-  ["Removed", ["retired"], "These tests are no longer saved."],
+  ["Removed", ["retired"], "These tests are no longer saved for this environment."],
 ]
 const marks = { pass: "pass", fail: "fail", review: "review", gap: "inconclusive" } as const
 const outcomes = { pass: "Passed", fail: "Failed", review: "Needs review", gap: "No usable result" }
 const stripLimit = 12
-const evidence = (p: Point) => (p.run ? "#runs/" + p.run : runReport(p.report))
+// A finished report without a verdict could not be verified against its record.
+const phases = { running: "Running", stopping: "Stopping", interrupted: "Interrupted", finished: "Unreadable" }
+// Open a suite at this deployment, since its card may sit below the others.
+const reportOf = (h: ReleaseHistory, id: string) =>
+  runReport(id, h.reports.find((r) => r.id === id)?.suite && h.subject)
+const evidence = (h: ReleaseHistory, p: Point) => (p.run ? "#runs/" + p.run : reportOf(h, p.report))
 const on = (p: Point) => displayDate(p.started)
 const measured = (p?: Point) => p && outcomes[p.outcome].toLowerCase() + " on " + on(p)
 
@@ -49,6 +54,9 @@ function headline(h: ReleaseHistory, unit: string) {
   return texts[h.answer]
 }
 
+const latestOf = (h: ReleaseHistory) => h.reports.find((r) => r.id === h.latest)
+const gapsOf = ({ count: n }: ReleaseHistory) => n.gap + n.review + n.absent
+
 function nextStep(h: ReleaseHistory, unit: string) {
   const first = h.tests[0]?.title
   const texts: Record<Answer, string> = {
@@ -59,7 +67,9 @@ function nextStep(h: ReleaseHistory, unit: string) {
       ? "Finish the newer check before relying on this answer."
       : h.untested
         ? "Preview the registered " + (h.untested.journey ? "journey" : "APK") + " before relying on this answer."
-        : "Close the gaps before treating every " + unit + " as checked.",
+        : latestOf(h)?.held && !gapsOf(h)
+          ? "Every " + unit + " passed, but the check itself did not. Resolve the issue above and check again."
+          : "Close the gaps before treating every " + unit + " as checked.",
     clear: "No follow-up is needed for these " + unit + "s.",
     unknown: h.count.first
       ? "Run the same checks after the next deployment to compare them."
@@ -68,7 +78,8 @@ function nextStep(h: ReleaseHistory, unit: string) {
   return texts[h.answer]
 }
 
-function note(t: Trend, phone: boolean) {
+function note(t: Trend, h: ReleaseHistory) {
+  const phone = h.subject.kind === "android"
   const now = t.points[0]!
   const other = t.points.some((p) => !p.comparable && (p.outcome === "pass" || p.outcome === "fail"))
   const alone = other ? "Earlier results used another version of this test or its setup." : "No earlier comparable result."
@@ -94,7 +105,7 @@ function note(t: Trend, phone: boolean) {
     case "steady":
       return "Passes now and " + measured(t.before) + "."
     case "absent":
-      return "Not in the latest report. " + (t.before ? "It " + measured(t.before) + "." : "It has no earlier usable result.")
+      return (latestOf(h)?.tests ? "Not in the latest report. " : "The latest report has no result here. ") + (t.before ? "It " + measured(t.before) + "." : "It has no earlier usable result.")
     case "retired":
       return t.before ? "It last " + measured(t.before) + "." : "It has no usable result."
     default:
@@ -126,7 +137,6 @@ function Strip({ t, reports }: { t: Trend; reports: HistoryReport[] }) {
 }
 
 function Test({ t, h }: { t: Trend; h: ReleaseHistory }) {
-  const phone = h.subject.kind === "android"
   const now = t.points[0]!
   const compared = t.state === "regressed" || t.state === "recovered" ? t.before
     : t.state === "failing" ? t.lastPass
@@ -139,20 +149,20 @@ function Test({ t, h }: { t: Trend; h: ReleaseHistory }) {
         <b>{t.title}</b>
         <Strip t={t} reports={h.reports} />
       </div>
-      <p>{note(t, phone)}</p>
+      <p>{note(t, h)}</p>
       {t.mixed && t.state !== "unreliable" && (
         <p class="history-flag">Changed result {t.changes} times in {t.compared} comparable checks. This test may be unreliable.</p>
       )}
       {t.saved === "changed" && (
         <p class="history-flag">The saved test or its setup changed after this result. Check it again.</p>
       )}
-      {t.saved === "removed" && t.state !== "retired" && <p class="history-flag">This test is no longer saved.</p>}
+      {t.saved === "removed" && t.state !== "retired" && <p class="history-flag">This test is no longer saved for this environment.</p>}
       <div class="row wrap history-links">
-        <a class="link" aria-label={open + " for " + t.title} href={evidence(now)}>
+        <a class="link" aria-label={open + " for " + t.title} href={evidence(h, now)}>
           {open}
         </a>
         {compared && (
-          <a class="link" aria-label={"Earlier " + (compared.outcome === "pass" ? "pass" : "failure") + " for " + t.title} href={evidence(compared)}>
+          <a class="link" aria-label={"Earlier " + (compared.outcome === "pass" ? "pass" : "failure") + " for " + t.title} href={evidence(h, compared)}>
             Earlier {compared.outcome === "pass" ? "pass" : "failure"}
           </a>
         )}
@@ -165,7 +175,7 @@ function Test({ t, h }: { t: Trend; h: ReleaseHistory }) {
               <li key={p.report}>
                 <Mark value={marks[p.outcome]} decorative />
                 <span>
-                  <a class="link" href={evidence(p)}>{outcomes[p.outcome]} · {on(p)}</a>
+                  <a class="link" href={evidence(h, p)}>{outcomes[p.outcome]} · {on(p)}</a>
                   {!p.comparable && p.outcome !== "gap" && <small>Another version of this test or its setup. Not compared.</small>}
                   {p.reason && <small>{p.reason}</small>}
                 </span>
@@ -201,6 +211,51 @@ function Group({ index, h, open }: { index: number; h: ReleaseHistory; open: boo
   )
 }
 
+const suiteWords = {
+  pass: "passed", fail: "failed", review: "needed review", inconclusive: "was incomplete", cancelled: "was cancelled",
+}
+// This page judges one deployment. State what the rest of its suite did, so
+// that a clean answer here is not taken for a clean release.
+function Suite({ h, suite }: { h: ReleaseHistory; suite: NonNullable<HistoryReport["suite"]> }) {
+  const passed = suite.recorded === "pass"
+  return (
+    <section class={"history-suite" + (passed ? "" : " open")} aria-labelledby="history-suite">
+      <p id="history-suite">
+        {suite.recorded
+          ? <>This check was recorded in a release suite that <b>{suiteWords[suite.recorded]}</b>.</>
+          : "This check was recorded in a release suite."}{" "}
+        The answer above covers {h.subject.id} only.
+      </p>
+      <ul>
+        {suite.others.map((t) => (
+          <li key={pathOf(t)}>
+            {t.recorded && <Badge value={t.recorded} />}
+            <a class="link" href={historyLink(t.kind, t.id)}>{t.id}</a>
+            <span class="muted small">{t.kind === "android" ? "Android" : "Website or API"}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+const progress = {
+  pending: "has not started", running: "is being checked", blocked: "could not be checked", cancelled: "was cancelled",
+  measured: "was checked and its result is saved when the suite ends",
+}
+function Attempt({ h, attempt }: { h: ReleaseHistory; attempt: NonNullable<ReleaseHistory["attempt"]> }) {
+  const active = attempt.phase === "running" || attempt.phase === "stopping"
+  const what = "A newer " + (attempt.suite ? "suite" : "check")
+  return (
+    <Notice kind="warn">
+      {active ? what + " is still running." : what + " was interrupted and has no result."}{" "}
+      {active && attempt.suite && h.subject.id + " " + progress[attempt.target] + ". "}
+      {h.latest && "This answer uses the last finished report. "}
+      <a class="link" href={runReport(attempt.id)}>{active ? "Follow it" : "Open it"}</a>
+    </Notice>
+  )
+}
+
 function Reports({ h }: { h: ReleaseHistory }) {
   const [all, setAll] = useState(false)
   const phone = h.subject.kind === "android"
@@ -226,10 +281,11 @@ function Reports({ h }: { h: ReleaseHistory }) {
           <li key={r.id}>
             <div class="row wrap">
               {r.recorded ? <Badge value={r.recorded} /> : r.phase === "running" || r.phase === "stopping"
-                ? <Badge value="running" /> : <span class="badge cancelled">{r.phase === "interrupted" ? "Interrupted" : "No result"}</span>}
-              <a class="link" href={runReport(r.id)}>{displayDate(r.started)}</a>
+                ? <Badge value="running" /> : <span class="badge cancelled">{r.phase === "interrupted" ? "Interrupted" : "Unreadable"}</span>}
+              <a class="link" href={reportOf(h, r.id)}>{displayDate(r.started)}</a>
             </div>
             {r.title !== h.subject.title && <b>{r.title}</b>}
+            {r.suite && <small>Suite of {r.suite.targets} targets{r.suite.recorded && " · " + suiteWords[r.suite.recorded] + " overall"}</small>}
             {r.build && (
               <small title={"APK SHA-256 " + r.build.sha256}>
                 {r.build.version} · {r.build.sha256.slice(0, 10)}
@@ -258,26 +314,18 @@ function Reports({ h }: { h: ReleaseHistory }) {
 function Summary({ h }: { h: ReleaseHistory }) {
   const phone = h.subject.kind === "android"
   const unit = phone ? "step" : "test"
-  const latest = h.reports.find((r) => r.id === h.latest)
-  const gaps = h.count.gap + h.count.review + h.count.absent
+  const latest = latestOf(h)
+  const gaps = gapsOf(h)
   const tone = { regressed: "fail", failing: "fail", unreliable: "review", partial: "review", clear: "pass", unknown: "inconclusive" } as const
   const pending = h.unchecked.length + h.edited.length
-  const attempt = h.attempt
-  const active = attempt?.phase === "running" || attempt?.phase === "stopping"
   return (
     <section class="work-surface verify-pad history-answer" aria-label="Latest comparison">
-      {attempt && (
-        <Notice kind="warn">
-          {active ? "A newer check is still running." : "A newer check was interrupted and has no result."}{" "}
-          {latest && "This answer uses the last finished report. "}
-          <a class="link" href={runReport(attempt.id)}>{active ? "Follow it" : "Open it"}</a>
-        </Notice>
-      )}
+      {h.attempt && <Attempt h={h} attempt={h.attempt} />}
       {latest ? (
         <>
           <h2><Mark value={tone[h.answer]} decorative /> {headline(h, unit)}</h2>
           <p>
-            <a class="link" href={runReport(latest.id)}>{latest.title === h.subject.title ? "Latest report" : latest.title}</a>{" "}
+            <a class="link" href={reportOf(h, latest.id)}>{latest.title === h.subject.title ? "Latest report" : latest.title}</a>{" "}
             {displayDate(latest.started)} against each {unit}’s last comparable result.
             {gaps > 0 && " " + count(gaps, "gap") + (gaps === 1 ? " leaves" : " leave") + " the answer incomplete."}
           </p>
@@ -299,6 +347,7 @@ function Summary({ h }: { h: ReleaseHistory }) {
             })}
           </div>
           <p class="verify-next">{nextStep(h, unit)}</p>
+          {latest.suite && <Suite h={h} suite={latest.suite} />}
         </>
       ) : (
         <h2><Mark value="inconclusive" decorative /> No finished report yet</h2>
@@ -315,7 +364,10 @@ function Summary({ h }: { h: ReleaseHistory }) {
           {!!h.affected.length && h.affected.length < h.available && (
             <a class="btn" href={previewLink(h.subject, h.affected)}>Preview {count(h.affected.length, "affected test")}</a>
           )}
-          <small>Nothing runs until you start it.</small>
+          <small>
+            Nothing runs until you start it.
+            {latest?.suite && " This covers " + h.subject.id + " alone. Repeat the suite from its report."}
+          </small>
         </div>
       ) : (
         <p class="muted small">This {phone ? "journey" : "environment"} is no longer configured. Its reports remain available.</p>
@@ -384,7 +436,7 @@ export function DeploymentHistory({ kind, id, select }: { kind?: string; id?: st
     return () => request.abort()
   }, [path, attempt])
   const label = (s: HistorySubjects["subjects"][number]) =>
-    (s.kind === "android" ? s.title : s.id) + " · " + (s.recorded ? statuses[s.recorded] : s.phase === "interrupted" ? "Interrupted" : "Running")
+    (s.kind === "android" ? s.title : s.id) + " · " + (s.recorded ? statuses[s.recorded] : phases[s.phase])
   const missing = requested && subjects && !subjects.some((s) => pathOf(s) === path)
   return (
     <Layout>

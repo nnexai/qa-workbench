@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { PhoneDiff, PhoneRun, PhoneStep, ScreenChange } from "../src/verify/phone-diff.ts"
 import {
-  headline, keySteps, movementText, outcomeChanged, screenText, stepNumber, tail, type Movement,
+  headline, keySteps, movementText, reportVerdict, outcomeChanged, screenText, stepNumber, tail, type Movement,
 } from "../src/verify/phone-diff-notes.ts"
 import { api, Badge, displayDate, Icon, jumpTo, Mark, message, Notice } from "./ui.tsx"
 import { errorBox, Layout, runReport } from "./verify-shared.tsx"
@@ -10,12 +10,15 @@ const page = (id: string) => "#runs/phone-diff/" + id
 type Compared = Exclude<PhoneDiff, { state: "unavailable" }>
 type Later = { id: string; started: string }[]
 
-export function PhoneCompareLinks({ id, previous, later }: { id: string; previous: boolean; later?: Later }) {
+export function PhoneCompareLinks({ id, previous, later, suite }: {
+  id: string; previous: boolean; later?: Later; suite: boolean
+}) {
   if (!previous && !later?.length) return null
+  const what = suite ? "Compare Android" : "Compare"
   return (
     <div class="row wrap phone-diff-links">
-      {previous && <a class="btn" href={page(id)}><Icon name="phone" /> Compare with previous run</a>}
-      {later?.[0] && <a class="btn" href={page(later[0].id)}><Icon name="phone" /> Compare with latest repeat</a>}
+      {previous && <a class="btn" href={page(id)}><Icon name="phone" /> {what} with previous run</a>}
+      {later?.[0] && <a class="btn" href={page(later[0].id)}><Icon name="phone" /> {what} with latest repeat</a>}
     </div>
   )
 }
@@ -39,7 +42,7 @@ function Run({ name, run }: { name: string; run: PhoneRun }) {
     <div class="phone-diff-run">
       <div class="row wrap spread">
         <h2>{name}</h2>
-        <Badge value={run.verdict} />
+        <span class="row wrap">{run.suite && <small>Android</small>}<Badge value={run.verdict} /></span>
       </div>
       {run.build && (
         <>
@@ -48,8 +51,15 @@ function Run({ name, run }: { name: string; run: PhoneRun }) {
         </>
       )}
       {run.recorded !== run.verdict && <small>Originally recorded as {run.recorded}</small>}
+      {run.suite && (
+        <div class="phone-diff-suite">
+          <span>{run.title} · {run.suite.targets} targets</span>
+          <Badge value={reportVerdict(run)} />
+          {!run.suite.verdict && <small>As recorded</small>}
+        </div>
+      )}
       <a class="link small" href={runReport(run.id)}>
-        Open report · {displayDate(run.started)} <Icon name="right" size={14} />
+        Open {run.suite ? "suite report" : "report"} · {displayDate(run.started)} <Icon name="right" size={14} />
       </a>
     </div>
   )
@@ -330,8 +340,13 @@ export function PhoneComparison({ id }: { id: string }) {
           <h1>Compare phone runs</h1>
           <button class="btn" onClick={recheck}><Icon name="refresh" /> Recheck evidence</button>
         </div>
-        <p class="lede">{after.title}{after.build && " · " + after.build.package}</p>
+        <p class="lede">{after.suite ? after.journey : after.title}{after.build && " · " + after.build.package}</p>
         {notice && <p role="status" class="verify-update">{notice}</p>}
+        {diff.scope && (
+          <Notice kind={reportVerdict(after) === "pass" ? "info" : "warn"}>
+            {diff.scope} <a class="link" href={runReport(after.id)}>Open the suite report</a>
+          </Notice>
+        )}
         {compared ? (
           <Review key={checked} diff={compared} screens={screens} recheck={recheck} />
         ) : diff.state === "unavailable" && (
@@ -340,7 +355,8 @@ export function PhoneComparison({ id }: { id: string }) {
             <p>{diff.reason}</p>
             {diff.previous && (
               <p class="row wrap">
-                Previous result <Badge value={diff.previous.verdict} /> As recorded at the time
+                Previous {diff.previous.suite && "Android "}result <Badge value={diff.previous.verdict} />
+                {diff.previous.suite && <>Suite <Badge value={diff.previous.suite} /></>} As recorded at the time
                 {diff.previous.available && <a class="link" href={runReport(diff.previous.id)}>Open previous report</a>}
               </p>
             )}
@@ -358,7 +374,7 @@ export function PhoneComparison({ id }: { id: string }) {
         {(compared?.earlier || later.length > 0) && (
           <div class="row wrap phone-diff-history">
             {compared?.earlier && <a class="link" href={page(compared.earlier)}>Earlier comparison</a>}
-            {later.map((r) => <a class="link" key={r.id} href={page(r.id)}>Compare with the repeat from {displayDate(r.started)}</a>)}
+            {later.map((r) => <a class="link" key={r.id} href={page(r.id)}>Compare {after.suite && "Android "}with the repeat from {displayDate(r.started)}</a>)}
           </div>
         )}
         <details>

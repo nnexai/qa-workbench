@@ -1,4 +1,4 @@
-import type { PhoneDiff, PhoneStep, ScreenChange } from "./phone-diff.ts"
+import type { PhoneDiff, PhoneRun, PhoneStep, ScreenChange } from "./phone-diff.ts"
 
 // Safe for the browser. The words here are shared by the page and its tests.
 type Outcome = "pass" | "fail" | "inconclusive" | "cancelled"
@@ -56,6 +56,26 @@ export function tail(steps: PhoneStep[], first?: string) {
   return [text(count("steady"), "still passing"), text(count("reached"), "newly measured"),
     text(count("unreached"), "not reached now"), text(count("unmeasured"), "without a result in either run")]
     .filter(Boolean).join(" · ")
+}
+
+// The verdict of the whole report. A journey can pass in a suite that failed.
+export const reportVerdict = ({ verdict, suite }: PhoneRun) => (suite ? suite.verdict ?? suite.recorded : verdict)
+export const verdictText: Record<PhoneRun["verdict"], string> = {
+  pass: "passed", fail: "failed", review: "needs review", inconclusive: "is incomplete", cancelled: "was cancelled",
+}
+export function suiteNote(run: PhoneRun) {
+  const { suite, verdict } = run
+  if (!suite) return
+  const now = reportVerdict(run)
+  const others = suite.open.map((t) => t.id + " " + verdictText[t.verdict]).join(", ")
+  return [
+    verdict === "pass" && now !== "pass"
+      ? "The Android journey passed but this suite " + verdictText[now] + "."
+      : "This suite " + verdictText[now] + ".",
+    others ? "Outside this comparison, " + others + "." : "Every other target passed.",
+    now !== suite.recorded && "Evidence changed since the suite was recorded.",
+    "Only the Android journey can be compared.",
+  ].filter(Boolean).join(" ")
 }
 
 export const percent = (n: number) => (n > 0 && n < 0.01 ? "<0.01" : String(Number(n.toFixed(2)))) + "%"

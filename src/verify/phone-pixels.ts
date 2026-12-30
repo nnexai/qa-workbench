@@ -30,8 +30,8 @@ async function measure<T>(pairs: PixelPair[], mask: boolean, signal?: AbortSigna
 
 // The worker only receives bytes that matched their recorded hashes in this
 // request. It has no access to a report ID, a path or the ledger.
-function pairs(id: string) {
-  const { diff, images } = comparePhones(id)
+function pairs(id: string, whole = false) {
+  const { diff, images } = comparePhones(id, whole)
   const found: PixelPair[] = []
   if (diff.state === "compared" && images)
     for (const { id, before, after } of diff.steps)
@@ -39,8 +39,8 @@ function pairs(id: string) {
         found.push({ id, before: images.before[before.screen]!, after: images.after[after.screen]! })
   return { diff, found }
 }
-export async function phonePixels(id: string, signal?: AbortSignal): Promise<{ diff: PhoneDiff; screens: ScreenChange[] }> {
-  const { diff, found } = pairs(id)
+export async function phonePixels(id: string, signal?: AbortSignal, whole = false): Promise<{ diff: PhoneDiff; screens: ScreenChange[] }> {
+  const { diff, found } = pairs(id, whole)
   return { diff, screens: found.length ? await measure<ScreenChange[]>(found, false, signal) : [] }
 }
 export async function phoneMask(id: string, file: string, signal?: AbortSignal) {

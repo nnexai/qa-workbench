@@ -1,6 +1,6 @@
 import { InputError } from "../model.ts"
 import type { Files } from "../proof-zip.ts"
-import { movement, outcomeChanged, type Movement } from "./phone-diff-notes.ts"
+import { movement, outcomeChanged, suiteNote, type Movement } from "./phone-diff-notes.ts"
 import { record, repeatsOf, reportAvailable } from "./records.ts"
 import { reopen } from "./reopen.ts"
 import type { Target, Verification } from "./result.ts"
@@ -21,16 +21,28 @@ export type ScreenChange = {
 export type PhoneRun = {
   id: string
   title: string
+  journey: string
   started: string
+  // The Android journey only. A suite keeps its own verdict below.
   verdict: Verdict
   recorded: Verdict
   verified: boolean
+  suite?: {
+    targets: number
+    recorded: Verdict
+    // Set once the evidence of every other target was checked again.
+    verdict?: Verdict
+    // Other targets that did not pass.
+    open: { kind: Target["kind"]; id: string; verdict: Verdict }[]
+  }
   build?: { package: string; version: string; sha256: string; size: number }
 }
-type Links = { later: ReturnType<typeof repeatsOf>; after: PhoneRun }
+// One sentence about the rest of a suite, so a journey that passes cannot
+// be read as a suite that passes.
+type Links = { later: ReturnType<typeof repeatsOf>; after: PhoneRun; scope?: string }
 export type PhoneDiff = Links &
   (
-    | { format: "qa.android.comparison/v1"; state: "unavailable"; reason: string; previous?: { id: string; verdict: Verdict; available: boolean } }
+    | { format: "qa.android.comparison/v1"; state: "unavailable"; reason: string; previous?: { id: string; verdict: Verdict; suite?: Verdict; available: boolean } }
     | {
         format: "qa.android.comparison/v1"
         state: "compared" | "unverified"
@@ -43,26 +55,48 @@ export type PhoneDiff = Links &
       }
   )
 
-function phone(id: string) {
+// Recheck the receipt and every image of the journey without reading the
+// evidence of the sites beside it. The stored record stays as it was. Every
+// valid result keeps the phone first, which its proof folder depends on.
+export function reopenPhone(original: Verification) {
+  const [first] = original.items
+  if (first?.kind !== "android") throw new InputError("This report has no Android journey.")
+  const { result, proofs: [proof] } = reopen({ ...original, items: [first] })
+  return { item: result.items[0]!, images: proof && "android" in proof ? proof.android : {} }
+}
+
+function phone(id: string, whole = false) {
   const { result, progress } = record(id)
   if (progress.targets[0]?.kind !== "android") throw new InputError("Choose an Android report to compare.")
+  const inSuite = progress.targets.length > 1
   if (!result)
     throw new InputError(progress.ended
-      ? "This Android run was interrupted and has no result to compare."
-      : "Wait for this Android run to finish before comparing it.")
-  // Rechecks the receipt and every image. The stored record stays as it was.
-  const { result: { verdict, items }, proofs } = reopen(result)
-  const item = items[0]!
-  const proof = proofs[0]
+      ? "This " + (inSuite ? "suite" : "Android run") + " was interrupted and has no result to compare."
+      : "Wait for this " + (inSuite ? "suite" : "Android run") + " to finish before comparing it.")
+  const { item, images } = reopenPhone(result)
+  const current = inSuite && whole ? reopen(result).result : undefined
   const build = item.android
   const run: PhoneRun = {
-    id: result.id, title: result.title, started: result.started, verdict, recorded: result.verdict,
-    verified: !!item.proof,
+    id: result.id, title: result.title, journey: item.title, started: result.started,
+    verdict: item.verdict, recorded: result.items[0]!.verdict, verified: !!item.proof,
+    suite: inSuite ? {
+      targets: result.items.length, recorded: result.verdict, verdict: current?.verdict,
+      open: (current ?? result).items.slice(1).filter((t) => t.verdict !== "pass")
+        .map(({ kind, id, verdict }) => ({ kind, id, verdict })),
+    } : undefined,
     build: build && { package: build.package, version: build.version, sha256: build.sha256, size: build.size },
   }
-  return { result, item, run, images: proof && "android" in proof ? proof.android : {} }
+  return { result, item, run, images }
 }
 type Phone = ReturnType<typeof phone>
+
+// Other targets in a suite still run when the phone cannot start.
+function notStarted({ run, item }: Phone, side?: "previous") {
+  const reason = run.suite
+    ? "Android did not start in " + (side ? "the previous" : "this") + " suite. " + (item.issues[0] ?? "")
+    : (side ? "The previous" : "This") + " run stopped before the phone started."
+  return reason.trim() + " There are no steps to compare."
+}
 
 function observed(row: Target["rows"][number], verified: boolean): Observed {
   return {
@@ -72,14 +106,20 @@ function observed(row: Target["rows"][number], verified: boolean): Observed {
   }
 }
 
-// The saved link names one report. Anything that no longer agrees with it
-// ends the comparison. A similar run is never used in its place.
+// The saved link names one report and every target in it. Anything that no
+// longer agrees ends the comparison. A similar run is never used in its place,
+// and a journey checked alone cannot stand in for one in a suite.
 function mismatch(before: Phone, after: Phone) {
-  const link = after.result.previous!.targets[0]!
+  const { verdict, targets } = after.result.previous!
+  const { result } = before
   const a = before.item, b = after.item
-  if (link.id !== a.id || link.verdict !== before.result.items[0]!.verdict || link.apk !== a.android?.sha256 || a.id !== b.id)
+  if (a.id !== b.id || verdict !== result.verdict || targets.length !== result.items.length ||
+      targets.some((t, i) => {
+        const item = result.items[i]!
+        return t.kind !== item.kind || t.id !== item.id || t.verdict !== item.verdict || t.apk !== item.android?.sha256
+      }))
     return "The previous report does not match the one this run was linked to."
-  if (!a.android) return "The previous run stopped before the phone started. There are no steps to compare."
+  if (!a.android) return notStarted(before, "previous")
   if (a.android.package !== b.android!.package) return "The two reports cover different Android packages."
   if (a.android.identity !== b.android!.identity || a.rows.length !== b.rows.length ||
       a.rows.some((row, i) => row.id !== b.rows[i]!.id || row.title !== b.rows[i]!.title))
@@ -97,20 +137,27 @@ function buildNotes(before: PhoneRun, after: PhoneRun, changed: boolean) {
     : "The version changed from " + a.version + " to " + b.version + ". Screens may differ by design."]
 }
 
-export function comparePhones(id: string): { diff: PhoneDiff; images?: { before: Files; after: Files } } {
-  const after = phone(id)
-  const common = { format: "qa.android.comparison/v1" as const, after: after.run, later: repeatsOf(after.run.id) }
+// "whole" also rechecks the other targets of the later suite, which can only
+// weaken its verdict. Images need the journey alone.
+export function comparePhones(id: string, whole = true): { diff: PhoneDiff; images?: { before: Files; after: Files } } {
+  const after = phone(id, whole)
+  const common = {
+    format: "qa.android.comparison/v1" as const, after: after.run, later: repeatsOf(after.run.id),
+    scope: suiteNote(after.run),
+  }
   const link = after.result.previous
   const unavailable = (reason: string, available = false) => ({
     diff: {
       ...common, state: "unavailable" as const, reason,
-      previous: link && { id: link.id, verdict: link.verdict, available },
+      previous: link && {
+        id: link.id, verdict: link.targets[0]!.verdict, suite: link.targets.length > 1 ? link.verdict : undefined, available,
+      },
     },
   })
   if (!link) return unavailable("This run was not started as a repeat, so it has no previous report.")
   if (!reportAvailable(link.id)) return unavailable("The previous report and its screenshots were removed.")
   if (!after.item.android)
-    return unavailable("This run stopped before the phone started. There are no steps to compare.", true)
+    return unavailable(notStarted(after), true)
   let before: Phone
   try {
     before = phone(link.id)

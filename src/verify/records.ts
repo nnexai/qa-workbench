@@ -158,15 +158,16 @@ export function latestRecords(limit = 50) {
     .all(limit)
     .map(listing)
 }
-// Deployment reports have a single target. Read only their progress here.
+// A suite covers several deployments, so match the subject at any position.
+// Read only progress here. Its recorded verdict belongs to the whole report.
 // Callers must open a record to check its digest before relying on a result.
 export function deploymentRecords(subject?: { kind: string; id: string }, limit = 500) {
   if (!existsSync(file)) return []
   recover()
-  const kind = "json_extract(progress,'$.targets[0].kind')"
   const where = subject
-    ? kind + "=? AND json_extract(progress,'$.targets[0].id')=?"
-    : kind + " IN ('environment','android')"
+    ? "EXISTS (SELECT 1 FROM json_each(progress,'$.targets') AS t " +
+      "WHERE json_extract(t.value,'$.kind')=? AND json_extract(t.value,'$.id')=?)"
+    : "json_extract(progress,'$.targets[0].kind') IN ('environment','android')"
   return db()
     .prepare(
       "SELECT progress,stopped,ended,verdict,error FROM verification WHERE " +
@@ -205,15 +206,16 @@ export function record(id: string) {
 export function reportAvailable(id: string) {
   return !!db().prepare("SELECT 1 FROM verification WHERE id=? AND result IS NOT NULL").get(id)
 }
-// Completed reports that were started as a repeat of this exact report.
+// Completed reports that were started as a repeat of this exact report. The
+// phone is always the first target. Its verdict can differ from its suite's.
 export function repeatsOf(id: string, limit = 10) {
   return db()
     .prepare(
-      "SELECT progress,stopped,ended,verdict,error FROM verification WHERE CASE WHEN json_valid(result) THEN json_extract(result,'$.previous.id') END=? ORDER BY rowid DESC LIMIT ?",
+      "SELECT id,json_extract(progress,'$.started') AS started,verdict AS recorded,json_extract(result,'$.items[0].verdict') AS phone " +
+        "FROM verification WHERE CASE WHEN json_valid(result) THEN json_extract(result,'$.previous.id') END=? ORDER BY rowid DESC LIMIT ?",
     )
     .all(id, limit)
-    .map(listing)
-    .map(({ id, started, recorded }) => ({ id, started, recorded }))
+    .map((r) => ({ ...r }) as { id: string; started: string; recorded: Verification["verdict"]; phone: Verification["verdict"] })
 }
 export function requestStop(id: string) {
   const { progress } = record(idSchema.parse(id))

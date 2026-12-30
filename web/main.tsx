@@ -492,7 +492,7 @@ function App() {
           ) : section === "runs" && selected === "phone-diff" && report ? (
             <PhoneComparison key={report} id={report} />
           ) : section === "runs" && selected === "report" && report ? (
-            <Report key={report} id={report} />
+            <Report key={report} id={report} target={detail} />
           ) : section === "saved" ? (
             <Saved {...shared} />
           ) : section === "environments" ? (

@@ -109,7 +109,8 @@ Use add --replace to change the build of one journey. Leave out --journey to
 keep its steps. Removing a journey retains earlier reports.
 Compare a report made with qa verify --repeat to the report it repeated.
 It reads the saved evidence without starting a phone. The exit code follows
-the later report, or is 2 if the two cannot be compared.
+the whole later report, or is 2 if the two cannot be compared. In a release
+suite, a failed site keeps the exit code at 1 even if the journey passed.
 ${confirm}`,
   verify: `  qa verify [PROJECT ... | --all] [--collection ID,...] [--title TEXT]
   qa verify --environment ENV [--tests NAME,...] [--title TEXT]
@@ -152,7 +153,8 @@ Use --junit NEW.xml for a CI test report, alone or with --out. Every result
 other than a pass is a failure or an error. See docs/ci.md.
 Use --background to leave it running and --result ID --wait to collect it.
 Use --brief for a Markdown handoff instead of JSON. Exit status is unchanged.
-Use --history to compare deployment reports without running a check.
+Use --history to compare deployment reports without running a check. Every
+target of a release suite has its own history.
 Use --repeat ID to rerun the original checks at their current refs.
 After installing a control for a previously empty challenge, preview the
 linked retry with --repeat ID --add-controls --plan.
