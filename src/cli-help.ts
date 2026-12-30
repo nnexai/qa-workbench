@@ -114,7 +114,7 @@ ${confirm}`,
   qa verify [PROJECT ...] --background
   qa verify [PROJECT ...] --brief             Compact Markdown with evidence and next actions
   qa verify --list [--last N]
-  qa verify --result ID|latest [--wait] [--out NEW.zip] [--brief]
+  qa verify --result ID|latest [--wait] [--out NEW.zip] [--junit NEW.xml] [--brief]
   qa verify --repeat ID|latest [--add-controls] [--plan | --expect STAMP] [--background]
   qa verify --stop ID
   qa verify --remove ID
@@ -132,6 +132,8 @@ The source defaults to entry and the pointer to /version. With --wait-seconds
 pinned repeat with --repeat ID --release NEW_VERSION.
 Use --plan before execution to see the scope and --expect STAMP to pin it.
 Use --out NEW.zip [--include summary|evidence] for a verified offline report.
+Use --junit NEW.xml for a CI test report, alone or with --out. Every result
+other than a pass is a failure or an error. See docs/ci.md.
 Use --background to leave it running and --result ID --wait to collect it.
 Use --brief for a Markdown handoff instead of JSON. Exit status is unchanged.
 Use --repeat ID to rerun the original checks at their current refs.

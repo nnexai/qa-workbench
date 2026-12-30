@@ -8,6 +8,7 @@ import { makeBundle, verifyPackage } from "./bundle.ts"
 import { brief } from "./brief.ts"
 import { followups } from "./followups.ts"
 import { background, open, prepareJob } from "./jobs.ts"
+import { junit } from "./junit.ts"
 import { previewVerification } from "./plan.ts"
 import { forget, latestRecords, record, requestStop } from "./records.ts"
 
@@ -48,7 +49,7 @@ export async function verificationGet(path: string, res: ServerResponse) {
     return res.end(data)
   }
   const match =
-    /^\/api\/verify\/([0-9a-f-]+)(?:\/(result\.json|brief\.md|summary\.zip|evidence\.zip))?$/.exec(path)
+    /^\/api\/verify\/([0-9a-f-]+)(?:\/(result\.json|brief\.md|junit\.xml|summary\.zip|evidence\.zip))?$/.exec(path)
   if (!match) throw new InputError("Unknown verification resource.")
   const id = z.uuidv4().parse(match[1]),
     asset = match[2]
@@ -71,6 +72,13 @@ export async function verificationGet(path: string, res: ServerResponse) {
   if (asset === "result.json") {
     res.setHeader("Content-Disposition", disposition)
     return json(verified.result)
+  }
+  if (asset === "junit.xml") {
+    const { xml } = junit(verified)
+    res.setHeader("Content-Disposition", disposition)
+    res.setHeader("Content-Type", "application/xml; charset=utf-8")
+    res.end(xml)
+    return
   }
   const data = makeBundle(verified, asset === "summary.zip" ? "summary" : "evidence")
   const checked = verifyPackage(data)

@@ -17,6 +17,8 @@ qa verify --result ID --wait --include evidence --out staging.zip
 qa verify --audit staging.zip
 ```
 
+For an unattended job with a JUnit report, use the script in [Release checks in CI](ci.md).
+
 Omit `--tests` to cover the full environment. With selected tests, an unknown name or a test belonging to a different environment blocks the request. `--title` names the report and is part of the preview. Keep it identical in both calls. To use a file instead, pass `--file deployment.json` with this content.
 
 ```json

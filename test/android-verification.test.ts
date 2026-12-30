@@ -18,6 +18,7 @@ import { makeBundle, verifyPackage } from "../src/verify/bundle.ts"
 import { checkedResult, totals, type Verification } from "../src/verify/result.ts"
 import { previewVerification, verificationSchema } from "../src/verify/plan.ts"
 import { execute, open } from "../src/verify/jobs.ts"
+import { junit } from "../src/verify/junit.ts"
 import { finishRecord, forget, startRecord } from "../src/verify/records.ts"
 import { accessible, fits } from "./web-checks.ts"
 
@@ -72,6 +73,10 @@ test("A guest Android success needs complete deliveries and a matching source re
   const fresh = fixture("pass", 2)
   assert.equal(fresh.result.verdict, "pass")
   assert.equal(verifyPackage(makeBundle(fresh, "evidence")).intact, true)
+  const { xml } = junit(fresh)
+  assert.match(xml, /qa\.android\.guest\.delivered" value="2"/)
+  assert(!xml.includes("staging.example.org"))
+  assert.equal(junit(noRead).errors, 1)
   for (const patch of [{ delivered: 1 }, { delivered: 3 }, { bytes: 0 }, { requests: 9 }, { bytes: 524289 }]) {
     const changed = structuredClone(fresh.result)
     Object.assign(changed.items[0]!.android!.guest!, patch)

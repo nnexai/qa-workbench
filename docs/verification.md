@@ -180,4 +180,6 @@ qa verify --audit review.zip
 qa verify --audit review.zip --expect SHA256
 ```
 
+Add `--junit NEW.xml` to a fresh run or to `--result ID --wait` for a test report your CI system can read. Every result other than a pass is a failure or an error. The [CI guide](ci.md) has a complete script for unattended release checks.
+
 The audit checks the original uncompressed ZIP, listed hashes, nested receipts and overall status without running any tests. `intact` describes the package. A report of a failure can be intact and still have `ready: false`. Supply the original `bundle.sha256` received through a trusted channel to check the exact bytes. Hashes alone cannot identify the author.

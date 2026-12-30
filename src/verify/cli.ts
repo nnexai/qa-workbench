@@ -1,9 +1,9 @@
-import { accessSync, constants, lstatSync, statSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { accessSync, constants, lstatSync, realpathSync, statSync } from "node:fs"
+import { basename, dirname, join, resolve } from "node:path"
 import { z } from "zod"
 import { saveFile, localFile } from "../cli-files.ts"
 import { cliArgs, count, csv, objectInput, readText } from "../cli-input.ts"
-import { InputError } from "../model.ts"
+import { explain, InputError } from "../model.ts"
 import { bundleLimit } from "../proof-zip.ts"
 import { code } from "../results.ts"
 import { patchLimit } from "../work/git.ts"
@@ -13,8 +13,9 @@ import { brief } from "./brief.ts"
 import { followups } from "./followups.ts"
 import { currentProject, previewGaps, verificationSchema, type Change } from "./plan.ts"
 import { background, execute, open, prepareJob } from "./jobs.ts"
+import { junit, unfinishedJunit, type Junit } from "./junit.ts"
 import { latestRecords, forget, requestStop } from "./records.ts"
-import type { Verified } from "./run.ts"
+import type { Progress, Verified } from "./run.ts"
 
 // Refuse existing outputs before running a large selection. The final write
 // is still exclusive in case another process created it in the meantime.
@@ -27,6 +28,7 @@ function destination(file: string) {
   } catch {
     throw new InputError("Choose a new file in an existing writable directory.")
   }
+  return join(realpathSync(parent), basename(resolve(file)))
 }
 
 export async function verifyCommand(args: string[]) {
@@ -51,6 +53,7 @@ export async function verifyCommand(args: string[]) {
       "requirement",
       "patch",
       "out",
+      "junit",
       "include",
       "expect",
       "audit",
@@ -99,26 +102,40 @@ export async function verifyCommand(args: string[]) {
     only("remove")
     return forget(v.remove)
   }
-  const reporting = ["out", "include", "plan", "expect", "background", "brief"] as const
-  if (v.background && (v.plan || v.out !== undefined))
+  const reporting = ["out", "junit", "include", "plan", "expect", "background", "brief"] as const
+  const saving = v.out !== undefined || v.junit !== undefined
+  if (v.background && (v.plan || saving))
     throw new InputError(
-      "Use --background to start a verification, then --result ID --wait --out FILE.zip to collect it.",
+      "Use --background to start a verification, then --result ID --wait with --out FILE.zip or --junit FILE.xml to collect it.",
     )
-  if (v.plan && (v.expect !== undefined || v.out !== undefined))
-    throw new InputError("Use --plan alone to preview. Run the reviewed plan with --expect or --out.")
+  if (v.plan && (v.expect !== undefined || saving))
+    throw new InputError("Use --plan alone to preview. Run the reviewed plan with --expect, --out or --junit.")
   if (v.include !== undefined && v.out === undefined)
     throw new InputError("Use --include with --out FILE.zip.")
   const mode = z.enum(["summary", "evidence"]).parse(v.include ?? "summary")
-  if (v.out !== undefined) destination(v.out)
+  const files = [v.out, v.junit].flatMap((file) => (file === undefined ? [] : [destination(file)]))
+  if (new Set(files).size !== files.length) throw new InputError("Use different files for --out and --junit.")
+  const saveJunit = (id: string, make: () => Junit) =>
+    v.junit === undefined ? undefined : writeJunit(id, v.junit, make)
   function report(verified: Verified) {
     const result = deliver(verified, mode, v.out)
-    return v.brief ? brief(result) : result
+    const xml = saveJunit(result.id, () => junit(verified))
+    if (xml && !xml.saved && result.verdict !== "cancelled") process.exitCode = 2
+    return v.brief ? brief(result) + junitNote(xml) : { ...result, junit: xml }
   }
   if (v.result !== undefined && !p.length) {
-    only("result", "out", "include", "wait", "brief")
-    const { verified, progress } = await open(v.result, v.wait)
+    only("result", "out", "junit", "include", "wait", "brief")
+    const { verified, progress } = await open(v.result, v.wait).catch((e) => {
+      const known = v.junit === undefined ? undefined : listed(v.result!)
+      if (known) saveJunit(known.id, () => unfinishedJunit(known, explain(e)))
+      throw e
+    })
     if (verified) return report(verified)
     process.exitCode = 2
+    const xml = saveJunit(progress.id, () => {
+      if (!progress.ended) throw new InputError("The verification is still running. Add --wait to collect it.")
+      return unfinishedJunit(progress, progress.error ?? "Verification ended without a result.")
+    })
     if (v.brief)
       return (
         "# QA · " +
@@ -126,9 +143,10 @@ export async function verifyCommand(args: string[]) {
         "\n\nNo verified result yet. See `qa verify --result " +
         progress.id +
         (progress.ended ? "`." : " --wait --brief`.") +
-        "\n"
+        "\n" +
+        junitNote(xml)
       )
-    return { ...progress, view: view(progress.id, progress.targets) }
+    return { ...progress, view: view(progress.id, progress.targets), junit: xml }
   }
   let input: unknown
   let change: Change | undefined
@@ -239,8 +257,13 @@ export async function verifyCommand(args: string[]) {
   const cancel = () => ctrl.abort()
   process.on("SIGINT", cancel)
   process.on("SIGTERM", cancel)
+  let admitted: Progress | undefined
   try {
-    return report(await execute(job, { signal: ctrl.signal }))
+    return report(await execute(job, { signal: ctrl.signal, admitted: (progress) => (admitted = progress) }))
+  } catch (e) {
+    const started = admitted
+    if (started) saveJunit(started.id, () => unfinishedJunit(started, explain(e)))
+    throw e
   } finally {
     process.off("SIGINT", cancel)
     process.off("SIGTERM", cancel)
@@ -249,6 +272,33 @@ export async function verifyCommand(args: string[]) {
 
 const view = (id: string, targets: { kind: string }[]) =>
   (targets[0]?.kind === "environment" || targets[0]?.kind === "android" ? "#runs/report/" : "#projects/verify/") + id
+// A CI job still needs a red report when a known record was changed. An
+// unknown ID is a mistake in the command and leaves no file.
+function listed(id: string) {
+  try {
+    const records = latestRecords(-1)
+    return id === "latest" ? records[0] : records.find((r) => r.id === id)
+  } catch {
+    return
+  }
+}
+function writeJunit(id: string, file: string, make: () => Junit) {
+  try {
+    const { xml, ...counts } = make()
+    const { path, bytes } = saveFile(id, file, Buffer.from(xml))
+    return { saved: true as const, path, bytes, ...counts }
+  } catch (e) {
+    const error = e instanceof InputError ? e.message : "The JUnit file could not be created."
+    return { saved: false as const, error }
+  }
+}
+function junitNote(file: ReturnType<typeof writeJunit> | undefined) {
+  if (!file) return ""
+  if (!file.saved) return "\n**JUnit file unavailable.** " + file.error + "\n"
+  const { tests, failures, errors, skipped } = file
+  const counts = [tests + (tests === 1 ? " case" : " cases"), failures + " failed", errors + " unverified", skipped + " not run"]
+  return "\nJUnit XML saved · " + counts.join(" · ") + "\n"
+}
 function deliver(verified: Verified, mode: "summary" | "evidence", out?: string) {
   const result = { ...verified.result, view: view(verified.result.id, verified.result.items), followups: followups(verified) }
   process.exitCode = code(result.verdict)
