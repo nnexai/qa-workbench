@@ -3,6 +3,7 @@ import type { Reading, SourceProof } from "./evidence-spec.ts"
 import { InputError } from "./model.ts"
 
 const absent = Symbol("absent")
+const parentAbsent = Symbol("parentAbsent")
 const invalid = Symbol("invalid")
 export function parts(path = "") {
   return path
@@ -10,7 +11,7 @@ export function parts(path = "") {
     .slice(1)
     .map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"))
 }
-function lookup(root: unknown, tokens: string[]) {
+function lookup(root: unknown, tokens: string[], requirePath = false) {
   let value = root
   for (const [index, field] of tokens.entries()) {
     if (
@@ -19,7 +20,12 @@ function lookup(root: unknown, tokens: string[]) {
       (Array.isArray(value) && !/^(?:0|[1-9]\d*)$/.test(field))
     )
       return invalid
-    if (!Object.hasOwn(value, field)) return index === tokens.length - 1 ? absent : invalid
+    if (!Object.hasOwn(value, field)) {
+      if (index === tokens.length - 1) return absent
+      // An absent ancestor disproves a required path, but cannot prove a
+      // negative assertion about a child we never reached.
+      return requirePath ? parentAbsent : invalid
+    }
     value = (value as Record<string, unknown>)[field]
   }
   if (typeof value === "number" && !Number.isFinite(value)) return invalid
@@ -193,9 +199,11 @@ export function compareDocument(
     resolveField: (name: string) => string | undefined
   },
 ): Summary {
-  const value = lookup(document, parts(read.path))
+  const value = lookup(document, parts(read.path), read.op === "exists" && !read.items && !ctx.table)
+  if (value === parentAbsent)
+    return { ok: false, actual: "The required field was absent. A parent field or list item was missing." }
   if (value === invalid)
-    throw new InputError("The parent field is absent or has an incompatible structure. Check the field path.")
+    throw new InputError("The field could not be reached. Check for a change in the data structure or an incorrect path.")
   const expected = read.from ? ctx.resolveField(read.from) : read.value
   if (read.from && (expected === undefined || (read.op === "contains" && expected === "")))
     throw new InputError("The supplied comparison value was unavailable or empty.")

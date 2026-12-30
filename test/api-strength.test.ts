@@ -34,7 +34,7 @@ test("a weak test gets proven suggestions that stop the changes it missed", { ti
   assert.equal(result.finding, "gaps")
   const got = outcomes(result)
   assert.equal(got["server-error"], "caught")
-  assert.equal(got["empty /items"], "inconclusive")
+  assert.equal(got["empty /items"], "caught")
   assert.equal(got["last /items[]/id"], "missed")
   assert.equal(got["type /items[]/id"], "missed")
   assert.deepEqual(result.unresolved, [])
@@ -86,13 +86,40 @@ test("empty lists need a decision and inconclusive results get only optional adv
   assert.equal((await measure("budget")).summary.caught, 0)
 })
 
+test("a required JSON path fails if a deployment drops its parent or returns an empty list", async (t) => {
+  const { reply, save } = await site(t, "inventory")
+  const path = "/items/0/name"
+  const required = await save("first-name", [status, { op: "exists", path }])
+  const absent = await save("no-name", [status, { op: "missing", path }])
+  assert.equal((await start(required).done).verdict, "pass")
+  for (const body of [{ items: [] }, {}, { items: [{}] }]) {
+    reply.body = JSON.stringify(body)
+    const r = await start(required).done
+    assert.equal(r.verdict, "fail")
+    assert.match(r.rows.find((row) => row.id === "check-2")!.actual, /field was absent/)
+    assert.equal((await measure("first-name")).finding, "failing")
+    // To prove the negative we must actually reach the first object.
+    assert.equal((await start(absent).done).verdict, body.items?.length ? "pass" : "inconclusive")
+  }
+  reply.body = JSON.stringify({ items: [{ name: null }] })
+  assert.equal((await start(required).done).verdict, "pass")
+  assert.equal((await start(absent).done).verdict, "fail")
+  // A scalar cannot be traversed. A malformed response proves nothing.
+  for (const text of ['{"items":false}', '{"items":[']) {
+    reply.body = text
+    assert.equal((await start(required).done).verdict, "inconclusive")
+    assert.equal((await start(absent).done).verdict, "inconclusive")
+  }
+})
+
 test("no changes are tried unless the current response passes the test", async (t) => {
   const { calls, reply, save } = await site(t, "base")
   await save("wrong", [status, { op: "equals", path: "/total", value: 3 }])
   const wrong = await measure("wrong")
   assert.equal(wrong.finding, "failing")
   assert.deepEqual(wrong.baseline.map((c) => c.status), ["pass", "fail"])
-  await save("unsure", [status, { op: "exists", path: "/gone/deep" }])
+  // The key exists but its number cannot be traversed as an object.
+  await save("unsure", [status, { op: "exists", path: "/total/deep" }])
   const unsure = await measure("unsure")
   assert.equal(unsure.finding, "unconfirmed")
   await save("ok", [status])

@@ -147,6 +147,8 @@ Each independent check has an ID, a human-readable title and one `read` object. 
 
 Browser work finishes first. Each selected source is sampled once per run. Several checks against the same source share a snapshot ID. A blocked prerequisite leaves its comparison unverified, while unrelated evidence can still be collected. To verify server state separately for every viewport, run each width in its own test. Submission runs must stand alone.
 
+For a single JSON field, `exists` fails if a key or list item along its path is absent. A null value at the final field counts as present. To pass `missing`, the parent must be available and the field itself must be absent. A path through a scalar or an invalid list index stays inconclusive.
+
 For `type`, supply one of the strings `"string"`, `"number"`, `"integer"`, `"boolean"`, `"object"`, `"array"` or `"null"`. Integers also satisfy `"number"`. A quoted number is a string. Arrays and null have distinct types from objects. You can check the whole document, one field, or every value in a list. A type mismatch identifies the observed type without printing the value.
 
 HTTP comparisons apply to the entire response. Omit `path`, `items` and `from`.

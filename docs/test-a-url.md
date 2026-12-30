@@ -8,6 +8,8 @@ Use this to check a page or JSON endpoint that is not in Workbench yet. You get 
 4. If other apps share the same scheme, host and port, choose **Add to** for the right app or **New app** for a separate one. Check the start path and the number of saved tests to tell them apart.
 5. Choose **Save and run**. The report opens while the check runs in the background. **Save only** keeps the test for later.
 
+For a JSON API, a required field such as `/items/0/name` means the first item must exist and have a `name` field. An empty list or a missing `items` field fails the check. A present field can be null. To require a particular type or value, use **Add test → New API test** on the app.
+
 To check the next release, open the site under **Apps** and choose **Run checks**, or use `qa verify --environment SITE --tests TEST`. See [deployments](deployments.md) for release jobs and [verification](verification.md) for exports.
 
 ## Another path on a saved site
