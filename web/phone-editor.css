@@ -1,0 +1,53 @@
+/* Build a journey for an app that is already registered. */
+.phone-editor .phone-form { margin:0; padding:0; }
+.phone-form > section + section { border-top:1px solid var(--line); }
+.phone-form h2 { margin-bottom:4px; }
+.phone-field { margin-top:14px; min-width:0; }
+.phone-field .small { margin-top:5px; }
+.phone-field [aria-invalid="true"] { border-color:#b3323f; }
+.phone-error { color:#9e2c36; font-size:13px; font-weight:550; margin-top:5px; }
+.phone-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 16px; }
+.phone-fields > label { margin-top:14px; min-width:0; }
+.phone-fields select { text-overflow:ellipsis; }
+.phone-guide ul { margin:9px 0 0; padding-left:20px; }
+.phone-guide li + li { margin-top:6px; }
+.phone-start { margin-top:16px; padding:14px 16px; border-radius:9px; background:var(--pale); }
+.phone-start .btn { margin-block:11px 4px; }
+.phone-status { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; margin-top:12px; font-size:13px; }
+.phone-status .link { min-height:28px; }
+.phone-editor .phone-step { min-width:0; margin:14px 0 0; padding:14px 16px 16px; border:1px solid var(--line); border-radius:10px; }
+.phone-step h3 { margin:0; }
+.phone-step > .muted, .phone-step > .checkbox { margin-top:10px; }
+.phone-step .checkbox input { margin-top:2px; }
+.phone-tools { gap:2px; }
+.phone-tools .icon:disabled { opacity:.35; }
+.phone-up svg { transform:rotate(180deg); }
+.phone-editor .phone-final { background:var(--pale); border-color:#d9d3f8; }
+.phone-final .muted { color:#59627a; }
+.phone-more { margin-top:14px; gap:8px 16px; }
+.phone-review { display:grid; gap:12px; }
+.phone-review:focus { outline:none; }
+.phone-review p { margin:0; }
+.phone-review ol { padding-left:22px; font-size:14px; }
+.phone-review li + li { margin-top:8px; }
+.phone-review li small { display:block; margin-top:2px; }
+.phone-review .notice { margin:0; }
+.phone-review .notice p { margin-top:6px; }
+.phone-review .btn { justify-content:center; }
+.phone-review .link { justify-self:center; min-height:30px; }
+.phone-sha { color:var(--muted); }
+.phone-builds { display:grid; gap:16px; }
+.phone-builds ul { list-style:none; margin:12px 0 0; padding:0; }
+.phone-builds li { border-top:1px solid var(--line); }
+.phone-builds li a { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; }
+.phone-builds li a:hover b { color:var(--purple); text-decoration:underline; }
+.phone-builds li small { display:block; margin-top:2px; font-size:13px; }
+@media (min-width:881px) {
+  .phone-review { position:sticky; top:16px; max-height:calc(100dvh - 32px); overflow:auto; }
+}
+@media (max-width:540px) {
+  .phone-fields { grid-template-columns:minmax(0,1fr); }
+  .phone-editor :is(input:not([type="checkbox"]), select, .btn) { min-height:43px; font-size:16px; }
+  .phone-tools .icon { width:38px; height:38px; }
+  .phone-editor .phone-step { padding:12px; }
+}

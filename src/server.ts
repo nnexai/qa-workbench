@@ -3,6 +3,7 @@ import { DuplicateField, parseJson } from "./request-json.ts"
 import { workGet, workPost } from "./work/http.ts"
 import { hasProjects } from "./work/projects.ts"
 import { verificationGet, verificationPost } from "./verify/http.ts"
+import { editorGet, editorPost } from "./android/editor.ts"
 import { supervise } from "./work/dispatch.ts"
 import { SkillSetupRequest } from "./skills.ts"
 import { catalog, setModels } from "./workspace.ts"
@@ -131,7 +132,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       readFileSync(join(root, "web/index.html"), "utf8").replace("__KEY__", apiKey),
     ],
     "/app.js": ["text/javascript; charset=utf-8", files.outputFiles[0]!.contents],
-    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test"]
+    "/app.css": ["text/css; charset=utf-8", ["app", "projects", "intake", "verify", "api-test", "phone-editor"]
       .map((name) => readFileSync(join(root, "web/" + name + ".css"), "utf8")).join("\n")],
     "/mark.svg": ["image/svg+xml", readFileSync(join(root, "web/mark.svg"))],
   }
@@ -204,6 +205,8 @@ export async function serve(port: number, signIn = new SignIn()) {
         const { androidList } = await import("./android/registry.ts")
         return json(res, androidList())
       }
+      if (path === "/api/android/editor" || path.startsWith("/api/android/editor/"))
+        return json(res, editorGet(path))
       if (path === "/api/verify" || path.startsWith("/api/verify/")) return await verificationGet(path, res)
       if (path === "/api/work" || path.startsWith("/api/work/")) return workGet(path, res)
       if (path === "/api/usage") return json(res, localUsage(Date.now() - 30 * 86_400_000))
@@ -345,6 +348,13 @@ export async function serve(port: number, signIn = new SignIn()) {
     const bodyLimit = path === "/api/work/trial" ? 3 * 1024 * 1024 : verificationInput ? 260 * 1024 : undefined
     const raw = await body(req, bodyLimit)
     if (path.startsWith("/api/verify/")) return json(res, await verificationPost(path, raw))
+    if (path.startsWith("/api/android/editor/")) {
+      const request = new AbortController()
+      res.once("close", () => {
+        if (!res.writableEnded) request.abort()
+      })
+      return json(res, await editorPost(path, raw, request.signal))
+    }
     if (path.startsWith("/api/work/")) {
       const request = new AbortController()
       res.once("close", () => {

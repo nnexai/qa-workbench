@@ -17,7 +17,12 @@ export function AndroidChoices() {
   }, [])
   return (
     <section class="phone-choices">
-      <h2>Android apps</h2>
+      <div class="row wrap spread">
+        <h2>Android apps</h2>
+        {!!data?.journeys.length && (
+          <a class="link small" href="#runs/android-journey"><Icon name="plus" size={14} /> New Android journey</a>
+        )}
+      </div>
       <p class="lede">Install a registered APK on a fresh offline emulator and check the app one step at a time.</p>
       {error && <Notice kind="error">{error}</Notice>}
       {data && (
@@ -101,7 +106,12 @@ export function Android({ name }: { name: string }) {
       <p class="lede">A fresh phone with no internet access. Workbench keeps an image for each measured step.</p>
       <div class="verify-columns">
         <div class="work-surface verify-main">
-          <div class="verify-pad"><h2>Journey · {name}</h2></div>
+          <div class="row wrap spread verify-pad">
+            <h2>Journey · {name}</h2>
+            {scope && (
+              <a class="link small" href={"#runs/android-journey/" + name}><Icon name="plus" size={14} /> New journey for this app</a>
+            )}
+          </div>
           {scope ? <Inspect s={scope} /> : !error && <p class="verify-pad" role="status">Checking the phone setup…</p>}
         </div>
         <aside class="work-surface verify-pad deploy-summary">

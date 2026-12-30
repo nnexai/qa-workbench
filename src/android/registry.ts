@@ -11,7 +11,7 @@ import { journeySchema, packageSchema, stepTitle } from "./spec.ts"
 const registry = join(configDir, "android")
 const apps = join(dataDir, "android", "builds")
 const digest = z.string().regex(/^[0-9a-f]{64}$/)
-const definition = z.strictObject({
+export const definition = z.strictObject({
   name: key,
   info: z.strictObject({
     package: packageSchema,
@@ -22,11 +22,11 @@ const definition = z.strictObject({
   }),
   journey: journeySchema,
 })
-type Definition = z.infer<typeof definition>
-const configFile = (name: string) => join(registry, key.parse(name) + ".json")
-const build = (app: Definition) => join(apps, key.parse(app.name) + "-" + digest.parse(app.info.sha256) + ".apk")
+export type Definition = z.infer<typeof definition>
+export const configFile = (name: string) => join(registry, key.parse(name) + ".json")
+export const build = (app: Definition) => join(apps, key.parse(app.name) + "-" + digest.parse(app.info.sha256) + ".apk")
 
-function configured(name: string) {
+export function configured(name: string) {
   const file = configFile(name)
   if (!existsSync(file)) throw new InputError("Register an Android journey with qa android add first.")
   try {
@@ -40,7 +40,7 @@ function configured(name: string) {
 
 // Keep typed values and host paths private. The identity still covers every
 // instruction, including the input omitted from this public description.
-function describe({ name, info, journey }: Definition) {
+export function describe({ name, info, journey }: Definition) {
   return {
     name,
     title: journey.title,
@@ -72,11 +72,15 @@ export function androidList() {
   return { journeys, unavailable }
 }
 
+export const changedBuild = "The private APK is missing or changed. Replace it with qa android add --replace."
+export function checkBuild(app: Definition) {
+  const stat = lstatSync(build(app), { throwIfNoEntry: false })
+  if (!stat?.isFile() || stat.nlink !== 1 || stat.size !== app.info.size) throw new InputError(changedBuild)
+}
+
 export function previewAndroid(name: string) {
   const app = configured(name)
-  const stat = lstatSync(build(app), { throwIfNoEntry: false })
-  if (!stat?.isFile() || stat.nlink !== 1 || stat.size !== app.info.size)
-    throw new InputError("The private APK is missing or changed. Replace it with qa android add --replace.")
+  checkBuild(app)
   const { issues } = doctor()
   if (issues.length) throw new InputError(issues.join(" "))
   return describe(app)
