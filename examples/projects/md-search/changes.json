@@ -5,7 +5,66 @@
     "**/*.test.js",
     "**/*.test.mjs"
   ],
-  "suites": [],
+  "suites": [
+    {
+      "check": "native",
+      "tests": [
+        "src/chunker/chunker.test.ts",
+        "src/chunker/integration.test.ts",
+        "src/chunker/parser.test.ts",
+        "src/chunker/splitters.test.ts",
+        "src/chunker/strategies/line-boundary.test.ts",
+        "src/chunker/strategies/optimize.test.ts",
+        "src/chunker/strategies/registry.test.ts",
+        "src/chunker/strategies/sentence-boundary.test.ts",
+        "src/chunker/strategies/word-boundary.test.ts",
+        "src/chunker/tokenizer.test.ts",
+        "src/cli/debug-cmd.test.ts",
+        "src/cli/index-cmd.test.ts",
+        "src/cli/init-cmd.test.ts",
+        "src/cli/links-cmd.test.ts",
+        "src/cli/list-cmd.test.ts",
+        "src/cli/search-cmd.test.ts",
+        "src/cli/status-cmd.test.ts",
+        "src/cli/validators.test.ts",
+        "src/config/loader.test.ts",
+        "src/debugger/chunk-tracer.test.ts",
+        "src/debugger/file-renderer.test.ts",
+        "src/debugger/interactive-viewer.test.ts",
+        "src/debugger/line-mapper.test.ts",
+        "src/embedding/client.test.ts",
+        "src/embedding/gemma-worker-client.test.ts",
+        "src/embedding/identity.test.ts",
+        "src/filter/filter.test.ts",
+        "src/indexer/change-detector.test.ts",
+        "src/indexer/orchestrator.test.ts",
+        "src/indexer/rate-limiter.test.ts",
+        "src/links/extractor.test.ts",
+        "src/links/resolver.test.ts",
+        "src/refinement/refinement.test.ts",
+        "src/reranker/reranker.test.ts",
+        "src/search/search.test.ts",
+        "src/storage/storage.test.ts",
+        "src/tags/tags.test.ts"
+      ],
+      "when": [
+        "src/cli/*.ts",
+        "src/indexer/*.ts",
+        "src/storage/*.ts",
+        "src/refinement/*.ts",
+        "src/search/*.ts",
+        "src/chunker/**/*.ts",
+        "src/links/*.ts"
+      ]
+    },
+    {
+      "check": "types",
+      "when": [
+        "src/**/*.ts",
+        "tsconfig.json"
+      ]
+    }
+  ],
   "attention": [
     {
       "when": [

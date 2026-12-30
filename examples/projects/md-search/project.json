@@ -2,6 +2,7 @@
   "format": "qa.project/v1",
   "name": "md-search",
   "description": "Check the real CLI and SQLite index against generated Markdown with deterministic vectors. No personal files, trained models or external services.",
+  "defaults": ["corpus"],
   "checks": [
     {
       "id": "corpus",
@@ -13,6 +14,112 @@
       "report": "tap",
       "minimum": 1,
       "artifacts": ["corpus.json"]
+    },
+    {
+      "id": "types",
+      "title": "Typecheck the committed TypeScript sources",
+      "bun": true,
+      "modules": [
+        "."
+      ],
+      "env": {
+        "XDG_CACHE_HOME": "/tmp/cache",
+        "XDG_CONFIG_HOME": "/tmp/config",
+        "XDG_DATA_HOME": "/tmp/data",
+        "HF_HUB_OFFLINE": "1",
+        "MD_SEARCH_RUN_LOCAL_MODEL_TEST": "0",
+        "MD_SEARCH_RUN_LOCAL_GPU_TEST": "0",
+        "MD_SEARCH_RUN_LOCAL_RERANKER_TEST": "0"
+      },
+      "command": [
+        "bun",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit"
+      ],
+      "report": "exit"
+    },
+    {
+      "id": "native",
+      "title": "Test Markdown, links, search, refinement and SQLite locally",
+      "bun": true,
+      "modules": [
+        "."
+      ],
+      "env": {
+        "XDG_CACHE_HOME": "/tmp/cache",
+        "XDG_CONFIG_HOME": "/tmp/config",
+        "XDG_DATA_HOME": "/tmp/data",
+        "HF_HUB_OFFLINE": "1",
+        "MD_SEARCH_RUN_LOCAL_MODEL_TEST": "0",
+        "MD_SEARCH_RUN_LOCAL_GPU_TEST": "0",
+        "MD_SEARCH_RUN_LOCAL_RERANKER_TEST": "0"
+      },
+      "command": [
+        "python3",
+        "-I",
+        "-B",
+        "/bench/examples/projects/md-search/native.py",
+        "src/chunker/chunker.test.ts=30",
+        "src/chunker/integration.test.ts=6",
+        "src/chunker/parser.test.ts=13",
+        "src/chunker/splitters.test.ts=15",
+        "src/chunker/strategies/line-boundary.test.ts=11",
+        "src/chunker/strategies/optimize.test.ts=9",
+        "src/chunker/strategies/registry.test.ts=9",
+        "src/chunker/strategies/sentence-boundary.test.ts=11",
+        "src/chunker/strategies/word-boundary.test.ts=9",
+        "src/chunker/tokenizer.test.ts=11",
+        "src/cli/debug-cmd.test.ts=13",
+        "src/cli/index-cmd.test.ts=14",
+        "src/cli/init-cmd.test.ts=15",
+        "src/cli/links-cmd.test.ts=33",
+        "src/cli/list-cmd.test.ts=49",
+        "src/cli/search-cmd.test.ts=11",
+        "src/cli/status-cmd.test.ts=6",
+        "src/cli/validators.test.ts=42",
+        "src/config/loader.test.ts=60",
+        "src/debugger/chunk-tracer.test.ts=6",
+        "src/debugger/file-renderer.test.ts=6",
+        "src/debugger/interactive-viewer.test.ts=46",
+        "src/debugger/line-mapper.test.ts=10",
+        "src/embedding/client.test.ts=40",
+        "src/embedding/gemma-worker-client.test.ts=7",
+        "src/embedding/identity.test.ts=4",
+        "src/filter/filter.test.ts=99",
+        "src/indexer/change-detector.test.ts=3",
+        "src/indexer/orchestrator.test.ts=27",
+        "src/indexer/rate-limiter.test.ts=14",
+        "src/links/extractor.test.ts=11",
+        "src/links/resolver.test.ts=22",
+        "src/refinement/refinement.test.ts=7",
+        "src/reranker/reranker.test.ts=14",
+        "src/search/search.test.ts=36",
+        "src/storage/storage.test.ts=44",
+        "src/tags/tags.test.ts=26"
+      ],
+      "report": "tap",
+      "minimum": 787,
+      "artifacts": [
+        "bun-test.txt",
+        "native.json"
+      ],
+      "cases": [
+        {
+          "id": "deleted",
+          "title": "Removed files, new files and modified files are distinguished in scan order",
+          "test": "src/indexer/change-detector.test.ts > detectChanges > bounds existing-file hashing at ten reads and categorizes in scan order"
+        },
+        {
+          "id": "frontmatter",
+          "title": "YAML frontmatter is located separately from the page body",
+          "test": "src/debugger/line-mapper.test.ts > detectFrontmatterRange > detects YAML frontmatter"
+        },
+        {
+          "id": "terms",
+          "title": "Reject a mixed response containing a value that is not a search term",
+          "test": "src/refinement/refinement.test.ts > expandQuery rejects non-string additional terms"
+        }
+      ]
     }
   ]
 }

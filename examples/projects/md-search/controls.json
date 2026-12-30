@@ -7,5 +7,14 @@
     "before": "changeSet.deleted = [...storedFileHashes.keys()];",
     "after": "changeSet.deleted = [];",
     "failure": "Index edits, moves and deletions without losing a same-name note"
+  },
+  {
+    "id": "mixed-terms",
+    "title": "Allow one valid search term to hide an invalid one",
+    "check": "native",
+    "path": "src/refinement/expander.ts",
+    "before": "!result.additional_terms.every((term) => typeof term === \"string\")",
+    "after": "!result.additional_terms.some((term) => typeof term === \"string\")",
+    "failure": "src/refinement/refinement.test.ts > expandQuery rejects non-string additional terms"
   }
 ]

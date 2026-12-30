@@ -75,6 +75,8 @@ test("focused changes add checks once and leave unrelated default scopes alone",
     ["dynamite", ["src/game/input.assignment.test.ts", "scripts/ai-seat-audit.test.ts"], []],
     ["pointtake", ["tests/test_app.py", "tests/footage.py"], []],
     ["md-search", ["README.md"], []],
+    ["md-search", ["src/refinement/refinement.test.ts"], ["native", "types"]],
+    ["md-search", ["src/chunker/parser.test.ts"], ["native", "types"]],
   ]
   for (const [id, files, expected] of cases) {
     const c = route(id, files)
@@ -132,7 +134,10 @@ test("missing prerequisites, filtered suites and native workflows keep honest re
   ])
   assert.equal(self.tests.outside.count, 2)
   assert.equal(self.tests.partial.count, 1)
-  assert.equal(route("md-search", ["src/chunker/parser.test.ts"]).review, true)
+  assert.equal(route("md-search", ["src/embedding/local.test.ts"]).review, true)
+  assert.deepEqual(route("md-search", ["src/unmapped.test.ts"]).tests.outside.examples, [
+    "src/unmapped.test.ts",
+  ])
   assert.equal(route("pointtake", ["tests/workflow.py"]).review, true)
   assert.equal(route("factory", ["factory/test_registry.py"]).review, true)
   for (const path of [
