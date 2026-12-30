@@ -153,6 +153,8 @@ UNCLEAR = {
     "hidden": "The WebView page is not visible.",
     "loading": "The WebView page did not finish loading.",
 }
+# The fixed word for a state that the last check before a discovered tap can meet.
+WORDS = {"covered": "covered", "many": "duplicate", "hidden": "webview", "loading": "loading"}
 REFUSED = {
     "entry": "This WebView control accepts input. No tap was sent.",
     "leaves": "This WebView control leads outside the approved staging origins. No tap was sent.",
@@ -168,11 +170,14 @@ class Unopened(Lost):
 
 
 class Later(Exception):
-    """Not met yet. The wrapped problem is final once the time runs out."""
+    """Not met yet. The wrapped problem is final once the time runs out.
 
-    def __init__(self, problem):
+    Discovery reports only the fixed word, which press explains.
+    """
+
+    def __init__(self, problem, word="moved"):
         super().__init__()
-        self.problem = problem
+        self.problem, self.word = problem, word
 
 
 class Unread(Later):
@@ -405,7 +410,7 @@ def views(phone, port):
             raise Lost()
         shown.append((name, place, *site(target.get("url"))))
     if not shown:
-        raise Later(phone.Unavailable(NO_PAGE))
+        raise Later(phone.Unavailable(NO_PAGE), "webview")
     return shown
 
 
@@ -414,12 +419,12 @@ def page(phone, port, want):
     shown = views(phone, port)
     exact = [s for s in shown if s[2:] == (want["origins"][want["origin"]], want["path"])]
     if len(exact) > 1:
-        raise Later(phone.Unavailable("More than one visible WebView shows the expected page."))
+        raise Later(phone.Unavailable("More than one visible WebView shows the expected page."), "webview")
     if exact:
         return exact[0][:2]
     if all(s[2] in want["origins"] for s in shown):
-        raise Later(phone.Mismatch("The WebView did not show the expected page path."))
-    raise Later(phone.Unavailable("The WebView is not showing an approved staging page."))
+        raise Later(phone.Mismatch("The WebView did not show the expected page path."), "elsewhere")
+    raise Later(phone.Unavailable("The WebView is not showing an approved staging page."), "elsewhere")
 
 
 def window(phone, package):
@@ -432,7 +437,7 @@ def window(phone, package):
     if owner != package:
         raise Left(phone.Mismatch(phone.LEFT))
     if not webs:
-        raise Later(phone.Unavailable("The app's active window does not show a WebView."))
+        raise Later(phone.Unavailable("The app's active window does not show a WebView."), "webview")
     return covers, webs
 
 
@@ -443,9 +448,9 @@ def look(phone, session, want, place, screen):
     if state in REFUSED:
         raise phone.Unavailable(REFUSED[state])
     if state in MISSED:
-        raise Later(phone.Mismatch(MISSED[state]))
+        raise Later(phone.Mismatch(MISSED[state]), WORDS.get(state, "changed"))
     if state in UNCLEAR:
-        raise Later(phone.Unavailable(UNCLEAR[state]))
+        raise Later(phone.Unavailable(UNCLEAR[state]), WORDS[state])
     spot = [answer.get(name) for name in ("x", "y", "width")]
     if state != "ready" or not all(type(n) in (int, float) and 0 <= n < 10000 for n in spot):
         raise Lost()
@@ -455,7 +460,8 @@ def look(phone, session, want, place, screen):
     covers, webs = screen
     within = lambda box: box[0] <= x < box[2] and box[1] <= y < box[3]
     if not (0 <= x < 540 and 0 <= y < 1140) or sum(map(within, webs)) != 1 or any(map(within, covers)):
-        raise Later(phone.Unavailable("The WebView element is under another window or outside the visible WebView."))
+        raise Later(phone.Unavailable("The WebView element is under another window or outside the visible WebView."),
+                    "covered")
     return x, y
 
 
@@ -493,8 +499,11 @@ def attempt(phone, package, want, sent):
             # Reading may have scrolled the page. Tap only if a second
             # complete reading agrees about the window, page and position.
             screen = window(phone, package)
-            if want.get("still") and listed(phone, session, want) != {0: want["id"]}:
-                raise Later(phone.Unavailable(MOVED))
+            if want.get("still"):
+                now = listed(phone, session, want)
+                if now != {0: want["id"]}:
+                    # None means that the label or its ID is not unique and usable.
+                    raise Later(phone.Unavailable(MOVED), "duplicate" if now.get(0, "") is None else "changed")
             if page(phone, port, want) != (name, place) or look(phone, session, want, place, screen) != spot:
                 raise Later(phone.Unavailable(MOVED))
             touch(phone, session, want, spot, sent)
@@ -506,7 +515,7 @@ def listed(phone, session, want):
     answer = session.call(FIND, want)
     state, found = answer.get("state"), answer.get("found")
     if state in UNCLEAR:
-        raise Later(phone.Unavailable(UNCLEAR[state]))
+        raise Later(phone.Unavailable(UNCLEAR[state]), WORDS[state])
     if (state != "listed" or not isinstance(found, list)
             or not all(isinstance(item, list) and len(item) == 2 and type(item[0]) is int
                        and 0 <= item[0] < len(want["labels"])
@@ -557,7 +566,13 @@ def press(phone, package, origins, choice):
 
     unread    Android or the WebView gave no reading. No change was seen.
     left      Another app or a permission prompt was in front.
-    moved     A complete reading no longer showed the same usable control.
+    webview   There was not exactly one visible WebView for the page.
+    elsewhere The WebView showed another page.
+    loading   The page had not finished loading.
+    duplicate The label or HTML ID no longer belonged to one control alone.
+    changed   The control was missing, hidden, disabled, renamed or unsuitable.
+    covered   Something else would have received the touch.
+    moved     The position changed or could not be matched to the screen.
     lost      The page was replaced, or the phone or page stopped answering.
     """
     want = dict(origins=origins, origin=choice["origin"], path=choice["path"], id=choice["id"],
@@ -573,8 +588,10 @@ def press(phone, package, origins, choice):
             return "unread"
         if isinstance(exc, Left) or str(exc) == phone.PROMPT:
             return "left"
-        if isinstance(exc, Later) or str(exc) in REFUSED.values():
-            return "moved"
+        if isinstance(exc, Later):
+            return exc.word
+        if str(exc) in REFUSED.values():
+            return "changed"
         return "lost"
 
 

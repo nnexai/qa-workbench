@@ -73,10 +73,10 @@ test("each way a web tap can stop has its own public reason, and only one admits
     assert.equal(agent.path, undefined)
     return agent.error!
   }
-  const unsent = ["moved", "left", "lost", "unread"].map(reason)
+  const unsent = ["webview", "elsewhere", "loading", "duplicate", "changed", "covered", "moved", "left", "lost", "unread"].map(reason)
   for (const text of unsent) assert.match(text, /No tap was sent\.$/)
   assert.match(reason("unproven"), /may have been sent/)
-  assert.equal(new Set([...unsent, reason("unproven"), reason("stale"), reason("unstable")]).size, 7)
+  assert.equal(new Set([...unsent, reason("unproven"), reason("stale"), reason("unstable")]).size, unsent.length + 3)
   assert.throws(() => reason("private detail"))
 })
 

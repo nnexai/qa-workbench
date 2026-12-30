@@ -242,7 +242,7 @@ test("a changed control, an unconfirmed touch, a prompt or another app ends the 
   await Promise.all([
     ends({ jump: "later" }, "stale", []), ends({ jump: "moved" }, "stale", []),
     ends({ jump: "prompt" }, "blocked", []), ends({ jump: "other" }, "blocked", []),
-    ...["moved", "left", "lost", "unproven"].map((code) => ends({ press: [code] }, code, [["press", "go"]])),
+    ...["webview", "elsewhere", "loading", "duplicate", "changed", "covered", "moved", "left", "lost", "unproven"].map((code) => ends({ press: [code] }, code, [["press", "go"]])),
     ends({ press: ["raise"] }, "unproven", [["press", "go"]]),
     ends({ press: ["unread", "unread", "unread"] }, "unread", Array(3).fill(["press", "go"])),
     // A control that changed after an unread look-up is not pressed again.
@@ -302,7 +302,8 @@ after(async () => {
 const frame = [0, 60, 540, 1059]
 type Phone = { page: Page; native?: unknown[]; click?: () => unknown; touch?: (tap: () => Promise<void>, cut: () => void) => Promise<unknown>
   // Runs before each answer after a choice, with how often that kind was asked. The first
-  // two of each kind belong to the settled reading. "cut" gives no answer, an owner replaces the app.
+  // two of each kind belong to the settled reading. "cut" gives no answer, an owner replaces the app,
+  // "hidden" hides the WebView and "narrow" gives it a width that does not fit the page.
   asked?: (kind: string, count: number) => unknown }
 // Adds Android's own facts to the browser's debugging port. The page's buttons
 // also appear as accessibility nodes, as they do on a phone.
@@ -325,7 +326,8 @@ async function device(phone: Phone) {
     if (url.pathname === "/json/version") body = { "Android-Package": "org.example.app" }
     if (url.pathname === "/json/list") {
       const all = await (await fetch(`http://127.0.0.1:${engine}/json/list`)).json() as { id: string }[]
-      const description = JSON.stringify({ attached: true, visible: true, empty: false, screenX: 0, screenY: 60, width: 540, height: 999 })
+      const description = JSON.stringify({ attached: true, visible: event !== "hidden", empty: false, screenX: 0, screenY: 60,
+        width: event === "narrow" ? 500 : 540, height: 999 })
       body = all.filter((t) => t.id === targetInfo.targetId).map((t) => ({ ...t, description }))
     }
     if (url.pathname === "/fake/screen") body = phone.native ? { nodes: phone.native } : { webs: [frame], nodes: [
@@ -477,7 +479,17 @@ test("only a look-up without any reading is repeated before a tap, and a tap is 
   const passes: [string, number][] = [[android, 3], [android, 4], [version, 3], [list, 3], [list, 4], ["connect", 3]]
   const ends: [string, (page: Page) => Partial<Phone>, number][] = [
     ["moved", at(list, 4, (page) => page.evaluate(() => { document.querySelector("button")!.style.marginTop = "90px" })), 0],
-    ["moved", at(list, 4, (page) => page.evaluate(() => { document.body.append(document.querySelector("button")!.cloneNode(true)) })), 0],
+    ["moved", at(list, 3, () => "narrow"), 0],
+    ["webview", at(list, 4, () => "hidden"), 0],
+    ["elsewhere", at(list, 4, (page) => page.evaluate(() => history.pushState(null, "", "/b"))), 0],
+    ["loading", at(list, 3, (page) => page.evaluate(() => { document.open(); document.write("<button id=go>Open</button>") })), 0],
+    ["duplicate", at(list, 3, (page) => page.evaluate(() => { document.body.append(document.querySelector("button")!.cloneNode(true)) })), 0],
+    // The same label on a second control, whose own ID is different.
+    ["duplicate", at(list, 3, (page) => page.evaluate(() => { document.body.insertAdjacentHTML("beforeend", "<button id=other>Open</button>") })), 0],
+    ["changed", at(list, 3, (page) => page.evaluate(() => document.querySelector("button")!.remove())), 0],
+    ["changed", at(android, 4, (page) => page.evaluate(() => { document.querySelector("button")!.textContent = "Close" })), 0],
+    ["changed", at(list, 4, (page) => page.evaluate(() => { document.querySelector("button")!.disabled = true })), 0],
+    ["covered", at(list, 4, (page) => page.evaluate(() => { document.body.insertAdjacentHTML("beforeend", "<div style='position:fixed;inset:0'></div>") })), 0],
     ["lost", at(list, 4, async (page) => { await page.reload() }), 0],
     ["left", at(android, 4, () => "org.example.other"), 0],
     ["left", at(android, 3, () => "com.android.permissioncontroller"), 0],
