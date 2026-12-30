@@ -134,7 +134,25 @@ test("collisions, a busy runner and lost replies keep one saved test with a clea
   assert.deepEqual(added(), [0, 0])
   await button(/^Use site-/).click()
   // Choosing the existing site is a separate review with the same expectations.
-  await page.getByRole("radio", { name: "Use api" }).check()
+  // Keep the new selection visible and saving disabled while the response is pending.
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  await page.route("**/api/first-check/review", async (route) => {
+    await pending
+    await route.abort()
+  }, { times: 1 })
+  const existing = page.getByRole("radio", { name: "Use api" })
+  try {
+    await existing.check()
+    assert(await existing.isChecked())
+    assert(await button("Save and run").isDisabled())
+  } finally {
+    release()
+  }
+  await page.getByRole("alert").getByText(/did not answer/).waitFor()
+  assert(await page.getByRole("radio", { name: "New site" }).isChecked())
+  assert.deepEqual(added(), [0, 0])
+  await existing.check()
   await page.getByLabel("Site name").waitFor({ state: "hidden" })
   await page.getByLabel("Test name").fill("api-status")
   await accessible(page)

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact"
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
+import { useLayoutEffect, useRef, useState } from "preact/hooks"
 import type { FirstReview, FirstSave } from "../src/first-check.ts"
 import { api, Icon, message, Notice, type Refresh } from "./ui.tsx"
 import { runReport } from "./verify-shared.tsx"
@@ -56,6 +56,8 @@ export function FirstCheck({ refresh }: { refresh?: Refresh }) {
   const [body, setBody] = useState<keyof typeof bodies>("json")
   const [field, setField] = useState("")
   const [reviewed, setReviewed] = useState<{ review: FirstReview; input: object }>()
+  // Reflect the selection immediately. Only a completed review can change the save target.
+  const [pendingSite, setPendingSite] = useState<string>()
   // Suggestions follow the review. A name the user typed stays put.
   const [names, setNames] = useState<{ site?: string; test?: string }>({})
   const [saved, setSaved] = useState<Saved>()
@@ -64,6 +66,7 @@ export function FirstCheck({ refresh }: { refresh?: Refresh }) {
   const [problem, setProblem] = useState<Problem>()
   const top = useRef<HTMLDivElement>(null)
   const review = reviewed?.review
+  const selectedSite = pendingSite ?? review?.site
   const step = saved ? "saved" : review ? "review" : "form"
   const site = review?.site ?? names.site ?? review?.names.site ?? ""
   const test = names.test ?? review?.names.test ?? ""
@@ -87,7 +90,7 @@ export function FirstCheck({ refresh }: { refresh?: Refresh }) {
     setBusy(action)
     setProblem(undefined)
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (busy) return
     const from = origin.current
     origin.current = null
@@ -100,6 +103,7 @@ export function FirstCheck({ refresh }: { refresh?: Refresh }) {
 
   async function preview(chosen?: string) {
     if (busy) return
+    if (reviewed) setPendingSite(chosen ?? "")
     begin("review")
     try {
       if (kind === "json" && !/^[1-5]\d\d$/.test(status)) throw new Error("Enter an expected status from 100 to 599.")
@@ -114,6 +118,7 @@ export function FirstCheck({ refresh }: { refresh?: Refresh }) {
       const text = lost(e) ? "The local app did not answer. Check that it is still running." : message(e)
       setProblem({ text, field: !reviewed && /address|path|query/i.test(text) && !/asset host/i.test(text) ? "url" : undefined })
     } finally {
+      setPendingSite(undefined)
       setBusy("")
     }
   }
@@ -361,9 +366,9 @@ export function FirstCheck({ refresh }: { refresh?: Refresh }) {
                 <h3 id="first-save">Save as</h3>
                 {!!review.sites.length && (
                   <div class="first-options" role="radiogroup" aria-labelledby="first-save">
-                    <Option name="site" title="New site" checked={!review.site} choose={() => void preview()}>Keeps existing sites unchanged</Option>
+                    <Option name="site" title="New site" checked={!selectedSite} choose={() => void preview()}>Keeps existing sites unchanged</Option>
                     {review.sites.filter((s) => !s.issue).map((s) => (
-                      <Option key={s.name} name="site" title={"Use " + s.name} checked={review.site === s.name} choose={() => void preview(s.name)}>
+                      <Option key={s.name} name="site" title={"Use " + s.name} checked={selectedSite === s.name} choose={() => void preview(s.name)}>
                         Adds a guest test. Its settings and sign-ins stay unchanged.
                       </Option>
                     ))}
