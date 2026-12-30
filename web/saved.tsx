@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
-import { matchesCase } from "../src/history-view.ts"
+import type { androidList } from "../src/android/registry.ts"
+import { matchesCase, search } from "../src/history-view.ts"
 import { fromRequest } from "../src/journey.ts"
 import type { Catalog } from "../src/model.ts"
 import { count } from "./agent-work.tsx"
@@ -33,6 +34,7 @@ const kinds: typeof states = {
 }
 const inGroup = "collection/"
 const unassigned = inGroup + "*"
+const androidHome = "#runs/android"
 
 type View = { query: string; show: string; target: string }
 const everything: View = { query: "", show: "", target: "" }
@@ -65,6 +67,46 @@ function byApp(data: Catalog, list: SavedTest[]) {
     }))
 }
 
+type Android = ReturnType<typeof androidList>
+type Phone = Android["journeys"][number]
+
+// Read on the first search that needs it, then again only when the tester
+// returns to this window. Typing never asks the server.
+function useAndroid(needed: boolean) {
+  const [wanted, setWanted] = useState(needed)
+  const [android, setAndroid] = useState<Android>()
+  const [error, setError] = useState("")
+  const [attempt, setAttempt] = useState(0)
+  if (needed && !wanted) setWanted(true)
+  useEffect(() => {
+    if (!wanted) return
+    let request: AbortController | undefined
+    async function read() {
+      request?.abort()
+      const { signal } = (request = new AbortController())
+      try {
+        const next = await api<Android>("android", undefined, signal)
+        if (signal.aborted) return
+        setAndroid(next)
+        setError("")
+      } catch (e) {
+        if (!signal.aborted) setError(message(e))
+      }
+    }
+    void read()
+    addEventListener("focus", read)
+    return () => {
+      removeEventListener("focus", read)
+      request?.abort()
+    }
+  }, [wanted, attempt])
+  const retry = () => {
+    setError("")
+    setAttempt(attempt + 1)
+  }
+  return { android, error, retry, reading: needed && !android && !error }
+}
+
 export function Saved({ data, open, refresh }: Shared) {
   const [view, setView] = useState(kept)
   const [remove, setRemove] = useState("")
@@ -79,7 +121,21 @@ export function Saved({ data, open, refresh }: Shared) {
   const target = targets.includes(view.target) ? view.target : ""
   const group = collections.find((g) => inGroup + g.id === view.show)
   const show = group || states[view.show] || kinds[view.show] || view.show === unassigned ? view.show : ""
-  const list = filterCases(data, { ...view, show, target })
+  // Android journeys have no environment, collection or test kind, so only a
+  // plain search can find them. Without saved tests, they decide if there is
+  // anything to search.
+  const plain = !show && !target
+  const { android, error, retry, reading } = useAndroid(plain && (!cases.length || !!view.query.trim()))
+  const searchable = !!cases.length || !!android?.journeys.length || (reading && !!view.query)
+  const query = searchable ? view.query : ""
+  const searching = plain && !!query.trim()
+  const list = filterCases(data, { query, show, target })
+  const matches = search(query)
+  const phones = searching
+    ? (android?.journeys ?? []).filter((j) => matches([j.title, j.name, j.package, "Android"]))
+    : []
+  const shown = list.length + phones.length
+  const unreadable = searching ? (android?.unavailable ?? []).filter((name) => !shown || matches([name])) : []
   const change = (next: Partial<View>) => {
     setRemoved("")
     setView((kept = { ...view, ...next }))
@@ -95,10 +151,10 @@ export function Saved({ data, open, refresh }: Shared) {
       </div>
       <p class="lede">
         Repeat the same checks without planning them again. Android journeys stay{" "}
-        <a class="link" href="#runs/android">with their app</a>.
+        <a class="link" href={androidHome}>with their app</a>.
       </p>
       <UnavailableTests names={data.unavailableCases} />
-      {cases.length > 0 && (
+      {searchable && (
         <div class="library-filters">
           <label class="search">
             <Icon name="find" size={16} />
@@ -109,20 +165,22 @@ export function Saved({ data, open, refresh }: Shared) {
               value={view.query}
               onInput={(e) => change({ query: e.currentTarget.value })}
             />
-            <span class="count" aria-live="polite" aria-label={list.length + " shown"}>{list.length}</span>
+            <span class="count" aria-live="polite" aria-label={shown + " shown"}>{shown}</span>
           </label>
-          <select aria-label="Filter saved tests" value={show} onChange={(e) => change({ show: e.currentTarget.value })}>
-            <option value="">All tests</option>
-            {[states, kinds].flatMap(Object.entries<(typeof states)[string]>).map(([id, f]) => (
-              <option key={id} value={id}>{f.label} ({cases.filter(f.has).length})</option>
-            ))}
-            {!!collections.length && (
-              <optgroup label="Collections">
-                {collections.map((g) => <option key={g.id} value={inGroup + g.id}>{g.title}</option>)}
-                <option value={unassigned}>Unassigned</option>
-              </optgroup>
-            )}
-          </select>
+          {cases.length > 0 && (
+            <select aria-label="Filter saved tests" value={show} onChange={(e) => change({ show: e.currentTarget.value })}>
+              <option value="">All tests</option>
+              {[states, kinds].flatMap(Object.entries<(typeof states)[string]>).map(([id, f]) => (
+                <option key={id} value={id}>{f.label} ({cases.filter(f.has).length})</option>
+              ))}
+              {!!collections.length && (
+                <optgroup label="Collections">
+                  {collections.map((g) => <option key={g.id} value={inGroup + g.id}>{g.title}</option>)}
+                  <option value={unassigned}>Unassigned</option>
+                </optgroup>
+              )}
+            </select>
+          )}
           {targets.length > 1 && (
             <select aria-label="Filter by environment" value={target} onChange={(e) => change({ target: e.currentTarget.value })}>
               <option value="">All environments</option>
@@ -139,16 +197,34 @@ export function Saved({ data, open, refresh }: Shared) {
         </p>
       )}
       <p class="library-removed" role="status">{removed && removed + " was removed. Its runs are still in Results."}</p>
-      {!!cases.length && !list.length && (
+      {error && (
+        <Notice kind="error">
+          Android journeys could not be read. {error} <button class="link" onClick={retry}>Try again</button>
+        </Notice>
+      )}
+      {searching && reading && !shown && <p class="library-reading" role="status">Reading Android apps…</p>}
+      {(!!cases.length || searching) && !shown && !reading && (
         <div class="work-surface library-none">
-          <p>No saved tests match these filters.</p>
+          <p>
+            No saved tests match these filters.
+            {searching && !!android?.journeys.length && !unreadable.length && " No Android journeys match either."}
+          </p>
           <button class="link" onClick={() => change(everything)}>Clear filters</button>
         </div>
       )}
       {byApp(data, list).map(({ name, tests }) => (
         <AppTests key={name} name={name} tests={tests} data={data} open={open} refresh={refresh} remove={setRemove} />
       ))}
-      {!cases.length && !data.unavailableCases.length && (
+      {byPackage(phones).map(({ name, journeys }) => (
+        <AppJourneys key={name} name={name} journeys={journeys} all={android!.journeys} />
+      ))}
+      {!!unreadable.length && (
+        <Notice kind="warn">
+          This search may be incomplete. The Android registration{unreadable.length > 1 && "s"} {unreadable.join(", ")}{" "}
+          cannot be read. <a class="link" href={androidHome}>Check Android apps</a>
+        </Notice>
+      )}
+      {!cases.length && !data.unavailableCases.length && !searching && (
         <div class="empty">
           <Icon name="save" size={30} />
           <h2>No saved tests yet</h2>
@@ -169,6 +245,49 @@ export function Saved({ data, open, refresh }: Shared) {
           }}
         />
       )}
+    </section>
+  )
+}
+
+const byPackage = (journeys: Phone[]) =>
+  [...new Set(journeys.map((j) => j.package))].sort().map((name) => ({
+    name,
+    journeys: journeys.filter((j) => j.package === name),
+  }))
+
+/** Journeys found by a search. They are only links, because each one runs from its app. */
+function AppJourneys({ name, journeys, all }: { name: string; journeys: Phone[]; all: Phone[] }) {
+  const id = useId()
+  // Two builds can share a version, so the APK then tells them apart.
+  const shared = (j: Phone) =>
+    all.some((o) => o.package === name && o.version === j.version && o.sha256 !== j.sha256)
+  return (
+    <section class="library-app" aria-labelledby={id}>
+      <header>
+        <h2 id={id}>{name}</h2>
+        <p>Android app · {count(journeys.length, "journey")}</p>
+        <a class="library-quiet" href={androidHome + "/" + name}>
+          Open app<span class="sr-only"> {name}</span>
+          <Icon name="right" size={14} />
+        </a>
+      </header>
+      <ul class="work-surface library-journeys">
+        {journeys.map((j) => (
+          <li key={j.name}>
+            <a href={androidHome + "/" + j.name}>
+              <Icon name="phone" size={18} />
+              <span>
+                <strong>{j.title}</strong>{" "}
+                <small>
+                  {j.name} · Version {j.version}
+                  {shared(j) && " · APK " + j.sha256.slice(0, 10)} · {count(j.steps.length, "step")}
+                </small>
+              </span>
+              <Icon name="right" size={15} />
+            </a>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

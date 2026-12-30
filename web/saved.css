@@ -21,6 +21,18 @@
 .library-quiet { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13px; font-weight: 550; color: var(--text); }
 .library-quiet:hover { color: var(--purple); text-decoration: underline; }
 
+.library-reading { margin-top: 18px; font-size: 13px; color: var(--muted); }
+.library > .notice { margin-top: 18px; overflow-wrap: anywhere; }
+.library > .notice .link { display: inline; font-size: inherit; }
+.library-journeys { margin: 0; padding: 0; list-style: none; }
+.library-journeys li + li { border-top: 1px solid var(--line); }
+.library-journeys a { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 18px 11px 14px; overflow-wrap: anywhere; }
+.library-journeys a:hover strong { color: var(--purple); }
+.library-journeys a:focus-visible { outline-offset: -3px; border-radius: 12px; }
+.library-journeys strong { display: block; font-size: 14px; }
+.library-journeys small { font-size: 12.5px; }
+.library-journeys svg { color: var(--muted); }
+
 .library-test { display: grid; grid-template-columns: minmax(0, 1fr) 158px 104px; align-items: center; gap: 0 16px; padding-right: 18px; }
 .library-test + .library-test { border-top: 1px solid var(--line); }
 /* The whole description opens the row. Its name is the button. */
