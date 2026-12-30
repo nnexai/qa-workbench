@@ -399,6 +399,21 @@ export function recent(
     .all(project ?? null, project ?? null, Number(includeDiagnostics), limit)
     .map((r) => summary(reviewed(read(get(r)), undefined, context)))
 }
+
+// The Runs index only needs the original receipt. Opening a report checks
+// its evidence and history. Filter before limiting so probes and linked work
+// cannot crowd out independent runs or private patch trials.
+export function recordedWork(linked: string[], limit: number): Summary[] {
+  if (!existsSync(file)) return []
+  return store()
+    .prepare(
+      "SELECT summary FROM work WHERE json_type(summary,'$.control') IS NULL " +
+        "AND json_type(summary,'$.isolation') IS NULL AND id NOT IN (SELECT value FROM json_each(?)) " +
+        "ORDER BY rowid DESC LIMIT ?",
+    )
+    .all(JSON.stringify(linked), limit)
+    .map((row) => JSON.parse(String(row.summary)))
+}
 export function pending(): Summary[] {
   if (!existsSync(file)) return []
   recoverIfNeeded()

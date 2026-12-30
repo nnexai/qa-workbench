@@ -2,7 +2,10 @@ import { temp } from "./support.ts"
 import { directory, git, linux } from "./work-fixture.ts"
 import assert from "node:assert/strict"
 import { register, cli, setup } from "./verify-fixture.ts"
+import { execFileSync } from "node:child_process"
+import { once } from "node:events"
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
@@ -10,12 +13,14 @@ import { pathToFileURL } from "node:url"
 import axe from "axe-core"
 import { unzipSync, zipSync } from "fflate"
 import { launch } from "../src/browser.ts"
-import { editCollection, getCollection, storeTest } from "../src/collections.ts"
-import { caseDir, configDir, init, root, saveConfig, write } from "../src/local.ts"
+import { collections, editCollection, getCollection, storeTest } from "../src/collections.ts"
+import { caseDir, configDir, getRun, init, root, saveConfig, write } from "../src/local.ts"
 import { configSchema } from "../src/model.ts"
 import { plan, frozen } from "../src/plan.ts"
 import { pack, type Files } from "../src/proof-zip.ts"
+import { history } from "../src/run.ts"
 import { makeBundle, verifyPackage } from "../src/verify/bundle.ts"
+import { execute, open } from "../src/verify/jobs.ts"
 import { currentProject, previewVerification, verificationSchema } from "../src/verify/plan.ts"
 import { verify } from "../src/verify/run.ts"
 import { evidenceDir } from "../src/work/artifacts.ts"
@@ -76,9 +81,16 @@ test("a verification only accepts bounded, distinct registered targets and fresh
     { format, collections: ["demo"], allowModels: true },
     { format, collections: ["demo"], approve: true },
     { format, collections: Array.from({ length: 41 }, (_, i) => "group-" + i) },
+    { format, environment: ["stage", "production"] },
+    { ...run("demo"), environment: "stage" },
+    { format, environment: "stage", collections: ["demo"] },
+    { format, collections: ["demo"], tests: ["cart"] },
+    { format, environment: "stage", tests: [] },
+    { format, environment: "stage", tests: ["cart", "cart"] },
   ])
     assert.equal(verificationSchema.safeParse(input).success, false)
-  assert(cli(["--schema"]).properties.collections)
+  const { properties } = cli(["--schema"])
+  assert(properties.collections && properties.environment && properties.tests)
   const dir = directory()
   assert.throws(() => currentProject(dir), /No registered project/)
   const preview = await previewVerification(run("unknown"))
@@ -88,11 +100,132 @@ test("a verification only accepts bounded, distinct registered targets and fresh
   assert.match(cli(["--all", "unknown"], 2).error, /explicit/)
   assert.match(cli(["--file", "-", "demo"], 2).error, /targets/)
   assert.match(cli(["demo", "other", "--ref", "main"], 2).error, /Unexpected/)
-  for (const name of ["collection", "checks", "file", "requirement", "patch", "expect"]) {
+  const flags = ["collection", "environment", "tests", "checks", "file", "requirement", "patch", "expect"]
+  for (const name of flags) {
     const args = ["--" + name + "=first", "--" + name, "second"]
     assert.match(cli(args, 2).error, /once/)
   }
 })
+
+test(
+  "a deployment checks matching journeys once, preserves collections and repeats only the chosen scope",
+  { timeout: 60000 },
+  async (t) => {
+    const visits: string[] = []
+    const site = createServer((req, res) => {
+      visits.push(req.url!)
+      res.setHeader("Content-Type", "text/html")
+      res.end(
+        '<!doctype html><title>Store</title><link rel="icon" href="data:,"><h1>Catalog</h1><h2>Cart</h2>',
+      )
+    })
+    site.listen(0, "127.0.0.1")
+    await once(site, "listening")
+    t.after(() => {
+      site.closeAllConnections()
+      site.close()
+    })
+    const addr = site.address()
+    assert(addr && typeof addr !== "string")
+    const url = "http://127.0.0.1:" + addr.port
+    saveConfig(
+      configSchema.parse({
+        environments: {
+          stage: { url: url + "/stage", screenshots: true },
+          "stage-west": { url: url + "/west" },
+        },
+      }),
+    )
+    setup("mixed")
+    setup("store")
+    async function save(target: string, name: string, selector: string, text: string, groups?: string[]) {
+      const p = await plan({
+        target,
+        goal: "Check " + text,
+        assertions: [{ title: text, selector, text }],
+        widths: [390],
+        usePi: false,
+      })
+      storeTest([name, frozen(p), p.revision], groups)
+    }
+    await save("stage", "catalog", "h1", "Catalog", ["mixed", "store"])
+    await save("stage-west", "west-cart", "h2", "Cart", ["mixed"])
+    await save("stage", "cart", "h2", "Cart")
+    await save(url + "/stage", "pasted-url", "h1", "Catalog")
+    const original = collections()
+    const before = new Set(history().map((r) => r.id))
+    const fresh = () => history().filter((r) => !before.has(r.id))
+    const input = { format, environment: "stage", title: "Store release" }
+    const args = ["--environment", "stage", "--title", input.title]
+    for (const extra of [["demo"], ["--collection", "mixed"], ["--all"]])
+      assert(cli([...args, ...extra, "--plan"], 2).error)
+    for (const name of ["west-cart", "missing", "pasted-url"]) {
+      const { result } = await verify({ ...input, tests: ["cart", name] })
+      assert.equal(result.verdict, "inconclusive")
+      assert.deepEqual(result.items[0]!.rows, [])
+      assert.match(result.items[0]!.issues.join(" "), new RegExp(name))
+    }
+    const old = cli(["--file", "-", "--plan"], 0, root, JSON.stringify(input))
+    await save("stage", "cart", "h2", "Cart totals")
+    await assert.rejects(verify(input, { expect: old.stamp }), /changed/)
+    await save("stage", "cart", "h2", "Cart")
+    const preview = cli([...args, "--plan"])
+    const selected = preview.subjects[0].plan.tests.map((r: { name: string }) => r.name)
+    assert.deepEqual(selected.sort(), ["cart", "catalog"])
+    assert.deepEqual(visits, [])
+    assert.deepEqual(fresh(), [])
+
+    const pending = cli([...args, "--expect", preview.stamp, "--background"])
+    const { verified } = await open(pending.id, true)
+    assert(verified?.result.ready, JSON.stringify(verified?.result))
+    assert.equal(verified.result.title, input.title)
+    const item = verified.result.items[0]!
+    assert.equal(item.kind, "environment")
+    assert.equal(item.id, "stage")
+    assert.equal(item.proof?.verified, 2)
+    assert.deepEqual(item.rows.map((r) => r.id).sort(), ["cart", "catalog"])
+    assert.deepEqual(visits, ["/stage", "/stage"])
+    assert.equal(fresh().length, 2)
+    const out = join(temp, "deployment.zip")
+    const result = cli(["--result", pending.id, "--include", "evidence", "--out", out])
+    assert.equal(result.bundle.intact, true, JSON.stringify(result.bundle))
+    assert.equal(cli(["--audit", out, "--expect", result.bundle.sha256]).ready, true)
+    const files = Object.keys(unzipSync(readFileSync(out)))
+    for (const row of item.rows) {
+      assert(fresh().some((r) => r.id === row.run && r.saved === row.id && r.target === "stage"))
+      assert(getRun(row.run!).browser)
+      assert(files.some((f) => f.startsWith("proof/01/runs/" + row.run + "/") && f.endsWith(".png")))
+    }
+    const command = ["src/cli.ts", "verify", "--result", pending.id, "--brief"]
+    const brief = execFileSync(process.execPath, command, { cwd: root, encoding: "utf8", timeout: 30000 })
+    assert.match(brief, /environment stage.*2\/2 saved tests passed/)
+
+    const subset = { ...input, tests: ["cart"] }
+    const one = cli([...args, "--tests", "cart", "--plan"])
+    const first = await execute({ input: subset, expect: one.stamp })
+    await save("stage", "new-journey", "h2", "Cart")
+    const again = await execute({ repeat: first.result.id })
+    assert.equal(again.result.previous?.id, first.result.id)
+    for (const { result } of [first, again]) {
+      assert.equal(result.ready, true, JSON.stringify(result))
+      assert.deepEqual(
+        result.items[0]!.rows.map((r) => r.id),
+        ["cart"],
+      )
+    }
+    assert.notEqual(first.result.items[0]!.rows[0]!.run, again.result.items[0]!.rows[0]!.run)
+    const changed = await execute({ repeat: pending.id })
+    assert.equal(changed.result.verdict, "inconclusive")
+    assert.deepEqual(changed.result.items[0]!.rows, [])
+    assert.deepEqual(
+      fresh()
+        .map((r) => r.saved)
+        .sort(),
+      ["cart", "cart", "cart", "catalog"],
+    )
+    assert.deepEqual(collections(), original)
+  },
+)
 
 test(
   "one command from a subfolder checks the pin and refuses stale previews and output collisions before work",

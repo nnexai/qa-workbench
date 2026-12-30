@@ -504,11 +504,13 @@ export async function serve(port: number, signIn = new SignIn()) {
         throw new InputError("The plan expired or was already used. Preview it again.")
       if (path === "/api/save") {
         if (!name) throw new InputError("Name your saved test.")
+        const p = preview.plan
+        if (p.revision !== revision(resolve(p.target), p.checks, p))
+          throw new InputError("The setup changed. Preview the saved test again.")
         if (overwrite) {
-          const p = preview.plan
           if (!preview.reviewVersion || name !== preview.saved)
             throw new InputError("Open the saved test to review its changed setup before updating it.")
-          if (p.coverageGaps.length || p.revision !== revision(resolve(p.target), p.checks, p))
+          if (p.coverageGaps.length)
             throw new InputError(
               "The setup changed or a required check is missing. Preview the saved test again.",
             )

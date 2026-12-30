@@ -1,5 +1,7 @@
 # QA Workbench
 
+**Testing a deployed site?** In **Runs → Test a deployment**, pick a website to see which saved browser and API checks can run unattended. Choose a subset or check the entire environment. Use [`qa verify --environment staging --background`](docs/deployments.md) from a release job. The result links to each fresh attempt and flags anything it could not verify.
+
 **Testing a Git project?** Run `qa verify` inside a registered checkout. Give it a revision, acceptance criteria or a proposed patch. It prepares isolated copies, runs the checks, repeats failures and keeps the evidence. [Combine several projects and saved browser tests](docs/verification.md) in one request, or see the [project guide](docs/projects.md) for the queue and built-in profiles.
 
 Use **Projects → Combined reports** in `qa ui` or run `qa verify --all --background`. Keep the ID and collect the checked result with `qa verify --result ID --wait --out review.zip`. The report stays local and links back to the original evidence.
@@ -44,7 +46,7 @@ node src/cli.ts verify --out review.zip
 node src/cli.ts verify --audit review.zip
 ```
 
-Once a project is registered, **Projects** opens first. Use **New request** to paste a ticket. Open requests, recent work and the latest report are at the top. **Runs** still opens browser history. `qa work sweep --mode attention` covers missing defaults and unresolved checks, including known issues in optional suites. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.
+**Runs** shows recent reports across the workbench above browser history. With local projects and no saved website tests, **Projects** opens first. Use **New request** to paste a ticket. Open requests, recent work and the latest report are at the top. `qa work sweep --mode attention` covers missing defaults and unresolved checks, including known issues in optional suites. `qa work submit PROJECT --key TICKET_REVISION` queues a request for a local worker and returns a work ID. The worker exits when the queue drains.
 
 Open **Review updates** or run [`qa work sweep --mode updates`](docs/updates.md) after commits land. It follows changes since the last verified revision, checks open tickets and rechecks confirmed repairs. Recurring problems reopen the original request. Use `--plan` to preview the work.
 

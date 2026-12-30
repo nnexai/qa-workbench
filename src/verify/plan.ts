@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { z } from "zod"
-import { previewBatch } from "../batch.ts"
+import { previewBatch, previewDeployment, type Deployment } from "../batch.ts"
 import { getCollection } from "../collections.ts"
 import { explain, InputError, key } from "../model.ts"
 import { draft } from "../work/intake.ts"
@@ -36,9 +36,19 @@ export const verificationSchema = z
     title: title.optional(),
     projects: z.array(entry).max(40).default([]),
     collections: z.array(key).max(40).default([]),
+    environment: key.optional(),
+    tests: z.array(key).min(1).max(1000).optional(),
   })
   .superRefine((request, ctx) => {
-    const { projects, collections } = request
+    const { projects, collections, environment, tests } = request
+    if (environment) {
+      if (projects.length || collections.length)
+        ctx.addIssue({ code: "custom", message: "Verify one deployment separately from other targets." })
+      if (tests && new Set(tests).size !== tests.length)
+        ctx.addIssue({ code: "custom", message: "Select each saved test once." })
+      return
+    }
+    if (tests) ctx.addIssue({ code: "custom", message: "Choose an environment for the saved tests." })
     if (projects.length + collections.length < 1 || projects.length + collections.length > 40)
       ctx.addIssue({ code: "custom", message: "Select between 1 and 40 projects or saved test collections." })
     if (
@@ -80,7 +90,8 @@ export type Subject =
       investigation?: InvestigationPlan
     }
   | { kind: "collection"; id: string; title: string; plan: Awaited<ReturnType<typeof previewBatch>> }
-  | { kind: "project" | "collection"; id: string; title: string; blocked: string }
+  | { kind: "environment"; id: string; title: string; plan: Deployment }
+  | { kind: "project" | "collection" | "environment"; id: string; title: string; blocked: string }
 export type Preview = {
   format: "qa.verify.plan/v1"
   title: string
@@ -89,10 +100,13 @@ export type Preview = {
   previous?: Previous
   excludedTrials?: { project: string; work: string; commit: string }[]
 }
-export function savedIdentity(plan: Awaited<ReturnType<typeof previewBatch>>) {
+type BrowserPlan = Awaited<ReturnType<typeof previewBatch>> | Deployment
+export function savedIdentity(plan: BrowserPlan) {
+  if ("environment" in plan)
+    return hash(JSON.stringify([plan.host, plan.tests.map((t) => [t.name, t.updated, t.identity])]))
   return hash(JSON.stringify(plan.tests.map((t) => [t.name, t.updated])))
 }
-export function readyTests(plan: Awaited<ReturnType<typeof previewBatch>>) {
+export function readyTests(plan: BrowserPlan) {
   return plan.tests.flatMap((t) =>
     t.status === "ready" && t.updated ? [{ name: t.name, updated: t.updated }] : [],
   )
@@ -140,6 +154,19 @@ export async function previewVerification(
   if (change && (input.projects.length !== 1 || input.collections.length))
     throw new InputError("Test tracked edits or a supplied patch on a single project.")
   const subjects: Subject[] = []
+  if (input.environment) {
+    const id = input.environment
+    try {
+      const plan = await previewDeployment(id, input.tests)
+      const link = history?.links[0]
+      if (link?.identity && link.identity !== savedIdentity(plan))
+        throw new InputError("The host or saved journeys changed. Review a new deployment check.")
+      const scope = input.tests ? " · " + input.tests.length + " of " + plan.available + " selected" : ""
+      subjects.push({ kind: "environment", id, title: id + " · " + plan.host + scope, plan })
+    } catch (e) {
+      subjects.push({ kind: "environment", id, title: id, blocked: explain(e) })
+    }
+  }
   for (const request of input.projects) {
     const id = request.project
     const link = history?.links[subjects.length]
@@ -192,7 +219,7 @@ export async function previewVerification(
     input.title ??
     (subjects.length === 1 ? subjects[0]!.title : "Verification across " + subjects.length + " targets")
   const binding = subjects.map((s) =>
-    "blocked" in s || s.kind === "collection"
+    "blocked" in s || s.kind !== "project"
       ? s
       : {
           kind: s.kind,

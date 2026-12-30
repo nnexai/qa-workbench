@@ -33,7 +33,7 @@ export function capture(id: string, raw: unknown, p: Preview, history?: History)
     const earlier = history?.links[i]
     if ("blocked" in s)
       return { identity: earlier?.identity, controls: earlier?.controls, work: earlier?.work }
-    if (s.kind === "collection") return { identity: savedIdentity(s.plan) }
+    if (s.kind !== "project") return { identity: savedIdentity(s.plan) }
     const { plan } = s
     input.projects[i] = {
       ...input.projects[i]!,
@@ -66,7 +66,7 @@ export function repeatRequest(id: string, addControls = false) {
   if (hash(result.id + "/" + result.stamp + "/" + json) + ":" !== selection.slice(0, 65)) mismatch()
   const { input, bindings } = stored.parse(parseJson(json))
   if (
-    input.projects.length + input.collections.length !== result.items.length ||
+    input.projects.length + input.collections.length + Number(!!input.environment) !== result.items.length ||
     bindings.length !== result.items.length
   )
     mismatch()
@@ -84,6 +84,10 @@ export function repeatRequest(id: string, addControls = false) {
     history.links.push(link)
     const request = input.projects[i]
     if (!request) {
+      if (input.environment) {
+        if (target.kind !== "environment" || input.environment !== target.id || link.work) mismatch()
+        continue
+      }
       if (
         target.kind !== "collection" ||
         input.collections[i - input.projects.length] !== target.id ||

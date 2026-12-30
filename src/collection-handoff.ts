@@ -189,7 +189,7 @@ function needsRecheck(run: Handoff["run"]) {
 
 // Keep saved requests, prepared files and local annotations private. Only
 // an exact current match can supply a public brief.
-export function savedTestsHandoff(group: Collection): SavedTests {
+export function savedTestsHandoff(group: Pick<Collection, "runs" | "tests">): SavedTests {
   const runs = group.runs.flatMap((id) => {
     const [r] = recordedHistory([id])
     if (
@@ -212,7 +212,7 @@ export function savedTestsHandoff(group: Collection): SavedTests {
   })
   const finished = runs.filter((r) => r.ended && r.verdict !== "cancelled" && r.verdict !== "running")
   const unreadable: Listing[] = []
-  const status = caseHistory(finished, cases, (r) => unreadable.push(r)).status(group)
+  const status = caseHistory(finished, cases, (r) => unreadable.push(r)).selection(group)
   const results = new Map<string, SavedTests["results"][number]>()
   const recheck = new Set<string>()
   const tests = status.tests.map((row): z.infer<typeof savedTest> => {

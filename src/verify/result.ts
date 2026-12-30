@@ -17,7 +17,7 @@ const criterion = z.strictObject({
 })
 const subject = z.strictObject({
   id: key,
-  kind: z.enum(["project", "collection"]),
+  kind: z.enum(["project", "collection", "environment"]),
   title: label,
   verdict,
   work: z.uuidv4().optional(),
@@ -191,7 +191,7 @@ export function checkedResult(input: unknown) {
         !s.rows.length ||
         s.rows.some(
           (r) =>
-            r.status !== "pass" || r.failures?.length || (s.kind === "collection" && (!r.run || r.reason)),
+            r.status !== "pass" || r.failures?.length || (s.kind !== "project" && (!r.run || r.reason)),
         ) ||
         s.criteria?.some((c) => c.outcome !== "pass" || !c.checks.length) ||
         (s.kind === "project" && (!s.tests || s.tests.failed || s.tests.skipped)))

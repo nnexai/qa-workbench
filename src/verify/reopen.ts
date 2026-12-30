@@ -83,16 +83,16 @@ export function reopen(original: Verification): Verified {
         }
         proofs.push({ folder, work: w })
       } else {
-        const group = getCollection(item.id)
         const tests = item.rows.map((r) => r.id)
         const runs = [...new Set(item.rows.flatMap((r) => (r.run ? [r.run] : [])))]
+        if (item.kind === "collection") {
+          const group = getCollection(item.id)
+          if (!tests.every((name) => group.tests.includes(name)) || !runs.every((id) => group.runs.includes(id)))
+            throw new InputError("The original collection no longer includes this evidence.")
+        }
+        const saved = savedTestsHandoff({ tests, runs })
         if (
-          !tests.every((name) => group.tests.includes(name)) ||
-          !runs.every((id) => group.runs.includes(id))
-        )
-          throw new InputError("The original collection no longer includes this evidence.")
-        const saved = savedTestsHandoff({ ...group, tests, runs })
-        if (
+          (item.kind === "environment" && saved.results.some((p) => p.result.run.environment !== item.id)) ||
           saved.missingSummaries ||
           saved.results.length !== verified ||
           saved.results.length !== runs.length
@@ -127,7 +127,9 @@ export function reopen(original: Verification): Verified {
       const reason =
         item.kind === "project"
           ? "The original project proof is missing or changed. The recorded result is retained."
-          : "The original saved tests, collection membership or evidence changed. The recorded result is retained."
+          : item.kind === "environment"
+            ? "The saved journeys, environment or evidence changed. The recorded result is retained."
+            : "The original saved tests, collection membership or evidence changed. The recorded result is retained."
       weaken(item, "inconclusive", reason)
       // Preserve the observations as history. Never present an unsupported
       // row or criterion as currently verified.

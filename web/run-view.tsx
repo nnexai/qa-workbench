@@ -13,6 +13,7 @@ import { findingDraft } from "../src/draft.ts"
 import { selectedNames, selectedTitle } from "../src/data-selection.ts"
 import { ExportDialog } from "./export.tsx"
 import { Comparison } from "./comparison.tsx"
+import { RecentReports } from "./project-runs.tsx"
 import { Evaluate, EvaluationNotice } from "./evaluation.tsx"
 import type { Catalog, Listing, Outcome, Plan, Row, Run } from "../src/model.ts"
 import { modes, selectRuns } from "../src/history-view.ts"
@@ -378,6 +379,8 @@ function Evidence({
                     {scopeLabel(row)}
                     {row.proof.readAt ? " · " + displayDate(row.proof.readAt) : ""}
                     {row.proof.status ? " · HTTP " + row.proof.status : ""}
+                    {row.proof.ms !== undefined && " · " + row.proof.ms + " ms"}
+                    {row.proof.bytes !== undefined && " · " + row.proof.bytes + " bytes"}
                   </p>
                 </div>
               )}
@@ -1319,14 +1322,14 @@ function RunList({
   return (
     <aside>
       <div class="row spread">
-        <h2>Run history</h2>
+        <h2>Browser history</h2>
         <span class="count">{list.length}</span>
       </div>
       <label class="search">
         <Icon name="find" size={16} />
         <input
-          aria-label="Search runs"
-          placeholder="Search runs"
+          aria-label="Search runs in browser history"
+          placeholder="Search browser runs"
           value={query}
           onInput={(e) => setQuery(e.currentTarget.value)}
         />
@@ -1392,19 +1395,22 @@ function RunList({
     </aside>
   )
 }
-export function Runs({
-  data,
-  selected,
-  select,
-  open,
-  refresh,
-}: {
+type RunsProps = {
   data: Catalog
   selected?: string
   select: (id?: string) => void
   open: Open
   refresh: Refresh
-}) {
+}
+export function Runs(props: RunsProps) {
+  return (
+    <>
+      {!props.selected && <RecentReports data={props.data} />}
+      <BrowserRuns {...props} />
+    </>
+  )
+}
+function BrowserRuns({ data, selected, select, open, refresh }: RunsProps) {
   const id = selected || data.active || data.runs[0]?.id
   const [run, setRun] = useState<Run>()
   const [error, setError] = useState("")
@@ -1463,11 +1469,12 @@ export function Runs({
         </div>
       </div>
     )
+  const resultLabel = data.active === id ? "View running test" : selected ? "Back to result" : "View latest result"
   return (
     <div class={"workspace " + (list ? "show-list" : "")}>
-      <button class="link mobile-switch" onClick={() => setList(!list)}>
+      <button class="link mobile-switch" onClick={() => (list && !selected ? select(id) : setList(!list))}>
         <Icon name="back" size={15} />
-        {list ? "Back to result" : "Run history"}
+        {list ? resultLabel : "Browser history"}
       </button>
       <RunList
         runs={data.runs}

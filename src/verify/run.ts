@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { beginBatch, previewBatch } from "../batch.ts"
+import { beginBatch, beginDeployment, previewBatch, previewDeployment } from "../batch.ts"
 import { getCollection } from "../collections.ts"
 import { getMarker } from "../marker.ts"
 import { savedTestsHandoff, savedTestsCode } from "../collection-handoff.ts"
@@ -29,7 +29,7 @@ export type { Target, Verification } from "./result.ts"
 
 type Verdict = Verification["verdict"]
 type Project = Extract<Subject, { plan: WorkPlan }>
-type Suite = Extract<Subject, { kind: "collection"; plan: unknown }>
+type Suite = Extract<Subject, { kind: "collection" | "environment"; plan: unknown }>
 type Saved = ReturnType<typeof savedTestsHandoff>
 type Row = Target["rows"][number]
 type Proof = { folder: string; work: Work } | { folder: string; saved: Saved }
@@ -48,6 +48,7 @@ export type Progress = {
     challenging?: Challenging
     investigating?: Investigating
     runs?: string[]
+    browser?: { test: string; run: string; position: number; total: number }
     issue?: string
   }[]
 }
@@ -83,10 +84,12 @@ function rest(s: Subject, reason: string, cancelled = false): Target {
   }
 }
 
-async function measureSuite(s: Suite, onStop: (callback: () => void) => void) {
+async function measureSuite(s: Suite, onStop: (callback: () => void) => void, publish: (state: Batch) => void) {
   const tests = readyTests(s.plan)
   if (!tests.length) return
-  const queue = await beginBatch({ id: s.id, revision: s.plan.revision, tests })
+  const queue = s.kind === "environment"
+    ? await beginDeployment(s.plan, publish)
+    : await beginBatch({ id: s.id, revision: s.plan.revision, tests })
   onStop(queue.stop)
   return queue.done
 }
@@ -257,18 +260,27 @@ function missingProof(row: Pick<Row, "id" | "title" | "simulated">, actual?: Bat
   }
 }
 
-async function collectionResult(
+async function browserResult(
   s: Suite,
   batch: Batch | undefined,
   proofs: Proof[],
   folder: string,
 ): Promise<Target> {
-  const group = getCollection(s.id)
-  const current = await previewBatch(s.id, group.revision)
-  const saved = savedTestsHandoff(group)
+  const group = s.kind === "collection" ? getCollection(s.id) : undefined
+  const current = s.kind === "environment"
+    ? await previewDeployment(s.id, s.plan.selected)
+    : await previewBatch(s.id, group!.revision)
+  // Deployment checks have no collection. Only this verification's browser
+  // attempts may supply proof, even if a different release has a later pass.
+  const saved = savedTestsHandoff(group ?? {
+    tests: s.plan.tests.map((t) => t.name),
+    runs: batch?.items.flatMap((t) => t.run ? [t.run] : []) ?? [],
+  })
   const issues: string[] = []
   if (batch?.error) issues.push(batch.error)
-  if (!s.plan.tests.length) issues.push("This collection has no saved tests.")
+  if (!s.plan.tests.length) issues.push("No saved tests in this selection.")
+  if (s.kind === "environment" && !s.plan.selected && s.plan.unreadable)
+    issues.push("Some saved tests are unreadable. Their environments could not be identified.")
   if (JSON.stringify(s.plan.tests) !== JSON.stringify(current.tests))
     issues.push("The saved test selection or its setup changed during verification.")
   if (saved.missingSummaries) issues.push("Some recorded run summaries are missing.")
@@ -312,7 +324,7 @@ async function collectionResult(
   if (issues.length || !batch || code === 2) observed.push("inconclusive")
   if (code === 3) {
     observed.push("review")
-    issues.push("Review the outstanding evidence before accepting this collection.")
+    issues.push("Review the outstanding evidence before accepting this result.")
   }
   // Never bundle proof for a different run, including a previous pass when
   // the current attempt was blocked. The local saved report remains separate.
@@ -335,7 +347,7 @@ async function collectionResult(
     kind: s.kind,
     id: s.id,
     title: s.title,
-    view: "#collections/" + s.id,
+    view: s.kind === "environment" ? "#runs/deployment/" + s.id : "#collections/" + s.id,
     verdict,
     rows,
     issues,
@@ -344,7 +356,7 @@ async function collectionResult(
         ? undefined
         : verdict === "fail"
           ? "Inspect the failed saved tests and recheck them after a fix."
-          : "Review any blocked tests, changes to setup and missing proof in the collection.",
+          : "Review any blocked tests, changes to setup and missing proof.",
     proof: currentOnly ? { folder, verified: saved.results.length } : undefined,
   }
 }
@@ -450,7 +462,15 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
             if (measured.investigation.status === "cancelled") stopped = true
           }
         } else {
-          measured.batch = await measureSuite(subject, onStop)
+          measured.batch = await measureSuite(subject, onStop, (batch) => {
+            const index = batch.items.findIndex((t) => t.verdict === "running")
+            const active = batch.items[index]
+            state.runs = batch.items.flatMap((r) => r.run ? [r.run] : [])
+            state.browser = active?.run
+              ? { test: active.test, run: active.run, position: index + 1, total: batch.items.length }
+              : undefined
+            options.progress?.(progress)
+          })
           state.runs = measured.batch?.items.flatMap((r) => (r.run ? [r.run] : []))
           if (measured.batch?.cancelled) stopped = true
         }
@@ -482,7 +502,7 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
       items.push(
         subject.kind === "project"
           ? projectResult(subject, workId!, options.change, proofs, folder, i, trials, investigation)
-          : await collectionResult(subject, batch, proofs, folder),
+          : await browserResult(subject, batch, proofs, folder),
       )
     } catch (e) {
       const target = rest(subject, explain(e))

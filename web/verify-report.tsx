@@ -8,7 +8,7 @@ import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
 import { api, Badge, displayDate, duration, Icon, message, Modal, Notice } from "./ui.tsx"
-import { home, link, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
+import { home, link, runReport, count, status, errorBox, Layout, Inspect, runnable } from "./verify-shared.tsx"
 
 const projectLink = (id: string) => "#projects/" + id
 const phase = {
@@ -55,6 +55,12 @@ function Live({ progress: p }: { progress: Listing }) {
             )}
           </div>
           {t.issue && <p class="verify-issue">{t.issue}</p>}
+          {t.browser && !p.error && (
+            <p>
+              Test {t.browser.position} of {t.browser.total} ·{" "}
+              <a class="link" href={"#runs/" + t.browser.run}>{t.browser.test}</a>
+            </p>
+          )}
           {t.challenging && (
             <p>
               Deliberate fault {t.challenging.trial} of {t.challenging.total} · {t.challenging.id}{" "}
@@ -176,7 +182,7 @@ function TargetCard({
         </div>
       )}
       {!!rows.length && (
-        <details open={s.verdict !== "pass"}>
+        <details open={s.verdict !== "pass" || s.kind === "environment"}>
           <summary>{count(rows.length, s.kind === "project" ? "check" : "saved test")}</summary>
           {rows.map((r) => (
             <div class="verify-row" key={r.id}>
@@ -203,7 +209,7 @@ function TargetCard({
                 )}
                 {r.run && (
                   <a class="link small" href={"#runs/" + r.run}>
-                    Open browser run
+                    {s.kind === "environment" ? "Open run" : "Open browser run"}
                   </a>
                 )}
               </div>
@@ -215,7 +221,7 @@ function TargetCard({
       {s.view && (
         <div class="row spread wrap verify-open">
           <a class="link" href={s.view}>
-            {s.kind === "project" ? "Inspect project work" : "Inspect collection"}{" "}
+            {s.kind === "project" ? "Inspect project work" : s.kind === "environment" ? "Test this environment" : "Inspect collection"}{" "}
             <Icon name="right" size={14} />
           </a>
           {s.proof && (
@@ -236,6 +242,8 @@ type Detail = {
   followups?: Followup[]
 }
 export function Report({ id }: { id: string }) {
+  const fromRuns = location.hash.startsWith("#runs/")
+  const reportLink = fromRuns ? runReport : link
   const [detail, setDetail] = useState<Detail>()
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
@@ -281,7 +289,7 @@ export function Report({ id }: { id: string }) {
       const request = { repeat: id, addControls }
       if (stamp) {
         const job = await api<Progress>("verify/start", { ...request, expect: stamp })
-        location.hash = link(job.id)
+        location.hash = reportLink(job.id)
       } else setRepeat({ ...(await api<Preview>("verify/repeat", request)), addControls })
     } catch (e) {
       if (repeat) setRepeatError(message(e))
@@ -296,7 +304,7 @@ export function Report({ id }: { id: string }) {
     setError("")
     try {
       await api("verify/" + op, { id })
-      if (op === "remove") location.hash = home
+      if (op === "remove") location.hash = fromRuns ? "#runs" : home
       else await load()
     } catch (e) {
       setError(message(e))
@@ -398,7 +406,7 @@ export function Report({ id }: { id: string }) {
       {v?.previous && (
         <div class="row wrap verify-earlier">
           {detail.previousAvailable ? (
-            <a class="link" href={link(v.previous.id)}>
+            <a class="link" href={reportLink(v.previous.id)}>
               Previous report
             </a>
           ) : (

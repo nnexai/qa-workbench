@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto"
 import { getCollection, saveBatch } from "./collections.ts"
-import { config, loadCase } from "./local.ts"
+import { caseInventory, config, loadCase } from "./local.ts"
 import { explain, InputError, type Batch, type Config, type Plan, type SavedCase } from "./model.ts"
 import { plan, resolve } from "./plan.ts"
 import { active, recordedHistory, start } from "./run.ts"
-import { caseHistory, type CollectionStatus } from "./case-history.ts"
+import { caseHistory, signature, type CollectionStatus } from "./case-history.ts"
 import { behaviorVerdict, usageTotals, type Span } from "./metrics.ts"
 import { interruption } from "./interruption.ts"
 
@@ -88,8 +88,8 @@ export type BatchReadiness = {
 // Keep rebuilt plans private. A remaining run uses this same readiness pass,
 // rebuilt at launch, so its exclusions never depend on a caller's skip list.
 async function readiness(
-  status: CollectionStatus,
-  options: Pick<BatchSelection, "remaining" | "allowModels">,
+  status: Pick<CollectionStatus, "tests">,
+  options: Pick<BatchSelection, "remaining" | "allowModels"> & { environment?: string },
 ) {
   const cfg = config()
   const tests: BatchReadiness[] = []
@@ -103,6 +103,8 @@ async function readiness(
     try {
       const test = loadCase(name)
       updated = test.updated
+      if (options.environment && test.request.target !== options.environment)
+        throw new ReviewNeeded(name, "The test belongs to a different environment.")
       if (updated !== row.updated) throw new ReviewNeeded(name, "The saved test changed. Preview it again.")
       if (withdrawn) {
         tests.push({ name, updated, status: "withdrawn", withdrawn: withdrawn.id, reason: withdrawnReason })
@@ -110,9 +112,17 @@ async function readiness(
       }
       if (row.stale) throw new ReviewNeeded(name, staleReason)
       const mode = batchOptions(test, cfg)
+      if (options.environment && mode.simulated)
+        throw new ReviewNeeded(name, "A simulated setup cannot verify a deployment.")
       if (mode.status !== "separate") {
         const p = await batchPlan(test, mode.status === "agent", cfg)
-        if (options.remaining && !blocked(mode.status, options.allowModels)) queue.set(name, { p, test })
+        if (options.environment && !p.widths.length) {
+          const sources = p.checks.flatMap((c) => c.sources ?? [])
+          if (!sources.length || sources.some((s) => s.kind !== "http"))
+            throw new ReviewNeeded(name, "Only web journeys and HTTP tests run in a deployment check.")
+        }
+        if ((options.remaining || options.environment) && !blocked(mode.status, options.allowModels))
+          queue.set(name, { p, test })
       }
       tests.push({ ...identity, updated, ...mode })
     } catch (error) {
@@ -132,6 +142,78 @@ async function readiness(
     }
   }
   return { tests, skipped, queue }
+}
+
+// A deployment is a selection of saved definitions, independent of collection
+// membership. A test can belong to several releases, or to none at all.
+function deploymentStatus(environment: string, cases: SavedCase[]) {
+  const runs = recordedHistory().filter((r) => r.target === environment)
+  return caseHistory(runs, cases).selection({ tests: cases.map((t) => t.name), runs: runs.map((r) => r.id) })
+}
+
+async function deployment(environment: string, selected?: string[]) {
+  const { env } = resolve(environment)
+  if (env.localOnly || env.builtin) throw new InputError("Choose a configured website environment.")
+  const inventory = caseInventory()
+  const matching = inventory.available.filter((t) => t.request.target === environment)
+  const byName = new Map(matching.map((t) => [t.name, t]))
+  const cases = (selected ?? [...byName.keys()].sort()).map((name) => {
+    const saved = byName.get(name)
+    if (!saved) throw new InputError(name + " is not a saved test for " + environment + ".")
+    return saved
+  })
+  const { tests, queue } = await readiness(deploymentStatus(environment, cases), { environment })
+  const preview = {
+    format: "qa.environment.preview/v1" as const,
+    environment,
+    host: env.host,
+    selected,
+    available: matching.length,
+    unreadable: inventory.unavailable.length,
+    tests: tests.map((row, i) => {
+      const saved = cases[i]!
+      const prepared = queue.get(row.name)
+      if (prepared && signature(prepared.test) !== signature(saved))
+        throw new InputError("The saved test changed. Review the selection again.")
+      return {
+        ...row,
+        identity: signature(saved),
+        widths: prepared?.p.widths ?? saved.request.widths ?? env.widths,
+        account: prepared?.p.account ?? saved.request.account,
+        effect: prepared?.p.effect,
+        screenshots: prepared?.p.screenshots,
+        endpoints: prepared?.p.checks.flatMap((c) => (c.sources ?? []).filter((s) => s.kind === "http").map((s) => s.name)),
+      }
+    }),
+  }
+  return { preview, queue }
+}
+
+export async function previewDeployment(environment: string, selected?: string[]) {
+  return (await deployment(environment, selected)).preview
+}
+export type Deployment = Awaited<ReturnType<typeof previewDeployment>>
+
+export async function beginDeployment(plan: Deployment, progress: (state: Batch) => void) {
+  const { preview, queue } = await deployment(plan.environment, plan.selected)
+  if (JSON.stringify(preview) !== JSON.stringify(plan))
+    throw new InputError("The deployment selection changed. Review it again.")
+  const state: Batch = {
+    id: randomUUID(),
+    started: new Date().toISOString(),
+    items: [...queue.keys()].map((test) => ({ test })),
+    skipped: [],
+  }
+  return runQueue(queue, state, (_, { p, test }) => {
+    const current = loadCase(test.name)
+    if (p.target !== plan.environment || current.updated !== test.updated || signature(current) !== signature(test))
+      throw new InputError("A saved journey changed during this deployment check.")
+    if (deploymentStatus(plan.environment, [current]).tests[0]?.withdrawn)
+      throw new InputError(test.name + " · " + withdrawnReason)
+    // Keep comparisons attached to the saved test. Do not write a run into
+    // every release collection that happens to contain its definition.
+    return start(p, { saved: test.name, collections: [] })
+  }, () => progress(state))
 }
 
 export async function previewBatch(
@@ -233,6 +315,29 @@ export async function beginBatch(selection: BatchSelection) {
     items: [...queue.keys()].map((test) => ({ test, before: before(test) })),
     skipped,
   }
+  return runQueue(queue, state, (entry, { p, test }) => {
+    const latest = getCollection(group.id)
+    if (!latest.tests.includes(test.name) || loadCase(test.name).updated !== test.updated)
+      throw new InputError("A test was changed or removed during this batch.")
+    // A correction changes the run's marker, not the collection revision.
+    const row = collectionStatus(latest, [test]).tests.find((t) => t.name === test.name)
+    if (row?.withdrawn) throw new InputError(test.name + " · " + withdrawnReason)
+    if ((entry.before || remaining) && row?.latest?.id !== entry.before?.run)
+      throw new InputError("The previous result changed during this batch. Reopen the collection.")
+    return start(p, {
+      previous: entry.before?.run ?? (remaining ? null : undefined),
+      saved: test.name,
+      collections: [group.id],
+    })
+  }, () => saveBatch(group.id, state))
+}
+
+function runQueue(
+  queue: Queue,
+  state: Batch,
+  launch: (entry: Batch["items"][number], prepared: { p: Plan; test: SavedCase }) => ReturnType<typeof start>,
+  publish: () => void,
+) {
   let current: ReturnType<typeof start> | undefined
   let halted = false
   const stop = () => {
@@ -243,27 +348,13 @@ export async function beginBatch(selection: BatchSelection) {
     const calls: Span[] = []
     for (const entry of state.items) {
       if (halted) break
-      const { p, test } = queue.get(entry.test)!
+      const prepared = queue.get(entry.test)!
       try {
-        const latest = getCollection(group.id)
-        if (!latest.tests.includes(test.name) || loadCase(test.name).updated !== test.updated)
-          throw new InputError("A test was changed or removed during this batch.")
-        // A correction changes the run's marker, not the collection revision.
-        // Re-read it even when the caller selected an ordinary full batch.
-        const row = collectionStatus(latest, [test]).tests.find((t) => t.name === test.name)
-        if (row?.withdrawn) throw new InputError(test.name + " · " + withdrawnReason)
-        if ((entry.before || remaining) && row?.latest?.id !== entry.before?.run)
-          throw new InputError("The previous result changed during this batch. Reopen the collection.")
-        // A shared test can have separate results for different releases.
-        current = start(p, {
-          previous: entry.before?.run ?? (remaining ? null : undefined),
-          saved: test.name,
-          collections: [group.id],
-        })
+        current = launch(entry, prepared)
         entry.run = current.id
         entry.verdict = "running"
         try {
-          saveBatch(group.id, state)
+          publish()
         } catch (error) {
           stop()
           await current.done.catch(() => {})
@@ -274,7 +365,7 @@ export async function beginBatch(selection: BatchSelection) {
         entry.behavior = behaviorVerdict(result.rows, result.verdict)
         calls.push(...(result.trace ?? []).filter((span) => span.kind === "model"))
         state.usage = usageTotals(calls)
-        if (interruption(result)?.usageMayBeIncomplete || (p.agent && result.verdict === "cancelled"))
+        if (interruption(result)?.usageMayBeIncomplete || (prepared.p.agent && result.verdict === "cancelled"))
           state.usageIncomplete = true
         if (result.verdict === "cancelled") halted = true
       } catch (e) {
@@ -291,7 +382,7 @@ export async function beginBatch(selection: BatchSelection) {
     }
     state.ended = new Date().toISOString()
     if (halted) state.cancelled = true
-    saveBatch(group.id, state)
+    publish()
     return state
   }
   return { id: state.id, done: run(), stop }

@@ -19,6 +19,7 @@ const intro = `QA Workbench
 
   qa project inspect PATH                       Find checks for a local Git project
   qa verify                                     Verify the registered project here
+  qa verify --environment ENV                   Run saved browser journeys and API checks
   qa verify --file SELECTION.json --out QA.zip  Verify projects and saved tests together
   qa work run PROJECT --summary                  Verify a commit in a disposable copy
   qa state                                      Inspect this workspace and current work
@@ -85,6 +86,7 @@ and keeps links to earlier results. --last limits the number of groups.`
 
 const manual: Record<string, string> = {
   verify: `  qa verify [PROJECT ... | --all] [--collection ID,...] [--title TEXT]
+  qa verify --environment ENV [--tests NAME,...] [--title TEXT]
   qa verify [PROJECT] [--checks ID,...] [--ref REF] [--against REF] [--budget SECONDS]
   qa verify [PROJECT] [--requirement FILE|-] [--tracked | --patch FILE]
   qa verify [PROJECT ... | --all] [--affected | --since REF]
@@ -103,6 +105,9 @@ const manual: Record<string, string> = {
 
 Run fresh checks in order and get one result with proof links. The default project
 is the one containing this directory. --all selects the registered projects only.
+Use --environment for a deployed site including unassigned tests. --tests
+restricts the verdict to the named tests. Blocked tests cannot produce a pass.
+Use a registered website with real responses and approved saved plans.
 Use --plan before execution to see the scope and --expect STAMP to pin it.
 Use --out NEW.zip [--include summary|evidence] for a verified offline report.
 Use --background to leave it running and --result ID --wait to collect it.

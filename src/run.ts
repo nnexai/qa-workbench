@@ -124,11 +124,11 @@ export function cancel(id: string) {
 }
 export function history(): Listing[] {
   active()
-  return recordedHistory(readdirSync(runDir))
+  return recordedHistory()
 }
 // A readiness preview only reads existing results. It must not claim a
 // stopped worker's lock or write the terminal event for an interrupted run.
-export function recordedHistory(ids: string[]): Listing[] {
+export function recordedHistory(ids = readdirSync(runDir)): Listing[] {
   const listings: Listing[] = []
   for (const id of ids) {
     try {

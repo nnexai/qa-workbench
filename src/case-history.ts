@@ -7,7 +7,7 @@ import { frozen, resolve, revision } from "./plan.ts"
 
 // Keep prepared scripts local. Two tests with identical prose can have different
 // actions, data, scripts or assertions, even at the same target and width.
-function signature({ revision, request, prepared }: Pick<SavedCase, "revision" | "request" | "prepared">) {
+export function signature({ revision, request, prepared }: Pick<SavedCase, "revision" | "request" | "prepared">) {
   const files = Object.keys(prepared ?? {})
     .sort()
     .map((name) => [name, prepared![name]])
@@ -107,7 +107,7 @@ export function caseHistory(runs: Listing[], selected?: SavedCase[], unreadable?
     }
     return validity.get(run.id)
   }
-  function status(group: Collection) {
+  function selection(group: Pick<Collection, "runs" | "tests">) {
     const members = new Set(group.runs)
     const rows = group.tests.map((name) => {
       const entry = entries.find((e) => e.test.name === name)
@@ -135,9 +135,6 @@ export function caseHistory(runs: Listing[], selected?: SavedCase[], unreadable?
     const withdrawn = rows.filter((t) => t.withdrawn).length
     const stale = rows.filter((t) => t.stale).length
     return {
-      format: "qa.collection.status/v1" as const,
-      collection: group.id,
-      revision: group.revision,
       summary: {
         passed: rows.filter((r) => r.latest?.verdict === "pass").length,
         attention: rows.filter((r) => r.needsAttention).length,
@@ -155,7 +152,13 @@ export function caseHistory(runs: Listing[], selected?: SavedCase[], unreadable?
       ...test,
       latest: result(results[0]),
     })),
-    status,
+    selection,
+    status: (group: Collection) => ({
+      format: "qa.collection.status/v1" as const,
+      collection: group.id,
+      revision: group.revision,
+      ...selection(group),
+    }),
   }
 }
 export type CollectionStatus = ReturnType<ReturnType<typeof caseHistory>["status"]>

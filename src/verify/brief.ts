@@ -10,9 +10,9 @@ type VerificationResult = Verification & {
 }
 
 function measure(s: Target) {
-  if (!s.rows.length) return s.kind === "collection" ? "no saved tests recorded" : "no checks recorded"
+  if (!s.rows.length) return s.kind !== "project" ? "no saved tests recorded" : "no checks recorded"
   const passed = s.rows.filter((r) => r.status === "pass").length
-  const unit = s.kind === "collection" ? "saved test" : "check"
+  const unit = s.kind !== "project" ? "saved test" : "check"
   const scope = passed + "/" + count(s.rows.length, unit) + " passed"
   const t = s.tests
   if (!t || !(t.passed + t.failed + t.skipped)) return scope
@@ -50,11 +50,11 @@ function next(s: Target) {
 function details(s: Target, later?: Followup) {
   const lines: string[] = []
   const rows = s.rows
-    .filter((r) => r.status !== "pass" || r.movement || r.simulated || (s.kind === "collection" && r.reason))
+    .filter((r) => r.status !== "pass" || r.movement || r.simulated || (s.kind !== "project" && r.reason))
     .sort((a, b) => priority(a.status) - priority(b.status))
   for (const r of rows.slice(0, 3)) {
     const explain =
-      s.kind === "collection" ||
+      s.kind !== "project" ||
       (r.status !== "pass" && (!r.failures?.length || r.confirmation === "unverified"))
     const check = parts(
       code(r.id),

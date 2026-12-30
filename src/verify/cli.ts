@@ -34,6 +34,8 @@ export async function verifyCommand(args: string[]) {
     args,
     [
       "collection",
+      "environment",
+      "tests",
       "file",
       "title",
       "checks",
@@ -82,7 +84,7 @@ export async function verifyCommand(args: string[]) {
   }
   if (v.list && !p.length) {
     only("list", "last")
-    return latestRecords(count(v.last, 50, 500)).map((r) => ({ ...r, view: view(r.id) }))
+    return latestRecords(count(v.last, 50, 500)).map((r) => ({ ...r, view: view(r.id, r.targets) }))
   }
   if (v.stop !== undefined && !p.length) {
     only("stop")
@@ -121,7 +123,7 @@ export async function verifyCommand(args: string[]) {
         (progress.ended ? "`." : " --wait --brief`.") +
         "\n"
       )
-    return { ...progress, view: view(progress.id) }
+    return { ...progress, view: view(progress.id, progress.targets) }
   }
   let input: unknown
   let change: Change | undefined
@@ -132,6 +134,15 @@ export async function verifyCommand(args: string[]) {
     only("file", ...reporting)
     if (p.length) throw new InputError("Specify targets in the file or on the command line.")
     input = objectInput(v.file)
+  } else if (v.environment !== undefined) {
+    only("environment", "tests", "title", ...reporting)
+    if (p.length) throw new InputError("Choose one deployment without other targets.")
+    input = {
+      format: "qa.verify/v1",
+      environment: v.environment,
+      tests: v.tests === undefined ? undefined : csv(v.tests),
+      title: v.title,
+    }
   } else {
     const common = [
       "collection",
@@ -205,7 +216,7 @@ export async function verifyCommand(args: string[]) {
   }
   if (v.background) {
     const progress = await background(job)
-    return { ...progress, view: view(progress.id) }
+    return { ...progress, view: view(progress.id, progress.targets) }
   }
   const ctrl = new AbortController()
   const cancel = () => ctrl.abort()
@@ -219,9 +230,10 @@ export async function verifyCommand(args: string[]) {
   }
 }
 
-const view = (id: string) => "#projects/verify/" + id
+const view = (id: string, targets: { kind: string }[]) =>
+  (targets[0]?.kind === "environment" ? "#runs/report/" : "#projects/verify/") + id
 function deliver(verified: Verified, mode: "summary" | "evidence", out?: string) {
-  const result = { ...verified.result, view: view(verified.result.id), followups: followups(verified) }
+  const result = { ...verified.result, view: view(verified.result.id, verified.result.items), followups: followups(verified) }
   process.exitCode = code(result.verdict)
   if (out === undefined) return result
   try {

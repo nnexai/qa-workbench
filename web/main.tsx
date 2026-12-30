@@ -9,6 +9,8 @@ import { Planning } from "./planning.tsx"
 import { Composer } from "./composer.tsx"
 import { Collections, Organize, CollectionFilter, applies, UnavailableTests } from "./collections.tsx"
 import { Projects } from "./projects.tsx"
+import { Deployment } from "./deployment.tsx"
+import { Report } from "./verify-report.tsx"
 import { Requirement, Runs } from "./run-view.tsx"
 import {
   api,
@@ -322,7 +324,10 @@ function App() {
   const [compose, setCompose] = useState<OpenTest>()
   const [hash, setHash] = useState(location.hash)
   const [tab, selected, report] = hash.slice(1).split("/")
-  const home = catalog?.localProjects ? "projects" : "runs"
+  const hasWebTests = catalog?.environments.some(
+    (e) => !e.builtin && !e.localOnly && catalog.cases.some((c) => c.request.target === e.name),
+  )
+  const home = catalog?.localProjects && !hasWebTests ? "projects" : "runs"
   const section = tab || home
   const refresh = useCallback(async () => {
     try {
@@ -445,6 +450,10 @@ function App() {
             <Collections {...shared} selected={selected} />
           ) : section === "projects" ? (
             <Projects id={selected} report={report} />
+          ) : section === "runs" && selected === "deployment" ? (
+            <Deployment key={report} {...shared} name={report} />
+          ) : section === "runs" && selected === "report" && report ? (
+            <Report key={report} id={report} />
           ) : section === "saved" ? (
             <Saved {...shared} />
           ) : section === "environments" ? (

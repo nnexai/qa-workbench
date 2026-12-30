@@ -261,6 +261,7 @@ function checkCollection(s: Subject, nested: Files, mode: Inclusion) {
     ids.add(id)
     check(s.rows.some((row) => row.run === id && row.status === result.run.verdict))
     check(!result.correction && result.run.effect !== "commit")
+    if (s.kind === "environment") check(result.run.environment === s.id)
     const observations = result.passed.flatMap((g) => g.observations)
     check(
       result.passed.every((g) => g.status === "pass" && g.observations.length > 0) &&

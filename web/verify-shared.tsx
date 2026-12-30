@@ -7,6 +7,7 @@ import { Badge, Icon, Notice } from "./ui.tsx"
 
 export const home = "#projects/verify"
 export const link = (id: string) => home + "/" + id
+export const runReport = (id: string) => "#runs/report/" + id
 export const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s")
 export const status = (s: string) => {
   if (
@@ -30,11 +31,12 @@ export const status = (s: string) => {
 export const errorBox = (error: string) => error && <Notice kind="error">{error}</Notice>
 
 export function Layout({ children, detail = false }: { children: ComponentChildren; detail?: boolean }) {
+  const runs = location.hash.startsWith("#runs/")
   return (
     <section class="page verification">
-      <a class="link verification-back" href={detail ? home : "#projects"}>
+      <a class="link verification-back" href={runs ? "#runs" : detail ? home : "#projects"}>
         <Icon name="back" size={15} />
-        {detail ? "Combined reports" : "Projects"}
+        {runs ? "All runs" : detail ? "Combined reports" : "Projects"}
       </a>
       {children}
     </section>
@@ -44,7 +46,7 @@ export function Layout({ children, detail = false }: { children: ComponentChildr
 export function Inspect({ s }: { s: Subject }) {
   const failed = "blocked" in s
   const p = !failed && s.kind === "project" ? s.plan : undefined
-  const saved = !failed && s.kind === "collection" ? s.plan : undefined
+  const saved = !failed && s.kind !== "project" ? s.plan : undefined
   const excluded = saved?.tests.filter((t) => t.status !== "ready") ?? []
   const issues = failed ? 1 : p ? p.gaps.length : excluded.length + Number(!saved?.tests.length)
   return (
@@ -111,7 +113,7 @@ export function Inspect({ s }: { s: Subject }) {
           <p>
             {saved.tests.length - excluded.length} of {saved.tests.length} saved tests ready
           </p>
-          {!saved.tests.length && <p class="verify-issue">The collection has no saved tests.</p>}
+          {!saved.tests.length && <p class="verify-issue">No saved tests in this selection.</p>}
           {saved.tests.map((t) => (
             <p class={t.status === "ready" ? "small muted" : "verify-issue"}>
               {t.name}
