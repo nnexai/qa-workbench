@@ -38,8 +38,15 @@ emulator -avd bench -port 5554 -accel on -gpu swangle_indirect -no-window -no-sn
   -camera-front none -camera-back none > /tmp/phone.log 2>&1 &
 emu=$!
 stop_emulator() {
-  device emu kill >/dev/null 2>&1 || true
+  # This is our disposable child in its own PID namespace. QEMU can hang
+  # during shutdown after the inspector has already delivered its evidence.
+  timeout -k 1 4 adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
   kill "$emu" 2>/dev/null || true
+  for _ in {1..20}; do
+    kill -0 "$emu" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -KILL "$emu" 2>/dev/null || true
   wait "$emu" || true
 }
 trap stop_emulator EXIT
