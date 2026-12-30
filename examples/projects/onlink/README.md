@@ -36,3 +36,38 @@ One millisecond before publication, Westbay’s notice should still say **South 
 The check uses one fixed town and a controlled clock. Setup and hangup use the game’s player endpoint. Both entries and the passenger’s call use desktop controls. Screenshots show the incoming call, closed booth and actual outcome, plus the selected route if reached. `ferry.json` records the balances, receipts, notice and route from the sampled player replies without storing session keys, guest names or raw responses.
 
 On cached revision `d6ad250` the journey passed in about eleven seconds. Two separate disposable patches kept the booth shut despite the new timetable or reduced the fee from 680 CR to 679 CR. Each failure reproduced twice and the unchanged reference passed each time.
+
+## Can a player come back after a module fails?
+
+```sh
+qa verify eastport --requirement examples/projects/onlink/recovery.md
+qa verify eastport --checks retry --challenge
+```
+
+The [recovery brief](recovery.md) selects two independent Chrome checks. In a 390 px window, a fresh guest reaches the desk and then loses one module request on reload. Chrome can reach the loopback server while its network indicator is offline. The checks require that branch. They do not change the browser's network indicator. Both use Tab and Enter and expect exactly one recovery navigation and a working desk.
+
+- `retry` presses Enter immediately. The `dead-retry` control deliberately disconnects the button.
+- `late-retry` waits past the page's 12-second slow-load timer before pressing Enter. The test records the message, focus, elapsed time, navigation count and screen before and after the key press, even if the desk never reappears.
+
+At `d6ad250` the initial error changed to “Still connecting…” and keyboard focus disappeared. A private trial cleared the slow-load timer on terminal failure. The immediate and delayed checks then passed. This is a desktop browser at phone size, with a controlled interruption of one local request.
+
+## Running changed browser suites
+
+```sh
+qa verify eastport --affected --budget 4200 --plan
+qa verify eastport --affected --budget 4200 --background
+```
+
+The fast defaults stay the same. A change to a native browser test can add its complete group. These run the project's own code with two test files at a time. Some generate different towns on each run. Allow tens of minutes for a large change and more for a comparison.
+
+| Check | Test files under `test/` | Minimum at registration |
+| --- | --- | ---: |
+| `coast` | `coast-help.e2e.mjs` and `eastport-*.e2e.mjs` | 48 |
+| `eastport` | `eastport.e2e.mjs` | 14 |
+| `lines` | `net-*.e2e.mjs` | 19 |
+| `network` | `network-*.e2e.mjs` | 77 |
+| `press` | `press-*.e2e.mjs` and `world-network.e2e.mjs` | 38 |
+
+The `network` group includes three number-exchange cases also run by `neighbours`. Counts across checks can overlap. A changed browser helper keeps a review note so the caller list can be inspected.
+
+At `d6ad250` the main `eastport` suite exposed two test setup assumptions. The automatic-reload journey expects an online browser indicator. The borrowing journey can wait for a letter that's on the next page in a generated town. Workbench keeps the native test commands unmodified. Inspect the recorded world and the failing wait before attributing these timeouts to gameplay.

@@ -58,6 +58,9 @@ test("focused changes add checks once and leave unrelated default scopes alone",
     ["planner", ["backend/src/lib/routines.ts", "backend/src/lib/routines.test.ts"], ["routine"]],
     ["onlink", ["network-orders.mjs", "network-lines.mjs", "public/net-plan.mjs"], ["ferry", "world"]],
     ["onlink", ["public/net-plan.mjs"], ["ferry"]],
+    ["onlink", ["public/index.html"], ["retry", "late-retry"]],
+    ["onlink", ["test/eastport-regulars.e2e.mjs", "test/eastport.e2e.mjs"], ["coast", "eastport"]],
+    ["onlink", ["test/press-after-trace.e2e.mjs", "test/world-network.e2e.mjs"], ["press"]],
     ["onlink", ["test/eastport-return.test.mjs", "test/coast-help.test.mjs"], []],
     ["onlink", ["docs/eastport.md", "docs/night-ferry.md"], []],
     [
@@ -102,6 +105,21 @@ test("focused changes add checks once and leave unrelated default scopes alone",
   )
 })
 
+test("full native commands cover the test paths advertised by the Onlink recipe", () => {
+  const p = profile("onlink")
+  for (const id of ["coast", "eastport", "lines", "network", "press"]) {
+    const check = p.checks.find((c) => c.id === id)!
+    const rule = p.changes!.suites.find((c) => c.check === id)!
+    assert.deepEqual(check.command.filter((arg) => arg.endsWith(".e2e.mjs")), rule.tests)
+    assert.equal(check.command.some((arg) => arg.startsWith("--test-name-pattern")), false)
+    assert.equal(check.browser, true)
+    assert.ok(!p.defaults!.includes(id))
+  }
+  const missing = route("onlink", ["public/index.html"], ["test/eastport-worlds.mjs"])
+  assert.equal(missing.added.length, 0)
+  assert.equal(missing.review, true)
+})
+
 test("missing prerequisites, filtered suites and native workflows keep honest review holds", () => {
   const missing = route(
     "planner",
@@ -121,12 +139,17 @@ test("missing prerequisites, filtered suites and native workflows keep honest re
   ])
   assert.deepEqual(
     onlink.added.map((g) => g.check),
-    ["world"],
+    ["world", "lines", "network"],
   )
-  assert.deepEqual(onlink.tests.partial.examples, ["test/network-next-door.e2e.mjs"])
-  assert.deepEqual(onlink.tests.selected.examples, ["test/network-same-patch.test.mjs"])
-  assert.deepEqual(onlink.tests.outside.examples, ["test/net-same-patch.e2e.mjs"])
-  assert.equal(onlink.review, true)
+  assert.equal(onlink.tests.partial.count, 0)
+  assert.deepEqual(onlink.tests.selected.examples, [
+    "test/net-same-patch.e2e.mjs",
+    "test/network-same-patch.test.mjs",
+    "test/network-next-door.e2e.mjs",
+  ])
+  assert.equal(onlink.tests.outside.count, 0)
+  assert.equal(onlink.review, false)
+  assert.equal(route("onlink", ["test/new-journey.e2e.mjs"]).review, true)
   const self = route("workbench", [
     "test/work-intake-web.test.ts",
     "test/work-requests.test.ts",

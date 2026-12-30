@@ -72,6 +72,73 @@
       "report": "tap",
       "minimum": 1277,
       "timeout": 900
+    },
+    {
+      "id": "retry",
+      "title": "After a failed script on a phone, Tab reaches Try again and Enter restores the desk with one reload",
+      "keywords": ["startup manual retry keyboard accessibility initial load offline phone tab enter"],
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "--test-name-pattern=^Immediate retry ", "/bench/{fixtures,examples/projects/onlink}/retry.mjs"],
+      "report": "tap",
+      "minimum": 1,
+      "timeout": 60,
+      "artifacts": ["retry-failed.png", "retry-pressed.png", "retry.json"]
+    },
+    {
+      "id": "late-retry",
+      "title": "A confirmed load failure keeps Try again focused past 12 seconds. Enter still restores the phone desk",
+      "keywords": ["startup error still connecting focus delayed retry keyboard timeout lost module slow timer"],
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "--test-name-pattern=^Delayed retry ", "/bench/{fixtures,examples/projects/onlink}/retry.mjs"],
+      "report": "tap",
+      "minimum": 1,
+      "timeout": 60,
+      "artifacts": ["late-retry-failed.png", "late-retry-waited.png", "late-retry-pressed.png", "late-retry.json"]
+    },
+    {
+      "id": "coast",
+      "title": "Eastport browser journeys for errands, contacts, repairs and backup",
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=2", "test/coast-help.e2e.mjs", "test/eastport-*.e2e.mjs"],
+      "report": "tap",
+      "minimum": 48,
+      "timeout": 900
+    },
+    {
+      "id": "eastport",
+      "title": "The main two-player Eastport browser suite, including lending and startup",
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=2", "test/eastport.e2e.mjs"],
+      "report": "tap",
+      "minimum": 14,
+      "timeout": 1000
+    },
+    {
+      "id": "lines",
+      "title": "Browser checks for trace recovery, line selection and redial",
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=2", "test/net-*.e2e.mjs"],
+      "report": "tap",
+      "minimum": 19,
+      "timeout": 600
+    },
+    {
+      "id": "network",
+      "title": "Multiplayer network browser journeys, including neighbours, the rack and calls on hold",
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=2", "test/network-*.e2e.mjs"],
+      "report": "tap",
+      "minimum": 77,
+      "timeout": 1350
+    },
+    {
+      "id": "press",
+      "title": "Delayed pointer input and world network browser journeys",
+      "browser": true,
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=2", "test/press-*.e2e.mjs", "test/world-network.e2e.mjs"],
+      "report": "tap",
+      "minimum": 38,
+      "timeout": 400
     }
   ]
 }

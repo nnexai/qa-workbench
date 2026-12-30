@@ -42,6 +42,36 @@
         "server.mjs",
         "content/**/*.json"
       ]
+    },
+    {
+      "check": "retry",
+      "requires": ["server.mjs", "test/eastport-worlds.mjs"],
+      "when": ["public/index.html", "public/workstation.mjs", "public/net-kit.mjs", "content/eastport-assets.json", "server.mjs", "test/net-startup.browser.mjs"]
+    },
+    {
+      "check": "late-retry",
+      "requires": ["server.mjs", "test/eastport-worlds.mjs"],
+      "when": ["public/index.html", "test/net-startup.browser.mjs"]
+    },
+    {
+      "check": "coast",
+      "tests": ["test/coast-help.e2e.mjs", "test/eastport-*.e2e.mjs"]
+    },
+    {
+      "check": "eastport",
+      "tests": ["test/eastport.e2e.mjs"]
+    },
+    {
+      "check": "lines",
+      "tests": ["test/net-*.e2e.mjs"]
+    },
+    {
+      "check": "network",
+      "tests": ["test/network-*.e2e.mjs"]
+    },
+    {
+      "check": "press",
+      "tests": ["test/press-*.e2e.mjs", "test/world-network.e2e.mjs"]
     }
   ],
   "attention": [

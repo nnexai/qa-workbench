@@ -25,5 +25,14 @@
     "before": "return edit(680,'nico'",
     "after": "return edit(679,'nico'",
     "failure": "Two desks add a ferry stop, split one fee and open the booth for a stranger at print time"
+  },
+  {
+    "id": "dead-retry",
+    "title": "Disconnect the startup retry button from its reload action",
+    "check": "retry",
+    "path": "public/index.html",
+    "before": "again.onclick = () => location.reload()",
+    "after": "again.onclick = () => {}",
+    "failure": "Immediate retry with Tab and Enter restores the phone desk"
   }
 ]
