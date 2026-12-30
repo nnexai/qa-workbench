@@ -21,7 +21,7 @@ export function phoneDir(id: string, folder = "proof/01/") {
   const place = z.string().regex(/^proof\/[0-9]{2}\/$/).parse(folder).slice(6, 8)
   return join(workDir, "android", z.uuidv4().parse(id), place === "01" ? "" : place)
 }
-type Row = Target["rows"][number]
+type Row = Target["rows"][number] & { status: JourneyResult["observations"][number]["status"] | "cancelled" }
 type Screen = NonNullable<Row["screen"]>
 const invalid = () => new InputError("The original Android observations or screenshots are missing or changed.")
 

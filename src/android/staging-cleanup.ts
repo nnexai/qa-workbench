@@ -4,31 +4,30 @@ import { join } from "node:path"
 import { z } from "zod"
 import { dataDir, read, withLocalEdit, write } from "../local.ts"
 import { InputError } from "../model.ts"
-import { checkStaging } from "./staging.ts"
-import { confirmState, exchange } from "./staging-http.ts"
+import { identity, live } from "../process-owner.ts"
+import { checkCleanup } from "./staging.ts"
+import { cleanAndConfirm } from "./staging-http.ts"
 import { stagingBinding, type StagingBinding } from "./staging-spec.ts"
 
 const dir = join(dataDir, "android", "cleanup")
-const pending = z.strictObject({ run: z.uuidv4(), pin: stagingBinding, pid: z.int().nonnegative() })
+const pending = z.strictObject({
+  run: z.uuidv4(), pin: stagingBinding, pid: z.int().nonnegative(),
+  owner: z.string().max(128).optional(),
+})
 const file = (id: string) => join(dir, z.uuidv4().parse(id) + ".json")
 
 // Record the obligation before the first request. A hard shutdown may
 // prevent finally from running. Recovery is explicit and never replays the
 // journey or the state-changing step.
 export function oweCleanup(pin: StagingBinding, run: string) {
-  write(file(run), { run, pin, pid: process.pid })
+  write(file(run), { run, pin, pid: process.pid, owner: identity(process.pid) })
 }
 
 export async function release(pin: StagingBinding, run: string) {
-  const cleanup = pin.policy.cleanup!
   try {
     // Cancellation stops the phone, not this bounded finalizer. The
     // endpoint must be idempotent and scope its work to this run ID.
-    const response = await exchange(pin, run, {
-      method: "POST", url: new URL(pin.origins[0] + cleanup.path), headers: {},
-    })
-    if (response.status < 200 || response.status >= 300 || !await confirmState(pin, run, cleanup.verify))
-      throw new Error()
+    if (!await cleanAndConfirm(pin, run)) throw new Error()
     rmSync(file(run))
     return true
   } catch {
@@ -45,7 +44,11 @@ function inspect(run: string) {
   const data = pending.parse(read(path))
   if (data.run !== run || !data.pin.policy.cleanup) throw new InputError("Invalid pending Android cleanup.")
   let busy = !!data.pid
-  if (busy) {
+  if (data.owner?.startsWith(data.pid + "/")) {
+    // The same PID on a later boot or a reused PID is a different job.
+    busy = live(data.owner)
+  } else if (busy) {
+    // Earlier records had only the PID. Be conservative while it exists.
     try { process.kill(data.pid, 0) } catch (e) { busy = (e as NodeJS.ErrnoException).code !== "ESRCH" }
   }
   return { ...data, busy }
@@ -67,9 +70,9 @@ export function pendingCleanups() {
 export function cleanupPlan(run: string) {
   const { pin, busy } = inspect(run)
   if (busy) throw new InputError("The Android job or its cleanup is still running.")
-  checkStaging(pin)
+  const cleanup = checkCleanup(pin)
   return {
-    run, environment: pin.environment, origin: pin.origins[0], cleanup: pin.policy.cleanup!,
+    run, environment: pin.environment, origin: pin.origins[0], cleanup,
     stamp: createHash("sha256").update(JSON.stringify(["qa.android.cleanup/v1", run, pin])).digest("hex"),
   }
 }

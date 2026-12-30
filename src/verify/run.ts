@@ -612,8 +612,21 @@ export async function verify(raw: unknown, options: Options = {}): Promise<Verif
           : linkRelease(await browserResult(subject, batch, proofs, folder), release, cancelled),
       )
     } catch (e) {
-      const target = rest(subject, explain(e), cancelled)
-      if (!cancelled && phone?.observations.some((o) => o.status === "fail")) target.verdict = "fail"
+      const target = rest(subject, phone
+        ? "The original Android observations or screenshots could not be verified."
+        : explain(e), cancelled)
+      if (phone) {
+        const stage = phone.staging
+        if (!cancelled && (stage?.verification === "mismatch" ||
+            (!stage?.blocked && !stage?.errors && phone.observations.some((o) => o.status === "fail"))))
+          target.verdict = "fail"
+        // The obligation survives even if we cannot publish a receipt.
+        // Never attach unverifiable measurements or their file paths.
+        if (stage?.cleanup === "unconfirmed") {
+          target.issues.unshift("Cleanup is unconfirmed.")
+          target.next = "Before repeating the journey, review cleanup with qa android cleanup " + stage.run + " --plan."
+        }
+      }
       if (batch) {
         target.rows = batch.items.map((row) => missingProof({ id: row.test, title: row.test }, row))
         if (target.rows.some((r) => r.status === "fail")) target.verdict = "fail"

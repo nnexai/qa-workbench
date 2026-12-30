@@ -78,3 +78,16 @@ export function checkStaging(pin: StagingBinding) {
     throw new InputError("Android staging permissions changed. Review the policy and register the journey again.")
   return bound
 }
+
+// A release has its own narrow authority. Removing an unrelated app
+// route must not strand data created when that route was approved.
+export function checkCleanup(pin: StagingBinding) {
+  const { environments } = config()
+  const site = Object.hasOwn(environments, pin.environment) && environments[pin.environment]
+  const cleanup = pin.policy.cleanup
+  if (!site || !site.url || new URL(site.url).origin !== pin.origins[0] ||
+      !pin.requiresCommit || !cleanup ||
+      !(matches(site.agentCommitPaths, cleanup.path) || matches(site.agentWritePaths, cleanup.path)))
+    throw new InputError("Android staging permissions changed. Restore the original environment origin and cleanup permission before retrying.")
+  return cleanup
+}

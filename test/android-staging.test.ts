@@ -4,12 +4,13 @@ import { once } from "node:events"
 import { createServer, request, type IncomingHttpHeaders, type RequestListener } from "node:http"
 import { test, type TestContext } from "node:test"
 import { join } from "node:path"
-import { existsSync } from "node:fs"
-import { cleanupPlan, pendingCleanups, retryCleanup } from "../src/android/staging-cleanup.ts"
+import { existsSync, rmSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { cleanupPlan, oweCleanup, pendingCleanups, retryCleanup } from "../src/android/staging-cleanup.ts"
 import { bindStaging, checkStaging } from "../src/android/staging.ts"
 import { stagedJourney, type DeviceGateway } from "../src/android/staging-run.ts"
 import { completeTraffic, firstDevicePort } from "../src/android/staging-spec.ts"
-import { config, init, saveConfig } from "../src/local.ts"
+import { config, dataDir, init, read, saveConfig, write } from "../src/local.ts"
 import { configSchema } from "../src/model.ts"
 
 init()
@@ -207,10 +208,52 @@ test("an unconfirmed release survives for an explicit, stamped cleanup without r
   const before = config()
   site("https://other.example")
   await assert.rejects(retryCleanup(run, stamp), /changed/)
-  saveConfig(before)
+  site(origin, { agentCommitPaths: ["/orders"] })
+  await assert.rejects(retryCleanup(run, stamp), /changed/)
+  // An unrelated read policy can change while a release is outstanding.
+  site(origin, { readPaths: ["/changed"] })
+  assert.throws(() => checkStaging(pin), /changed/)
+  assert.equal(cleanupPlan(run).stamp, stamp)
   remaining = 0
   assert.equal((await retryCleanup(run, stamp)).cleanup, "verified")
   assert.deepEqual(calls.map(({ path }) => path), ["/orders", "/release", "/state", "/release", "/state"])
   assert.deepEqual(pendingCleanups().outstanding, [])
   assert.equal(result.staging!.cleanup, "unconfirmed")
+  saveConfig(before)
+})
+
+test("a recycled process ID no longer owns a pending cleanup, and a live owner cannot be interrupted", () => {
+  site("https://demo.example")
+  const run = randomUUID()
+  const pin = select([change], { cleanup })
+  oweCleanup(pin, run)
+  const path = join(dataDir, "android", "cleanup", run + ".json")
+  try {
+    const record = read(path)
+    assert.throws(() => cleanupPlan(run), /still running/)
+    write(path, { ...record, owner: undefined })
+    assert.throws(() => cleanupPlan(run), /still running/)
+    if (process.platform === "linux") {
+      write(path, { ...record, owner: process.pid + "/1/" + randomUUID() })
+      assert.equal(cleanupPlan(run).run, run)
+    }
+  } finally { rmSync(path) }
+})
+
+test("releasing an in-flight reservation still works after an unrelated permission is removed", async (t) => {
+  const { origin, calls } = await service(t, (_req, res) => {
+    res.setHeader("Content-Type", "application/json")
+    res.end('{"orders":0}')
+  })
+  site(origin)
+  const pin = select([change], { cleanup })
+  const result = await stagedJourney(pin, true, async (gate) => {
+    await visit(gate, "/orders", order)
+    site(origin, { agentCommitPaths: ["/release"], readPaths: [] })
+    assert.throws(() => checkStaging(pin), /changed/)
+    return { observations: [], error: "APK stopped" }
+  }, busy)
+  assert.equal(result.staging!.cleanup, "verified")
+  assert.deepEqual(calls.map(({ path }) => path), ["/orders", "/release", "/state"])
+  assert.deepEqual(pendingCleanups().outstanding, [])
 })

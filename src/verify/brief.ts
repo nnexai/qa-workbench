@@ -276,7 +276,8 @@ export function brief(v: VerificationResult) {
   if (!v.ready && !reviseFirst && !v.items.some((s) => s.patch))
     lines.push(
       "",
-      (v.items.some((s) => s.android?.staging && cleanupOutstanding(s.android.staging))
+      (v.items.some((s) => s.android?.staging ? cleanupOutstanding(s.android.staging) :
+        s.kind === "android" && s.issues.includes("Cleanup is unconfirmed."))
         ? "After the cleanup is confirmed, preview a repeat with " : "Preview a repeat with ") +
         code("qa verify --repeat " + v.id + " --plan") + ".",
     )

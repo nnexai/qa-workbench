@@ -1,7 +1,7 @@
 import { request as http, type IncomingMessage } from "node:http"
 import { request as https } from "node:https"
 import { parseJson } from "../request-json.ts"
-import { checkStaging } from "./staging.ts"
+import { checkCleanup, checkStaging } from "./staging.ts"
 import { deviceOrigin, type StageAssertion, type StageRule, type StagingBinding } from "./staging-spec.ts"
 
 type Headers = Record<string, string>
@@ -89,8 +89,7 @@ export async function outbound(req: IncomingMessage, rule: StageRule, url: URL):
 
 // The phone supplies neither a destination nor connection options. Use
 // standard TLS verification, no ambient proxy/cookie jar and no auto-follow.
-export async function exchange(pin: StagingBinding, run: string, call: Outbound, signal?: AbortSignal) {
-  checkStaging(pin)
+async function sendRequest(pin: StagingBinding, run: string, call: Outbound, signal?: AbortSignal) {
   const { url, method, headers, body } = call
   if (!pin.origins.includes(url.origin) || url.username || url.password) throw bad()
   const timeout = AbortSignal.timeout(12_000)
@@ -112,6 +111,11 @@ export async function exchange(pin: StagingBinding, run: string, call: Outbound,
   const data = await content(response, 2 * 1024 * 1024)
   if (response.headers["content-encoding"] && response.headers["content-encoding"] !== "identity") throw bad()
   return { status: response.statusCode!, headers: response.headers, data }
+}
+
+export async function exchange(pin: StagingBinding, run: string, call: Outbound, signal?: AbortSignal) {
+  checkStaging(pin)
+  return sendRequest(pin, run, call, signal)
 }
 
 // A redirect goes back to the app through another registered device port.
@@ -139,7 +143,23 @@ export function reply(pin: StagingBinding, call: Outbound, res: Awaited<ReturnTy
 }
 
 export async function confirmState(pin: StagingBinding, run: string, check: StageAssertion, signal?: AbortSignal) {
-  const result = await exchange(pin, run, {
+  checkStaging(pin)
+  return readState(pin, run, check, signal)
+}
+
+// These two calls are the only traffic allowed during recovery. The
+// run ID, host, paths and assertion all come from the original record.
+export async function cleanAndConfirm(pin: StagingBinding, run: string) {
+  const { path } = checkCleanup(pin)
+  const response = await sendRequest(pin, run, {
+    method: "POST", url: new URL(pin.origins[0] + path), headers: {},
+  })
+  if (response.status < 200 || response.status >= 300) return false
+  return readState(pin, run, checkCleanup(pin).verify)
+}
+
+async function readState(pin: StagingBinding, run: string, check: StageAssertion, signal?: AbortSignal) {
+  const result = await sendRequest(pin, run, {
     method: "GET", url: new URL(pin.origins[0] + check.path), headers: { Accept: "application/json" },
   }, signal)
   if (result.status !== 200 || result.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json")
