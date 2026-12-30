@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact"
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import type { AndroidApp, AndroidApps as Apps, AppBuild, JourneyStatus } from "../src/android/apps.ts"
+import type { AndroidPlan } from "../src/android/registry.ts"
 import type { Verdict } from "../src/model.ts"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Progress } from "../src/verify/run.ts"
@@ -10,6 +11,7 @@ import { appResults } from "./project-runs.tsx"
 import { count, Inspect, runReport } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
 import { PendingCleanups } from "./android-cleanup.tsx"
+import { FindRoute } from "./android-discover.tsx"
 import { ApkImport } from "./apk-import.tsx"
 import { ApkMove } from "./apk-move.tsx"
 import { isOffline, networkLabel, StagingApproval, useStagingApproval } from "./staging.tsx"
@@ -413,6 +415,12 @@ function Journey({ name }: { name: string }) {
   // The request that the preview shown here belongs to.
   const [reviewed, setReviewed] = useState("")
   const approval = useStagingApproval(plan)
+  // The exact build that a route search was opened for.
+  const [finding, find] = useState<AndroidPlan>()
+  const [stopped, setStopped] = useState(false)
+  const outcome = useRef<HTMLDivElement>(null)
+  useEffect(() => { find(undefined); setStopped(false) }, [name])
+  useEffect(() => { if (stopped) outcome.current?.focus() }, [stopped])
   useEffect(() => {
     const ctrl = new AbortController()
     setError("")
@@ -463,12 +471,28 @@ function Journey({ name }: { name: string }) {
         <a class="link" href={historyLink("android", name)}>History</a>
       </>
     }>
+      <div class="phone-moved" ref={outcome} tabIndex={-1}>
+        {stopped && (
+          <Notice kind="warn">
+            The route search was stopped before its result arrived. Check <a class="link" href={home}>Apps</a> for a saved
+            journey or an outstanding cleanup before trying again.
+          </Notice>
+        )}
+      </div>
       <div class="verify-columns">
         <div class="work-surface verify-main">
           <div class="row wrap spread verify-pad">
             <h2>Journey · {name}</h2>
-            {phone && isOffline(phone) && (
-              <a class="link small" href={editor + "/" + name}><Icon name="plus" size={14} /> New journey for this app</a>
+            {phone && !phone.guest && (
+              <span class="row wrap phone-links">
+                <button class="link small" aria-haspopup="dialog" disabled={!ready || busy}
+                  onClick={() => { approval.clear(); setStopped(false); find(phone) }}>
+                  <Icon name="find" size={14} /> Find a route
+                </button>
+                {isOffline(phone) && (
+                  <a class="link small" href={editor + "/" + name}><Icon name="plus" size={14} /> New journey for this app</a>
+                )}
+              </span>
             )}
           </div>
           {scope ? <Inspect s={scope} /> : !error && <p class="verify-pad" role="status">Checking the phone setup…</p>}
@@ -509,6 +533,7 @@ function Journey({ name }: { name: string }) {
           </div>
         </section>
       )}
+      {finding && <FindRoute phone={finding} onClose={(early) => { find(undefined); setStopped(early); void refresh() }} />}
     </Page>
   )
 }

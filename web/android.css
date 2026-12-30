@@ -148,3 +148,16 @@
   .cleanup-review .footer .btn, .cleanup-open { min-height: 44px; }
 }
 .cleanup-review > div:empty { display: none; }
+
+/* Find a route from a journey. The dialog itself is the only thing that scrolls. */
+.phone-find fieldset { margin: 0; min-width: 0; }
+.phone-find .phone-field > textarea { margin-top: 6px; min-height: 76px; }
+.phone-find .apk-review > :is(h3, p) + p { margin-top: 8px; }
+.phone-find .apk-review dd ul { list-style: none; padding: 0; }
+.phone-find .apk-review a { text-decoration: underline; }
+.phone-find .footer > .muted { flex: 1 1 200px; }
+@media (max-width: 540px) {
+  .phone-find :is(input:not([type="checkbox"]), select, textarea) { min-height: 44px; font-size: 16px; }
+  .phone-find .footer .btn { min-height: 44px; }
+  .phone-find .footer > .muted { flex-basis: 100%; }
+}

@@ -1,0 +1,343 @@
+import { clear, register } from "./android-apps-fixture.ts"
+import { temp } from "./support.ts"
+import { accessible, fits } from "./web-checks.ts"
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { join } from "node:path"
+import { beforeEach, test, type TestContext } from "node:test"
+import axe from "axe-core"
+import type { Route } from "playwright-core"
+import { bindGuest } from "../src/android/backend.ts"
+import { androidList, configFile, configured } from "../src/android/registry.ts"
+import { bindStaging } from "../src/android/staging.ts"
+import { launch } from "../src/browser.ts"
+import { saveConfig, write } from "../src/local.ts"
+import { configSchema } from "../src/model.ts"
+import { serve } from "../src/server.ts"
+
+const reads = { routes: [{ method: "GET", path: "/catalog" }] }
+const changes = {
+  routes: [...reads.routes, { method: "POST", path: "/orders", body: "json", fields: ["label"] }],
+  cleanup: { path: "/release", verify: { path: "/state", pointer: "/orders", equals: 0 } },
+}
+function staged(name: string, policy: object) {
+  register(name, { steps: 2 })
+  const staging = bindStaging({ environment: "demo", staging: { format: "qa.android.staging/v1", ...policy } })
+  write(configFile(name), { ...configured(name), staging })
+}
+const plan = (name: string) => androidList().journeys.find((j) => j.name === name)!
+const source = (name: string) => {
+  const { sha256, identity } = plan(name)
+  return { name, sha256, identity }
+}
+beforeEach(() => {
+  clear()
+  saveConfig(configSchema.parse({ environments: { demo: {
+    url: "https://demo.example", agentCommitPaths: ["/orders", "/release"],
+    sources: { api: { kind: "http", title: "Message", path: "/message", format: "json" } },
+  } } }))
+})
+
+async function start(t: TestContext) {
+  const ui = await serve(0)
+  t.after(() => ui.close())
+  const browser = await launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } })
+  page.setDefaultTimeout(9000)
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  // The discovery API is mocked. Any verification would be a mistake.
+  const calls = { plan: [] as any[], start: [] as any[], verify: 0 }
+  const answer: { plan?: (route: Route) => unknown; start?: (route: Route) => unknown } = {}
+  await page.route("**/api/verify/start", (route) => {
+    calls.verify++
+    return route.fulfill({ status: 400, json: { error: "Refused by this test." } })
+  })
+  await page.route("**/api/android/discovery/plan", (route) => {
+    const input = route.request().postDataJSON()
+    calls.plan.push(input)
+    if (answer.plan) return answer.plan(route)
+    const p = plan(input.source.name)
+    return route.fulfill({ json: {
+      // Equal inputs get an equal stamp, as from the real server.
+      stamp: "a".repeat(64), source: p.name, package: p.package, sha256: p.sha256, version: p.version,
+      title: "Find " + (input.label ?? input.id),
+      goal: { action: "visible", ...(input.id ? { id: input.id } : { label: input.label }) },
+      mayTap: input.mayTap, limit: input.limit, saveAs: input.name, staging: p.staging, hint: input.hint,
+      note: "This review started nothing.",
+    } })
+  })
+  await page.route("**/api/android/discovery/start", (route) => {
+    calls.start.push(route.request().postDataJSON())
+    return answer.start!(route)
+  })
+  // Set QA_TEST_SHOTS to keep images for a visual review.
+  async function look(name: string) {
+    await page.evaluate(axe.source)
+    await fits(page)
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 850 })
+      await accessible(page)
+      // Only the dialog scrolls, and each state has one main action.
+      assert.deepEqual(await page.evaluate(() => {
+        const dialog = document.querySelector("dialog")
+        return dialog && {
+          scrollers: [...dialog.querySelectorAll("*")].filter((el) => el.tagName !== "TEXTAREA" && el.scrollHeight > el.clientHeight + 1 &&
+            /auto|scroll/.test(getComputedStyle(el).overflowY)).length,
+          many: dialog.querySelectorAll(".btn.primary").length > 1,
+        }
+      }), await page.locator("dialog").count() ? { scrollers: 0, many: false } : null)
+      await page.screenshot({ path: join(process.env.QA_TEST_SHOTS ?? temp, name + "-" + width + ".png") })
+    }
+    await page.setViewportSize({ width: 1280, height: 850 })
+  }
+  const dialog = page.getByRole("dialog", { name: "Find a route" })
+  const button = (name: string) => dialog.getByRole("button", { name, exact: true })
+  const heading = async (name: string | RegExp) => {
+    const el = dialog.getByRole("heading", { name })
+    await el.waitFor()
+    assert(await el.evaluate((node) => node === document.activeElement), name + " is not focused.")
+  }
+  return {
+    page, look, dialog, button, heading, calls, answer, errors,
+    opener: page.getByRole("button", { name: "Find a route" }),
+    allow: dialog.getByRole("checkbox"),
+    open: async (name: string) => { await page.goto("about:blank"); await page.goto(ui.url + "/#runs/android/" + name) },
+  }
+}
+
+test("an offline search is reviewed, saved without a pass, and never verified", { timeout: 60000 }, async (t) => {
+  register("plain")
+  register("reader", { guest: bindGuest({ environment: "demo", source: "api" }) })
+  const { page, look, dialog, button, heading, calls, answer, errors, opener, allow, open } = await start(t)
+  await open("reader")
+  await page.getByText(/Guest GET/).waitFor()
+  assert.equal(await opener.count(), 0)
+
+  await open("plain")
+  await opener.click()
+  await page.getByRole("link", { name: "New journey for this app", includeHidden: true }).waitFor({ state: "attached" })
+  const goal = dialog.getByLabel("Text to reach")
+  assert(await goal.evaluate((el) => el === document.activeElement))
+  assert.equal(await dialog.getByLabel("Labels it may tap").count(), 0)
+  // Mistakes stay in the form and send nothing.
+  await dialog.getByLabel("Action limit").fill("13")
+  await dialog.getByLabel("New journey name").fill("plain")
+  await button("Review search").click()
+  assert(await goal.evaluate((el) => el === document.activeElement))
+  assert.equal(await dialog.locator('[aria-invalid="true"]').count(), 3)
+  await look("discover-invalid")
+  assert.deepEqual(calls.plan, [])
+  await goal.fill("Order history")
+  await dialog.getByLabel("Action limit").fill("4")
+  await dialog.getByLabel("New journey name").fill("order-history")
+  await dialog.getByLabel(/^Hint/).fill("  Account ")
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  const input = { source: source("plain"), name: "order-history", label: "Order history", hint: "Account", limit: 4 }
+  assert.deepEqual(calls.plan, [input])
+  const text = (await dialog.innerText()).replace(/\s+/g, " ")
+  for (const part of ["Reach “Order history”", "order-history", "com.example.timekeeper · 0.1.0", plan("plain").sha256,
+    "Account", "Up to 4 actions", "while offline", "This review started nothing."]) assert(text.includes(part), part + " in " + text)
+  assert.equal(await allow.count(), 0)
+  await look("discover-offline-review")
+
+  let release = () => {}
+  answer.start = async (route) => {
+    await new Promise<void>((resolve) => { release = resolve })
+    await route.fulfill({ json: { status: "saved", saved: true, name: "order-history", view: "#runs/android/order-history" } })
+  }
+  await button("Find and save").click()
+  await heading(/Looking for “Order history”/)
+  await look("discover-searching")
+  register("order-history")
+  release()
+  await heading("Route saved")
+  await dialog.getByText(/run the saved journey on a fresh phone to verify it/).waitFor()
+  await look("discover-saved")
+  assert.deepEqual(calls.start, [{ input, expect: "a".repeat(64) }])
+  await dialog.getByRole("link", { name: "Review saved journey" }).click()
+  await page.getByRole("heading", { name: "Journey · order-history" }).waitFor()
+  await dialog.waitFor({ state: "detached" })
+  // Going back does not bring the finished dialog back.
+  await page.goBack()
+  await page.getByRole("heading", { name: "Journey · plain" }).waitFor()
+  assert.equal(await dialog.count(), 0)
+
+  // A resource ID is sent in place of a label.
+  await opener.click()
+  await dialog.getByLabel("Find by").selectOption("id")
+  await dialog.getByLabel("Resource ID to reach").fill("order_list")
+  assert.equal(await dialog.getByLabel("New journey name").inputValue(), "find-order-list")
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  assert.deepEqual(calls.plan.at(-1), { source: source("plain"), name: "find-order-list", id: "order_list", limit: 6 })
+  assert.equal(calls.verify, 0)
+  assert.deepEqual(errors, [])
+})
+
+test("a staging search has its own approval for one start of one review", { timeout: 60000 }, async (t) => {
+  staged("orders", changes)
+  staged("catalog", reads)
+  const { page, look, dialog, button, heading, calls, answer, errors, opener, allow, open } = await start(t)
+  await open("orders")
+  // The approval of a run expires, and does not become one for a search.
+  const run = page.getByRole("checkbox", { name: /for one run/ })
+  await run.check()
+  await opener.click()
+  assert(!(await page.locator(".deploy-summary [data-approval]").isChecked()))
+  const taps = dialog.getByLabel("Labels it may tap")
+  await dialog.getByLabel("Text to reach").fill("Order placed")
+  for (const [value, problem] of [["", /at least one/], ["Pay\nPay", /only once/], ["x".repeat(65), /up to 64/],
+    [Array.from({ length: 13 }, (_, i) => "Tab " + i).join("\n"), /at most 12/]] as const) {
+    await taps.fill(value)
+    await button("Review search").click()
+    await dialog.getByText(problem).waitFor()
+    assert(await taps.evaluate((el) => el === document.activeElement))
+  }
+  assert.deepEqual(calls.plan, [])
+  await taps.fill(" Sign  in \n\nPlace order\n")
+  await look("discover-staging-form")
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  const input = { source: source("orders"), name: "find-order-placed", label: "Order placed", limit: 6, mayTap: ["Sign in", "Place order"] }
+  assert.deepEqual(calls.plan, [input])
+  await dialog.getByText(/each listed label once, in any order, even if that signs in, buys something/).waitFor()
+  await dialog.getByText(/existing cleanup below runs afterward/).waitFor()
+  await dialog.getByRole("group", { name: "Staging access on demo" }).getByText("/orders", { exact: true }).waitFor()
+  await dialog.getByText(/Off during discovery/).waitFor()
+  await dialog.getByText("POST demo.example/orders").waitFor()
+  await dialog.getByText("POST demo.example/release · cleanup").waitFor()
+  assert.equal(await dialog.getByText("This review started nothing.").count(), 0)
+  const go = button("Find and save")
+  assert(!(await allow.isChecked()) && await go.isDisabled())
+  await dialog.getByText("Approve at the end of this review.").waitFor()
+  await look("discover-staging-review")
+
+  // Neither an equal review nor a closed one keeps the approval.
+  await allow.check()
+  await button("Change").click()
+  assert.equal(await taps.inputValue(), " Sign  in \n\nPlace order\n")
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  assert(!(await allow.isChecked()) && await go.isDisabled())
+  // A refusal uses it up as well, and needs another review.
+  answer.start = (route) => route.fulfill({ status: 400, json: { error: "The build changed after the review." } })
+  await allow.check()
+  await go.click()
+  await dialog.getByRole("alert").getByText("The build changed after the review.").waitFor()
+  assert.deepEqual(calls.start, [{ input, expect: "a".repeat(64), allowCommit: true }])
+  await look("discover-refused")
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  assert(!(await allow.isChecked()) && await go.isDisabled())
+
+  // The first problem and a leftover cleanup lead to Apps, not to a retry.
+  const staging = {
+    ...plan("orders").staging!, run: randomUUID(), traffic: [{ received: 1, delivered: 1 }, { received: 1, delivered: 0 }],
+    blocked: 0, errors: 1, problem: { kind: "status", route: 1, status: 500 }, verification: "not run", cleanup: "unconfirmed",
+  }
+  answer.start = (route) => route.fulfill({ json: { status: "inconclusive", saved: false, reason: "The goal did not appear.", staging } })
+  await allow.check()
+  await go.click()
+  await heading("No route saved")
+  for (const part of [/The goal did not appear/, /Nothing was saved/, /POST \/orders returned HTTP 500/, /Test data may remain on demo/])
+    await dialog.getByText(part).waitFor()
+  assert.equal(await button("Change search").count(), 0)
+  await look("discover-unconfirmed")
+  await dialog.getByRole("link", { name: "Open Apps" }).click()
+  await page.getByRole("heading", { name: "Android apps" }).waitFor()
+
+  // A saved route is still offered beside its unconfirmed cleanup.
+  await open("orders")
+  await opener.click()
+  await dialog.getByLabel("Text to reach").fill("Order placed")
+  await taps.fill("Place order")
+  await button("Review search").click()
+  answer.start = (route) => route.fulfill({ json: { status: "saved", saved: true, name: "find-order-placed", staging } })
+  await allow.check()
+  await go.click()
+  await heading("Route saved")
+  await dialog.getByRole("link", { name: "Open Apps" }).waitFor()
+  assert.equal(await dialog.getByRole("link", { name: "Review the saved journey" }).getAttribute("href"), "#runs/android/find-order-placed")
+  await look("discover-saved-unconfirmed")
+
+  // Read-only staging has no commit approval and never sends one.
+  await open("catalog")
+  await opener.click()
+  await dialog.getByLabel("Text to reach").fill("Catalog")
+  await taps.fill("Browse")
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  assert.equal(await allow.count(), 0)
+  await dialog.getByText(/No cleanup is registered/).waitFor()
+  answer.start = (route) => route.fulfill({ json: { status: "cancelled", saved: false } })
+  await go.click()
+  await heading("Search cancelled")
+  assert(!("allowCommit" in calls.start.at(-1)!))
+  await button("Change search").click()
+  assert.equal(await dialog.getByLabel("Text to reach").inputValue(), "Catalog")
+  assert.equal(calls.verify, 0)
+  assert.deepEqual(errors, [])
+})
+
+test("a dismissed or unanswered search is stopped and never reported as finished", { timeout: 60000 }, async (t) => {
+  register("plain")
+  const { page, look, dialog, button, heading, calls, answer, errors, opener, open } = await start(t)
+  await open("plain")
+  async function review() {
+    await opener.click()
+    await dialog.getByLabel("Text to reach").fill("Done")
+    await button("Review search").click()
+  }
+  // Closing before a start is certain, so it leaves no warning.
+  const note = page.getByText(/stopped before its result arrived/)
+  let aborted = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/discovery/plan"))
+  answer.plan = () => {}
+  await review()
+  await button("Preparing review…").waitFor()
+  await page.keyboard.press("Escape")
+  await aborted
+  await dialog.waitFor({ state: "detached" })
+  assert.equal(await note.count(), 0)
+  assert(await opener.evaluate((el) => el === document.activeElement))
+  answer.plan = undefined
+
+  answer.start = () => {}
+  for (const stop of [() => page.keyboard.press("Escape"), () => button("Stop search").click()]) {
+    await review()
+    await heading("Review before anything starts")
+    aborted = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/discovery/start"))
+    await button("Find and save").click()
+    await heading(/Looking for/)
+    assert.equal(await note.count(), 0)
+    await stop()
+    await aborted
+    await note.waitFor()
+    assert(await page.locator(".phone-moved").evaluate((el) => el === document.activeElement))
+  }
+  await look("discover-stopped")
+  // Leaving the page aborts it too.
+  await review()
+  await heading("Review before anything starts")
+  aborted = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/discovery/start"))
+  await button("Find and save").click()
+  await heading(/Looking for/)
+  await page.evaluate(() => { location.hash = "#runs/android" })
+  await aborted
+  await dialog.waitFor({ state: "detached" })
+
+  await open("plain")
+  answer.start = (route) => route.abort()
+  await review()
+  await heading("Review before anything starts")
+  await button("Find and save").click()
+  await heading("Result unknown")
+  await dialog.getByText(/Check Apps for the journey find-done or an outstanding cleanup/).waitFor()
+  await look("discover-unknown")
+  await dialog.getByRole("link", { name: "Open Apps" }).waitFor()
+  assert.equal(calls.start.length, 4)
+  assert.equal(calls.verify, 0)
+  assert.deepEqual(errors, [])
+})

@@ -1,0 +1,325 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks"
+import { openingProblem, type ApkInput } from "../src/android/apk-input.ts"
+import type { AndroidPlan } from "../src/android/registry.ts"
+import { targetName, type Journey } from "../src/android/spec.ts"
+import { stageProblem, type StageProof, type StagingBinding } from "../src/android/staging-spec.ts"
+import { setupKey } from "../src/data-selection.ts"
+import { key as nameSchema } from "../src/keys.ts"
+import { Field } from "./phone-editor.tsx"
+import { StagingChanges, StagingReview } from "./staging.tsx"
+import { api, Icon, Mark, message, Modal, Notice } from "./ui.tsx"
+
+const apps = "#runs/android"
+const most = { taps: 12, label: 64, hint: 160, actions: 12 }
+
+type Input = {
+  source: Pick<AndroidPlan, "name" | "sha256" | "identity">
+  name: string
+  label?: string
+  id?: string
+  hint?: string
+  limit: number
+  mayTap?: string[]
+}
+type Preview = {
+  stamp: string
+  source: string
+  package: string
+  sha256: string
+  version: string
+  title: string
+  goal: { action: "visible"; label?: string; id?: string }
+  mayTap?: string[]
+  limit: number
+  saveAs: string
+  staging?: StagingBinding
+  hint?: string
+  note: string
+}
+type Outcome = {
+  status: "saved" | "inconclusive" | "cancelled"
+  saved: boolean
+  reason?: string
+  staging?: StageProof
+  name?: string
+  view?: string
+  journey?: Journey
+}
+// Start always sends the input that its preview was made from.
+type Reviewed = { input: Input; preview: Preview }
+type Errors = Partial<Record<"goal" | "taps" | "hint" | "name" | "limit", string>>
+
+const unprintable = /[\p{Cc}\p{Cs}\u2028\u2029]/u
+const tapLines = (text: string) => text.split("\n").map((line) => line.trim().replace(/\s+/g, " ")).filter(Boolean)
+function tapProblem(labels: string[]) {
+  if (!labels.length) return "List at least one label it may tap."
+  if (labels.length > most.taps) return "List at most " + most.taps + " labels."
+  if (labels.some((l) => l.length > most.label || unprintable.test(l)))
+    return "Use plain text of up to " + most.label + " characters on each line."
+  if (new Set(labels).size < labels.length) return "List each label once. It can be tapped only once."
+}
+
+function Review({ preview: p, approved, approve }: { preview: Preview; approved: boolean; approve: (on: boolean) => void }) {
+  const cleanup = !!p.staging?.policy.cleanup
+  return (
+    <>
+      <div class="apk-review">
+        <h3 tabIndex={-1}>Review before anything starts</h3>
+        <dl>
+          <div><dt>Goal</dt><dd>Reach {targetName(p.goal)}</dd></div>
+          <div><dt>Save as</dt><dd>{p.saveAs}<small class="muted">A new journey, unverified until you run it yourself.</small></dd></div>
+          <div><dt>App</dt><dd>{p.package} · {p.version}<small class="muted">From {p.source} · APK SHA-256 {p.sha256}</small></dd></div>
+          {p.hint && <div><dt>Hint</dt><dd>{p.hint}</dd></div>}
+          <div><dt>Limit</dt><dd>Up to {p.limit} {p.limit === 1 ? "action" : "actions"}</dd></div>
+          <div>
+            <dt>May tap</dt>
+            <dd>
+              {p.mayTap ? <ul>{p.mayTap.map((label) => <li key={label}>{label}</li>)}</ul> : "Visible controls and Back, while offline"}
+            </dd>
+          </div>
+        </dl>
+        {p.mayTap && (
+          <Notice kind="warn">
+            It can tap each listed label once, in any order, even if that signs in, buys something or changes data.{" "}
+            {cleanup ? "The existing cleanup below runs afterward." : "No cleanup is registered."}
+          </Notice>
+        )}
+        {p.staging ? <StagingReview staging={p.staging} discovery /> : <p class="muted small">{p.note}</p>}
+      </div>
+      {p.staging?.requiresCommit && (
+        <div class="stage-approval">
+          <ul><StagingChanges name={p.staging.environment} staging={p.staging} /></ul>
+          <label class="verify-option">
+            <input type="checkbox" data-approval checked={approved} onChange={(e) => approve(e.currentTarget.checked)} />
+            <span>
+              <b>Allow these taps, staging changes{cleanup && " and the cleanup"} for one search</b>
+              <small>Only for this review, {p.stamp.slice(0, 10)}. Every search asks again.</small>
+            </span>
+          </label>
+        </div>
+      )}
+    </>
+  )
+}
+
+const titles = { saved: "Route saved", inconclusive: "No route saved", cancelled: "Search cancelled" }
+const leftover = (stage?: StageProof) => stage?.cleanup === "unconfirmed" || stage?.cleanup === "pending"
+
+function Result({ outcome, name }: { outcome?: Outcome; name: string }) {
+  if (!outcome) return (
+    <div class="apk-review">
+      <h3 tabIndex={-1}>Result unknown</h3>
+      <p>Workbench did not answer, so the search may have finished. Check Apps for the journey <b>{name}</b> or an outstanding cleanup before trying again.</p>
+    </div>
+  )
+  const { status, saved, reason, staging } = outcome
+  const problem = staging && stageProblem(staging)
+  return (
+    <div class="apk-review">
+      <h3 tabIndex={-1}>{titles[saved ? "saved" : status === "cancelled" ? status : "inconclusive"]}</h3>
+      {reason && reason !== problem && <p>{reason}</p>}
+      {saved
+        ? <p>Review the steps in <b>{name}</b>, then run the saved journey on a fresh phone to verify it.</p>
+        : <p>Nothing was saved.</p>}
+      {problem && <><p>{problem}</p><p class="muted small">Run ID · {staging.run}</p></>}
+      {staging?.cleanup === "verified" && <p class="muted">Cleanup was confirmed on the backend.</p>}
+      {leftover(staging) && (
+        <Notice kind="warn">
+          <b>Test data may remain on {staging!.environment}.</b> Its cleanup is unconfirmed. Review it in Apps before another run.
+          {saved && <p><a href={apps + "/" + name}>Review the saved journey</a></p>}
+        </Notice>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Finds a route to one screen and saves it as a new journey. It never runs a
+ * verification. onClose gets true if a search was stopped without an answer.
+ */
+export function FindRoute({ phone, onClose }: { phone: AndroidPlan; onClose: (stopped: boolean) => void }) {
+  const id = useId()
+  const [by, setBy] = useState<ApkInput["by"]>("label")
+  const [goal, setGoal] = useState("")
+  const [taps, setTaps] = useState("")
+  const [hint, setHint] = useState("")
+  const [ownName, setName] = useState<string>()
+  const [limit, setLimit] = useState("6")
+  const [errors, setErrors] = useState<Errors>({})
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState<"plan" | "start">()
+  const [reviewed, setReviewed] = useState<Reviewed>()
+  // Holds the review itself, so an equal later review never inherits it.
+  const [approved, setApproved] = useState<Reviewed>()
+  const [done, setDone] = useState<{ name: string; outcome?: Outcome }>()
+  const request = useRef<AbortController>()
+  const body = useRef<HTMLDivElement>(null)
+  const problem = useRef<HTMLDivElement>(null)
+  const focus = useRef("")
+  const name = ownName ?? (goal.trim() ? setupKey("Find " + goal, "find") : "")
+  const allowed = !reviewed?.preview.staging?.requiresCommit || approved === reviewed
+
+  useEffect(() => () => request.current?.abort(), [])
+  useLayoutEffect(() => {
+    if (!focus.current) return
+    body.current!.querySelector<HTMLElement>(focus.current)?.focus()
+    focus.current = ""
+  })
+  useEffect(() => { if (error) problem.current?.scrollIntoView({ block: "nearest" }) }, [error])
+
+  function edited(field: keyof Errors) {
+    setErrors({ ...errors, [field]: undefined })
+    setError("")
+  }
+  function edit(reason = "") {
+    setReviewed(undefined)
+    setApproved(undefined)
+    setDone(undefined)
+    setError(reason)
+    focus.current = reason ? "form .primary" : "input"
+  }
+  /** One request at a time. Undefined if it was dismissed. */
+  async function send<T>(step: "plan" | "start", payload: object) {
+    const ctrl = (request.current = new AbortController())
+    setBusy(step)
+    setError("")
+    try {
+      const value = await api<T>("android/discovery/" + step, payload, ctrl.signal)
+      return ctrl.signal.aborted ? undefined : { value }
+    } catch (failure) {
+      return ctrl.signal.aborted ? undefined : { failure }
+    } finally {
+      if (!ctrl.signal.aborted) {
+        request.current = undefined
+        setBusy(undefined)
+      }
+    }
+  }
+  async function plan() {
+    if (request.current) return
+    const found: Errors = {}
+    const mayTap = phone.staging && tapLines(taps)
+    const steps = Number(limit)
+    found.goal = openingProblem({ by, value: goal })
+    if (mayTap) found.taps = tapProblem(mayTap)
+    if (hint.trim().length > most.hint || unprintable.test(hint.trim())) found.hint = "Use one line of up to " + most.hint + " characters."
+    if (!nameSchema.safeParse(name).success)
+      found.name = "Start with a lowercase letter. Use up to 48 lowercase letters, digits and hyphens."
+    else if (name === phone.name) found.name = "Choose a new name. The current journey stays as it is."
+    if (!/^\d+$/.test(limit.trim()) || steps < 1 || steps > most.actions) found.limit = "Use 1 to " + most.actions + "."
+    setErrors(found)
+    if (Object.values(found).some(Boolean)) {
+      focus.current = '[aria-invalid="true"]'
+      return
+    }
+    const input: Input = {
+      source: { name: phone.name, sha256: phone.sha256, identity: phone.identity },
+      name, [by]: goal.trim(), limit: steps,
+      ...(hint.trim() && { hint: hint.trim() }), ...(mayTap && { mayTap }),
+    }
+    const answer = await send<Preview>("plan", input)
+    if (!answer) return
+    if (!answer.value) return edit(message(answer.failure))
+    setReviewed({ input, preview: answer.value })
+    focus.current = "h3"
+  }
+  async function start() {
+    if (!reviewed || !allowed || request.current) return
+    const { input, preview } = reviewed
+    const allow = approved === reviewed && { allowCommit: true }
+    // Used up by this start, whatever comes of it.
+    setApproved(undefined)
+    focus.current = "h3"
+    const answer = await send<Outcome>("start", { input, expect: preview.stamp, ...allow })
+    if (!answer) return
+    const { value, failure } = answer
+    // Only a readable refusal is known to have ended. See Apps for the rest.
+    if (!value && !(failure instanceof TypeError || failure instanceof SyntaxError)) return edit(message(failure))
+    setReviewed(undefined)
+    setDone({ name: value?.name ?? preview.saveAs, outcome: value })
+    focus.current = "h3"
+  }
+  function close() {
+    request.current?.abort()
+    onClose(busy === "start")
+  }
+
+  const searching = busy === "start" && reviewed
+  const toApps = !!done && (!done.outcome || leftover(done.outcome.staging))
+  return (
+    <Modal title="Find a route" onClose={close}>
+      <div ref={body}>
+        {searching ? (
+          <div class="modal-body phone-find">
+            <div class="apk-review">
+              <h3 tabIndex={-1} class="phone-tally"><Mark value="running" decorative /> Looking for {targetName(searching.preview.goal)}</h3>
+              <p>This usually takes 1 to 3 minutes on a fresh emulator. Keep this window open. Closing it stops the search.</p>
+            </div>
+            <div class="footer"><button class="btn" onClick={close}><Icon name="stop" /> Stop search</button></div>
+          </div>
+        ) : done ? (
+          <div class="modal-body phone-find">
+            <Result {...done} />
+            <div class="footer">
+              {toApps ? <a class="btn primary" href={apps}>Open Apps</a>
+                : done.outcome!.saved ? <a class="btn primary" href={apps + "/" + done.name}>Review saved journey <Icon name="right" /></a>
+                : <button class="btn primary" onClick={() => edit()}>Change search</button>}
+            </div>
+          </div>
+        ) : reviewed ? (
+          <div class="modal-body phone-find">
+            <Review preview={reviewed.preview} approved={approved === reviewed} approve={(on) => setApproved(on ? reviewed : undefined)} />
+            <div class="footer">
+              {!allowed && <span class="muted">Approve at the end of this review.</span>}
+              <button class="btn ghost" onClick={() => edit()}>Change</button>
+              <button class="btn primary" disabled={!allowed} onClick={start}><Icon name="find" /> Find and save</button>
+            </div>
+          </div>
+        ) : (
+          <form class="modal-body phone-find" noValidate aria-label="Route to find" onSubmit={(e) => { e.preventDefault(); void plan() }}>
+            <fieldset disabled={!!busy}>
+              <p class="muted">
+                {phone.staging
+                  ? "Taps only the labels you list to reach one screen, then saves the steps as a new journey. Use synthetic data only."
+                  : "Taps through the offline app to reach one screen, then saves the steps as a new journey. No web access or model is used."}
+              </p>
+              <div class="phone-fields">
+                <Field label={by === "label" ? "Text to reach" : "Resource ID to reach"} value={goal} error={errors.goal}
+                  change={(v) => { setGoal(v); edited("goal") }}
+                  help={by === "label" ? "One whole line, exactly as the app shows it." : "The name alone, such as order_list."} />
+                <label>
+                  Find by
+                  <select value={by} onChange={(e) => { setBy(e.currentTarget.value as ApkInput["by"]); edited("goal") }}>
+                    <option value="label">Visible text</option>
+                    <option value="id">Resource ID</option>
+                  </select>
+                </label>
+              </div>
+              {phone.staging && (
+                <div class="phone-field">
+                  <label for={id + "taps"}>Labels it may tap</label>
+                  <textarea id={id + "taps"} rows={3} value={taps} autoComplete="off" autoCapitalize="none" spellcheck={false}
+                    aria-invalid={!!errors.taps || undefined} aria-describedby={(errors.taps ? id + "taps-error " : "") + id + "taps-help"}
+                    onInput={(e) => { setTaps(e.currentTarget.value); edited("taps") }} />
+                  {errors.taps && <p class="phone-error" id={id + "taps-error"}>{errors.taps}</p>}
+                  <p class="muted small" id={id + "taps-help"}>One exact visible label per line, up to {most.taps}.</p>
+                </div>
+              )}
+              <Field label="Hint" optional value={hint} error={errors.hint} change={(v) => { setHint(v); edited("hint") }}
+                help="A few words from the screens on the way, such as Account or Settings." />
+              <div class="phone-fields">
+                <Field label="New journey name" value={name} error={errors.name} change={(v) => { setName(v); edited("name") }} />
+                <Field label="Action limit" value={limit} inputMode="numeric" error={errors.limit}
+                  change={(v) => { setLimit(v); edited("limit") }} />
+              </div>
+            </fieldset>
+            <div ref={problem}>{error && <Notice kind="error">{error}</Notice>}</div>
+            <div class="footer">
+              <button class="btn primary" disabled={!!busy}>{busy ? "Preparing review…" : "Review search"}</button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Modal>
+  )
+}

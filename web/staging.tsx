@@ -86,14 +86,14 @@ function AllowedRoutes({ routes }: { routes: StageRule[] }) {
 }
 
 /** Everything the phone may reach and what Workbench itself calls. */
-export function StagingReview({ staging }: { staging: StagingBinding }) {
+export function StagingReview({ staging, discovery = false }: { staging: StagingBinding; discovery?: boolean }) {
   const { environment, origins, policy, requiresCommit } = staging
   const { verify, cleanup } = policy
   return (
     <div class="stage" role="group" aria-label={"Staging access on " + environment}>
       <div class="row wrap spread">
         <b>Staging · {environment}</b>
-        <small>{requiresCommit ? "Needs approval for each run" : "No approval needed"}</small>
+        <small>{requiresCommit ? discovery ? "Needs approval for each search" : "Needs approval for each run" : "No approval needed"}</small>
       </div>
       <p class="small">The app can make only these requests.</p>
       {origins.map((origin, i) => (
@@ -115,14 +115,29 @@ export function StagingReview({ staging }: { staging: StagingBinding }) {
         </div>
         <div>
           <dt>Screenshots</dt>
-          <dd>{policy.screenshots ? "On. Each step’s screen is saved in the report." : "Off. The report keeps each step’s result without its screen."}</dd>
+          <dd>{discovery
+            ? "Off during discovery. " + (policy.screenshots ? "A separate run of the saved journey will record each screen." : "Off for the saved journey too.")
+            : policy.screenshots ? "On. Each step’s screen is saved in the report." : "Off. The report keeps each step’s result without its screen."}</dd>
         </div>
         <div>
           <dt>Data</dt>
-          <dd>Use synthetic data only. The report keeps request counts, not their values or responses.</dd>
+          <dd>Use synthetic data only. {discovery ? "Workbench chooses controls locally. It sends nothing to a model." : "The report keeps request counts and omits submitted values and response bodies."}</dd>
         </div>
       </dl>
     </div>
+  )
+}
+
+/** Keep changes visible by the checkbox even when the full route list is collapsed. */
+export function StagingChanges({ name, staging: { origins, policy } }: { name: string; staging: StagingBinding }) {
+  return (
+    <li>
+      <b>{name}</b>
+      {policy.routes.filter((r) => r.method === "POST" || r.origin).map((r) => (
+        <span key={r.method + r.origin + r.path}>{r.method} {host(r.origin ?? origins[0]!)}{r.path}{r.limit > 1 && " · up to " + r.limit}</span>
+      ))}
+      {policy.cleanup && <span>POST {host(origins[0]!)}{policy.cleanup.path} · cleanup</span>}
+    </li>
   )
 }
 
@@ -135,15 +150,7 @@ export function StagingApproval({ plan, approval, disabled }: { plan?: Preview; 
     <section class="stage-approval" aria-label="Staging approval">
       <h3>Approve staging changes</h3>
       <ul>
-        {changes.map(({ name, staging: { origins, policy } }) => (
-          <li key={name}>
-            <b>{name}</b>
-            {policy.routes.filter((r) => r.method === "POST" || r.origin).map((r) => (
-              <span key={r.method + r.origin + r.path}>{r.method} {host(r.origin ?? origins[0]!)}{r.path}{r.limit > 1 && " · up to " + r.limit}</span>
-            ))}
-            {policy.cleanup && <span>POST {host(origins[0]!)}{policy.cleanup.path} · cleanup</span>}
-          </li>
-        ))}
+        {changes.map(({ name, staging }) => <StagingChanges key={name} name={name} staging={staging} />)}
       </ul>
       <label class="verify-option">
         <input type="checkbox" data-approval checked={approval.given} disabled={disabled}
