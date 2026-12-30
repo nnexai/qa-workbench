@@ -2,6 +2,7 @@ import { z } from "zod"
 import { InputError, explain } from "../model.ts"
 import { parseJson } from "../request-json.ts"
 import { hash } from "../work/projects.ts"
+import { pinnedBase } from "../work/change-types.ts"
 import { latestLinked } from "../work/store.ts"
 import { savedIdentity, verificationSchema, type History, type Preview } from "./plan.ts"
 import { record } from "./records.ts"
@@ -32,6 +33,7 @@ export function capture(id: string, raw: unknown, p: Preview, history?: History)
       ...input.projects[i]!,
       ref: plan.source.ref,
       against: plan.reference?.commit,
+      since: pinnedBase(plan.changes),
       checks: plan.checks.map((c) => c.id),
       title: plan.order.title,
       criteria: plan.order.criteria,

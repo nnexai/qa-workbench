@@ -95,6 +95,7 @@ export function receipt(w: Work) {
     source: w.plan.source,
     reference: w.plan.reference,
     profile: w.plan.profile,
+    changes: w.plan.changes,
     submitted: w.submitted,
     started: w.started,
     ended: w.ended,

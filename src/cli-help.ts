@@ -87,6 +87,7 @@ const manual: Record<string, string> = {
   verify: `  qa verify [PROJECT ... | --all] [--collection ID,...] [--title TEXT]
   qa verify [PROJECT] [--checks ID,...] [--ref REF] [--against REF] [--budget SECONDS]
   qa verify [PROJECT] [--requirement FILE|-] [--tracked | --patch FILE]
+  qa verify [PROJECT ... | --all] [--affected | --since REF]
   qa verify --file SELECTION.json|-
   qa verify [PROJECT ...] --background
   qa verify --list [--last N]
@@ -103,6 +104,9 @@ Use --plan before execution to see the scope and --expect STAMP to pin it.
 Use --out NEW.zip [--include summary|evidence] for a verified offline report.
 Use --background to leave it running and --result ID --wait to collect it.
 Use --repeat ID to rerun the original checks at their current refs.
+Use --affected to add checks for changed files. --since REF looks across
+several commits. --since :empty inspects the whole tree. Uncovered test
+changes require review. Plain patch trials include change selection when available.
 Removing a report keeps its separate project work and browser runs.
 Saved browser tests run only if ready without a model or a submission.
 
@@ -130,6 +134,7 @@ isolation and selected bindings without running project commands or installing d
   qa work plan|run|submit --file ORDER.json|-
   qa work plan|run|submit PROJECT --requirement FILE|-
   qa work run PROJECT [--patch FILE.patch | --tracked] [--checks ID,...]
+  qa work plan|run|submit PROJECT [--affected | --since REF]
   qa work patch ID --out FILE.patch
   qa work list [--project ID] [--last N] [--open]
   qa work revise ID --file FILE|- [--plan | --background | --summary]
@@ -155,7 +160,9 @@ Plan, run and submit accept the same project options. Plan opens no browser and
 runs no tests. Submit returns immediately. Run waits for the receipt. Each job
 pins a local Git commit. Local edits are excluded by default. Linux and bubblewrap are
 required. Failed checks repeat once unless --no-confirm is set. Use --against
-to measure the same checks on a second commit. A title names work. Use --file
+to measure the same checks on a second commit. --affected adds relevant checks
+since that reference or the first parent. --since REF only selects files.
+A title names work. Use --file
 for an order or --requirement for a text request. Prefix a criterion with
 [check/case] to assign a specific test. Draft suggests matches and returns an
 editable order without running checks. Supply the plan stamp with --expect HASH

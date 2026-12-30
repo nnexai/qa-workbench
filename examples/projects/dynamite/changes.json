@@ -1,0 +1,40 @@
+{
+  "tests": [
+    "src/**/*.test.ts",
+    "scripts/**/*.test.ts",
+    "tests/**/*.test.ts",
+    "src/**/*.spec.ts",
+    "scripts/**/*.spec.ts"
+  ],
+  "suites": [
+    {
+      "check": "rules",
+      "tests": [
+        "src/**/*.test.ts",
+        "scripts/**/*.test.ts"
+      ]
+    },
+    {
+      "check": "controls",
+      "when": [
+        "src/game/input*.ts",
+        "src/game/*Controller*.ts"
+      ]
+    },
+    {
+      "check": "replay",
+      "when": [
+        "scripts/run-playtest.mjs",
+        "src/game/*Simulation*.ts"
+      ]
+    }
+  ],
+  "attention": [
+    {
+      "when": [
+        "vite.config.ts"
+      ],
+      "reason": "Check that Vitest still discovers the declared test files."
+    }
+  ]
+}

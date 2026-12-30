@@ -8,6 +8,7 @@ In the local app open **Projects → Combined reports**. Select projects and sav
 
 ```sh
 qa verify
+qa verify --affected
 qa verify --tracked
 qa verify --patch fix.patch --out trial.zip
 qa verify factory onlink-v5 --out results.zip
@@ -17,6 +18,8 @@ qa verify --file examples/verify.json --out review.zip --include evidence
 ```
 
 Without a project name, the current folder must belong to exactly one registered checkout. `--all` means all registered projects, using the default checks in each. A collection-only request runs only those saved tests. Workbench never searches other workspaces for a matching target.
+
+Use [changed-file selection](changes.md) with `--affected` or `--since REF`. The preview records additional checks and flags test files that would only run in part or remain outside the selected commands. Unscoped patch trials do this automatically when rules are installed.
 
 For a single project, use `--checks ID,...`, `--ref REF`, `--against REF`, `--budget SECONDS` or `--requirement FILE|-`. Untracked files stay out. `--tracked` includes staged and unstaged tracked edits. `--patch FILE` tests a proposed text patch in a disposable copy. Each compares the change with its unmodified base, retains the private patch locally and leaves the original checkout untouched. Inspect edits for secrets first.
 

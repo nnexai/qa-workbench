@@ -1,0 +1,118 @@
+{
+  "tests": [
+    "test/**/*.test.ts"
+  ],
+  "suites": [
+    {
+      "check": "proof",
+      "tests": [
+        "test/work-reports.test.ts",
+        "test/work-export.test.ts",
+        "test/work-interop.test.ts",
+        "test/work-controls.test.ts",
+        "test/request-json.test.ts"
+      ]
+    },
+    {
+      "check": "intake",
+      "partial": [
+        "test/work-intake.test.ts",
+        "test/work-queue.test.ts"
+      ]
+    },
+    {
+      "check": "evidence",
+      "tests": [
+        "test/requirements.test.ts",
+        "test/recheck.test.ts"
+      ]
+    },
+    {
+      "check": "saved",
+      "tests": [
+        "test/saved-export.test.ts",
+        "test/saved-consistency.test.ts",
+        "test/lab-feedback.test.ts"
+      ]
+    },
+    {
+      "check": "verify",
+      "partial": [
+        "test/verify.test.ts",
+        "test/verify-jobs.test.ts"
+      ]
+    },
+    {
+      "check": "browser",
+      "tests": [
+        "test/smoke.test.ts"
+      ]
+    },
+    {
+      "check": "batch",
+      "tests": [
+        "test/batch.test.ts",
+        "test/batch-preview.test.ts",
+        "test/batch-recheck.test.ts",
+        "test/collections.test.ts"
+      ],
+      "when": [
+        "src/batch.ts",
+        "src/collections.ts",
+        "web/batch.tsx",
+        "web/collections.tsx"
+      ]
+    },
+    {
+      "check": "history",
+      "tests": [
+        "test/case-recovery.test.ts",
+        "test/feedback.test.ts",
+        "test/handoff.test.ts",
+        "test/lab.test.ts",
+        "test/review.test.ts",
+        "test/metrics.test.ts",
+        "test/collections-evidence.test.ts"
+      ],
+      "when": [
+        "src/metrics.ts",
+        "src/case-history.ts",
+        "src/review.ts",
+        "src/lab.ts",
+        "src/feedback.ts",
+        "src/handoff.ts"
+      ]
+    },
+    {
+      "check": "browser-extra",
+      "tests": [
+        "test/browser-operands.test.ts",
+        "test/download.test.ts",
+        "test/visual.test.ts",
+        "test/focus.test.ts",
+        "test/review-targets.test.ts",
+        "test/regions.test.ts"
+      ],
+      "when": [
+        "src/browser*.ts",
+        "src/visual.ts",
+        "src/download*.ts",
+        "src/regions.ts",
+        "src/focus.ts",
+        "src/review-targets.ts"
+      ]
+    }
+  ],
+  "attention": [
+    {
+      "when": [
+        "examples/projects/*/*.mjs",
+        "examples/projects/*/*.py",
+        "examples/projects/*/*.dart",
+        "examples/projects/*/*.json",
+        "examples/projects/*/*.sh"
+      ],
+      "reason": "Register the updated profile separately and run it against its project."
+    }
+  ]
+}

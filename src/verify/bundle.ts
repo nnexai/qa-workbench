@@ -112,6 +112,7 @@ function checkProject(s: Subject, nested: Files, mode: Inclusion) {
           r.source?.trackedChanges === s.trackedChanges &&
           r.source?.patch?.origin === s.patchOrigin)) &&
       r.reference?.commit === s.reference &&
+      equal(r.changes, s.changes) &&
       r.source?.patch?.sha256 === s.patch &&
       !r.calibration &&
       !r.isolation &&

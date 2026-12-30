@@ -36,6 +36,7 @@ export async function verifyCommand(args: string[]) {
       "title",
       "checks",
       "against",
+      "since",
       "ref",
       "budget",
       "requirement",
@@ -50,7 +51,7 @@ export async function verifyCommand(args: string[]) {
       "stop",
       "last",
     ],
-    ["all", "schema", "tracked", "plan", "list", "wait", "background"],
+    ["all", "schema", "tracked", "plan", "list", "wait", "background", "affected"],
   )
   if (v.schema && !p.length) {
     only("schema")
@@ -102,7 +103,7 @@ export async function verifyCommand(args: string[]) {
     if (p.length) throw new InputError("Specify targets in the file or on the command line.")
     input = objectInput(v.file)
   } else {
-    const common = ["collection", "title", ...reporting] as const
+    const common = ["collection", "title", "affected", "since", ...reporting] as const
     if (v.all) {
       only("all", ...common)
       if (p.length) throw new InputError("Choose explicit project IDs or --all.")
@@ -119,12 +120,18 @@ export async function verifyCommand(args: string[]) {
     }
     if (projects.length !== 1 || collections.length) only(...common, ...(v.all ? ["all" as const] : []))
     else if (!v.all) only(...common, "ref", "against", "budget", "checks", "requirement", "patch", "tracked")
+    if ((v.affected || v.since !== undefined) && !projects.length)
+      throw new InputError("Choose a project to check changed files.")
+    if (v.since !== undefined && (v.patch !== undefined || v.tracked))
+      throw new InputError("A private change uses its base commit. Omit --since.")
     if (v.tracked && v.patch !== undefined) throw new InputError("Choose either --tracked or --patch FILE.")
     if (v.tracked) change = "tracked"
     if (v.patch !== undefined) change = { origin: "file", bytes: localFile(v.patch, patchLimit) }
     const selection = {
       ref: v.ref,
       against: v.against,
+      affected: v.affected,
+      since: v.since,
       budget: v.budget === undefined ? undefined : count(v.budget, 1800, 14400),
       checks: v.checks === undefined ? undefined : csv(v.checks),
       brief: v.requirement === undefined ? undefined : readText(v.requirement),
@@ -141,6 +148,8 @@ export async function verifyCommand(args: string[]) {
   if (v.plan) {
     const preview = await prepareJob(job)
     if (previewGaps(preview)) process.exitCode = 2
+    else if (preview.subjects.some((s) => "plan" in s && s.kind === "project" && s.plan.changes?.review))
+      process.exitCode = 3
     return preview
   }
   if (v.background) {

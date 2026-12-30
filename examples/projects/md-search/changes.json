@@ -1,0 +1,19 @@
+{
+  "tests": [
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "**/*.test.js",
+    "**/*.test.mjs"
+  ],
+  "suites": [],
+  "attention": [
+    {
+      "when": [
+        "src/embedding/**",
+        "src/embeddings/**",
+        "src/models/**"
+      ],
+      "reason": "The offline corpus uses a controlled endpoint. Model behavior needs a separate check."
+    }
+  ]
+}

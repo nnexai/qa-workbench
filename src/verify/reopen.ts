@@ -39,6 +39,7 @@ export function reopen(original: Verification): Verified {
           w.plan.source.commit !== item.commit ||
           w.plan.source.patch?.sha256 !== item.patch ||
           w.plan.reference?.commit !== item.reference ||
+          JSON.stringify(w.plan.changes) !== JSON.stringify(item.changes) ||
           w.plan.control ||
           w.plan.isolation
         )

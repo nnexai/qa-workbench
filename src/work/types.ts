@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { key } from "../keys.ts"
+import { changeRules, type ChangeSummary } from "./change-types.ts"
 import { androidToolsSchema } from "./android-tools.ts"
 import type { Outcome, Verdict } from "../model.ts"
 
@@ -98,11 +99,14 @@ export const profileSchema = z
     description: z.string().trim().min(1).max(1000).optional(),
     checks: z.array(checkSchema).min(1).max(40),
     defaults: ids.optional(),
+    changes: changeRules.optional(),
     controls: z.array(controlSchema).min(1).max(40).optional(),
     nodeMajor: z.int().min(18).max(99).optional(),
   })
   .superRefine((p, ctx) => {
     const keys = p.checks.map((c) => c.id)
+    if (p.changes?.suites.some((s) => !keys.includes(s.check)))
+      ctx.addIssue({ code: "custom", message: "A change rule names an unknown project check." })
     if (p.controls && !unique(p.controls.map((c) => c.id)))
       ctx.addIssue({ code: "custom", message: "Give every calibration control its own ID." })
     for (const control of p.controls ?? []) {
@@ -195,6 +199,8 @@ export const orderSchema = z
     brief: briefText.optional(),
     ref: refName.optional(),
     against: refName.optional(),
+    affected: z.literal(true).optional(),
+    since: z.union([refName, z.literal(":empty")]).optional(),
     checks: ids.optional(),
     criteria: z.array(criterion).min(1).max(40).optional(),
     // A repeated delivery of the same request returns its existing receipt.
@@ -231,6 +237,7 @@ export type WorkPlan = {
   profile: string
   source: Source
   reference?: Source
+  changes?: ChangeSummary
   checks: Pick<CheckSpec, "id" | "title" | "timeout" | "report" | "artifacts" | "minimum" | "cases">[]
   omitted: string[]
   gaps: string[]

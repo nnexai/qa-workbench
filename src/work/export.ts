@@ -4,6 +4,8 @@ import { md } from "../handoff.ts"
 import { InputError, key } from "../model.ts"
 import { auditEvidence, evidence } from "./artifacts.ts"
 import { supportsPass } from "./consistency.ts"
+import { changeNotes, changeLabel } from "./change-notes.ts"
+import { changeSummary } from "./change-types.ts"
 import { hash } from "./projects.ts"
 import { receipt } from "./summary.ts"
 import type { Attempt, Work } from "./types.ts"
@@ -74,6 +76,7 @@ const summary = z.object({
   evidence: z.int().positive(),
   tests: z.object(countFields),
   reference: z.object({ commit: z.string() }).optional(),
+  changes: changeSummary.optional(),
   criteria: z.array(z.object({ outcome, checks: z.array(z.string()) })).optional(),
   unfinished: z.array(key),
   gaps: z.array(z.string()),
@@ -118,6 +121,7 @@ function consistent(result: z.infer<typeof summary>) {
     for (const x of c.cases ?? []) links.add(c.id + "/" + x.id)
   }
   if (
+    result.changes?.added.some((g) => !seen.has(g.check)) ||
     result.tests.failed !== totals.failed ||
     result.tests.passed !== totals.passed ||
     result.tests.skipped !== totals.skipped
@@ -126,6 +130,7 @@ function consistent(result: z.infer<typeof summary>) {
   if (
     result.verdict === "pass" &&
     (result.error ||
+      result.changes?.review ||
       result.gaps.length ||
       result.unfinished.length ||
       result.concerns?.length ||
@@ -194,6 +199,7 @@ function scope(r: Packet) {
       "The checkout was at a different revision · " + r.source.checkout,
     r.unfinished.length && "Unfinished checks · " + r.unfinished.join(", "),
     r.omitted.length && "Outside this run · " + r.omitted.join(", "),
+    ...(r.changes ? [changeLabel(r.changes), ...changeNotes(r.changes)] : []),
     r.isolation &&
       "Diagnostic run for a regression in " +
         r.isolation.check +

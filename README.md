@@ -26,6 +26,8 @@ If browser discovery fails, set `CHROME` to the executable path. Run `npm run qa
 
 ## Verify a project
 
+Run `qa verify --affected` to [select extra checks from changed files](docs/changes.md). Use `--since HEAD~5` for a wider range. Workbench keeps the defaults and flags changed tests outside the selected commands.
+
 On Linux with bubblewrap, try the current Workbench commit after installing its dependencies.
 
 ```sh

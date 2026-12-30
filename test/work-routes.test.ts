@@ -1,0 +1,140 @@
+import "./support.ts"
+import assert from "node:assert/strict"
+import { readFileSync, readdirSync } from "node:fs"
+import { join } from "node:path"
+import { test } from "node:test"
+import { matchChanges } from "../src/work/changes.ts"
+import { recipes } from "../src/work/projects.ts"
+import { profileSchema } from "../src/work/types.ts"
+
+function profile(name: string) {
+  const read = (file: string) => JSON.parse(readFileSync(join(recipes, name, file + ".json"), "utf8"))
+  return profileSchema.parse({ ...read("project"), changes: read("changes") })
+}
+
+test("all built-in rules point at installed checks, and paths cannot inject commands or permissions", () => {
+  for (const item of readdirSync(recipes, { withFileTypes: true })) if (item.isDirectory()) profile(item.name)
+  const p = profile("factory")
+  const suite = { check: "desk", when: ["factory/web/*.tsx"] }
+  for (const suites of [
+    [suite, suite],
+    [{ check: "desk" }],
+    [{ ...suite, check: "unknown" }],
+    [{ ...suite, command: ["true"] }],
+    [{ ...suite, requires: ["factory/*"] }],
+    ...["", "x//file", "../file", "dir/**.ts", "/root", "./file", "$(true)", "x[1]", "*.{js,ts}", "a\nb"].map(
+      (file) => [{ ...suite, when: [file] }],
+    ),
+  ])
+    assert.throws(() => profileSchema.parse({ ...p, changes: { tests: ["test/*.ts"], suites } }))
+})
+
+function route(id: string, paths: string[], missing: string[] = []) {
+  const p = profile(id)
+  return matchChanges(
+    p.changes,
+    new Set(p.defaults ?? p.checks.map((c) => c.id)),
+    paths.map((path) => ({ path, removed: false })),
+    (name) => !missing.includes(name),
+  )
+}
+
+test("focused changes add checks once and leave unrelated default scopes alone", () => {
+  const cases: [string, string[], string[]][] = [
+    ["factory", ["factory/revise.py", "factory/reconciliation.py", "factory/test_exact.py"], ["exact"]],
+    ["factory", ["factory/decisions.py", "factory/web/Repair.test.tsx"], ["lifecycle", "components"]],
+    ["factory", ["factory/test_specifications.py"], ["lifecycle"]],
+    ["factory", ["factory/gateway/model.test.mjs"], []],
+    ["factory", ["factory/test_review_at_intake.py", "factory/test_submit_preview.py"], ["exact"]],
+    [
+      "planner",
+      [
+        "frontend/src/components/RoutineEditDialog.tsx",
+        "frontend/src/components/RoutinesSheet.tsx",
+        "frontend/src/utils/routines.ts",
+      ],
+      ["routine"],
+    ],
+    ["planner", ["backend/src/lib/routines.ts", "backend/src/lib/routines.test.ts"], ["routine"]],
+    ["onlink", ["network-orders.mjs", "network-lines.mjs", "public/net-plan.mjs"], ["ferry", "world"]],
+    ["onlink", ["public/net-plan.mjs"], ["ferry"]],
+    ["onlink", ["test/eastport-return.test.mjs", "test/coast-help.test.mjs"], []],
+    ["onlink", ["docs/eastport.md", "docs/night-ferry.md"], []],
+    [
+      "timekeeper",
+      ["lib/screens/edit_entry_screen.dart", "test/integration/session_editing_test.dart"],
+      ["full"],
+    ],
+    ["timekeeper", ["test/integration/export_test.dart", "test/unit/report_service_test.dart"], []],
+    ["workbench", ["test/work-export.test.ts", "test/requirements.test.ts"], []],
+    [
+      "workbench",
+      ["test/regions.test.ts", "src/batch.ts", "test/feedback.test.ts"],
+      ["batch", "history", "browser-extra"],
+    ],
+    ["dynamite", ["src/game/input.assignment.test.ts", "scripts/ai-seat-audit.test.ts"], []],
+    ["pointtake", ["tests/test_app.py", "tests/footage.py"], []],
+    ["md-search", ["README.md"], []],
+  ]
+  for (const [id, files, expected] of cases) {
+    const c = route(id, files)
+    assert.deepEqual(
+      c.added.map((g) => g.check),
+      expected,
+      files.join(", "),
+    )
+    assert.equal(c.review, false, files.join(", "))
+  }
+  const planner = route("planner", ["frontend/src/api/sse.ts", "frontend/src/state/store.ts"])
+  assert.ok(planner.added.some((g) => g.check === "routine"))
+})
+
+test("missing prerequisites, filtered suites and native workflows keep honest review holds", () => {
+  const missing = route(
+    "planner",
+    ["backend/src/lib/routines.ts", "backend/src/lib/routines.test.ts"],
+    ["frontend/src/components/RoutinesSheet.tsx"],
+  )
+  assert.equal(missing.added.length, 0)
+  assert.match(missing.attention[0]!.reason, /RoutinesSheet/)
+  assert.equal(missing.tests.selected.count, 1)
+  const factory = route("factory", ["factory/web/Repair.test.tsx"], ["factory/web/ReviewTime.test.tsx"])
+  assert.equal(factory.tests.outside.count, 1)
+  const onlink = route("onlink", [
+    "network-switchboard.mjs",
+    "test/net-same-patch.e2e.mjs",
+    "test/network-same-patch.test.mjs",
+    "test/network-next-door.e2e.mjs",
+  ])
+  assert.deepEqual(
+    onlink.added.map((g) => g.check),
+    ["world"],
+  )
+  assert.deepEqual(onlink.tests.partial.examples, ["test/network-next-door.e2e.mjs"])
+  assert.deepEqual(onlink.tests.selected.examples, ["test/network-same-patch.test.mjs"])
+  assert.deepEqual(onlink.tests.outside.examples, ["test/net-same-patch.e2e.mjs"])
+  assert.equal(onlink.review, true)
+  const self = route("workbench", [
+    "test/work-intake-web.test.ts",
+    "test/work-requests.test.ts",
+    "test/verify.test.ts",
+  ])
+  assert.equal(self.tests.outside.count, 2)
+  assert.equal(self.tests.partial.count, 1)
+  assert.equal(route("md-search", ["src/chunker/parser.test.ts"]).review, true)
+  assert.equal(route("pointtake", ["tests/workflow.py"]).review, true)
+  assert.equal(route("factory", ["factory/test_registry.py"]).review, true)
+  for (const path of [
+    "android/app/build.gradle.kts",
+    "android/app/src/main/res/layout/timekeeper_widget_row.xml",
+    "android/app/src/main/kotlin/com/example/timekeeper/TimekeeperWidget.kt",
+    "lib/services/notification_action_handler.dart",
+  ]) {
+    const native = route("timekeeper", ["lib/services/widget_bridge.dart", path])
+    assert.deepEqual(
+      native.added.map((g) => g.check),
+      ["full"],
+    )
+    assert.equal(native.review, true, path)
+  }
+})

@@ -21,6 +21,8 @@ For long jobs use `--background` and keep the returned ID. Collect with `qa veri
 
 When checking a fix for a completed selection, prefer `qa verify --repeat ID --plan` and `--repeat ID --expect STAMP`. Keep the new report ID. Repeat follows the earlier refs and preserves the latest linked coverage. Private patch trials have a separate exact replay through `qa work retry WORK_ID`.
 
+For a change, prefer `qa verify --affected` or `--since BASE`. Inspect `changes.review` and any changed tests marked partial, outside or removed. Keep these gaps visible even if every selected command passed. The file selection does not prove a requirement. Plain patch trials include it automatically on supported profiles.
+
 1. Use `qa project list` and `qa work board`. Inspect new trusted checkouts with `qa project inspect PATH`. Register with `qa project add PATH` and check setup using `qa project doctor ID`. Installation freezes local fixture scripts. It does not install dependencies.
 2. Read `qa work --schema`. Map each requirement to specific checks or leave it explicitly uncovered. A title alone never defines coverage. Use `qa work plan --file -` before submitting. Pin a commit when a ref might move. Untracked files are excluded. `--patch FILE` and `--tracked` store a private copy of the proposed change and compare it with its base.
 3. Use `qa work run --file - --summary` or `qa work submit --file -` with an idempotency key and `qa work wait ID --summary`. Keep the work ID. Inspect incomplete criteria and any failure, confirmation, comparison or changed evidence before making a claim.

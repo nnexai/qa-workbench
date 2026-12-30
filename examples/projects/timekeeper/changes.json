@@ -1,0 +1,69 @@
+{
+  "tests": [
+    "test/**/*_test.dart",
+    "integration_test/**/*_test.dart"
+  ],
+  "suites": [
+    {
+      "check": "tracking",
+      "tests": [
+        "test/widget/home_tracking_test.dart",
+        "test/integration/persistence_integrity_test.dart"
+      ]
+    },
+    {
+      "check": "reports",
+      "tests": [
+        "test/integration/export_test.dart",
+        "test/unit/report_service_test.dart"
+      ]
+    },
+    {
+      "check": "editing",
+      "when": [
+        "lib/screens/edit_entry_screen.dart",
+        "lib/services/session_editor_service.dart"
+      ]
+    },
+    {
+      "check": "full",
+      "tests": [
+        "test/**/*_test.dart"
+      ],
+      "when": [
+        "lib/screens/edit_entry_screen.dart",
+        "lib/services/database.dart",
+        "lib/services/database/**/*.dart",
+        "lib/services/session_editor_service.dart",
+        "lib/services/widget_bridge.dart",
+        "lib/services/notification_action_handler.dart"
+      ]
+    }
+  ],
+  "attention": [
+    {
+      "when": [
+        "android/**/TimekeeperWidget.kt",
+        "android/**/WidgetPreviewActivity.kt",
+        "android/**/res/**/widget*.xml",
+        "android/**/res/**/timekeeper_widget*.xml",
+        "android/**/TimekeeperEngine.kt"
+      ],
+      "reason": "The Android home screen widget needs a device check."
+    },
+    {
+      "when": [
+        "android/**/*.gradle.kts",
+        "android/**/AndroidManifest.xml"
+      ],
+      "reason": "Verify a native Android build and installation."
+    },
+    {
+      "when": [
+        "lib/services/notification*.dart",
+        "test/unit/notification_action_handler_test.dart"
+      ],
+      "reason": "Verify notification behavior on Android. The optional notifications check covers foreground actions."
+    }
+  ]
+}

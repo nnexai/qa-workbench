@@ -1,4 +1,5 @@
 import { md } from "../handoff.ts"
+import { changeLabel, changeNotes } from "../work/change-notes.ts"
 import type { Target, Verification } from "./run.ts"
 
 const when = (iso: string) => iso.replace("T", " ").replace(/\.\d{3}Z$/, " UTC")
@@ -78,6 +79,8 @@ export function brief(v: Verification) {
     if (s.patch) lines.push("Patch · " + s.patch, "")
     if (s.reference) lines.push("Reference · " + s.reference, "")
     if (s.work) lines.push("Work · " + s.work, "")
+    if (s.changes)
+      lines.push(md(changeLabel(s.changes)), ...changeNotes(s.changes).map((n) => "- " + md(n)), "")
     for (const text of s.issues) lines.push("- " + md(text))
     if (s.next) lines.push("", md(s.next), "")
     if (s.criteria?.length) {
@@ -141,6 +144,7 @@ function card(s: Target, i: number, v: Verification) {
     <p class="meta">${e(detail(s))}</p>
     ${v.previous ? `<p class="meta">${e(earlier(v, i))}</p>` : ""}
     ${boundary(s) ? `<p class="${s.trackedChanges || s.patch ? "issue" : "meta"}">${e(boundary(s))}</p>` : ""}
+    ${s.changes ? [changeLabel(s.changes), ...changeNotes(s.changes)].map((t) => `<p class="${s.changes?.review ? "issue" : "meta"}">${e(t)}</p>`).join("") : ""}
     ${s.issues.map((n) => `<p class="issue">${e(n)}</p>`).join("")}
     ${s.next ? `<p class="next">${e(s.next)}</p>` : ""}
     ${facts ? `<h3>Acceptance criteria</h3><ul>${facts}</ul>` : ""}

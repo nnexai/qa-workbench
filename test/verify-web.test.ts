@@ -13,6 +13,7 @@ import { serve } from "../src/server.ts"
 import { verifyPackage } from "../src/verify/bundle.ts"
 import { latestRecords } from "../src/verify/records.ts"
 import { evidenceDir } from "../src/work/artifacts.ts"
+import { project, installProject } from "../src/work/projects.ts"
 import { recent, work } from "../src/work/store.ts"
 
 test(
@@ -20,6 +21,15 @@ test(
   { ...linux, timeout: 60000 },
   async (t) => {
     const { commit } = register("ui", "yes", 900)
+    const config = project("ui")
+    config.profile.changes = {
+      tests: ["probe.mjs"],
+      suites: [
+        { check: "persist", tests: ["probe.mjs"] },
+        { check: "file", when: ["input"] },
+      ],
+    }
+    installProject(config, true)
     setup("browser")
     const p = await plan({
       target: "control",
@@ -64,9 +74,15 @@ test(
     await button("Change selection").click()
     await page.getByLabel(/Report name/).fill("Ship the reviewed changes")
     await page.getByRole("checkbox", { name: /Review ui/ }).check()
+    await page.getByRole("checkbox", { name: /Add checks for changed files/ }).check()
+    await page.getByLabel(/Git base/).fill(":empty")
+    await checkLayout()
     await page.getByRole("checkbox", { name: /Release browser/ }).check()
     await button("Review selection").click()
     await button("Run verification").waitFor()
+    await page.getByText("Added file for input.").waitFor()
+    await page.getByText("Selected test files").click()
+    await page.getByText("probe.mjs", { exact: true }).waitFor()
     assert.equal(recent("ui").length, 0)
     assert.equal(latestRecords().length, 0)
     await checkLayout()
@@ -84,6 +100,7 @@ test(
     await page.reload()
     await button("Download summary").waitFor({ timeout: 22000 })
     await page.getByText("2 of 2 targets passed").waitFor()
+    await page.getByText("Added file for input.").waitFor()
     await checkLayout()
     const w = recent("ui")[0]!.id
     assert.equal(await link("Inspect project work").getAttribute("href"), "#projects/" + w)
@@ -102,7 +119,7 @@ test(
     assert.equal((await download("Download summary")).ready, false)
     await button("Recheck evidence").click()
     await page.getByText("1 of 2 targets passed").waitFor()
-    await page.getByText("Recorded outcome · pass").waitFor()
+    await page.getByText("Recorded outcome · pass").nth(1).waitFor()
     await button("Remove report").click()
     const modal = page.getByRole("dialog")
     await modal.getByRole("button", { name: "Remove report" }).click()

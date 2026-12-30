@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
+import { ChangedFiles } from "./changes.tsx"
 import type { Preview } from "../src/verify/plan.ts"
 import type { Listing } from "../src/verify/records.ts"
 import type { Progress, Target, Verification } from "../src/verify/run.ts"
@@ -108,6 +109,7 @@ function TargetCard({ item: s, previous }: { item: Target; previous?: Verificati
         <p class="muted small">The local checkout was at {s.checkout.slice(0, 10)}.</p>
       )}
       {s.reference && !s.patch && <p class="muted small">Compared with {s.reference.slice(0, 10)}</p>}
+      <ChangedFiles changes={s.changes} />
       {s.issues.map((issue) => (
         <p class="verify-issue">{issue}</p>
       ))}

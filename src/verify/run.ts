@@ -146,9 +146,11 @@ function projectResult(
             ? "Inspect the failing examples and compare the fix against this revision."
             : data.gaps.length
               ? "Assign checks to the uncovered criteria and verify the request again."
-              : verdict === "review"
-                ? "Compare test coverage and any contradictory results before accepting this work."
-                : "Resolve the setup or evidence gap and run the unfinished checks again."
+              : data.changes?.review
+                ? "Review the changed tests and areas outside this selection before accepting the result."
+                : verdict === "review"
+                  ? "Compare test coverage and any contradictory results before accepting this work."
+                  : "Resolve the setup or evidence gap and run the unfinished checks again."
   return {
     kind: s.kind,
     id: s.id,
@@ -160,6 +162,7 @@ function projectResult(
     trackedChanges: data.source.trackedChanges,
     patchOrigin: data.source.patch?.origin,
     reference: data.reference?.commit,
+    changes: data.changes,
     patch: data.source.patch?.sha256,
     verdict,
     rows,

@@ -181,6 +181,8 @@ Review the change and choose a narrow test. A detection shows sensitivity to thi
 
 ## Compare a change
 
+For [additional checks selected from the diff](changes.md), run `qa work plan PROJECT --affected` or `qa verify PROJECT --since REF`. Plain patch trials include this selection when available. Named check or criterion scopes can opt in with `--affected`.
+
 ```sh
 qa work retry ID --summary
 qa work retry ID --ref NEW_COMMIT --against OLD_COMMIT --summary

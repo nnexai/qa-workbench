@@ -1,0 +1,55 @@
+{
+  "tests": [
+    "test/**/*.test.mjs",
+    "test/**/*.e2e.mjs"
+  ],
+  "suites": [
+    {
+      "check": "return",
+      "tests": [
+        "test/coast-help.test.mjs",
+        "test/eastport-return.test.mjs"
+      ]
+    },
+    {
+      "check": "neighbours",
+      "partial": [
+        "test/network-next-door.e2e.mjs"
+      ]
+    },
+    {
+      "check": "ferry",
+      "when": [
+        "network-exchange.mjs",
+        "network-orders.mjs",
+        "network-papers.mjs",
+        "network-lines.mjs",
+        "public/net-plan.mjs",
+        "test/network-lines.test.mjs",
+        "test/network-register.test.mjs",
+        "test/network-office-boundaries.test.mjs",
+        "test/net-splice.browser.mjs"
+      ]
+    },
+    {
+      "check": "world",
+      "tests": [
+        "test/*.test.mjs"
+      ],
+      "when": [
+        "network*.mjs",
+        "eastport*.mjs",
+        "server.mjs",
+        "content/**/*.json"
+      ]
+    }
+  ],
+  "attention": [
+    {
+      "when": [
+        "test/**/*.browser.mjs"
+      ],
+      "reason": "Browser helpers changed. Check the journeys that import them."
+    }
+  ]
+}

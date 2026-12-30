@@ -1,0 +1,39 @@
+{
+  "tests": [
+    "tests/**/test*.py",
+    "tests/footage.py",
+    "tests/workflow.py",
+    "tests/capture.py",
+    "tests/browser_checks.py",
+    "tests/transcription.py",
+    "tests/macos/*.swift"
+  ],
+  "suites": [
+    {
+      "check": "fast",
+      "tests": [
+        "tests/test*.py"
+      ]
+    },
+    {
+      "check": "footage",
+      "tests": [
+        "tests/footage.py"
+      ]
+    }
+  ],
+  "attention": [
+    {
+      "when": [
+        "macos/*.swift"
+      ],
+      "reason": "The packaged macOS application needs a separate platform check."
+    },
+    {
+      "when": [
+        "check.sh"
+      ],
+      "reason": "Verify which test files the new fast command discovers."
+    }
+  ]
+}

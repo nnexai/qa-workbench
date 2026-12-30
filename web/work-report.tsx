@@ -6,6 +6,7 @@ import { ProjectForm } from "./work-form.tsx"
 import { controlResult } from "../src/work/control-result.ts"
 import { FaultState } from "./calibration.tsx"
 import { FindChange } from "./isolate.tsx"
+import { ChangedFiles } from "./changes.tsx"
 import { acceptance, evidenceCount, namedCases, testCounts } from "../src/work/summary.ts"
 import { api, Badge, displayDate, duration, Icon, message, Modal, Notice } from "./ui.tsx"
 
@@ -580,6 +581,7 @@ export function WorkReport({ id }: { id: string }) {
             </span>
           </div>
         )}
+        <ChangedFiles changes={plan.changes} />
         <div class="work-facts">
           <span>
             <strong>

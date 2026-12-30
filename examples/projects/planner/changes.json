@@ -1,0 +1,63 @@
+{
+  "tests": [
+    "backend/**/*.test.ts",
+    "frontend/**/*.test.ts",
+    "frontend/**/*.test.tsx"
+  ],
+  "suites": [
+    {
+      "check": "storage",
+      "tests": [
+        "backend/src/lib/*.test.ts",
+        "backend/tests/*.test.ts"
+      ],
+      "when": [
+        "backend/src/db/**",
+        "backend/src/lib/*.ts"
+      ]
+    },
+    {
+      "check": "identity",
+      "tests": [
+        "frontend/src/utils/identity.test.ts"
+      ],
+      "when": [
+        "frontend/src/utils/identity.ts"
+      ]
+    },
+    {
+      "check": "routine",
+      "when": [
+        "backend/src/lib/routines.ts",
+        "backend/src/lib/routines.test.ts",
+        "frontend/src/components/Routine*.tsx",
+        "frontend/src/utils/routines.ts",
+        "frontend/src/api/sse.ts",
+        "frontend/src/state/store.ts",
+        "frontend/src/components/TaskIdeasBar.tsx",
+        "backend/src/server.ts"
+      ],
+      "requires": [
+        "frontend/src/components/RoutinesSheet.tsx",
+        "backend/src/lib/routines.ts"
+      ]
+    }
+  ],
+  "attention": [
+    {
+      "when": [
+        "frontend/src/components/Cooking*.tsx",
+        "frontend/src/components/DailyPlanWeekTable.tsx",
+        "frontend/src/utils/cooking.ts"
+      ],
+      "reason": "Check the meal editor with a second household member."
+    },
+    {
+      "when": [
+        "backend/src/db/schema.sql",
+        "backend/src/lib/migrations.ts"
+      ],
+      "reason": "Check an upgrade from an existing planner database."
+    }
+  ]
+}

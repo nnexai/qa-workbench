@@ -1,4 +1,5 @@
 import type { Attempt, CheckResult, Work } from "./types.ts"
+import { changeSummary } from "./change-types.ts"
 
 type Measurement = Pick<Attempt, "kind" | "check" | "outcome" | "tests" | "reason">
 type Claim = Pick<CheckResult, "id" | "comparison" | "confirmation" | "reason">
@@ -51,11 +52,20 @@ export function supportsPass(claim: Claim, attempts: Measurement[], reference: b
 export function inconsistent(w: Work) {
   const broken: string[] = []
   const specs = w.plan.checks
+  const changes = w.plan.changes
+  if (
+    changes
+      ? !changeSummary.safeParse(changes).success ||
+        changes.added.some((g) => !specs.some((s) => s.id === g.check))
+      : !!(w.plan.order.affected || w.plan.order.since)
+  )
+    broken.push("selection")
   if (
     w.verdict === "pass" &&
     (w.stopped ||
       w.error ||
       w.plan.gaps.length ||
+      w.plan.changes?.review ||
       !specs.length ||
       w.results.length !== specs.length ||
       w.results.some((r, i) => r.id !== specs[i]?.id || r.outcome !== "pass"))

@@ -70,6 +70,67 @@ export function trackedFile(root: string, sha: string, name: string) {
   return git(root, ["cat-file", "blob", sha + ":" + name], undefined, 1024 * 1024)
 }
 
+// Use resolved commits (or the private patch tree) and no worktree files.
+// In particular, keep the old and new sides of a rename. A deleted test
+// must not disappear just because a different file took its place.
+export function changedFiles(root: string, tree: string, base?: string) {
+  const args = base
+    ? [
+        "diff-tree",
+        "--no-commit-id",
+        "-r",
+        "--name-status",
+        "-z",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--ignore-submodules=none",
+        base,
+        tree,
+        "--",
+      ]
+    : ["ls-tree", "-r", "--name-only", "-z", tree, "--"]
+  const bytes = git(root, args, undefined, 2 * 1024 * 1024)
+  if (!bytes) throw new InputError("Could not read the changed files locally within 2 MiB.")
+  let names: string[]
+  try {
+    names = new TextDecoder("utf-8", { fatal: true }).decode(bytes).split("\0")
+  } catch {
+    throw new InputError("Cannot check a changed filename that is not valid UTF-8.")
+  }
+  if (names.pop() !== "") throw new InputError("Git returned an incomplete list of changed files.")
+  if (!base) names = names.flatMap((name) => ["A", name])
+  if (names.length % 2 || names.length > 8192)
+    throw new InputError("Choose a smaller change range, up to 4096 files.")
+  const entries: { path: string; removed: boolean }[] = []
+  for (let i = 0; i < names.length; i += 2) {
+    const status = names[i]!,
+      path = names[i + 1]!
+    if (!/^[ADMT]$/.test(status) || !path || path.length > 512 || /[\p{Cc}\p{Cf}]/u.test(path))
+      throw new InputError("A changed filename or status could not be represented safely.")
+    entries.push({ path, removed: status === "D" })
+  }
+  return entries
+}
+
+export function changeBase(root: string, sha: string, since?: string) {
+  if (since !== undefined) return commit(root, since)
+  // Looking at the commit header distinguishes a real initial commit from
+  // a shallow checkout whose first parent is unavailable locally.
+  const header = git(root, ["cat-file", "commit", sha])?.toString().split("\n\n", 1)[0]
+  if (!header) throw new InputError("The commit history is unavailable locally.")
+  const parent = /^parent ([a-f0-9]+)$/m.exec(header)?.[1]
+  return parent ? commit(root, parent) : undefined
+}
+
+export function containsFile(root: string, tree: string, path: string) {
+  return (
+    git(root, ["cat-file", "-t", tree + ":" + path])
+      ?.toString()
+      .trim() === "blob"
+  )
+}
+
 // Both IDs come from resolved Git snapshots. A missing parent (including a
 // shallow checkout) cannot establish that this is a later revision.
 export function advances(root: string, earlier: string, later: string) {

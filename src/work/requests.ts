@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { InputError } from "../model.ts"
 import { assessed } from "./artifacts.ts"
+import { pinnedBase } from "./change-types.ts"
 import { requests, work, reviewed, reviewContext } from "./store.ts"
 import { acceptance } from "./summary.ts"
 import { criterion, orderSchema, refName, type Work } from "./types.ts"
@@ -32,6 +33,7 @@ export function revise(id: string, raw: unknown) {
     ...plan.order,
     ref: input.ref ?? plan.source.commit,
     against: input.against ?? plan.reference?.commit,
+    since: pinnedBase(plan.changes),
     checks: plan.checks.map((c) => c.id),
     criteria: input.criteria,
     key: input.key,
@@ -65,7 +67,9 @@ function inspect(group: Work[], read: (w: Work) => Work, context: ReturnType<typ
         : (w.error ??
           w.results.find((r) => r.outcome === "fail")?.reason ??
           w.results.find((r) => r.outcome !== "pass")?.reason ??
-          "Review the unfinished checks.")))
+          (w.plan.changes?.review
+            ? "Review the changed files and test selection."
+            : "Review the unfinished checks."))))
   return {
     id: w.id,
     request: w.request ?? group.at(-1)!.id,

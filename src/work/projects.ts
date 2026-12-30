@@ -7,6 +7,7 @@ import { configDir, read, root, withLocalEdit, write } from "../local.ts"
 import { InputError, key } from "../model.ts"
 import { androidRegistration, notificationCheck, ignoredPause } from "./android-device.ts"
 import { checkAssignments } from "./clauses.ts"
+import { inspectChanges } from "./changes.ts"
 import { repository, source, trackedFile, trackedPatch, withPatch, type PatchInput } from "./git.ts"
 import { registerNumpy } from "./pointtake-numpy.ts"
 import { checkRecipe, detectedScripts } from "./recipe-drift.ts"
@@ -111,6 +112,8 @@ function detect(root: string, commit: string): Pick<Project, "recipe" | "profile
     const profile = profileSchema.parse(read(join(recipes, recipe, "project.json")))
     const controls = join(recipes, recipe, "controls.json")
     if (existsSync(controls)) profile.controls = read(controls) as Profile["controls"]
+    const changes = join(recipes, recipe, "changes.json")
+    if (existsSync(changes)) profile.changes = read(changes) as Profile["changes"]
     return { recipe, profile: profileSchema.parse(profile) }
   }
   let checks: unknown[]
@@ -192,10 +195,13 @@ export function inspectProject(
   const root = repository(resolve(path))
   const ref = options.ref ?? "HEAD"
   const snapshot = source(root, ref)
-  const { profile, recipe, detectedScripts: scripts } =
-    options.profile === undefined
-      ? detect(root, snapshot.commit)
-      : { profile: profileSchema.parse(options.profile), recipe: undefined, detectedScripts: undefined }
+  const {
+    profile,
+    recipe,
+    detectedScripts: scripts,
+  } = options.profile === undefined
+    ? detect(root, snapshot.commit)
+    : { profile: profileSchema.parse(options.profile), recipe: undefined, detectedScripts: undefined }
   if (options.numpy !== undefined && recipe !== "pointtake")
     throw new InputError("--numpy is only available for the built-in Pointtake recipe.")
   const numpy = options.numpy === undefined ? undefined : registerNumpy(options.numpy, profile)
@@ -313,14 +319,18 @@ export function prepareWork(
       throw new InputError("Choose a registered case. Unknown link · " + link)
     ids.add(id!)
   }
-  const checks = p.profile.checks.filter((c) => ids.has(c.id)).map(checkInfo)
-  if (checks.length !== ids.size)
+  if ([...ids].some((id) => !p.profile.checks.some((c) => c.id === id)))
     throw new InputError("Choose registered checks from this project's profile.")
   const gaps = order.criteria?.filter((a) => !a.checks?.length).map((a) => a.text) ?? []
   const candidate = source(p.root, order.ref ?? p.ref)
   if (change && order.against)
     throw new InputError("Patch trials are already compared with their base commit. Omit --against.")
   const input = change === "tracked" ? trackedPatch(p.root, candidate) : change
+  if (input && order.since)
+    throw new InputError("Patch trials already select files relative to the base commit. Omit --since.")
+  if (input && p.profile.changes && !order.checks && !order.criteria) order.affected = true
+  const affected = order.affected || order.since
+  let changes: WorkPlan["changes"]
   const reference = input ? { ...candidate } : order.against ? source(p.root, order.against) : undefined
   if (!input && reference && reference.commit === candidate.commit)
     throw new InputError("Choose a different commit for the reference run.")
@@ -328,9 +338,15 @@ export function prepareWork(
     const { bytes, origin } = input
     candidate.patch = withPatch(p.root, candidate.commit, bytes, (repo, tree, files) => {
       checkRecipe(p, tree, "patch trial", repo)
+      if (affected) changes = inspectChanges(p, order, ids, candidate.commit, undefined, { root: repo, tree })
       return { origin, tree, files, size: bytes.length, sha256: hash(bytes) }
     })
-  } else checkRecipe(p, candidate.commit, "candidate")
+  } else {
+    checkRecipe(p, candidate.commit, "candidate")
+    if (affected) changes = inspectChanges(p, order, ids, candidate.commit, reference?.commit)
+  }
+  for (const group of changes?.added ?? []) ids.add(group.check)
+  const checks = p.profile.checks.filter((c) => ids.has(c.id)).map(checkInfo)
   if (reference) checkRecipe(p, reference.commit, "reference")
   const plan: WorkPlan = {
     order,
@@ -339,6 +355,7 @@ export function prepareWork(
     profile: fingerprint(p),
     source: candidate,
     reference,
+    changes,
     checks,
     gaps,
     omitted: p.profile.checks.filter((c) => !ids.has(c.id)).map((c) => c.id),
@@ -346,7 +363,14 @@ export function prepareWork(
   // Bind a reviewed plan to its exact work and inputs. A change to the
   // unrelated local checkout does not invalidate a pinned remote-tracking ref.
   plan.stamp = hash(
-    JSON.stringify([plan.order, plan.profile, candidate.commit, candidate.patch?.sha256, reference?.commit]),
+    JSON.stringify([
+      plan.order,
+      plan.profile,
+      candidate.commit,
+      candidate.patch?.sha256,
+      reference?.commit,
+      ...(changes ? [changes] : []),
+    ]),
   )
   return { plan, input }
 }

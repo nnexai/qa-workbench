@@ -167,7 +167,9 @@ export function verdict(w: Work): Verdict {
     return "inconclusive"
   const criteria = acceptance(w)
   if (criteria?.some((c) => c.outcome === "inconclusive")) return "inconclusive"
-  return w.results.some((r) => r.outcome === "review") || criteria?.some((c) => c.outcome === "review")
+  return w.plan.changes?.review ||
+    w.results.some((r) => r.outcome === "review") ||
+    criteria?.some((c) => c.outcome === "review")
     ? "review"
     : "pass"
 }

@@ -105,6 +105,7 @@ export async function workCommand(args: string[]) {
     args,
     [
       "ref",
+      "since",
       "against",
       "title",
       "checks",
@@ -126,7 +127,7 @@ export async function workCommand(args: string[]) {
       "controls",
       "limit",
     ],
-    ["no-confirm", "summary", "schema", "background", "tracked", "open", "plan", "again"],
+    ["no-confirm", "summary", "schema", "background", "tracked", "open", "plan", "again", "affected"],
   )
   const [op, id] = p
   if (!op && v.schema) {
@@ -223,7 +224,19 @@ export async function workCommand(args: string[]) {
       only("file", ...flags)
       input = objectInput(v.file)
     } else if (id && v.file === undefined) {
-      only("title", "checks", "ref", "against", "key", "no-confirm", "budget", "requirement", ...flags)
+      only(
+        "title",
+        "checks",
+        "ref",
+        "against",
+        "key",
+        "no-confirm",
+        "budget",
+        "requirement",
+        "affected",
+        "since",
+        ...flags,
+      )
       const story =
         v.requirement === undefined ? undefined : draft({ project: id, brief: readText(v.requirement) }).order
       input = {
@@ -232,6 +245,8 @@ export async function workCommand(args: string[]) {
         title: v.title ?? story?.title,
         ref: v.ref,
         against: v.against,
+        since: v.since,
+        affected: v.affected,
         key: v.key,
         checks: v.checks === undefined ? story?.checks : csv(v.checks),
         budget: v.budget === undefined ? undefined : Number(v.budget),

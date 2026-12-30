@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import { configDir, dataDir, root } from "../local.ts"
 import { InputError } from "../model.ts"
 import type { PatchInput } from "./git.ts"
+import { pinnedBase } from "./change-types.ts"
 import { prepareWork } from "./projects.ts"
 import { enqueue, patchFor, readyToRun, redelivery, stopWork, work } from "./store.ts"
 import { orderSchema, type Work } from "./types.ts"
@@ -134,6 +135,7 @@ export function retry(id: string, ref?: string, against?: string, foreground = f
       ...plan.order,
       key: undefined,
       ref: ref ?? plan.source.commit,
+      since: pinnedBase(plan.changes),
       checks: plan.checks.map((c) => c.id),
       against: against ?? (change ? undefined : plan.reference?.commit),
     },

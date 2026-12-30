@@ -1,0 +1,104 @@
+{
+  "tests": [
+    "factory/**/test_*.py",
+    "factory/**/*.test.mjs",
+    "factory/**/*.test.ts",
+    "factory/**/*.test.tsx"
+  ],
+  "suites": [
+    {
+      "check": "acceptance",
+      "tests": [
+        "factory/test_specifications.py"
+      ],
+      "when": [
+        "factory/specifications.py"
+      ]
+    },
+    {
+      "check": "gateway",
+      "tests": [
+        "factory/gateway/*.test.mjs"
+      ],
+      "when": [
+        "factory/gateway/*.mjs"
+      ]
+    },
+    {
+      "check": "desk",
+      "when": [
+        "factory/web/OutcomeRequest.tsx",
+        "factory/web/ItemOutcome.tsx",
+        "factory/checks/preview.py"
+      ]
+    },
+    {
+      "check": "lifecycle",
+      "when": [
+        "factory/artifacts.py",
+        "factory/decisions.py",
+        "factory/engine.py",
+        "factory/evidence_notes.py",
+        "factory/flows.py",
+        "factory/operations.py",
+        "factory/proof_sources.py",
+        "factory/reports.py",
+        "factory/review_evidence.py",
+        "factory/specifications.py",
+        "factory/store.py",
+        "factory/test_investigation.py",
+        "factory/test_specifications.py",
+        "factory/test_store.py"
+      ]
+    },
+    {
+      "check": "exact",
+      "requires": [
+        "factory/test_exact.py",
+        "factory/test_review_at_intake.py",
+        "factory/test_submit_preview.py"
+      ],
+      "tests": [
+        "factory/test_exact.py",
+        "factory/test_review_at_intake.py",
+        "factory/test_submit_preview.py"
+      ],
+      "when": [
+        "factory/reconciliation.py",
+        "factory/revise.py",
+        "factory/submit.py",
+        "factory/submit_preview.py"
+      ]
+    },
+    {
+      "check": "components",
+      "requires": [
+        "factory/web/Repair.test.tsx",
+        "factory/web/ReviewTime.test.tsx",
+        "factory/web/ItemOutcome.test.tsx"
+      ],
+      "tests": [
+        "factory/web/Repair.test.tsx",
+        "factory/web/ReviewTime.test.tsx",
+        "factory/web/ItemOutcome.test.tsx"
+      ],
+      "when": [
+        "factory/web/decisions/Actions.tsx",
+        "factory/web/Repair.tsx",
+        "factory/web/ItemOutcome.tsx",
+        "factory/web/ReviewTime.tsx"
+      ]
+    }
+  ],
+  "attention": [
+    {
+      "when": [
+        "factory/registry.py",
+        "factory/allowlist.py",
+        "factory/podman.py",
+        "factory/test_registry.py"
+      ],
+      "reason": "Registry and container behavior need separate verification."
+    }
+  ]
+}

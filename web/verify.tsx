@@ -60,6 +60,8 @@ function Select() {
   const [data, setData] = useState<Index>()
   const [projects, setProjects] = useState<string[]>([])
   const [groups, setGroups] = useState<string[]>([])
+  const [affected, setAffected] = useState(false)
+  const [since, setSince] = useState("")
   const [title, setTitle] = useState("")
   const [selection, setSelection] = useState<{ input: unknown; plan: Preview }>()
   const [error, setError] = useState("")
@@ -94,7 +96,11 @@ function Select() {
   const inputs = () => ({
     format: "qa.verify/v1",
     title: title.trim() || undefined,
-    projects: projects.map((project) => ({ project })),
+    projects: projects.map((project) => ({
+      project,
+      affected: affected || undefined,
+      since: affected ? since.trim() || undefined : undefined,
+    })),
     collections: groups,
   })
   async function preview(input: unknown, name = "") {
@@ -266,6 +272,35 @@ function Select() {
                       </span>
                     </label>
                   ))}
+                  {projects.length > 0 && (
+                    <div class="verify-change-option">
+                      <label class="verify-option">
+                        <input
+                          type="checkbox"
+                          checked={affected}
+                          onChange={(e) => setAffected(e.currentTarget.checked)}
+                        />
+                        <span>
+                          <b>Add checks for changed files</b>
+                          <small>
+                            Keep the defaults and look for changes that need wider testing. Check the
+                            selection before starting.
+                          </small>
+                        </span>
+                      </label>
+                      {affected && (
+                        <label class="verify-name">
+                          Git base <span class="muted small">Optional · applies to each project</span>
+                          <input
+                            value={since}
+                            maxLength={160}
+                            placeholder="Last commit only, or enter a ref such as HEAD~5"
+                            onInput={(e) => setSince(e.currentTarget.value)}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div class="verify-select">
                   <h2>Saved browser tests</h2>
