@@ -8,34 +8,40 @@ import { sourceUsage } from "./source-cli.ts"
 import { usage as labUsage } from "./lab-cli.ts"
 
 const topics = {
-  Projects: ["verify", "stability", "api-strength", "project", "work"],
+  Apps: ["verify", "stability", "api-strength", "android", "openapi", "reuse"],
   Inspect: ["state", "status", "history", "list", "show", "events", "wait", "doctor"],
-  "Set up": ["env", "android", "account", "data", "skill", "source", "openapi", "reuse", "journey", "models", "login"],
+  "Set up": ["env", "account", "data", "skill", "source", "journey", "models", "login"],
   Test: ["run", "plan", "smoke", "replay", "test", "demo"],
   "Live work": ["ui", "launch", "planning", "preview", "save", "start", "allow-origin", "cancel"],
   Organize: ["case", "collection", "promote", "draft", "mark", "remove"],
   Evidence: ["export", "evidence", "report", "compare", "scratch", "summarize"],
+  Projects: ["project", "work"],
   Learn: ["lab", "metrics", "diagnose", "usage"],
 }
 const intro = `QA Workbench
 
-  qa project inspect PATH                       Find checks for a local Git project
-  qa verify                                     Verify the registered project here
+  qa ui                                         Start Workbench and print its local address
+  qa smoke URL --summary                        Check a deployed page without a model
+  qa env add ENV URL                            Register a site or API
+  qa smoke ENV --path /page --save NAME         Save a page check for the next release
   qa verify --environment ENV                   Run saved browser journeys and API checks
-  qa stability --environment ENV --plan         Measure an unstable deployed test several times
+  qa stability --environment ENV --plan         Preview repeated checks of a deployment
   qa openapi ENV --file API.json                Create API tests from an OpenAPI document
   qa api-strength NAME --plan                   Would a passing API test notice a changed response?
   qa reuse ENV --to OTHER                       Save guest tests for a second website
-  qa verify --android NAME                      Test an installed build on a fresh emulator
-  qa verify --file SELECTION.json --out QA.zip  Verify projects and saved tests together
-  qa work run PROJECT --summary                  Verify a commit in a disposable copy
+  qa android doctor                             Check this machine's emulator setup
+  qa verify --android NAME                      Run an APK journey on a fresh emulator
+  qa verify --file SELECTION.json --out QA.zip  Check a release suite and save the report
+  qa verify --result ID --brief                 Read a report and its next steps
+  qa verify --repeat ID --plan                  Review the same selection after a fix
   qa state                                      Inspect this workspace and current work
   qa env show ENV                               Check permissions, accounts and available data
   qa run ENV --requirement - --agent --summary  Test a ticket supplied on stdin
-  qa smoke URL --summary                        Quick browser check without models
-  qa smoke ENV --path /page --save NAME         Save a page check for qa verify --environment
   qa export ID --json                           Get criteria, observations and evidence references
   qa replay ID --summary                        Recheck after a fix
+  qa project inspect PATH                       Find checks for a local Git project
+  qa verify                                     Verify the registered project here
+  qa work run PROJECT --summary                 Verify a commit in a disposable copy
 
 Use qa COMMAND --help for syntax, qa --help --json for discovery, or qa --skill
 for an agent guide. Run from a checkout with node src/cli.ts in place of qa.`

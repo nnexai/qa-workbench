@@ -2,7 +2,7 @@
   "name": "qa-workbench",
   "version": "0.1.0",
   "private": true,
-  "description": "Local project verification and browser QA with a work queue, evidence and a web interface",
+  "description": "Test deployed websites, JSON APIs, Android APKs and local projects with repeatable checks and evidence",
   "type": "module",
   "engines": {
     "node": ">=22.18"
