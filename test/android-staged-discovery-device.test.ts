@@ -19,6 +19,7 @@ APP, root = "org.example.app", sys.argv[2]
 s = json.loads(sys.argv[1])
 port = s.get("port")
 g = runpy.run_path(root + "/src/android/device/check.py")["run"].__globals__
+forward = runpy.run_path(root + "/test/fake-forward.py")["forward"]
 explore = runpy.run_path(root + "/src/android/device/explore.py")["explore"]
 explore.__globals__["PATIENCE"] = s.get("patience", 30)
 clock, here, offered = 0, "home", []
@@ -56,8 +57,8 @@ def adb(*args, **_):
         note("reverse", *args[2:])
         return ""
     if args[0] == "forward":
-        note("forward" if args[1] == "tcp:0" else "removed")
-        return str(port)
+        note("removed" if args[1] == "--remove" else "forward", args[2])
+        return forward(port, *args[1:])
     command = shlex.split(args[1])
     if command[0] == "pidof":
         return "4321" if command[1] == APP else "100 101"
@@ -145,7 +146,8 @@ async function run({ mayTap, plan = {}, ...scenario }: Scenario) {
   const lines = (text: string) => text.split("\n").filter(Boolean).map((line) => JSON.parse(line))
   const frames = lines(out.stdout) as Record_[], notes = lines(out.stderr) as unknown[][]
   const count = (name: string) => notes.filter(([n]) => n === name).length
-  assert.equal(count("forward"), count("removed"), "Every forward is removed")
+  const forwards = (name: string) => notes.filter(([n]) => n === name).map(([, local]) => local)
+  assert.deepEqual(forwards("forward"), forwards("removed"), "Every forward is removed")
   assert.equal(count("snapshot"), 0)
   assert.equal(frames.filter((f) => f.found || f.stopped).length, 1)
   return { frames, end: frames.at(-1), offers: frames.flatMap((f) => f.choices ? [f.choices.map((c) => c.label)] : []),

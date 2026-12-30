@@ -1,6 +1,7 @@
 """A few fixed operations in the foreground app's own debuggable WebView.
 
-The phone, ADB server and forwarded port exist only in this private namespace.
+ADB forwards the app's debugging socket to a Unix socket in a fresh private
+folder. The WebView gets no TCP port on the host, not even on loopback.
 Page text, addresses and protocol errors never leave this file. The page
 answers with one fixed word and a tap position. Discovery also learns the HTML
 IDs of controls that show a label the user has reviewed.
@@ -12,6 +13,7 @@ import os
 import re
 import socket
 import struct
+import tempfile
 import time
 from contextlib import contextmanager
 
@@ -188,9 +190,22 @@ class Left(Later):
     """Another app is in front."""
 
 
-def fetch(port, path):
-    link = http.client.HTTPConnection("127.0.0.1", port, timeout=WAIT)
+def dial(endpoint):
+    link = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
+        link.settimeout(WAIT)
+        link.connect(endpoint)
+        return link
+    except BaseException:
+        link.close()
+        raise
+
+
+def fetch(endpoint, path):
+    # The name only fills the Host header, which the WebView requires to be local.
+    link = http.client.HTTPConnection("127.0.0.1", timeout=WAIT)
+    try:
+        link.sock = dial(endpoint)
         link.request("GET", path, headers={"Connection": "close"})
         reply = link.getresponse()
         data = reply.read(LIMIT + 1)
@@ -206,18 +221,18 @@ def fetch(port, path):
 class Session:
     """A small WebSocket client for one page. Every read has a size and a time limit."""
 
-    def __init__(self, port, target):
+    def __init__(self, endpoint, target):
         self.count, self.buffer = 0, b""
         self.deadline = time.monotonic() + WAIT
         try:
-            self.link = socket.create_connection(("127.0.0.1", port), WAIT)
+            self.link = dial(endpoint)
         except OSError:
             raise Unopened() from None
         try:
             key = base64.b64encode(os.urandom(16)).decode()
-            self.send_raw(("GET /devtools/page/%s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUpgrade: websocket\r\n"
+            self.send_raw(("GET /devtools/page/%s HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n"
                            "Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n"
-                           % (target, port, key)).encode())
+                           % (target, key)).encode())
             while b"\r\n\r\n" not in self.buffer:
                 if len(self.buffer) > 8192:
                     raise Lost()
@@ -364,22 +379,25 @@ def bridge(phone, package):
             raise Lost()
     except phone.CommandFailed:
         raise Lost() from None
-    port = phone.adb("forward", "tcp:0", "localabstract:webview_devtools_remote_" + pid)
-    if not re.fullmatch(r"[0-9]{4,5}", port):
-        raise phone.Unavailable("Could not open the private WebView debugging port.")
-    try:
+    # Only this user can enter the folder. Its short path fits a Unix socket name.
+    with tempfile.TemporaryDirectory() as folder:
+        endpoint = os.path.join(folder, "s")
+        local = "localfilesystem:" + endpoint
         try:
-            version = fetch(int(port), "/json/version")
-        except Lost:
-            raise Unread(phone.Unavailable(NO_PAGE)) from None
-        if not isinstance(version, dict) or version.get("Android-Package") != package:
-            raise phone.Unavailable("The WebView debugging port does not belong to the tested app.")
-        yield int(port)
-    finally:
-        try:
-            phone.adb("forward", "--remove", "tcp:" + port)
-        except phone.CommandFailed:
-            pass  # A rebooted or stopped phone has already dropped it.
+            phone.adb("forward", "--no-rebind", local, "localabstract:webview_devtools_remote_" + pid)
+            try:
+                version = fetch(endpoint, "/json/version")
+            except Lost:
+                raise Unread(phone.Unavailable(NO_PAGE)) from None
+            if not isinstance(version, dict) or version.get("Android-Package") != package:
+                raise phone.Unavailable("The WebView debugging socket does not belong to the tested app.")
+            yield endpoint
+        finally:
+            # Also after a failed request, which ADB may still have carried out.
+            try:
+                phone.adb("forward", "--remove", local)
+            except phone.CommandFailed:
+                pass  # It was never made, or a rebooted or stopped phone has dropped it.
 
 
 def site(url):
@@ -388,9 +406,9 @@ def site(url):
     return found.groups() if found else (None, None)
 
 
-def views(phone, port):
+def views(phone, endpoint):
     """Every shown WebView with its name, place, origin and path."""
-    targets = fetch(port, "/json/list")
+    targets = fetch(endpoint, "/json/list")
     if not isinstance(targets, list) or not all(isinstance(t, dict) for t in targets):
         raise Lost()
     shown = []
@@ -414,9 +432,9 @@ def views(phone, port):
     return shown
 
 
-def page(phone, port, want):
+def page(phone, endpoint, want):
     """Exactly one shown WebView on the approved origin and path."""
-    shown = views(phone, port)
+    shown = views(phone, endpoint)
     exact = [s for s in shown if s[2:] == (want["origins"][want["origin"]], want["path"])]
     if len(exact) > 1:
         raise Later(phone.Unavailable("More than one visible WebView shows the expected page."), "webview")
@@ -489,9 +507,9 @@ def touch(phone, session, want, spot, sent):
 
 def attempt(phone, package, want, sent):
     screen = window(phone, package)
-    with bridge(phone, package) as port:
-        name, place = page(phone, port, want)
-        with Session(port, name) as session:
+    with bridge(phone, package) as endpoint:
+        name, place = page(phone, endpoint, want)
+        with Session(endpoint, name) as session:
             session.open()
             spot = look(phone, session, want, place, screen)
             if not want["tap"]:
@@ -504,7 +522,7 @@ def attempt(phone, package, want, sent):
                 if now != {0: want["id"]}:
                     # None means that the label or its ID is not unique and usable.
                     raise Later(phone.Unavailable(MOVED), "duplicate" if now.get(0, "") is None else "changed")
-            if page(phone, port, want) != (name, place) or look(phone, session, want, place, screen) != spot:
+            if page(phone, endpoint, want) != (name, place) or look(phone, session, want, place, screen) != spot:
                 raise Later(phone.Unavailable(MOVED))
             touch(phone, session, want, spot, sent)
             return "Tapped the unique visible control on the approved WebView page."
@@ -532,14 +550,14 @@ def discover(phone, package, origins, pages, labels, screen):
     reviewed page. Nothing is scrolled or touched.
     """
     try:
-        with bridge(phone, package) as port:
-            shown = views(phone, port)
+        with bridge(phone, package) as endpoint:
+            shown = views(phone, endpoint)
             name, place, origin, path = shown[0]
             if len(shown) != 1 or origin not in origins or (origins.index(origin), path) not in pages:
                 return None
             index = origins.index(origin)
             want = dict(origins=origins, origin=index, path=path, labels=labels, tap=True, still=True)
-            with Session(port, name) as session:
+            with Session(endpoint, name) as session:
                 session.open()
                 found = {}
                 for at, name_id in listed(phone, session, want).items():

@@ -20,6 +20,7 @@ phone = dict(debuggable=True, owner=APP, pid="4321", uid="10190", covers=[], fra
 phone.update(scenario.get("phone", {}))
 device = runpy.run_path(str(Path(__file__).parents[1] / "src/android/device/check.py"))
 g = device["run"].__globals__
+forward = runpy.run_path(str(Path(__file__).with_name("fake-forward.py")))["forward"]
 opened = not phone["native"]
 
 
@@ -54,12 +55,16 @@ def instrument(args):
 
 def adb(*args, **_):
     global opened
-    if args[:2] == ("forward", "tcp:0"):
-        note(forward=args[2])
-        return str(port)
     if args[:2] == ("forward", "--remove"):
-        assert args[2] == "tcp:" + str(port)
-        note(removed=True)
+        note(removed=args[2])
+        return forward(port, *args[1:])
+    if args[0] == "forward":
+        note(forward=args[3], local=args[2])
+        if phone.get("forward") == "refused":
+            refuse(args)
+        forward(port, *args[1:])
+        if phone.get("forward") == "silent":  # ADB made the forward but never answered.
+            raise subprocess.TimeoutExpired(args, 16)
         return ""
     if args[0] == "reverse":
         return ""

@@ -2,10 +2,10 @@ import { temp } from "./support.ts"
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdtempSync } from "node:fs"
+import { existsSync, mkdtempSync } from "node:fs"
 import { createServer, type Server } from "node:http"
 import { connect, type AddressInfo, type Socket } from "node:net"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import type { Duplex } from "node:stream"
 import { after, before, test } from "node:test"
 import { chromium, type Browser, type Page } from "playwright-core"
@@ -123,7 +123,7 @@ async function devtools(page: Page, view: View) {
   return listen(server)
 }
 
-type Note = { forward?: string; removed?: boolean; tap?: number[] }
+type Note = { forward?: string; local?: string; removed?: string; tap?: number[] }
 type Frame = { status?: string; reason: string }
 async function drive(port: number, steps: Step[], phone = {}) {
   const plan = { steps, staging: { first, count: 2, screenshots: false } }
@@ -133,7 +133,10 @@ async function drive(port: number, steps: Step[], phone = {}) {
   const lines = (text: string) => text.split("\n").filter(Boolean).map((line) => JSON.parse(line))
   const notes: Note[] = lines(out.stderr)
   const results = (lines(out.stdout) as Frame[]).filter((f) => f.status)
-  assert.equal(notes.filter((n) => n.forward).length, notes.filter((n) => n.removed).length, "Every forward is removed")
+  const locals = notes.flatMap((n) => n.local ?? [])
+  assert.deepEqual(notes.flatMap((n) => n.removed ?? []), locals, "Every forward is removed, and nothing else")
+  assert.equal(new Set(locals).size, locals.length, "Every forward has its own socket")
+  for (const local of locals) assert(!existsSync(dirname(local.replace("localfilesystem:", ""))), "No socket is left behind")
   return { results, last: results.at(-1)!, notes, taps: notes.filter((n) => n.tap).length }
 }
 async function open(path = "/catalog", origin = "http://127.0.0.1:" + first) {
@@ -213,7 +216,9 @@ test("a journey moves from a native control to the web page and back to a native
     tap("native"), { action: "visible", label: "Order placed", timeoutMs: 5000 },
   ], { native: true })
   assert.deepEqual(results.map((r) => r.status), Array(8).fill("pass"), JSON.stringify(results))
-  assert(notes.filter((n) => n.forward).every((n) => n.forward === "localabstract:webview_devtools_remote_4321"))
+  const forwards = notes.filter((n) => n.forward)
+  assert(forwards.length)
+  assert(forwards.every((n) => n.forward === "localabstract:webview_devtools_remote_4321"))
   await page.context().close()
   const moved = await open()
   const next = await drive(await devtools(moved, {}), [tap("next"), see("result", { path: "/done", label: "Done", timeoutMs: 5000 })])
@@ -262,6 +267,7 @@ test("a tap never enters data, leaves the approved origins, reaches another app 
     { step: tap("buy"), phone: { covers: [[0, 0, 540, 1140]] }, status, reason: /another window/ },
     { step: tap("buy"), phone: { frames: [[0, 900, 540, 1059]] }, status, reason: /another window/ },
     { step: tap("buy"), phone: { lost: true }, status, reason: /confirm that the tap/, taps: 1 },
+    ...["refused", "silent"].map((forward) => ({ step: tap("buy"), phone: { forward }, status, reason: /did not respond/ })),
   ])
 })
 

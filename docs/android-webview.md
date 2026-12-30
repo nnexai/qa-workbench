@@ -31,7 +31,7 @@ Each origin and path must match a `GET` or `POST` route in the staging policy. O
 
 ## What a step does
 
-The active window must belong to the tested app and show a WebView. The driver connects to that app's main process and looks for exactly one visible WebView on the approved origin and path. It waits for the page to finish loading, then looks for exactly one element with the ID. If the element is off screen or covered, the driver scrolls it into view.
+The active window must belong to the tested app and show a WebView. The driver connects to that app's main process and looks for exactly one visible WebView on the approved origin and path. ADB carries this debugging connection over a Unix socket in a temporary private folder, so the WebView gets no TCP port on the host. The forward and folder are removed after each attempt. The driver waits for the page to finish loading, then looks for exactly one element with the ID. If the element is off screen or covered, the driver scrolls it into view.
 
 `webTap` reads everything twice and sends one ordinary Android touch if both readings agree. It never repeats a touch.
 
