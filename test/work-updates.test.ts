@@ -47,6 +47,29 @@ function cli(id: string, expected: number, ...args: string[]) {
   return JSON.parse(result.stdout) as Awaited<ReturnType<typeof sweep>>
 }
 
+test(
+  "an empty tree diff advances a generic project while unmapped changes still need review",
+  opts,
+  async () => {
+    const id = "metadata"
+    const { base, dir, commit } = register(id)
+    const baseline = await submit({ project: id }, undefined, true)
+    assert.equal(baseline.verdict, "pass")
+    git(dir, "commit", "--allow-empty", "-qm", "metadata only")
+    const metadata = git(dir, "rev-parse", "HEAD")
+    const run = cli(id, 0)
+    assert.equal(run.plans[0]?.changes?.base, base)
+    assert.equal(run.plans[0]?.changes?.files, 0)
+    assert.equal(run.items[0]?.verdict, "pass")
+    assert.equal(cli(id, 0).skipped[0]?.work, run.items[0]?.id)
+    commit("yes ")
+    const changed = cli(id, 3)
+    assert.equal(changed.plans[0]?.changes?.base, metadata)
+    assert.equal(changed.plans[0]?.changes?.files, 1)
+    assert.equal(changed.items[0]?.verdict, "review")
+  },
+)
+
 test("updates span a missed commit even after narrower green runs and a docs-only pass", opts, async () => {
   const id = "missed"
   const { base, commit, add, preview, update, defaults } = fixture(id)

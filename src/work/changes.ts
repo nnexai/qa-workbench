@@ -50,7 +50,7 @@ export function matchChanges(
     added.push({ check: rule.check, files: sample(hits) })
     extra.push(rule)
   }
-  if (!rules)
+  if (!rules && all.length)
     attention.push({
       reason: "This profile does not declare how changed files relate to its checks.",
       files: sample(all),
