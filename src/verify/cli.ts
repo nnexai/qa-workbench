@@ -9,6 +9,7 @@ import { code } from "../results.ts"
 import { patchLimit } from "../work/git.ts"
 import { projectList } from "../work/projects.ts"
 import { makeBundle, verifyPackage } from "./bundle.ts"
+import { brief } from "./brief.ts"
 import { currentProject, previewGaps, verificationSchema, type Change } from "./plan.ts"
 import { background, execute, open, prepareJob } from "./jobs.ts"
 import { latestRecords, forget, requestStop } from "./records.ts"
@@ -51,8 +52,10 @@ export async function verifyCommand(args: string[]) {
       "stop",
       "last",
     ],
-    ["all", "schema", "tracked", "plan", "list", "wait", "background", "affected", "challenge"],
+    ["all", "schema", "tracked", "plan", "list", "wait", "background", "affected", "challenge", "brief"],
   )
+  if (v.brief && (v.json || v.plan || v.background))
+    throw new InputError("Use --brief for a finished verification without --json, --plan or --background.")
   if (v.schema && !p.length) {
     only("schema")
     return z.toJSONSchema(verificationSchema, { io: "input" })
@@ -75,7 +78,7 @@ export async function verifyCommand(args: string[]) {
     only("remove")
     return forget(v.remove)
   }
-  const reporting = ["out", "include", "plan", "expect", "background"] as const
+  const reporting = ["out", "include", "plan", "expect", "background", "brief"] as const
   if (v.background && (v.plan || v.out !== undefined))
     throw new InputError(
       "Use --background to start a verification, then --result ID --wait --out FILE.zip to collect it.",
@@ -86,11 +89,24 @@ export async function verifyCommand(args: string[]) {
     throw new InputError("Use --include with --out FILE.zip.")
   const mode = z.enum(["summary", "evidence"]).parse(v.include ?? "summary")
   if (v.out !== undefined) destination(v.out)
+  function report(verified: Verified) {
+    const result = deliver(verified, mode, v.out)
+    return v.brief ? brief(result) : result
+  }
   if (v.result !== undefined && !p.length) {
-    only("result", "out", "include", "wait")
+    only("result", "out", "include", "wait", "brief")
     const { verified, progress } = await open(v.result, v.wait)
-    if (verified) return deliver(verified, mode, v.out)
+    if (verified) return report(verified)
     process.exitCode = 2
+    if (v.brief)
+      return (
+        "# QA · " +
+        progress.phase +
+        "\n\nNo verified result yet. See `qa verify --result " +
+        progress.id +
+        (progress.ended ? "`." : " --wait --brief`.") +
+        "\n"
+      )
     return { ...progress, view: view(progress.id) }
   }
   let input: unknown
@@ -169,7 +185,7 @@ export async function verifyCommand(args: string[]) {
   process.on("SIGINT", cancel)
   process.on("SIGTERM", cancel)
   try {
-    return deliver(await execute(job, { signal: ctrl.signal }), mode, v.out)
+    return report(await execute(job, { signal: ctrl.signal }))
   } finally {
     process.off("SIGINT", cancel)
     process.off("SIGTERM", cancel)

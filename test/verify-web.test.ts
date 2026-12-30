@@ -133,7 +133,16 @@ test(
       return audit
     }
     assert.equal((await download("Include evidence")).ready, true)
+    const markdown = async () => {
+      const event = page.waitForEvent("download")
+      await link("Markdown handoff").click()
+      const note = await event
+      assert.equal(note.suggestedFilename(), "qa-verify-" + id + "-brief.md")
+      return readFileSync(await note.path(), "utf8")
+    }
+    assert.match(await markdown(), /2\/2 targets passed/)
     rmSync(evidenceDir(w), { recursive: true })
+    assert.match(await markdown(), /1\/2 targets passed[\s\S]*No current proof/)
     assert.equal((await download("Download summary")).ready, false)
     await button("Recheck evidence").click()
     await page.getByText("1 of 2 targets passed").waitFor()

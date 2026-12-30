@@ -4,6 +4,7 @@ import { collections } from "../collections.ts"
 import { InputError } from "../model.ts"
 import { projectList } from "../work/projects.ts"
 import { makeBundle, verifyPackage } from "./bundle.ts"
+import { brief } from "./brief.ts"
 import { background, open, prepareJob } from "./jobs.ts"
 import { previewVerification } from "./plan.ts"
 import { forget, latestRecords, requestStop } from "./records.ts"
@@ -33,7 +34,8 @@ export async function verificationGet(path: string, res: ServerResponse) {
     res.end(JSON.stringify(data))
   }
   if (path === "/api/verify") return json(index())
-  const match = /^\/api\/verify\/([0-9a-f-]+)(?:\/(result\.json|summary\.zip|evidence\.zip))?$/.exec(path)
+  const match =
+    /^\/api\/verify\/([0-9a-f-]+)(?:\/(result\.json|brief\.md|summary\.zip|evidence\.zip))?$/.exec(path)
   if (!match) throw new InputError("Unknown verification resource.")
   const id = z.uuidv4().parse(match[1]),
     asset = match[2]
@@ -41,6 +43,12 @@ export async function verificationGet(path: string, res: ServerResponse) {
   if (!asset) return json({ progress, result: verified?.result, previousAvailable })
   if (!verified) throw new InputError("A completed report is required for export.")
   const disposition = 'attachment; filename="qa-verify-' + id + "-" + asset + '"'
+  if (asset === "brief.md") {
+    res.setHeader("Content-Disposition", disposition)
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8")
+    res.end(brief(verified.result))
+    return
+  }
   if (asset === "result.json") {
     res.setHeader("Content-Disposition", disposition)
     return json(verified.result)

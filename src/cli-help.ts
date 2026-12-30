@@ -91,8 +91,9 @@ const manual: Record<string, string> = {
   qa verify [PROJECT ... | --all] --challenge
   qa verify --file SELECTION.json|-
   qa verify [PROJECT ...] --background
+  qa verify [PROJECT ...] --brief             Compact Markdown with evidence and next actions
   qa verify --list [--last N]
-  qa verify --result ID|latest [--wait] [--out NEW.zip]
+  qa verify --result ID|latest [--wait] [--out NEW.zip] [--brief]
   qa verify --repeat ID|latest [--plan | --expect STAMP] [--background]
   qa verify --stop ID
   qa verify --remove ID
@@ -104,6 +105,7 @@ is the one containing this directory. --all selects the registered projects only
 Use --plan before execution to see the scope and --expect STAMP to pin it.
 Use --out NEW.zip [--include summary|evidence] for a verified offline report.
 Use --background to leave it running and --result ID --wait to collect it.
+Use --brief for a Markdown handoff instead of JSON. Exit status is unchanged.
 Use --repeat ID to rerun the original checks at their current refs.
 Use --affected to add checks for changed files. --since REF looks across
 several commits. --since :empty inspects the whole tree. Uncovered test

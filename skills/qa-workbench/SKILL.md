@@ -15,6 +15,8 @@ Use `qa` from PATH, or `node /path/to/qa-workbench/src/cli.ts`. Work from the us
 
 ## Verify local project work
 
+For quick triage use `qa verify --brief` or `qa verify --result ID --wait --brief`. This is a bounded Markdown summary. Inspect omitted targets and proof in the full JSON before signing off a request.
+
 Run `qa verify` in a registered checkout for a fresh result. Use `qa verify --file -` for several projects and saved collections. Inspect `qa verify --schema` for the selection and `--plan` for blockers. Include only authorized targets and checks. Read `ready`, coverage, omitted checks, issues and proof links. A successful `qa verify --audit FILE.zip` establishes archive integrity independently of whether its tests passed.
 
 For long jobs use `--background` and keep the returned ID. Collect with `qa verify --result ID --wait`, adding `--out NEW.zip` if needed. A successful submission only means work was accepted. Check `qa verify --list` after an interruption and inspect any linked work before starting another run. Always open the result to recheck evidence before reporting success.

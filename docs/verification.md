@@ -14,11 +14,14 @@ qa verify --tracked
 qa verify --patch fix.patch --out trial.zip
 qa verify factory onlink-v5 --out results.zip
 qa verify --all
+qa verify --all --brief
 qa verify --collection checkout,account
 qa verify --file examples/verify.json --out review.zip --include evidence
 ```
 
 Without a project name, the current folder must belong to exactly one registered checkout. `--all` means all registered projects, using the default checks in each. A collection-only request runs only those saved tests. Workbench never searches other workspaces for a matching target.
+
+Use `qa verify --brief` or `qa verify --result ID --wait --brief` for a short Markdown handoff. **Markdown handoff** on the report downloads the same view. The handoff puts work that needs action first. It names measured revisions, failed examples, coverage gaps, checks outside scope and commands to inspect the proof. It shows up to eight targets and three detailed rows per target and calls out omissions. Omit `--brief` for the full JSON. Both forms use the same exit status. Combining `--brief` with `--out FILE.zip` includes the archive digest in the handoff. Review any private test names before sharing.
 
 Use [changed-file selection](changes.md) with `--affected` or `--since REF`. The preview records additional checks and flags test files that would only run in part or remain outside the selected commands. Unscoped patch trials do this automatically when rules are installed.
 

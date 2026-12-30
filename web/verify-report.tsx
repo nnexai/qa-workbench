@@ -385,12 +385,16 @@ export function Report({ id }: { id: string }) {
             <a class="link small" href={"/api/verify/" + id + "/result.json"} download>
               Result JSON <Icon name="export" size={14} />
             </a>
+            <a class="link small" href={"/api/verify/" + id + "/brief.md"} download>
+              Markdown handoff <Icon name="export" size={14} />
+            </a>
             <p class="muted small">
               Evidence may include screenshots and data files. Check names and private details before sharing.
             </p>
             <details>
               <summary>Use from a terminal</summary>
               <code>qa verify --result {id}</code>
+              <code>qa verify --result {id} --brief</code>
               {p.repeatable && <code>qa verify --repeat {id}</code>}
               <code>qa verify --audit FILE.zip</code>
             </details>

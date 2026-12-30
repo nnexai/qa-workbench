@@ -1,0 +1,192 @@
+import { md } from "../handoff.ts"
+import { portableText } from "../work/export.ts"
+import { changeGroups } from "../work/movement.ts"
+import type { Target, Verification } from "./result.ts"
+
+type VerificationResult = Verification & {
+  bundle?: { intact: boolean; sha256?: string; include?: string }
+}
+
+const parts = (...values: (string | false | undefined)[]) => values.filter(Boolean).join(" · ")
+const count = (n: number, unit: string) => n + " " + unit + (n === 1 ? "" : "s")
+const code = (s: string) => "`" + s + "`"
+const show = (id: string) => code("qa work show " + id + " --summary")
+const short = (s: string, limit = 120) => {
+  const first = portableText(s)
+    .split(/[\r\n\u2028\u2029]/, 1)[0]!
+    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+    .trim()
+  return md(first.length > limit ? first.slice(0, limit) + "…" : first)
+}
+const sample = (names: string[], total = names.length) =>
+  names
+    .slice(0, 3)
+    .map((name) => short(name, 80))
+    .join(", ") + (total > 3 ? " +" + (total - 3) + " more" : "")
+
+function measure(s: Target) {
+  if (!s.rows.length) return s.kind === "collection" ? "no saved tests recorded" : "no checks recorded"
+  const passed = s.rows.filter((r) => r.status === "pass").length
+  const unit = s.kind === "collection" ? "saved test" : "check"
+  const scope = passed + "/" + count(s.rows.length, unit) + " passed"
+  const t = s.tests
+  if (!t || !(t.passed + t.failed + t.skipped)) return scope
+  const counts = [
+    count(t.passed, "test") + " passed",
+    t.failed && t.failed + " failed",
+    t.skipped && t.skipped + " skipped",
+  ]
+  return parts(scope, counts.filter(Boolean).join(", "))
+}
+
+function next(s: Target) {
+  const failed = s.rows.filter((r) => r.status !== "pass")
+  const confirmed =
+    failed.length > 0 && failed.every((r) => r.status === "fail" && r.confirmation === "reproduced")
+  if (
+    s.verdict === "fail" &&
+    s.work &&
+    s.commit &&
+    s.proof?.verified &&
+    !s.patch &&
+    !s.issues.length &&
+    !s.tests?.skipped &&
+    confirmed
+  ) {
+    const regression = failed.find((r) => r.comparison === "regression" && r.movement?.newFailures.length)
+    return regression
+      ? "Preview isolation · " + code("qa work isolate " + s.work + " --check " + regression.id + " --plan")
+      : "Preview a proposed fix · " + code("qa work trial " + s.work + " --patch FILE --plan")
+  }
+  return s.next && short(s.next)
+}
+
+function details(s: Target) {
+  const lines: string[] = []
+  const rows = s.rows
+    .filter((r) => r.status !== "pass" || r.movement || r.simulated || (s.kind === "collection" && r.reason))
+    .sort((a, b) => priority(a.status) - priority(b.status))
+  for (const r of rows.slice(0, 3)) {
+    const explain =
+      s.kind === "collection" ||
+      (r.status !== "pass" && (!r.failures?.length || r.confirmation === "unverified"))
+    const check = parts(
+      code(r.id),
+      r.status,
+      r.recorded && "recorded " + short(r.recorded),
+      !!r.simulated && "simulated",
+      r.confirmation === "reproduced" ? "reproduced" : r.confirmation && "repeat " + short(r.confirmation),
+      r.comparison && "comparison " + short(r.comparison),
+      r.run && code("qa show " + r.run),
+      r.reason && explain && short(r.reason),
+    )
+    const groups =
+      r.movement && s.proof
+        ? changeGroups(r.movement)
+        : r.failures?.length
+          ? [{ label: "Failed examples", names: r.failures }]
+          : []
+    lines.push([check, ...groups.map((g) => g.label + " · " + sample(g.names))].join("\n    - "))
+  }
+  if (rows.length > 3)
+    lines.push(
+      count(rows.length - 3, "more row") + " in the report · " + sample(rows.slice(3).map((r) => r.id)),
+    )
+  if (s.issues.length) lines.push(sample(s.issues))
+  const gaps = (s.criteria ?? []).flatMap((c, i) => {
+    if (c.checks.length && c.outcome === "pass") return []
+    const state = c.checks.length ? c.outcome + " via " + c.checks.join(", ") : "unassigned"
+    return ["Criterion " + (i + 1) + " " + state]
+  })
+  if (gaps.length) lines.push(sample(gaps))
+  const changes = s.changes
+  if (changes?.review) {
+    const { outside, partial, removed } = changes.tests
+    if (outside.count) lines.push("Outside selected checks · " + sample(outside.examples, outside.count))
+    if (partial.count) lines.push("Partly covered test files · " + sample(partial.examples, partial.count))
+    if (removed.count) lines.push("Removed or moved tests · " + sample(removed.examples, removed.count))
+    if (changes.attention.length) lines.push(sample(changes.attention.map((a) => a.reason)))
+  }
+  if (s.challenge) {
+    const { faults, uncovered } = s.challenge
+    const problems = faults.filter((f) => f.state !== "caught")
+    const coverage = faults.length
+      ? faults.length - problems.length + "/" + count(faults.length, "deliberate fault") + " caught"
+      : "No deliberate faults registered"
+    lines.push(parts(coverage, !!uncovered.length && "No control for " + sample(uncovered)))
+    for (const f of problems.slice(0, 2)) {
+      const reason = (!f.work || f.state === "inconclusive") && short(f.reason)
+      lines.push(parts(code(f.id), f.state, "check " + code(f.check), reason, f.work && show(f.work)))
+    }
+    if (problems.length > 2) lines.push(count(problems.length - 2, "more unresolved fault") + ".")
+  }
+  if (s.omitted?.length) lines.push("Checks outside scope · " + sample(s.omitted))
+  const action = next(s)
+  if (action) lines.push(action)
+  return lines
+}
+
+function priority(status: string) {
+  if (status === "fail") return 0
+  if (status === "inconclusive") return 1
+  return status === "pass" ? 3 : 2
+}
+
+// This local handoff is independent of the longer Markdown report inside a ZIP.
+export function brief(v: VerificationResult) {
+  const tally = v.summary.passed + "/" + count(v.summary.targets, "target") + " passed"
+  const lines = [
+    parts("# QA", v.verdict, tally),
+    "",
+    parts(code("qa verify --result " + v.id), v.ended.slice(0, 16).replace("T", " ") + " UTC"),
+  ]
+  if (v.previous) {
+    const previous = code("qa verify --result " + v.previous.id)
+    lines.push("", parts("Previously recorded " + v.previous.verdict, previous))
+  }
+  if (v.bundle?.intact === false) lines.push("", "**Archive unavailable.** The local result is retained.")
+
+  // Keep the original index for comparisons and proof folders when prioritizing action.
+  const indexed = v.items.map((s, i) => ({ s, prior: v.previous?.targets[i] }))
+  indexed.sort((a, b) => priority(a.s.verdict) - priority(b.s.verdict))
+  for (const [i, { s, prior }] of indexed.slice(0, 8).entries()) {
+    const pass = s.verdict === "pass"
+    if (i === 0 || (pass && indexed[i - 1]!.s.verdict !== "pass"))
+      lines.push("", pass ? "## Passed in scope" : "## Needs action", "")
+    const source = parts(
+      s.commit?.slice(0, 12),
+      s.patch && (s.patchOrigin === "tracked" ? "tracked patch " : "patch ") + s.patch.slice(0, 12),
+      s.patchOrigin === "tracked" && "untracked files excluded",
+      s.patchOrigin === "file" && "checkout edits excluded",
+      s.reference && "vs reference " + s.reference.slice(0, 12),
+      !!s.trackedChanges && !s.patch && "tracked edits excluded",
+      s.checkout && s.checkout !== s.commit && "checkout " + s.checkout.slice(0, 12),
+    )
+    const history =
+      prior &&
+      (prior.verdict !== s.verdict || prior.commit !== s.commit) &&
+      "was " + prior.verdict + (prior.commit ? " at " + prior.commit.slice(0, 12) : "")
+    const proof = parts(
+      !s.proof?.verified && "No current proof",
+      !!v.bundle?.intact && !!s.proof?.verified && code(s.proof.folder),
+    )
+    const title = "**" + s.kind + " " + s.id + " · " + s.verdict + "**"
+    lines.push("- " + parts(title, source, history, measure(s), proof))
+    for (const item of details(s)) lines.push("  - " + item)
+    if (s.work && (!pass || !v.bundle?.intact)) lines.push("  - " + show(s.work))
+  }
+  const rest = indexed.slice(8)
+  if (rest.length) {
+    const open = rest.filter(({ s }) => s.verdict !== "pass").length
+    const action = open === 1 ? "1 needs action." : open + " need action."
+    lines.push("", parts(count(rest.length, "more target") + " in the full report", action))
+  }
+  if (!v.ready && !v.items.some((s) => s.patch))
+    lines.push("", "Preview a repeat with " + code("qa verify --repeat " + v.id + " --plan") + ".")
+  if (v.bundle?.intact && v.bundle.sha256) {
+    const mode =
+      v.bundle.include === "evidence" ? "Evidence " : v.bundle.include === "summary" ? "Summary " : ""
+    lines.push("", mode + "ZIP SHA-256 " + code(v.bundle.sha256))
+  }
+  return lines.join("\n") + "\n"
+}
