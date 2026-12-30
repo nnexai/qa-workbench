@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
 import { z } from "zod"
 import { InputError } from "../model.ts"
 import { trackedFile } from "./git.ts"
+import { unittestChecks } from "./python.ts"
 import type { Project } from "./types.ts"
 
 const lifecycle = z.object({
@@ -34,10 +36,14 @@ export function checkRecipe(
   root = p.root,
 ) {
   const expected = p.detectedScripts
-  if (!expected) return
-  const file = trackedFile(root, revision, "package.json")
+  const file = expected && trackedFile(root, revision, "package.json")
   let issue: string | undefined
-  if (!file) issue = "The file package.json is missing, unreadable or larger than 1 MiB."
+  if (p.detectedUnittest) {
+    const commands = unittestChecks(root, revision).map((c) => c.command)
+    const installed = p.profile.checks.map((c) => c.command)
+    if (!isDeepStrictEqual(commands, installed)) issue = "The unittest discovery directories changed."
+  } else if (!expected) return
+  else if (!file) issue = "The file package.json is missing, unreadable or larger than 1 MiB."
   else {
     try {
       const current = detectedScripts(JSON.parse(file.toString("utf8"))?.scripts)
@@ -53,14 +59,16 @@ export function checkRecipe(
     }
   }
   if (!issue) return
+  const kind = p.detectedUnittest ? "Python" : "Node"
+  const selection = p.detectedUnittest ? "unittest discovery directories" : "test scripts"
   const action =
     subject === "patch trial" || subject === "reference"
-      ? "Compare revisions with matching test scripts or use a reviewed --file profile for both sides."
+      ? "Compare revisions with matching " + selection + " or use a reviewed --file profile for both sides."
       : "Review the output of qa project inspect PATH. To accept the change, repeat qa project add PATH --id " +
         p.id +
         " --replace with your original options."
   throw new InputError(
-    "The " + subject + " no longer matches the detected Node profile. " + issue + " " + action,
+    "The " + subject + " no longer matches the detected " + kind + " profile. " + issue + " " + action,
   )
 }
 
@@ -69,10 +77,16 @@ export function checkRecipe(
 export function recipeNote(p: Project) {
   const [check] = p.profile.checks
   if (
-    !p.detectedScripts &&
-    !p.recipe &&
-    p.profile.checks.length === 1 &&
-    check?.id === "test" &&
+    p.recipe ||
+    p.detectedScripts ||
+    p.detectedUnittest ||
+    p.profile.checks.length !== 1 ||
+    check?.id !== "test"
+  )
+    return
+  if (check.title === "Python unit tests" && check.command.join(" ") === "python3 -B -m unittest discover -v")
+    return "If this profile was detected automatically, inspect and register it again with --replace to check for Python tests outside package directories."
+  if (
     ["Node tests", "Vitest suite", "The package test command exits successfully"].includes(check.title) &&
     (check.command[0] === "node" || check.command[0] === "npm")
   )

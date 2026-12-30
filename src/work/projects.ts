@@ -10,6 +10,7 @@ import { checkAssignments } from "./clauses.ts"
 import { inspectChanges } from "./changes.ts"
 import { repository, source, trackedFile, trackedPatch, withPatch, type PatchInput } from "./git.ts"
 import { registerNumpy } from "./pointtake-numpy.ts"
+import { unittestChecks } from "./python.ts"
 import { checkRecipe, detectedScripts } from "./recipe-drift.ts"
 import {
   orderSchema,
@@ -87,7 +88,10 @@ export function projectInfo(p: Project) {
   }
 }
 
-function detect(root: string, commit: string): Pick<Project, "recipe" | "profile" | "detectedScripts"> {
+function detect(
+  root: string,
+  commit: string,
+): Pick<Project, "recipe" | "profile" | "detectedScripts" | "detectedUnittest"> {
   const file = (name: string) => trackedFile(root, commit, name)
   const pkg = file("package.json")
   let manifest
@@ -118,6 +122,7 @@ function detect(root: string, commit: string): Pick<Project, "recipe" | "profile
   }
   let checks: unknown[]
   let scripts: Project["detectedScripts"]
+  let detectedUnittest: true | undefined
   if (typeof manifest?.scripts?.test === "string" && manifest.scripts.test.trim()) {
     scripts = detectedScripts(manifest.scripts)
     const test = manifest.scripts.test.trim()
@@ -161,19 +166,21 @@ function detect(root: string, commit: string): Pick<Project, "recipe" | "profile
       },
     ]
   } else if (file("pyproject.toml") || file("setup.py")) {
-    checks = [
-      {
-        id: "test",
-        title: "Python unit tests",
-        report: "unittest",
-        command: ["python3", "-B", "-m", "unittest", "discover", "-v"],
-      },
-    ]
+    checks = unittestChecks(root, commit)
+    detectedUnittest = true
   } else
     throw new InputError("No matching test recipe. Use qa project --schema and supply --file PROFILE.json.")
   return {
-    profile: profileSchema.parse({ format: "qa.project/v1", name: basename(root), checks }),
+    profile: profileSchema.parse({
+      format: "qa.project/v1",
+      name: basename(root),
+      description: detectedUnittest
+        ? "Runs Python unittest only. Use a custom profile to cover standalone pytest functions."
+        : undefined,
+      checks,
+    }),
     detectedScripts: scripts,
+    detectedUnittest,
   }
 }
 
@@ -199,9 +206,10 @@ export function inspectProject(
     profile,
     recipe,
     detectedScripts: scripts,
+    detectedUnittest,
   } = options.profile === undefined
     ? detect(root, snapshot.commit)
-    : { profile: profileSchema.parse(options.profile), recipe: undefined, detectedScripts: undefined }
+    : { profile: profileSchema.parse(options.profile) }
   if (options.numpy !== undefined && recipe !== "pointtake")
     throw new InputError("--numpy is only available for the built-in Pointtake recipe.")
   const numpy = options.numpy === undefined ? undefined : registerNumpy(options.numpy, profile)
@@ -236,6 +244,7 @@ export function inspectProject(
       recipe,
       numpy,
       detectedScripts: scripts,
+      detectedUnittest,
       fixtures,
       android: options.android ? androidRegistration(root, snapshot.commit) : undefined,
       node: node && resolve(node),

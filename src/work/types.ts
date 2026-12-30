@@ -173,6 +173,7 @@ export const projectSchema = z.strictObject({
     })
     .optional(),
   recipe: key.optional(),
+  detectedUnittest: z.literal(true).optional(),
   detectedScripts: z
     .strictObject({ pretest: scriptHash.optional(), test: scriptHash, posttest: scriptHash.optional() })
     .optional(),

@@ -39,6 +39,10 @@ For example, `qa project add ../game/onlink-v5 --ref origin/main` uses the local
 
 Automatically detected Node projects also [check for changed test scripts](recipe-drift.md) when planning a revision or a patch trial.
 
+For Python projects with `pyproject.toml` or `setup.py`, inspect the proposed `unittest` commands. Workbench looks for committed `test*.py` modules at the root, in packages and under `test/` or `tests/`. Discovery follows `__init__.py` through packages. A directory outside a package gets its own fresh Python process. With one discovery directory the check ID is `test`. With several, use the displayed IDs such as `python-root` and `python-tests` in your ticket. A change to these directories requires a fresh inspection and registration.
+
+Automatic Python discovery supports up to eight starting directories and a Git listing of up to 4,096 files and 2 MiB. It measures native unittest cases only. For pytest, custom loaders or other layouts, [supply your own profile](#bring-another-project). If you registered Python tests before directory checks were available, inspect and register again with `--replace`.
+
 After a profile update, inspect it again and repeat the registration with `--replace`. Jobs queued under a different profile stop before using the changed setup. Old results remain accessible. `qa project remove ID` disconnects the checkout and keeps work history. Never include a credential in a profile, command, argument, request or fixture.
 
 ## Submit once and collect later

@@ -52,6 +52,6 @@ export function projectDoctor(id?: string) {
     available: isolation.available && projects.every((p) => p.available),
     isolation,
     projects,
-    scope: "Local Git trees, detected Node test scripts, tool and dependency bindings. No project commands executed.",
+    scope: "Local Git trees, detected Node scripts and unittest directories, and tool and dependency bindings. No project commands executed.",
   }
 }

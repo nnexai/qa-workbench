@@ -386,6 +386,11 @@ function unittest(stdout: string, stderr: string, observe?: Observe): Report | u
     (verdict[1] === "NO TESTS RAN" && Number(ran[1]))
   )
     return
+  if (!names.length)
+    return {
+      tests,
+      gap: "unittest found no tests. Check the discovery directory and TestCase methods, or register your test runner with qa project add PATH --file PROFILE.json.",
+    }
   if (tests.failed) {
     let test: string | undefined
     for (const row of rows) {
