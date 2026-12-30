@@ -566,7 +566,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
           <fieldset class="suite-choices">
             <legend>Websites and APIs</legend>
             <p class="muted small">Select up to {maxSites} · {draft.sites.length} selected. They run in the order you select them.</p>
-            {!names.length && <p><a class="link" href="#environments">Add a website environment</a> to include it here.</p>}
+            {!names.length && <p><a class="link" href="#apps">Add a website or API</a> and save a test to include it here.</p>}
             {names.map((name) => {
               const site = configured.find((e) => e.name === name)
               const tests = data.cases.filter((t) => t.request.target === name)
@@ -603,7 +603,7 @@ export function Suite({ data, preset }: { data: Catalog; preset?: DeploymentEntr
             {appError && <Notice kind="error">{appError}</Notice>}
             {!apps && !appError && <p role="status">Reading Android journeys…</p>}
             {apps && !journeys.length && (
-              <p><a class="link" href="#runs/deployment">Register an Android journey</a> to include it here.</p>
+              <p><a class="link" href="#runs/android">Add an Android app</a> to include its journeys here.</p>
             )}
             {journeys.map((app) => {
               const on = draft.phones.includes(app.name)

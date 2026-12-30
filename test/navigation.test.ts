@@ -121,7 +121,7 @@ test("Apps is home for an empty workspace, for Git projects alone and once a sit
   await page.waitForURL(/#runs\/deployment\/shop$/)
   assert.deepEqual(await current(), ["Apps"])
   // The site on screen is the suggested target, and only a suggestion.
-  const create = page.getByRole("button", { name: "New web test" })
+  const create = page.getByRole("button", { name: "Test a requirement" })
   await create.click()
   const dialog = page.getByRole("dialog", { name: "Test a requirement" })
   assert.equal(await dialog.getByLabel("URL or environment").inputValue(), "shop")

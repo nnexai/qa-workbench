@@ -67,7 +67,7 @@ export function Planning({
     <section class="page preparation">
       <a class="link" href="#runs">
         <Icon name="back" size={15} />
-        Run history
+        All results
       </a>
       {!!error && <Notice kind="error">{error}</Notice>}
       {job && (

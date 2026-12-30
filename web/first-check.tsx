@@ -457,7 +457,7 @@ export function FirstCheck({ refresh, initial }: { refresh?: Refresh; initial?: 
               <a class="btn" href={deployment(saved.site)}>Open all {saved.site} tests</a>
               <button class="link" disabled={!!busy} onClick={again}>Test another URL</button>
             </div>
-            <p class="muted small">Run it with the other tests of this app from Apps.</p>
+            <p class="muted small">Open the app to run all its tests together.</p>
           </>
         )}
       </div>

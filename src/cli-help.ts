@@ -193,7 +193,7 @@ when the recorded checks failed. See docs/verification.md.`,
   qa stability --results ID,ID,... [--runs N] [--brief] [--out NEW.html|.md|.json]
 
 Run the same saved guest tests a fixed number of times (default 3) and compare
-every result. Each measurement is an ordinary report under Runs. A pass or a
+every result. Each measurement is an ordinary report in Results. A pass or a
 failure never ends the series early and no result is averaged or replaced.
 --plan lists the frozen scope and blockers without contacting the site. The
 stamp covers the tests, site, release and number of runs. Every selected test

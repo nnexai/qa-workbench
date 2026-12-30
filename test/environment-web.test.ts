@@ -196,7 +196,7 @@ test("a first site leads to its settings and its first test", { timeout: 60000 }
   await check()
   await page.getByRole("link", { name: "add a first test" }).click()
   await page.waitForURL(/#runs\/deployment\/stage$/)
-  await page.getByRole("button", { name: "New web test" }).waitFor()
+  await page.getByRole("button", { name: "Test a requirement" }).waitFor()
   assert.deepEqual(errors, [])
 })
 

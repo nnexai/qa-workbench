@@ -196,8 +196,8 @@ function Overview({ sites, data, missing, reviewAddress }: {
         )}
         {!sites.length && (
           <p class="work-surface verify-pad">
-            Enter a public address above to review a guest check, or{" "}
-            <a class="link" href="#environments">add a website environment</a> for custom setup.
+            Paste an address above to test it without signing in. If your tests need a sign-in or saved data,{" "}
+            <a class="link" href="#environments">add a website environment</a>.
           </p>
         )}
       </section>
@@ -217,7 +217,7 @@ const reasons = {
 /** Every way to add a test. An empty site shows them in place of a list. */
 function AddTests({ site, open }: { site: string; open: Open }) {
   const choices = [
-    ["New web test", "Describe what a page should show or do.", ""],
+    ["Test a requirement", "Describe what a page should show or do.", ""],
     ["Build a journey", "Click, type and check, step by step.", "#runs/journey/"],
     ["New API test", "Check the status, fields and speed of an endpoint.", "#runs/api/"],
     ["Compare page with API", "Confirm that a list matches its data.", "#runs/page-api/"],

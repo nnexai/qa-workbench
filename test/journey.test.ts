@@ -240,7 +240,7 @@ test(
     const { page, errors, button, step, base } = await app(t)
     await page.goto(base + "deployment/shop")
     await page.getByRole("link", { name: "New API test" }).waitFor()
-    await button("New web test").waitFor()
+    await button("Test a requirement").waitFor()
     await page.getByRole("link", { name: "Build a journey" }).click()
     await page.getByRole("heading", { name: "Build a journey" }).waitFor()
     await page.evaluate(axe.source)

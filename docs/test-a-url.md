@@ -33,7 +33,7 @@ Specifying the site's own start path has the same effect as omitting `--path`. I
 | Web page | One fresh guest browser visit at each selected size, 390 px and 1280 px by default | Readiness, layout, pointer targets, accessibility, a keyboard sample, browser errors and loading |
 | JSON API, called **JSON endpoint** in the form | One guest GET without a browser, cookies or redirects | HTTP status, `application/json`, valid JSON or its type, and one optional field |
 
-While a page is open, its own scripts can read from the same site. Submissions and other write requests are blocked, and so are pages on other hosts. A page with these checks passing can still have a broken sign-in, checkout or other journey. Use **Add test → New web test** on the site for those.
+While a page is open, its own scripts can read from the same site. Submissions and other write requests are blocked, and so are pages on other hosts. A page with these checks passing can still have a broken sign-in, checkout or other journey. Use **Add test → Test a requirement** on the site for those.
 
 Files from other hosts, such as fonts or scripts on a CDN, are blocked unless you list them under **Screenshots and asset hosts**. A page that requests a blocked file gets an inconclusive result, never a pass. Asset hosts allow GET and HEAD only.
 

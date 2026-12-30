@@ -421,7 +421,7 @@ function Empty({ data, open }: { data: Catalog; open: Open }) {
     <div class="empty">
       <img height="50" width="50" src="/mark.svg" alt="" />
       <h2>No results yet</h2>
-      <p>Test a website, API or Android app. Every report and run appears here.</p>
+      <p>Start in Apps with a website, API or Android app. Every report and run appears here.</p>
       <div class="row wrap">
         <a class="btn primary" href="#apps">Choose an app</a>
         <button class="btn" onClick={() => open({ input: data.exampleRequest })}>Try the offline example</button>

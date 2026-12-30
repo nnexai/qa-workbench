@@ -184,14 +184,16 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
             <div class="work-surface verify-pad">
               <h3>Add your first Android app</h3>
               <p>
-                Workbench installs a built APK on a private emulator and follows the steps you describe.
-                You only need the built app and a check to run.
+                Workbench installs a signed APK on a private emulator and follows the steps you describe.{" "}
+                {data.apkImport
+                  ? "Choose a build you trust and a label to check on its opening screen."
+                  : "Register the build from a terminal on the computer running Workbench."}
               </p>
               <details open={standalone}>
                 <summary>{data.apkImport ? "Choose an APK" : "How to add an app"}</summary>
                 <AddApp upload={data.apkImport} refresh={refresh} />
+                {!data.apkImport && <button class="btn" onClick={refresh}><Icon name="refresh" size={15} /> Look for the app</button>}
               </details>
-              {!data.apkImport && <button class="btn" onClick={refresh}><Icon name="refresh" size={15} /> Look for the app</button>}
             </div>
           )}
         </>

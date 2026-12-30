@@ -17,7 +17,7 @@ Paste a page or API address at the top of **Apps** and choose **Review test**. T
 
 ## Start from words
 
-To check a requirement for a known site, open it in **Apps** and choose **Add test → New web test**. For a first check, **New web test** is already visible. To start from a blank form, open **Tests → Test a requirement**. Preview the plan and use **Save as test** to keep it. In a collection, **Test a requirement here** adds the run to that collection.
+To check a requirement for a known site, open it in **Apps** and choose **Add test → Test a requirement**. For a first check, **Test a requirement** is already visible. To start from a blank form, open **Tests → Test a requirement**. Preview the plan and use **Save as test** to keep it. In a collection, **Test a requirement here** adds the run to that collection.
 
 ## Find a saved test
 

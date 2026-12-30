@@ -4,7 +4,7 @@ Starting with a new address? Use [Test a URL](test-a-url.md).
 
 Select **Apps**. Start with a URL, a release suite or an Android app, or choose a registered website. Each website shows its web and API tests, how many failed and when they last ran. With more than eight, search by name or host, or filter to the ones that need attention.
 
-Open a website to see its tests. The list includes every saved test bound to that environment, even if it belongs to several collections or none. Review the host, account, screen widths and any [independent API checks](independent-checks.md). Choose **Add test** for **New web test**, [**Build a journey**](journeys.md), **New API test** or a page and API comparison. An empty site shows these choices directly. For APIs, you can also [import tests from an OpenAPI document](openapi.md).
+Open a website to see its tests. The list includes every saved test bound to that environment, even if it belongs to several collections or none. Review the host, account, screen widths and any [independent API checks](independent-checks.md). Choose **Add test** for **Test a requirement**, [**Build a journey**](journeys.md), **New API test** or a page and API comparison. An empty site shows these choices directly. For APIs, you can also [import tests from an OpenAPI document](openapi.md).
 
 To check that a list on the page agrees with its data, choose [Compare page with API](independent-checks.md#compare-a-page-with-its-api). The saved test joins this list and runs in the same report.
 

@@ -107,7 +107,7 @@ test("a phone keeps the run in reach and every row lines up", { timeout: 60000 }
   assert.equal(await button("Close").getAttribute("aria-expanded"), "true")
   for (const name of ["Build a journey", "New API test", "Compare page with API"])
     await page.getByRole("link", { name, exact: true }).waitFor()
-  await button("New web test").waitFor()
+  await button("Test a requirement").waitFor()
   await sound(page)
   // The explanatory line is part of the choice, even during a press.
   const description = page.getByText("Describe what a page should show or do.")
@@ -118,7 +118,7 @@ test("a phone keeps the run in reach and every row lines up", { timeout: 60000 }
   await page.keyboard.press("Escape")
   await page.getByRole("dialog").waitFor({ state: "detached" })
   await button("Close").press("Enter")
-  assert.equal(await button("New web test").count(), 0)
+  assert.equal(await button("Test a requirement").count(), 0)
 
   await page.setViewportSize({ width: 1280, height: 800 })
   for (const actions of [page.getByRole("button", { name: /^Preview test / }), page.locator(".deploy-last")]) {

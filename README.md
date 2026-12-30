@@ -32,7 +32,7 @@ Open the site under **Apps** and choose **Add test**.
 | **Build a journey** | [Click, type and check](docs/journeys.md) step by step, using the words on the page |
 | **New API test** | [Check the status, fields and speed](docs/independent-checks.md#build-an-api-test-without-a-model) of an endpoint |
 | **Compare page with API** | [Confirm that a list on the page](docs/independent-checks.md#compare-a-page-with-its-api) matches its data |
-| **New web test** | Describe the expected behavior in your own words. Multi-step requirements need [a configured model](docs/agent-runs.md) |
+| **Test a requirement** | Describe the expected behavior in your own words. Multi-step requirements need [a configured model](docs/agent-runs.md) |
 
 The first three need no model. Journeys can use a [saved sign-in](docs/configuration.md#sign-in-with-an-isolated-account). More detail is in [Test a URL](docs/test-a-url.md).
 
