@@ -23,11 +23,8 @@ export const hostCommand = (host: AndroidHost, command: string) => (onMac(host.i
 
 export const MacTrust = () => <>SDK tools run under your Mac account without a Linux sandbox. Use trusted builds only.</>
 
-/**
- * The phone host in Apps. On a Mac it comes before anything can be added or run.
- * Beside a review that already covers trust, setup leaves only what to do next.
- */
-export function HostNote({ apkImport, setup }: { apkImport?: boolean; setup?: boolean }) {
+/** On a Mac, show the host's trust boundary before anything can be added or run. */
+export function HostNote({ apkImport }: { apkImport?: boolean }) {
   const host = useContext(Host)
   if (host.id === "unsupported") return (
     <p class="phone-host">
@@ -45,8 +42,8 @@ export function HostNote({ apkImport, setup }: { apkImport?: boolean; setup?: bo
         <p><b>Phones run on {name}.</b> <MacTrust /> Each phone starts offline and can reach only the endpoints you approve.</p>
       ) : (
         <div class="phone-commands">
-          <p><b>Android is off on this Mac.</b> {!setup && <MacTrust />}</p>
-          <p>Check {name} from a terminal on the Mac, then restart Workbench.</p>
+          <p><b>Android is off on this Mac.</b> <MacTrust /></p>
+          <p>Check the emulator ({name}) in a terminal on the Mac, then restart Workbench.</p>
           <code>{hostCommand(host, "qa android doctor")}</code>
           <code>{hostCommand(host, (apkImport ? "QA_WORKBENCH_APK_IMPORT=1 " : "") + "qa ui")}</code>
         </div>

@@ -1,6 +1,7 @@
 import { clear, register, timekeeper } from "./android-apps-fixture.ts"
 import { temp } from "./support.ts"
-import { simulatedPhone } from "./phone-suite-fixture.ts"
+import { androidList } from "../src/android/registry.ts"
+import { hostIssue, type EmulatorHost } from "../src/android/emulator/profile.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
 import { join } from "node:path"
@@ -10,16 +11,17 @@ import { launch } from "../src/browser.ts"
 import { serve } from "../src/server.ts"
 import { hash } from "../src/work/projects.ts"
 
-type Host = { id: string; enabled: boolean }
-const mac = { id: "macos-hvf", enabled: true }
+const mac = { id: "macos-hvf", enabled: true } as const
 const trust = /SDK tools run under your Mac account without a Linux sandbox\. Use trusted builds only\./
 const env = "QA_ANDROID_BACKEND=macos-hvf "
 
-simulatedPhone()
+// Never probe tools on the computer running this UI test. A fake Mac can
+// present the same saved journeys even on a host without KVM or an SDK.
+process.env.QA_ANDROID_BACKEND = "disabled"
 beforeEach(clear)
 
 // The host and emulator fields are added to real responses. No phone, SDK or Mac is used.
-async function start(t: TestContext, host?: Host, { apkImport = false } = {}) {
+async function start(t: TestContext, host?: EmulatorHost, { apkImport = false } = {}) {
   const ui = await serve(0)
   t.after(() => ui.close())
   const browser = await launch()
@@ -36,9 +38,16 @@ async function start(t: TestContext, host?: Host, { apkImport = false } = {}) {
   await page.route("**/api/verify/plan", async (route) => {
     const response = await route.fetch()
     const body = await response.json()
-    for (const s of body.subjects ?? []) if (s.plan) {
-      delete s.plan.emulator
-      if (host && host.id !== "unsupported") s.plan.emulator = host.id
+    for (const s of body.subjects ?? []) if (s.kind === "android") {
+      const problem = host && hostIssue(host)
+      if (problem) {
+        s.blocked = problem
+        continue
+      }
+      const saved = androidList().journeys.find((j) => j.name === s.id)!
+      delete s.blocked
+      s.title = saved.title
+      s.plan = { ...saved, emulator: host?.id }
     }
     await route.fulfill({ response, json: body })
   })
@@ -102,8 +111,11 @@ test("a Mac without the setting shows how to start it and offers no import or ru
   assert.equal(await page.locator('input[type="file"]').count(), 0)
   await open("#runs/android/timer")
   await page.getByText("Android is off on this Mac.").waitFor()
+  await page.getByText("Version 0.1.0 · 5 steps · Offline").waitFor()
+  assert.equal(await page.locator(".verify-issue").count(), 0)
+  assert.equal(await page.getByLabel("Report title", { exact: false }).count(), 0)
   assert(await page.getByRole("button", { name: "Run journey" }).isDisabled())
-  assert(await page.getByRole("button", { name: "Find a route" }).isDisabled())
+  assert.equal(await page.getByRole("button", { name: "Find a route", disabled: false }).count(), 0)
   assert.equal(await page.getByText(trust).count(), 1)
   await look("off-journey")
   assert.deepEqual(errors, [])
@@ -130,14 +142,6 @@ test("Mac reviews name the phone, its trust and the guest address", { timeout: 6
   assert.match(await text("dialog .apk-review dl"), /Phone Apple Silicon · arm64-v8a/)
   assert.match(await text("dialog .apk-review dl"), trust)
   await look("find")
-  // The guest plan is a stub, because its site is not set up here.
-  await page.route("**/api/verify/plan", async (route) => {
-    await route.fulfill({ json: { stamp: "b".repeat(64), title: "Inbox", subjects: [{ kind: "android", id: "inbox", title: "Check inbox", plan: {
-      name: "inbox", title: "Check inbox", package: timekeeper, version: "0.1.0", sha256: hash("build one"), size: 9, identity: "c".repeat(64),
-      emulator: "macos-hvf", guest: { environment: "demo", source: "message", host: "demo.example", binding: hash("guest") },
-      steps: [{ action: "visible", title: "Screen 1" }],
-    } }] } })
-  })
   await open("#runs/android/inbox")
   await page.getByText(/The app must read http:\/\/127\.0\.0\.1:18765\/qa-data on this phone/).waitFor()
   await look("guest")
@@ -157,7 +161,7 @@ test("a suite on a Mac explains trust once", { timeout: 60000 }, async (t) => {
 })
 
 test("Linux, older servers and unsupported hosts are never taken for a Mac", { timeout: 60000 }, async (t) => {
-  for (const host of [undefined, { id: "linux-kvm", enabled: true }]) await t.test(host?.id ?? "legacy", async (t) => {
+  for (const host of [undefined, { id: "linux-kvm", enabled: true }] as const) await t.test(host?.id ?? "legacy", async (t) => {
     register("timer")
     const { page, open, look, text, errors } = await start(t, host)
     // The browser is not evidence of the host.

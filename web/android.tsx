@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact"
 import { useCallback, useContext, useEffect, useRef, useState } from "preact/hooks"
 import type { AndroidApp, AndroidApps as Apps, AppBuild, JourneyStatus } from "../src/android/apps.ts"
+import { hostIssue } from "../src/android/emulator/profile.ts"
 import type { AndroidPlan } from "../src/android/registry.ts"
 import type { Verdict } from "../src/model.ts"
 import type { Preview } from "../src/verify/plan.ts"
@@ -490,19 +491,30 @@ function Journey({ name }: { name: string }) {
         <div class="work-surface verify-main">
           <div class="row wrap spread verify-pad">
             <h2>Journey · {name}</h2>
-            {phone && !phone.guest && (
+            {phone && !off && !phone.guest && (
               <span class="row wrap phone-links">
                 <button class="link small" aria-haspopup="dialog" disabled={!ready || busy || off}
                   onClick={() => { approval.clear(); setStopped(false); find(phone) }}>
                   <Icon name="find" size={14} /> Find a route
                 </button>
-                {!off && isOffline(phone) && (
+                {isOffline(phone) && (
                   <a class="link small" href={editor + "/" + name}><Icon name="plus" size={14} /> New journey for this app</a>
                 )}
               </span>
             )}
           </div>
-          {scope ? <Inspect s={scope} /> : !error && <p class="verify-pad" role="status">Checking the phone setup…</p>}
+          {off ? (
+            <div class="verify-inspect">
+              {own && build && (
+                <>
+                  <b>{own.title}</b>
+                  <p>Version {build.version} · {count(own.steps, "step")} · {networkLabel(own) || "Offline"}</p>
+                </>
+              )}
+              {scope && "blocked" in scope && scope.blocked !== hostIssue(host) && <p class="verify-issue">{scope.blocked}</p>}
+              <Host.Provider value={host}><HostNote apkImport={data?.apkImport} /></Host.Provider>
+            </div>
+          ) : scope ? <Inspect s={scope} /> : !error && <p class="verify-pad" role="status">Checking the phone setup…</p>}
         </div>
         <aside class="work-surface verify-pad deploy-summary" ref={sidebar}>
           <h2>Android check</h2>
@@ -513,18 +525,16 @@ function Journey({ name }: { name: string }) {
             </div>
           )}
           {unknown && <Notice kind="error">The latest result could not be loaded. {unknown}</Notice>}
-          <label>Report title <span class="muted">(optional)</span>
+          {!off && <label>Report title <span class="muted">(optional)</span>
             <input maxLength={240} value={title} disabled={busy} onInput={(e) => { approval.clear(); setTitle(e.currentTarget.value) }}
               placeholder="Release or build name" />
-          </label>
+          </label>}
           {error && <Notice kind="error">{error}</Notice>}
-          <StagingApproval plan={phone && plan} approval={approval} disabled={!ready || busy} />
+          {!off && <StagingApproval plan={phone && plan} approval={approval} disabled={!ready || busy} />}
           <button class="btn primary" onClick={run} disabled={!ready || busy || off || !approval.ready}>
             <Icon name="play" />{busy ? "Starting…" : "Run journey"}
           </button>
-          {off
-            ? <Host.Provider value={host}><HostNote apkImport={data?.apkImport} setup={!!phone} /></Host.Provider>
-            : <p class="muted small">Runs on a fresh emulator. The first failed step stops the journey.</p>}
+          {!off && <p class="muted small">Runs on a fresh emulator. The first failed step stops the journey.</p>}
           <button class="link small" disabled={busy} onClick={() => { approval.clear(); setReviewed(""); setAttempt(attempt + 1); void refresh() }}>
             <Icon name="refresh" size={14} /> Refresh build
           </button>
