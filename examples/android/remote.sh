@@ -12,6 +12,9 @@ Usage: sh remote.sh HOST COMMAND
   ui [PORT]            Open the runner's web app here, with APK imports on (default 4185)
   qa ARGS...           Run one Workbench command on the runner
   apk FILE.apk ARGS... Send a local APK and run a command with --apk set to it
+  register NAME FILE.apk JOURNEY.json [ENVIRONMENT POLICY.json]
+                       Add a new app from local files. A staging policy needs an
+                       environment that is already configured on the runner
   fetch ID [FILE.zip]  Wait for a report and save it here with its screenshots
 TEXT
   exit 2
@@ -38,6 +41,14 @@ quoted() { for word do quote "$word"; done; }
 digest() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1
 }
+# Sets size and sum for a file that is about to be sent.
+measure() {
+  [ -f "$1" ] && [ -r "$1" ] || fail "Choose a readable $2 file."
+  size=$(wc -c < "$1" | tr -d ' ')
+  [ "$size" -gt 0 ] && [ "$size" -le "$(($3 * 1048576))" ] || fail "The $2 file must not be empty or larger than $3 MiB."
+  sum=$(digest < "$1")
+  [ "${#sum}" -eq 64 ] || fail "Could not read the $2 file."
+}
 # Base64 keeps arguments intact whatever the login shell on the runner is, and
 # leaves standard input free. An SSH failure is never reported as a result.
 remote() {
@@ -47,10 +58,10 @@ remote() {
   ssh -a -x -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$@" -- "$host" \
     "sh -c 'eval \"\$(printf %s \"\$1\" | base64 -d)\"' sh $payload"
   status=$?
-  [ "$status" -ne 255 ] || fail "SSH to the runner failed. A background run already accepted there may still be active. Check it with: qa verify --list"
+  [ "$status" -ne 255 ] || fail "SSH to the runner failed. Work already accepted there may still finish. Check it with: qa verify --list or qa android list"
   return "$status"
 }
-scratch='umask 077; d=$(mktemp -d) || exit 2; trap '\''rm -rf "$d"'\'' EXIT; trap "exit 130" HUP INT TERM
+scratch='umask 077; d=$(mktemp -d) || exit 2; trap '\''rm -rf "$d"'\'' EXIT; trap "exit 130" HUP INT TERM PIPE
 d=$(cd -P "$d" && pwd -P) || exit 2
 '
 
@@ -80,6 +91,30 @@ case $command in
     remote "$scratch"'cat > "$d/app.apk"
 [ "$(sha256sum < "$d/app.apk" | cut -d " " -f 1)" = '"$sum"' ] || { echo "The APK did not arrive intact. Nothing ran." >&2; exit 2; }
 "$HOME/qa-runner" '"$(quoted "$@")"'--apk "$d/app.apk"' -T < "$file"
+    ;;
+  register)
+    [ $# -eq 3 ] || [ $# -eq 5 ] || usage
+    for word in "$1" "${4-none}"; do
+      case $word in ''|-*|*[!a-z0-9-]*) fail "Use lowercase letters, digits and hyphens for the app and environment names." ;; esac
+    done
+    # The files travel as one stream in a fixed order. The runner cuts the JSON
+    # files off its end, so no read can take bytes that belong to the next file.
+    measure "$2" APK 160
+    total=$size checks="intact app.apk $sum" options='--journey "$d/journey.json"'
+    measure "$3" journey 1
+    total=$((total + size)) checks="part journey.json $size $sum && $checks"
+    if [ $# -eq 5 ]; then
+      measure "$5" policy 1
+      total=$((total + size)) checks="part policy.json $size $sum && $checks"
+      options="$options --environment $(quoted "$4")--staging \"\$d/policy.json\""
+    fi
+    {
+      cat < "$2" && cat < "$3" && if [ $# -eq 5 ]; then cat < "$5"; fi
+    } | remote "$scratch"'intact() { [ "$(sha256sum < "$d/$1" | cut -d " " -f 1)" = "$2" ]; }
+part() { tail -c "$2" "$d/app.apk" > "$d/$1" && truncate -s "-$2" "$d/app.apk" && intact "$1" "$3"; }
+head -c '"$((total + 1))"' > "$d/app.apk"
+{ [ "$(wc -c < "$d/app.apk")" -eq '"$total"' ] && '"$checks"'; } || { echo "The files did not arrive intact. Nothing was registered." >&2; exit 2; }
+"$HOME/qa-runner" android add '"$(quoted "$1")"'--apk "$d/app.apk" '"$options"' < /dev/null' -T
     ;;
   fetch)
     [ $# -ge 1 ] && [ $# -le 2 ] || usage

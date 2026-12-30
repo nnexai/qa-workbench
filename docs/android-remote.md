@@ -67,7 +67,89 @@ Replace `STAMP` with the `stamp` from the preview and `ID` with the returned `id
 - `apk` checks the SHA-256 after the transfer, adds `--apk` to the command and removes the transferred copy afterward. Workbench keeps its own registered copy. It also works with `android add timer --replace …` and [`android update`](android-updates.md#with-the-cli).
 - `fetch` waits for the report, prints its summary and saves a ZIP with screenshots. It checks the SHA-256 and never overwrites a file. Extract the ZIP and open `index.html`.
 - `fetch` exits with the [result code](../README.md#exit-codes). A failed test exits 1 and still saves its ZIP. A lost connection or failed transfer exits 2.
-- Paths in `qa` arguments refer to the runner. To send a local selection, use `qa verify --file - --plan < release.json`. For a journey file, copy it to the runner with `scp` first and name its absolute path there.
+- Paths in `qa` arguments refer to the runner. To send a local selection, use `qa verify --file - --plan < release.json`. To send a new app with a journey file, use `register`.
+
+## Register a hybrid app with its journey and staging policy
+
+`register` sends the APK, the journey and an optional staging policy in one transfer. All three stay in your local checkout, and their paths can contain spaces and quotes.
+
+```sh
+sh examples/android/remote.sh HOST register NAME FILE.apk JOURNEY.json [ENVIRONMENT POLICY.json]
+```
+
+Leave out the last two arguments for an offline app. The policy lists the requests that the app may make. See the [sample policy](../examples/android/hybrid/policy.json), `qa android staging --schema` and [WebView steps](android-webview.md).
+
+- The environment must already exist on the runner. `register` cannot create it, change it or give it more permissions. A policy that asks for more than the environment allows is refused.
+- `register` adds new names only. For a new build of a registered app, use `apk ./app.apk android update NAME --plan`, then `--expect STAMP` instead of `--plan`. This keeps the journey and policy.
+- Nothing runs, and no submission is approved. A journey that can change staging data needs `--allow-commit` when you start it.
+- The APK can have up to 160 MiB and each JSON file up to 1 MiB. The runner checks the size and SHA-256 of every file before it registers anything, then removes the transferred copies.
+- It prints the registration as JSON and exits 0. Any refusal or failed transfer exits 2. If the connection is lost, check `qa android list` before you try again.
+
+### Try the hybrid sample
+
+The [sample](../examples/android/hybrid/README.md) signs in through a web view and reserves a desk with synthetic data. Use a Workbench checkout on both machines, at `~/qa-workbench` on the runner. Start its server **on the runner** and leave this terminal open.
+
+```sh
+ssh -t runner '/usr/bin/node qa-workbench/examples/android/hybrid/server.ts --port 4817'
+```
+
+In a second terminal, change to your local checkout. The sample's build script needs Linux, so build on the runner and copy the APK back. Adjust the JDK path as in `~/qa-runner`. Your own app can be built locally as usual.
+
+```sh
+ssh runner 'JAVA_HOME=/usr/lib/jvm/java-21-openjdk bash qa-workbench/examples/android/hybrid/build.sh hybrid.apk'
+scp runner:hybrid.apk ./hybrid.apk
+ssh runner 'rm hybrid.apk'
+```
+
+Configure the environment once, then register and run.
+
+```sh
+sh examples/android/remote.sh runner qa env add quiet-hours http://127.0.0.1:4817 --screenshots \
+  --commit-paths /authorize,/token,/reserve,/release
+sh examples/android/remote.sh runner register quiet-hours ./hybrid.apk \
+  examples/android/hybrid/journey.json quiet-hours examples/android/hybrid/policy.json
+sh examples/android/remote.sh runner qa verify --android quiet-hours --plan
+sh examples/android/remote.sh runner qa verify --android quiet-hours --expect STAMP --allow-commit --background
+sh examples/android/remote.sh runner fetch ID quiet-hours.zip
+```
+
+### Which machine is 127.0.0.1?
+
+| Where | What it reaches |
+| --- | --- |
+| Environment URL, such as `http://127.0.0.1:4817` | The runner. A server on your Mac is not reachable there |
+| App on the phone, `http://127.0.0.1:18766` | The Workbench gateway, which forwards only the routes in the policy |
+| Your browser with `ui`, `http://127.0.0.1:4185` | The runner's web app through the SSH tunnel |
+
+### Use your real staging site
+
+1. Get approval from the owner of the staging system for these requests and for the synthetic data they create. Never point this at production.
+2. Check that the runner itself can reach the site over HTTPS, including any VPN. Plain HTTP works only for a server on the runner.
+3. Build a debuggable, signed test variant that uses `http://127.0.0.1:18766` as its base URL and [meets the WebView requirements](android-webview.md#prepare-the-apk). Native libraries must include x86_64, because the phone is x86_64 even if your Mac uses Apple Silicon.
+4. For a journey that changes data, provide a cleanup endpoint and a JSON endpoint that confirms it. Both use the `X-QA-Run-Id` header to find the data of one run.
+5. Add the environment with the narrowest paths that work. Turn on screenshots only if the screens contain synthetic data.
+
+```sh
+sh examples/android/remote.sh runner qa env add staging https://staging.example.com --screenshots \
+  --commit-paths /api/orders,/api/test-release
+sh examples/android/remote.sh runner register shop "./My App/app-debug.apk" \
+  ./qa/journey.json staging ./qa/policy.json
+```
+
+Put no passwords, tokens or keys in the journey, the policy or the environment. Then preview, run and fetch as above.
+
+### Use a hosted runner
+
+The runner can also be a hosted Linux x86_64 server that you control. It needs `/dev/kvm`, so choose bare metal or a virtual machine with nested virtualization. An ARM server does not work. Open only SSH to it, and give it an alias in `~/.ssh/config` on your workstation.
+
+```
+Host runner
+  HostName qa.example.com
+  User qa
+  IdentityFile ~/.ssh/id_ed25519
+```
+
+[Prepare it](#prepare-the-runner) and check `qa android doctor`. All commands stay the same. A staging site that is reachable only from your office or VPN must also be reachable from this server.
 
 ## Disconnect, stop and clean up
 
@@ -91,4 +173,4 @@ Each phone is discarded after its run. Reports and registered APKs stay on the r
 
 ## Test the script
 
-`node --test test/android-remote.test.ts` uses a fake `ssh` with a separate home folder. On a Linux host with KVM and private namespaces it also registers an APK, runs simulated phones and fetches a passing and a failing report. It uses no network, SDK or emulator.
+`node --test test/android-remote.test.ts` uses a fake `ssh` with a separate home folder. It also damages transfers on purpose. On a Linux host with KVM and private namespaces it also registers an APK, registers the hybrid sample's journey and policy, runs simulated phones and fetches a passing and a failing report. It uses no network, SDK or emulator.

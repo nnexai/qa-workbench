@@ -3,7 +3,7 @@ import { apk, simulatedPhone } from "./phone-suite-fixture.ts"
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs"
 import { request } from "node:http"
 import { connect, createServer } from "node:net"
 import { join } from "node:path"
@@ -25,13 +25,19 @@ const [bin, home, local, scratch] = ["bin", "runner home", "laptop", "scratch"].
 const log = join(temp, "ssh.json")
 writeFileSync(join(bin, "ssh"), `#!${process.execPath}
 const { spawnSync } = require("node:child_process")
+const { readFileSync } = require("node:fs")
 const args = process.argv.slice(2)
 require("node:fs").writeFileSync(process.env.FAKE_LOG, JSON.stringify(args))
 if (process.env.FAKE_DOWN) process.exit(255)
 if (args.at(-3) !== "--") process.exit(99)
 const input = args.includes("-n") ? "ignore" : "inherit"
+// Damage the stream on its way, or pass it through untouched.
+const damage = process.env.FAKE_DAMAGE
+const change = { cut: (b) => b.subarray(0, -1), half: (b) => b.subarray(0, b.length / 2), empty: () => "",
+  extra: (b) => Buffer.concat([b, b]), first: (b) => (b[0] ^= 1, b), last: (b) => (b[b.length - 1] ^= 1, b) }[damage]
 const run = spawnSync(process.env.FAKE_SHELL || "sh", ["-c", args.at(-1)], {
-  stdio: [input, "inherit", "inherit"], cwd: process.env.FAKE_HOME,
+  ...(change && { input: change(readFileSync(0)) }),
+  stdio: [change ? "pipe" : input, "inherit", "inherit"], cwd: process.env.FAKE_HOME,
   env: { ...process.env, HOME: process.env.FAKE_HOME, TMPDIR: process.env.FAKE_TMP },
 })
 process.exit(run.status ?? 1)
@@ -103,6 +109,95 @@ test("the server accepts a tunnel only under its own address and port", async (t
   assert.equal(await get("127.0.0.1:" + port, "http://localhost:" + port), 403)
 })
 
+const left = () => readdirSync(scratch).filter((name) => name.startsWith("tmp."))
+// Files that text tools, word splitting or option parsing could damage.
+const parcel = (() => {
+  const dir = join(local, "Sam's \"new\" builds")
+  mkdirSync(dir)
+  const file = (name: string, body: string | Buffer) => {
+    writeFileSync(join(dir, name), body)
+    return join(dir, name)
+  }
+  const bytes = Buffer.from(Array.from({ length: 300_000 }, (_, i) => (i * 31 + (i >> 8)) % 256))
+  return {
+    dir, file, bytes,
+    apk: file("the app's $HOME `id`.apk", Buffer.concat([bytes, Buffer.from("\n\0\n")])),
+    journey: file("a \"journey\" *.json", '{"title":"private-journey-text"}'),
+    policy: file("policy ünï;.json", '\n{"routes":"private-policy-text"}\n\n'),
+  }
+})()
+
+test("register sends three local files in one connection under fixed private names", async () => {
+  runner(`printf '%s\\n' "$@"
+d=$(dirname "$5"); ls "$d"; stat -c %a "$d" "$d"/*; cat; cp -r "$d" "$HOME/seen"; exit 3`)
+  const { apk, journey, policy } = parcel
+  const shells = ["sh", ...(spawnSync("fish", ["--version"]).status === 0 ? ["fish"] : [])]
+  for (const FAKE_SHELL of shells) for (const staged of [true, false]) {
+    rmSync(join(home, "seen"), { recursive: true, force: true })
+    const { status, out, err } = await remote(
+      ["register", "desk", apk, journey, ...(staged ? ["test-site", policy] : [])], { input: "unrelated", env: { FAKE_SHELL } })
+    const lines = out.split("\n")
+    const dir = lines[4]!.replace(/\/app\.apk$/, "")
+    const names = ["app.apk", "journey.json", ...(staged ? ["policy.json"] : [])]
+    assert.deepEqual([status, err], [3, ""])
+    assert.deepEqual(lines, ["android", "add", "desk", "--apk", dir + "/app.apk", "--journey", dir + "/journey.json",
+      ...(staged ? ["--environment", "test-site", "--staging", dir + "/policy.json"] : []),
+      ...names, "700", ...names.map(() => "600"), ""])
+    for (const [i, name] of names.entries())
+      assert.deepEqual(readFileSync(join(home, "seen", name)), readFileSync([apk, journey, policy][i]!), name)
+    assert.equal(existsSync(dir), false)
+    // Neither names nor contents of the local files appear in the command.
+    const args: string[] = JSON.parse(readFileSync(log, "utf8"))
+    const script = Buffer.from(args.at(-1)!.split(" ").at(-1)!, "base64").toString()
+    assert.match(script, /android add/)
+    assert.doesNotMatch(args.join(" ") + script, /private-|Sam's|ünï|id`/)
+    assert.ok(args.includes("-T"))
+  }
+  // A leading hyphen in a relative path is not an option.
+  writeFileSync(join(local, "-n.json"), "{}")
+  const dashed = await remote(["register", "desk", apk, "-n.json"])
+  rmSync(join(local, "-n.json"))
+  assert.deepEqual([dashed.status, dashed.err], [3, ""])
+  assert.deepEqual(left(), [])
+})
+
+test("a damaged transfer registers nothing and leaves nothing behind", async () => {
+  runner(`echo ran`)
+  const { apk, journey, policy } = parcel
+  for (const FAKE_DAMAGE of ["cut", "half", "empty", "extra", "first", "last"]) for (const more of [[], ["test", policy]]) {
+    const { status, out, err } = await remote(["register", "desk", apk, journey, ...more], { env: { FAKE_DAMAGE } })
+    assert.deepEqual([status, out], [2, ""], FAKE_DAMAGE)
+    assert.match(err, /did not arrive intact\. Nothing was registered/)
+  }
+  const down = await remote(["register", "desk", apk, journey], { env: { FAKE_DOWN: "1" } })
+  assert.deepEqual([down.status, down.out], [2, ""])
+  assert.match(down.err, /SSH to the runner failed.*qa android list/)
+  assert.deepEqual(left(), [])
+})
+
+test("register refuses unsuitable input before it connects", async () => {
+  runner(`echo ran`)
+  const { apk, journey, policy, dir, file } = parcel
+  const empty = file("empty.json", "")
+  const large = file("large.json", Buffer.alloc(1024 ** 2 + 1, " "))
+  const huge = file("huge.apk", "")
+  truncateSync(huge, 160 * 1024 ** 2 + 1)
+  rmSync(log, { force: true })
+  for (const args of [
+    [], ["desk"], ["desk", apk], ["desk", apk, journey, "test"], ["desk", apk, journey, "test", policy, "--replace"],
+    ["--replace", apk, journey], ["", apk, journey], ["desk;id", apk, journey],
+    ["desk", apk, journey, "", policy], ["desk", apk, journey, "--allow-commit", policy], ["desk", apk, journey, "https://x.example", policy],
+    ["desk", dir, journey], ["desk", join(dir, "none.apk"), journey], ["desk", empty, journey], ["desk", huge, journey],
+    ["desk", apk, empty], ["desk", apk, large], ["desk", apk, "-"], ["desk", apk, journey, "test", empty], ["desk", apk, journey, "test", dir],
+  ]) {
+    const { status, out, err } = await remote(["register", ...args])
+    assert.deepEqual([status, out], [2, ""], args.join(" "))
+    assert.ok(err)
+  }
+  assert.equal(existsSync(log), false)
+  rmSync(huge)
+})
+
 const ready = { timeout: 120_000, skip: !doctor().ok && "No private namespace or KVM device on this machine." }
 test("a local APK runs on the runner and its report comes back", ready, async () => {
   runner(real)
@@ -130,6 +225,44 @@ test("a local APK runs on the runner and its report comes back", ready, async ()
   const unknown = await remote(["fetch", "00000000-0000-4000-8000-000000000000", "none.zip"])
   assert.notEqual(unknown.status, 0)
   assert.equal(existsSync(join(local, "none.zip")), false)
-  assert.deepEqual(readdirSync(local).sort(), ["bad report.zip", "good report.zip"])
-  assert.deepEqual(readdirSync(scratch).filter((name) => name.startsWith("tmp.")), [])
+  assert.deepEqual(readdirSync(local).filter((name) => name.endsWith(".zip")).sort(), ["bad report.zip", "good report.zip"])
+  assert.deepEqual(left(), [])
+})
+
+test("a hybrid app is registered once with its journey and staging policy", ready, async () => {
+  runner(real)
+  const sample = (name: string) => join(root, "examples/android/hybrid", name)
+  const build = apk("1", "", "org.qa.hybrid")
+  const send = (name: string, ...more: string[]) => remote(["register", name, build, sample("journey.json"), ...more])
+  const refused = async (reason: RegExp, name: string, ...more: string[]) => {
+    const { status, out, err } = await send(name, ...more)
+    assert.equal(status, 2, out + err)
+    assert.match(out + err, reason)
+  }
+  const list = async () => JSON.parse((await remote(["qa", "android", "list"])).out).journeys
+    .filter((app: { package: string }) => app.package === "org.qa.hybrid")
+  await refused(/configured website/, "desk", "quiet-hours", sample("policy.json"))
+  await refused(/staging policy/, "desk")
+  const added = await remote(["qa", "env", "add", "quiet-hours", "http://127.0.0.1:4817", "--screenshots"])
+  assert.equal(added.status, 0, added.out + added.err)
+  // The environment decides about writes. Registration cannot widen it.
+  await refused(/outside the environment's/, "desk", "quiet-hours", sample("policy.json"))
+  assert.deepEqual(await list(), [])
+  const allowed = await remote(["qa", "env", "update", "quiet-hours", "--commit-paths", "/authorize,/token,/reserve,/release"])
+  assert.equal(allowed.status, 0, allowed.out + allowed.err)
+  const { status, out, err } = await send("desk", "quiet-hours", sample("policy.json"))
+  assert.equal(status, 0, out + err)
+  const app = JSON.parse(out)
+  assert.deepEqual([app.staging.environment, app.staging.origins, app.steps.length], ["quiet-hours", ["http://127.0.0.1:4817"], 11])
+  const before = await list()
+  assert.equal(before.length, 1)
+  await refused(/exists/, "desk", "quiet-hours", sample("policy.json"))
+  assert.deepEqual(await list(), before)
+  // Submissions still need their own approval when the run starts.
+  const plan = await remote(["qa", "verify", "--android", "desk", "--plan"])
+  assert.equal(plan.status, 0, plan.err)
+  const run = await remote(["qa", "verify", "--android", "desk", "--expect", JSON.parse(plan.out).stamp])
+  assert.equal(run.status, 2)
+  assert.match(run.out + run.err, /allow-commit/)
+  assert.deepEqual(left(), [])
 })
