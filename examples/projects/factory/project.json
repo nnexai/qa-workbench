@@ -115,6 +115,97 @@
           "artifacts": ["lifecycle-replay.json"]
         }
       ]
+    },
+    {
+      "id": "exact",
+      "title": "Exact submissions warn about automatic delivery and keep requested owner reviews through retries and corrections",
+      "keywords": ["submit preview request-review reviewer revision branch approval stopped verdict"],
+      "command": ["python3", "-B", "-m", "unittest", "-v", "factory.test_exact", "factory.test_review_at_intake", "factory.test_submit_preview"],
+      "report": "unittest",
+      "minimum": 42,
+      "cases": [
+        {
+          "id": "preview",
+          "title": "The preview warns when a passing review could lead to delivery without a person",
+          "test": "test_an_automatic_project_says_that_nobody_may_be_asked (factory.test_submit_preview.PreviewTest.test_an_automatic_project_says_that_nobody_may_be_asked)"
+        },
+        {
+          "id": "atomic",
+          "title": "An exact submission and its owner review request become visible together",
+          "test": "test_another_connection_never_sees_the_item_without_the_request (factory.test_review_at_intake.ReviewAtIntakeTest.test_another_connection_never_sees_the_item_without_the_request)"
+        },
+        {
+          "id": "request",
+          "title": "A requested owner review survives a stop, retry and correction and is used once",
+          "test": "test_it_stays_open_through_a_stop_a_retry_and_a_correction_and_is_spent_once (factory.test_review_at_intake.ReviewAtIntakeTest.test_it_stays_open_through_a_stop_a_retry_and_a_correction_and_is_spent_once)"
+        },
+        {
+          "id": "reply",
+          "title": "Replying at Accept uses up the requested review and lets project policy continue",
+          "test": "test_a_reply_at_accept_uses_the_request_up_and_policy_may_go_on (factory.test_review_at_intake.ReviewAtIntakeTest.test_a_reply_at_accept_uses_the_request_up_and_policy_may_go_on)"
+        },
+        {
+          "id": "stopped",
+          "title": "A reply or retry after a stopped review keeps the owner request open",
+          "test": "test_a_reply_to_a_stopped_review_keeps_the_request (factory.test_review_at_intake.ReviewAtIntakeTest.test_a_reply_to_a_stopped_review_keeps_the_request)"
+        },
+        {
+          "id": "pinned",
+          "title": "A reply reviews the original revision even if the branch moved",
+          "test": "test_a_reply_reviews_the_same_revision_even_when_the_branch_moved (factory.test_exact.ExactTest.test_a_reply_reviews_the_same_revision_even_when_the_branch_moved)"
+        },
+        {
+          "id": "recheck",
+          "title": "A corrected revision needs a clean new review before it can pass",
+          "test": "test_only_a_clean_new_review_lets_the_corrected_revision_pass (factory.test_exact.ExactTest.test_only_a_clean_new_review_lets_the_corrected_revision_pass)"
+        },
+        {
+          "id": "reopened",
+          "title": "An accepted revision cannot be replaced after a reopened review stops without a verdict",
+          "test": "test_no_correction_after_reopening_an_accepted_revision_and_stopping_without_a_verdict (factory.test_exact.ExactTest.test_no_correction_after_reopening_an_accepted_revision_and_stopping_without_a_verdict)"
+        }
+      ]
+    },
+    {
+      "id": "components",
+      "title": "Desk and item components explain who gets a reply, when it ends a requested review and what remains unapproved",
+      "keywords": ["repair item outcome review time confirmation candidate"],
+      "cwd": "factory/web",
+      "modules": ["factory/web"],
+      "env": { "NODE_ENV": "test" },
+      "setup": [
+        ["sh", "-ec", "dir=/bench/examples/projects/factory; test ! -d /bench/fixtures || dir=/bench/fixtures; exec node \"$dir/components.mjs\""]
+      ],
+      "command": ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", ".qa-components/Repair.test.mjs", ".qa-components/ReviewTime.test.mjs", ".qa-components/ItemOutcome.test.mjs"],
+      "report": "tap",
+      "minimum": 30,
+      "cases": [
+        {
+          "id": "recipient",
+          "title": "The Desk names the reviewer as the recipient for exact submissions and the worker for other replies",
+          "test": "the Desk says who gets a reply: the reviewer of an exact submission, the worker of any other work"
+        },
+        {
+          "id": "warning",
+          "title": "Both reply forms warn when a reply will end a requested review",
+          "test": "both reply forms say that the reply ends a requested review, only when it does"
+        },
+        {
+          "id": "outcome",
+          "title": "A review with findings and no verdict offers a correction and reports no approval",
+          "test": "a review that found problems and gave no verdict offers the correction, and says that nothing is approved"
+        },
+        {
+          "id": "target",
+          "title": "A changed merge target invalidates the item confirmation even at the same item version",
+          "test": "item confirmation abandons an obsolete merge target even at the same item version"
+        },
+        {
+          "id": "time",
+          "title": "Review time includes the gaps between reviews and excludes checkout time",
+          "test": "it adds the reviews and the time between them, and no checkout"
+        }
+      ]
     }
   ]
 }

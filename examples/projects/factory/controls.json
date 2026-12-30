@@ -25,5 +25,23 @@
     "before": "-01,6\\n'",
     "after": "-01,7\\n'",
     "failure": "The two workdays add up to the 14 hours marked Met"
+  },
+  {
+    "id": "missing-warning",
+    "title": "Hide the preview warning when automatic delivery is possible without a person",
+    "check": "exact",
+    "path": "factory/submit_preview.py",
+    "before": "if unattended:",
+    "after": "if unattended and asked:",
+    "failure": "test_an_automatic_project_says_that_nobody_may_be_asked (factory.test_submit_preview.PreviewTest.test_an_automatic_project_says_that_nobody_may_be_asked)"
+  },
+  {
+    "id": "wrong-recipient",
+    "title": "Show an exact submission's reply at Accept as going to the worker instead of the reviewer",
+    "check": "components",
+    "path": "factory/web/decisions/Actions.tsx",
+    "before": "const again = !!item.exact && !!item.candidate",
+    "after": "const again = item.step !== 'accept' && !!item.exact && !!item.candidate",
+    "failure": "the Desk says who gets a reply: the reviewer of an exact submission, the worker of any other work"
   }
 ]

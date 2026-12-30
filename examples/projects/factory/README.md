@@ -18,6 +18,36 @@ At 390 pixels, only the date failure should offer triage. The unchecked proposal
 
 A passing journey means the Desk accurately reported this mixed sample. The UI, ledger and download are real. Worker and reviewer replies are scripted. This exercises no hosted deployment, live ledger, agent or delivery.
 
+## Optional exact submissions and review forms
+
+Use the built-in profile to check what an owner is told before submitting a revision, which review is still due after a reply and what the Desk shows. The defaults remain `acceptance`, `gateway` and `desk`.
+
+```sh
+(
+  set -eu
+  export QA_WORKBENCH_HOME="$(mktemp -d)"
+  echo "Local results in $QA_WORKBENCH_HOME"
+  node src/cli.ts project add ../factory --id factory
+  node src/cli.ts work run factory --checks exact,components --summary
+  node src/cli.ts work verify latest
+  node src/cli.ts work calibrate factory --controls missing-warning,wrong-recipient
+)
+```
+
+`exact` runs Factory’s Python suites `test_exact`, `test_review_at_intake` and `test_submit_preview` against temporary repositories and ledgers. One test compares the item and review endpoints on private loopback. Acceptance, merge and delivery steps take place only in the test fixtures.
+
+`components` uses the installed dependencies in `factory/web`. In a disposable copy, Vite compiles the original `Repair.test.tsx`, `ItemOutcome.test.tsx` and `ReviewTime.test.tsx` for Node. Each file runs in its own test process. The tests use static rendering, a mock document and scripted requests. Use `desk` for actual Chrome layout and downloads.
+
+| Ticket links | Scope |
+| --- | --- |
+| `exact/preview`, `exact/atomic` | Warn about automatic delivery. Make the submission and its review request visible together. |
+| `exact/request`, `exact/reply`, `exact/stopped` | A request survives retry and correction. A reply at Accept uses it up. A reply after a stopped review keeps it open. |
+| `exact/pinned`, `exact/recheck`, `exact/reopened` | Keep the reviewed revision pinned, require fresh verification after correction and protect a previously accepted revision. |
+| `components/recipient`, `components/warning` | Explain where a reply goes and when it ends a requested review. |
+| `components/outcome`, `components/target`, `components/time` | Distinguish findings from approval, discard an obsolete confirmation and account for time between reviews. |
+
+On `822b473`, 42 Python tests and 30 component tests passed. The two controls hide the automatic-delivery warning and misidentify the recipient on an exact submission. Each fault failed its own named test twice and passed on the unchanged revision. The evidence includes the command, preparation log and verbose test output.
+
 ## Optional report lifecycle
 
 From the Workbench root, try the optional check in a private workspace with the sibling Factory checkout. This check needs Python 3, Git and working Linux bubblewrap isolation. It reads the Decision Desk's data directly and needs no browser build.
