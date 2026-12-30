@@ -53,9 +53,23 @@ A journey needs a check of something the page must show, and a check after its l
 | Review | The checks held or need judgment, and something else needs a look, such as an unnamed button. A deployment check is not ready while this remains |
 | Inconclusive | A step could not run, or the site needed a blocked request. This never counts as a pass |
 
-Open the run to see the screenshots, then select **Edit journey** to change the steps. You can also choose **Edit** beside the test in the deployment list. An update replaces the saved steps. Earlier runs stay in **Results**. Change the test name to keep both versions. If someone else saved the test while you were editing, Workbench keeps their version and asks you to reopen it.
+## Correct a journey after a failure
 
-Unsaved steps stay in the browser tab until you save or discard them.
+Open the run and select **Edit journey at step N**, or choose **Edit** beside the test in the deployment list. **What the run found** names each step that failed or stopped, the screen size and the reason. The same result and its screenshot appear beside the step. Step numbers count the steps in the editor. A report counts each key press on its own, so its number can be higher.
+
+1. Decide what is wrong. If the site is broken, keep the check and fix the site.
+2. Select **Try steps and read page**. Workbench reads the page at the size that failed. If the steps work now without a change, run the journey again before you edit it.
+3. Correct the step.
+   - If an action stopped because its control was renamed, **On the page now** lists up to three similar controls. Nothing changes until you choose one.
+   - If something new is in the way, such as a cookie banner, add its step from the list. New steps go before the step that stopped. You can also select **+** on any step to add one before it.
+   - If a check failed, you see the closest wording on the page. Workbench never offers to replace a check, because the page may be wrong. Type the new expectation yourself.
+4. Select **Preview journey**. The review shows what each changed step was, and lists removed steps and screen sizes. **This changes what the test expects** appears if you changed, moved or removed a check, or dropped a screen size.
+
+**Undo change** restores a step that failed or stopped to what the run used. The run's result never changes.
+
+An update replaces the saved steps. Earlier runs stay in **Results**. Change the test name to keep both versions. If someone else saved the test while you were editing, Workbench keeps their version. Reopen the test, then select **Open your draft** to compare your steps with it.
+
+Unsaved steps stay in the browser tab until you save or discard them. They survive a failed run. A one-off run started from a saved test leads back to that test in the same tab.
 
 ## Limits
 

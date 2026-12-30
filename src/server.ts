@@ -612,7 +612,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         preview.saved = saved.name
         preview.collections = ids ?? preview.collections
         preview.reviewVersion = undefined
-        return json(res, { name: saved.name })
+        return json(res, { name: saved.name, updated: saved.updated })
       }
       const plannedRetest = preview.plan.retestFrom
       if (fresh) delete preview.plan.retestFrom

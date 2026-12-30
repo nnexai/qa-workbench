@@ -295,6 +295,16 @@ export function fromRequest(request: Request): Journey | undefined {
   if (!problems(journey).length && same(journeyRequest(journey).recording, recording)) return journey
 }
 
+/** Say why a step could not run, in terms of what the editor can change. */
+export function explainStop(text: string) {
+  if (/multiple visible matches|matched more than one/i.test(text))
+    return "Several matches on the page. Choose which one under More options."
+  if (/did not appear|not visible/i.test(text))
+    return "Nothing with this name is visible. Check the spelling, the type and the screen size."
+  if (/sensitive action/i.test(text)) return "This control may pay, send or delete something. Journeys stop before it."
+  return text.replace(/ (?:No result was recorded|Use a ref.*|Supply a specific ref|Inspect the live.*)\.?$/, "")
+}
+
 export type Problem = { step?: number; field?: string; text: string }
 const blank = (s: string) => !s.trim()
 export function stepProblem(step: Step): Omit<Problem, "step"> | undefined {

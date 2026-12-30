@@ -5,6 +5,7 @@ import {
   checkable,
   clickable,
   compile,
+  explainStop,
   focusable,
   fromRequest,
   isCheck,
@@ -172,15 +173,8 @@ async function listItems(view: BrowserSession["view"]) {
   }
   return { items, text: text.slice(0, 40), unnamed, more }
 }
-function plain(e: unknown) {
-  const text = e instanceof InputError ? e.message : "The control was unavailable or the action timed out."
-  if (/multiple visible matches/i.test(text))
-    return "Several matches on the page. Choose which one under More options."
-  if (/did not appear|not visible/i.test(text))
-    return "Nothing with this name is visible. Check the spelling, the type and the screen size."
-  if (/sensitive action/i.test(text)) return "This control may pay, send or delete something. Journeys stop before it."
-  return text.replace(/ (?:No result was recorded|Use a ref.*|Supply a specific ref|Inspect the live.*)\.?$/, "")
-}
+const plain = (e: unknown) =>
+  explainStop(e instanceof InputError ? e.message : "The control was unavailable or the action timed out.")
 
 let reading = false
 /** Run the draft in a temporary guest or account session and list what the page offers next. */

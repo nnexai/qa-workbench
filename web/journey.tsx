@@ -12,66 +12,108 @@ import {
   type Journey,
   type Step,
 } from "../src/journey.ts"
+import { align, causeOf, changesFrom, closest, replacements, type Cause, type Changes } from "../src/journey-repair.ts"
 import type { PageReading } from "../src/journey-run.ts"
 import type { Catalog, Environment, Plan, Run } from "../src/model.ts"
 import { EnvironmentEditor } from "./environment.tsx"
-import { newStep, PageList, StepEditor, type Row } from "./journey-steps.tsx"
-import { api, Icon, message, Notice, type Refresh } from "./ui.tsx"
+import { atWidths, newStep, PageList, ranOutcome, StepEditor, verdictOf, type Past, type Row } from "./journey-steps.tsx"
+import { api, displayDate, Icon, Mark, message, Notice, type Refresh } from "./ui.tsx"
 import { revealPanel, sidebar } from "./sidebar.ts"
 
 type Saved = Catalog["cases"][number]
 type Props = { data: Catalog; name: string; test?: string; refresh: Refresh }
-const route = (site: string, test?: string) => "#runs/journey/" + site + (test ? "/" + test : "")
+const route = (site: string, test?: string, run?: string) =>
+  "#runs/journey/" + site + (test || run ? "/" + (test ?? "") : "") + (run ? "/" + run : "")
 const screen = (width: number) => (width < 600 ? "Phone" : width < 1000 ? "Tablet" : "Desktop")
 const plural = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s")
 
 // A one-off run leaves this page. Keep the draft for this browser tab only.
-type Draft = { base?: string; journey: Journey }
-const draftKey = (site: string, test?: string) => "qa-journey/" + site + "/" + (test ?? "")
-function readDraft(site: string, saved?: Saved): Journey | undefined {
+type Draft = {
+  base?: string
+  journey: Journey
+  /** The latest one-off run of this draft. */
+  run?: string
+}
+function stored(key: string): Draft | undefined {
   try {
-    const draft: Draft = JSON.parse(sessionStorage.getItem(draftKey(site, saved?.name)) ?? "null")
-    if (draft && draft.base === saved?.updated && draft.journey.site === site) return draft.journey
+    const draft: Draft | null = JSON.parse(sessionStorage.getItem(key) ?? "null")
+    if (Array.isArray(draft?.journey?.steps)) return draft!
   } catch {
     /* A draft is a convenience. Start with the saved test or a blank one. */
   }
 }
-function keepDraft(site: string, journey?: Journey, saved?: Saved) {
+function store(key: string, value?: string) {
   try {
-    const key = draftKey(site, saved?.name)
-    if (journey) sessionStorage.setItem(key, JSON.stringify({ base: saved?.updated, journey } satisfies Draft))
-    else sessionStorage.removeItem(key)
+    if (value === undefined) sessionStorage.removeItem(key)
+    else sessionStorage.setItem(key, value)
   } catch {
     /* Storage can be full or disabled. */
+  }
+}
+// An unsaved run that isn't from the current draft gets its own slot, so that
+// opening an older result never replaces newer unsaved steps.
+function draftKey(site: string, test?: string, run?: string) {
+  const main = "qa-journey/" + site + "/" + (test ?? "")
+  if (test || !run) return main
+  const draft = stored(main)
+  return !draft || draft.run === run ? main : main + "/" + run
+}
+// A one-off run of an edited saved test isn't that saved test. Remember where
+// it came from, so that the correction can still update the right one.
+const originKey = (run: string) => "qa-journey-run/" + run
+function originOf(run: string) {
+  try {
+    return sessionStorage.getItem(originKey(run)) ?? undefined
+  } catch {
+    return
   }
 }
 
 /** Return from a result to the steps behind it, saved or not. */
 export function EditRunJourney({ run, data }: { run: Run; data: Catalog }) {
-  const journey = fromRequest(run.plan.request)
-  if (!journey || !data.environments.some((e) => e.name === journey.site && !e.builtin)) return null
-  const saved = data.cases.find((c) => c.name === run.saved && fromRequest(c.request))
+  const cause = causeOf(run)
+  if (!cause || !data.environments.some((e) => e.name === cause.journey.site && !e.builtin)) return null
+  const { site } = cause.journey
+  const name = run.saved ?? originOf(run.id)
+  const saved = data.cases.find((c) => c.name === name && c.request.target === site && fromRequest(c.request))
+  const at = cause.issues.find((i) => i.step !== undefined)?.step
   return (
     <p>
-      <a
-        class="link"
-        href={route(journey.site, saved?.name)}
-        onClick={() => {
-          if (!saved) keepDraft(journey.site, journey)
-        }}
-      >
-        <Icon name="edit" size={15} /> Edit journey
+      <a class="link" href={route(site, saved?.name, run.id)}>
+        <Icon name="edit" size={15} /> Edit journey{at === undefined ? "" : " at step " + (at + 1)}
       </a>
     </p>
   )
 }
 
+type Evidence = Cause & { run: Run; /** Opened from this result, not looked up. */ chosen: boolean }
 export function JourneyBuilder({ data, name, test, refresh }: Props) {
   const site = data.environments.find((e) => e.name === name && !e.builtin && !e.localOnly)
   // Hold the version that was opened. A background refresh must not replace
   // the steps being edited, or make a later save look up to date.
   const [saved] = useState(() => data.cases.find((c) => c.name === test && c.request.target === name))
   const original = saved && fromRequest(saved.request)
+  const chosen = location.hash.split("/")[4]
+  // Coming from the list, explain the last result of this exact definition.
+  const [latest] = useState(() => (saved?.latest && saved.latest.verdict !== "pass" ? saved.latest.id : undefined))
+  const wanted = chosen || latest
+  const [loaded, setLoaded] = useState<{ id: string; evidence?: Evidence }>()
+  useEffect(() => {
+    if (!wanted) return
+    let left = false
+    const done = (evidence?: Evidence) => !left && setLoaded({ id: wanted, evidence })
+    api<Run>("runs/" + encodeURIComponent(wanted)).then(
+      (run) => {
+        const cause = causeOf(run)
+        done(cause?.journey.site === name ? { ...cause, run, chosen: !!chosen } : undefined)
+      },
+      () => done(),
+    )
+    return () => {
+      left = true
+    }
+  }, [wanted])
+  const ready = !wanted || loaded?.id === wanted
   return (
     <section class="page verification journey">
       <a class="link verification-back" href={"#runs/deployment" + (site ? "/" + name : "")}>
@@ -86,8 +128,23 @@ export function JourneyBuilder({ data, name, test, refresh }: Props) {
             ? "This test was made another way and can't be edited here. Use Review test in the deployment list."
             : "This saved test is no longer available for this site."}
         </Notice>
+      ) : !ready ? (
+        <p class="muted">Loading the result…</p>
       ) : (
-        <Builder site={site} saved={saved} original={original} names={data.cases.map((c) => c.name)} refresh={refresh} />
+        <>
+          {chosen && !loaded?.evidence && (
+            <Notice kind="warn">That result is no longer available. You can still edit the steps.</Notice>
+          )}
+          <Builder
+            key={wanted}
+            site={site}
+            saved={saved}
+            original={original}
+            evidence={loaded?.evidence}
+            names={data.cases.map((c) => c.name)}
+            refresh={refresh}
+          />
+        </>
       )}
     </section>
   )
@@ -116,20 +173,41 @@ function Builder({
   site,
   saved,
   original,
+  evidence,
   names,
   refresh,
 }: {
   site: Environment
   saved?: Saved
   original?: Journey
+  evidence?: Evidence
   names: string[]
   refresh: Refresh
 }) {
   const phone = site.widths.find((w) => w < 600) ?? 390
   const desktop = site.widths.findLast((w) => w >= 600) ?? 1280
-  const fresh: Journey = original ?? { site: site.name, goal: "", widths: [phone], screenshots: true, steps: [] }
-  const [restored, setRestored] = useState(() => readDraft(site.name, saved))
-  const first = restored ?? fresh
+  // The version an update replaces. It moves on once this page saves.
+  const [base, setBase] = useState(() => saved && original && { name: saved.name, updated: saved.updated, journey: original })
+  const [key, setKey] = useState(() => draftKey(site.name, saved?.name, evidence?.run.id))
+  const [kept] = useState(() => {
+    const draft = stored(key)
+    return draft?.journey.site === site.name ? draft : undefined
+  })
+  // A run without a saved test behind it has steps of its own. Edit what was measured.
+  const measured = evidence?.chosen && (!saved || !evidence.run.saved) ? evidence.journey : undefined
+  const fresh: Journey =
+    base?.journey ?? measured ?? { site: site.name, goal: "", widths: [phone], screenshots: true, steps: [] }
+  const [restored, setRestored] = useState(() => {
+    if (kept && kept.base === saved?.updated && JSON.stringify(kept.journey) !== JSON.stringify(fresh)) return { journey: kept.journey, from: "draft" as const }
+    if (!kept && measured && JSON.stringify(measured) !== JSON.stringify(fresh))
+      return { journey: measured, from: "run" as const }
+  })
+  // Somebody saved the test after this draft began. Offer the draft instead of
+  // dropping it, and compare it with the version it would now replace.
+  const [outdated, setOutdated] = useState(() =>
+    kept && kept.base !== saved?.updated && JSON.stringify(kept.journey) !== JSON.stringify(fresh) ? kept.journey : undefined,
+  )
+  const first = restored?.journey ?? fresh
   const next = useRef(0)
   const rowsFor = (steps: Step[]): Row[] => steps.map((step) => ({ id: next.current++, step }))
   const [meta, setMeta] = useState({ ...first, steps: undefined })
@@ -137,8 +215,9 @@ function Builder({
   const [tried, setTried] = useState(false)
   const [review, setReview] = useState<Review>()
   const [name, setName] = useState<string>()
-  const [page, setPage] = useState<{ reading: PageReading; steps: string[] }>()
-  const [readWidth, setReadWidth] = useState(first.widths[0] ?? phone)
+  const [page, setPage] = useState<{ reading: PageReading; steps: string[]; before?: number }>()
+  // Read the page at the size that failed.
+  const [readWidth, setReadWidth] = useState(evidence?.issues[0]?.widths[0] ?? first.widths[0] ?? phone)
   const [filter, setFilter] = useState("")
   const [busy, setBusy] = useState("")
   const [error, setError] = useState("")
@@ -147,7 +226,8 @@ function Builder({
   const editor = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLElement>(null)
   const request = useRef<AbortController>()
-  const stored = useRef<string>()
+  const written = useRef<string>()
+  const lastRun = useRef(kept?.run ?? (measured && evidence!.run.id))
 
   const steps = rows.map((r) => r.step)
   const journey: Journey = { ...meta, steps }
@@ -157,19 +237,48 @@ function Builder({
   const general = found.find((p) => p.step === undefined && !p.field)
   const notes = cautions(steps)
   const width = meta.widths.includes(readWidth) ? readWidth : (meta.widths[0] ?? phone)
-  const sizes = [...new Set([...(original?.widths ?? []), phone, desktop])].sort((a, b) => a - b)
+  const sizes = [...new Set([...fresh.widths, ...first.widths, phone, desktop])].sort((a, b) => a - b)
   const preview = review?.journey === text ? review : undefined
-  const saveName = name ?? saved?.name ?? setupKey(meta.goal, "journey")
-  const updating = !!saved && saveName === saved.name
+  const saveName = name ?? base?.name ?? setupKey(meta.goal, "journey")
+  const updating = !!base && saveName === base.name
+  const before = base?.journey ?? evidence?.journey
+  const changes = preview && before ? changesFrom(before, journey) : undefined
   // A result describes a step only while it and every step before it are unchanged.
   const current = page?.steps.findIndex((s, i) => s !== JSON.stringify(steps[i])) ?? 0
   const valid = !page || page.reading.width !== width ? 0 : current < 0 ? page.steps.length : current
+  // Follow each measured step to where it is now, so that its cause stays
+  // beside it while steps are added, moved or corrected.
+  const places = evidence ? align(evidence.journey.steps, steps) : []
+  const past = new Map<number, Past>()
+  for (const issue of evidence?.issues ?? []) {
+    const at = issue.step === undefined ? -1 : places[issue.step]!
+    if (at < 0) continue
+    const was = evidence!.journey.steps[issue.step!]!
+    const entry = past.get(at) ?? {
+      run: evidence!.run.id,
+      issues: [],
+      was: JSON.stringify(was) === JSON.stringify(steps[at]) ? undefined : was,
+    }
+    entry.issues.push(issue)
+    past.set(at, entry)
+  }
+  // Names from this reading describe a step only if no later action ran.
+  const describes = (index: number) =>
+    index < Math.min(valid, page?.reading.steps.length ?? 0) &&
+    page!.steps.slice(index + 1, page!.reading.steps.length).every((s) => isCheck(JSON.parse(s)))
+  const stopAt = page?.before === undefined ? -1 : rows.findIndex((r) => r.id === page.before)
   const stale = !!page && (valid < page.steps.length || steps.length > page.steps.length)
 
   useEffect(() => {
-    if (text !== JSON.stringify(fresh)) keepDraft(site.name, journey, saved)
-    else keepDraft(site.name, undefined, saved)
-  }, [text])
+    if (text !== JSON.stringify(fresh) || (measured && !base))
+      store(key, JSON.stringify({ base: base?.updated, journey, run: lastRun.current } satisfies Draft))
+    else if (!outdated) store(key)
+  }, [text, key, outdated])
+  // The link promised this step. Show it once, before anything is edited.
+  useEffect(() => {
+    const at = evidence?.chosen ? [...past.keys()].sort((a, b) => a - b)[0] : undefined
+    if (at !== undefined) showStep(at)
+  }, [])
   useEffect(() => () => request.current?.abort(), [])
   useEffect(() => sidebar(panel.current), [])
   useLayoutEffect(() => {
@@ -199,13 +308,30 @@ function Builder({
       control?.focus()
     })
   }
+  function showStep(index: number) {
+    requestAnimationFrame(() => {
+      const box = editor.current?.querySelector<HTMLElement>(`[data-step="${index}"]`)
+      box?.focus({ preventScroll: true })
+      box?.scrollIntoView({ block: "start" })
+    })
+  }
+  function use(index: number, step: Step) {
+    setSteps(rows.map((r, i) => (i === index ? { ...r, step } : r)))
+    setStatus("Changed step " + (index + 1) + ". " + sentence(step) + ".")
+    showStep(index)
+  }
+  function insert(index: number, step: Step) {
+    setSteps([...rows.slice(0, index), ...rowsFor([step]), ...rows.slice(index)])
+  }
   function add(step: Step) {
     setSteps([...rows, ...rowsFor([step])])
     focusStep(rows.length)
   }
   function pick(step: Step) {
-    setSteps([...rows, ...rowsFor([step])])
-    setStatus("Added step " + (rows.length + 1) + ". " + sentence(step) + ".")
+    // A stopped draft lists the page as it was before the step that stopped.
+    const at = stopAt < 0 ? rows.length : stopAt
+    insert(at, step)
+    setStatus("Added step " + (at + 1) + ". " + sentence(step) + ".")
   }
   function move(index: number, by: number) {
     const list = rows.slice()
@@ -226,10 +352,11 @@ function Builder({
     setStatus("Removed step " + (index + 1) + ".")
     focusStep(Math.min(index, rows.length - 2))
   }
-  function reset() {
-    setMeta({ ...fresh, steps: undefined })
-    setRows(rowsFor(fresh.steps))
+  function load(value: Journey) {
+    setMeta({ ...value, steps: undefined })
+    setRows(rowsFor(value.steps))
     setRestored(undefined)
+    setOutdated(undefined)
     setPage(undefined)
     setTried(false)
     edited()
@@ -264,9 +391,9 @@ function Builder({
       const input = { ...journey, widths: [width] }
       const reading = await api<PageReading>("journey/read", { journey: input, width }, controller.signal)
       if (controller.signal.aborted) return
-      setPage({ reading, steps: steps.map((s) => JSON.stringify(s)) })
-      setFilter("")
       const stopped = reading.steps.findIndex((s) => s.status === "stopped")
+      setPage({ reading, steps: steps.map((s) => JSON.stringify(s)), before: rows[stopped]?.id })
+      setFilter("")
       setStatus(
         (stopped >= 0 ? "Stopped at step " + (stopped + 1) + ". " : "") +
           "Found " + plural(reading.items.length, "name") + " on the page.",
@@ -287,12 +414,12 @@ function Builder({
     setBusy(action)
     setError("")
     setStatus("")
-    const here = location.hash
+    let here = location.hash
     try {
       if (action === "plan") {
         const result = await api<{ plan: Plan; token: string }>("journey/plan", {
           journey,
-          edit: saved && { name: saved.name, updated: saved.updated },
+          edit: base && { name: base.name, updated: base.updated },
         })
         setReview({ ...result, journey: text })
         return
@@ -303,12 +430,21 @@ function Builder({
         if (!/^[a-z][a-z0-9-]{0,47}$/.test(saveName))
           throw new Error("Start the test name with a lowercase letter. Use lowercase letters, digits and hyphens.")
         // Save and run can be tried again if only the run failed to start.
-        if (stored.current !== token + saveName) {
+        if (written.current !== token + saveName) {
           if (!updating && names.includes(saveName))
             throw new Error("That test name already exists. Choose another.")
-          await api("save", { token, name: saveName, overwrite: updating || undefined })
-          stored.current = token + saveName
-          keepDraft(site.name, undefined, saved)
+          const { updated } = await api<{ updated: string }>("save", { token, name: saveName, overwrite: updating || undefined })
+          written.current = token + saveName
+          store(key)
+          // If the run can't start, further edits belong to this version.
+          setKey(draftKey(site.name, saveName))
+          setBase({ name: saveName, updated, journey })
+          setRestored(undefined)
+          setOutdated(undefined)
+          if (action === "run" && location.hash === here) {
+            here = route(site.name, saveName, evidence?.run.id)
+            history.replaceState(history.state, "", here)
+          }
           await refresh()
         }
       }
@@ -318,6 +454,12 @@ function Builder({
       }
       try {
         const run = await api<{ id: string }>("start", { token })
+        if (action === "once") {
+          lastRun.current = run.id
+          if (base) store(originKey(run.id), base.name)
+          if (text !== JSON.stringify(fresh) || !base)
+            store(key, JSON.stringify({ base: base?.updated, journey, run: run.id } satisfies Draft))
+        }
         if (location.hash === here) location.hash = "#runs/" + run.id
       } catch (e) {
         if (action === "once") throw e
@@ -334,18 +476,45 @@ function Builder({
   }
 
   const listed = page?.reading
+  // An unchanged journey that now works needs another run, not an edit.
+  const failing = evidence?.issues.flatMap((i) => (i.step === undefined ? [] : [places[i.step]!])) ?? []
+  const worksNow =
+    !!page && !!evidence && failing.length > 0 && JSON.stringify(evidence.journey.steps) === JSON.stringify(steps) &&
+    valid > Math.max(...failing) &&
+    evidence.issues.every((i) => i.widths.every((w) => w === page.reading.width)) &&
+    page.reading.steps.every((s) => s.status === "done" || s.status === "pass")
   const matches = (s: string) => s.toLowerCase().includes(filter.trim().toLowerCase())
   return (
     <>
       <p class="lede">
         <strong>{site.name}</strong> · {site.host}
       </p>
+      {evidence && (
+        <RunCause
+          evidence={evidence}
+          places={places}
+          steps={steps}
+          changed={!!saved && !!original && !!evidence.run.saved && JSON.stringify(evidence.journey.steps) !== JSON.stringify(original.steps)}
+          works={worksNow}
+          show={showStep}
+          permissions={() => setPermissions(true)}
+        />
+      )}
       {restored && (
         <Notice>
-          Your unsaved draft is back.{" "}
-          <button type="button" class="link" disabled={!!busy} onClick={reset}>
-            {saved ? "Discard changes" : "Start over"}
+          {restored.from === "draft"
+            ? "Your unsaved draft is back."
+            : "These are the steps from the run. They differ from the saved test."}{" "}
+          <button type="button" class="link" disabled={!!busy} onClick={() => load(fresh)}>
+            {base ? (restored.from === "draft" ? "Discard changes" : "Use the saved steps") : measured ? "Use the steps from the run" : "Start over"}
           </button>
+        </Notice>
+      )}
+      {outdated && (
+        <Notice kind="warn">
+          This test was saved again after you started a draft. You see the saved version.{" "}
+          <button type="button" class="link" disabled={!!busy} onClick={() => load(outdated)}>Open your draft</button>{" "}
+          <button type="button" class="link" disabled={!!busy} onClick={() => setOutdated(undefined)}>Discard it</button>
         </Notice>
       )}
       <div class="verify-columns">
@@ -465,6 +634,26 @@ function Builder({
                     items={listed?.items ?? []}
                     problem={found.find((p) => p.step === index)}
                     result={index < valid ? page?.reading.steps[index] : undefined}
+                    past={past.get(index)}
+                    fixes={
+                      describes(index) && page!.reading.steps[index]!.status === "stopped"
+                        ? replacements(row.step, page!.reading.items)
+                        : []
+                    }
+                    near={
+                      describes(index) && !["done", "pass"].includes(page!.reading.steps[index]!.status)
+                        ? closest(row.step, page!.reading)
+                        : undefined
+                    }
+                    use={(step) => use(index, step)}
+                    insert={
+                      rows.length < stepLimit
+                        ? () => {
+                            insert(index, newStep("click"))
+                            focusStep(index)
+                          }
+                        : undefined
+                    }
                     change={(step) => setSteps(rows.map((r) => (r === row ? { ...r, step } : r)))}
                     move={(by) => move(index, by)}
                     remove={() => remove(index)}
@@ -548,6 +737,11 @@ function Builder({
                       <input type="search" value={filter} onInput={(e) => setFilter(e.currentTarget.value)} />
                     </label>
                   )}
+                  {stopAt >= 0 && (
+                    <p class="muted small">New steps go before step {stopAt + 1}, where the journey stopped.{" "}
+                      <button type="button" class="link" onClick={() => showStep(stopAt)}>Show step {stopAt + 1}</button>
+                    </p>
+                  )}
                   <PageList
                     items={listed.items.filter((i) => matches(i.name))}
                     text={listed.text.filter(matches)}
@@ -598,10 +792,14 @@ function Builder({
                     <li key={i} class={isCheck(step) ? "check" : ""}>
                       {isCheck(step) && <b>Check </b>}
                       {sentence(step)}
+                      {changes?.was.has(i) && (
+                        <small class="was">{changes.was.get(i) ? "Was: " + sentence(changes.was.get(i)!) : "New step"}</small>
+                      )}
                       {notes.filter((n) => n.step === i).map((n) => <small key={n.text}>{n.text}</small>)}
                     </li>
                   ))}
                 </ol>
+                {changes && <ReviewChanges changes={changes} saved={!!base} />}
                 {notes.filter((n) => n.step === undefined).map((n) => <Notice key={n.text} kind="warn">{n.text}</Notice>)}
                 <p class="muted small">
                   Stays on this site. No AI calls, purchases or scripts.{" "}
@@ -625,10 +823,10 @@ function Builder({
                   />
                 </label>
                 <p class="muted small">
-                  {saved
+                  {base
                     ? updating
                       ? "Replaces the saved steps. Earlier results stay in Results. Change the name to keep both."
-                      : "Saves a new test and keeps " + saved.name + "."
+                      : "Saves a new test and keeps " + base.name + "."
                     : "Use lowercase letters, digits and hyphens."}
                 </p>
               </>
@@ -661,10 +859,122 @@ function Builder({
       {permissions && (
         <EnvironmentEditor
           setup={{ kind: "access", env: site }}
-          blocked={listed?.blocked ?? []}
+          blocked={[...new Set([...(listed?.blocked ?? []), ...(evidence?.blocked ?? [])])]}
           refresh={refresh}
           close={() => setPermissions(false)}
         />
+      )}
+    </>
+  )
+}
+
+/** Name what the run measured and the step to open. The verdict stays with the run. */
+function RunCause({
+  evidence,
+  places,
+  steps,
+  changed,
+  works,
+  show,
+  permissions,
+}: {
+  evidence: Evidence
+  places: number[]
+  steps: Step[]
+  changed: boolean
+  works: boolean
+  show: (index: number) => void
+  permissions: () => void
+}) {
+  const { run, journey, issues, blocked } = evidence
+  if (!issues.length && !blocked.length) return null
+  const stopped = issues.some((i) => i.status === "stopped")
+  const failed = issues.some((i) => i.status === "fail")
+  const shown = issues.slice(0, 3)
+  return (
+    <section class="work-surface journey-cause" aria-labelledby="journey-cause">
+      <div class="row wrap spread">
+        <h2 id="journey-cause">What the run found</h2>
+        <a class="link small" href={"#runs/" + run.id}>View result · {displayDate(run.started)}</a>
+      </div>
+      {issues.length > 0 && (
+        <ul>
+          {shown.map((issue) => {
+            const at = issue.step === undefined ? -1 : places[issue.step]!
+            const was = issue.step === undefined ? undefined : journey.steps[issue.step]!
+            const value = verdictOf(issue.status)
+            const edited = was && at >= 0 && JSON.stringify(was) !== JSON.stringify(steps[at])
+            return (
+              <li key={issue.step + issue.status + issue.note}>
+                <Mark value={value} decorative />
+                <div>
+                  <b>{ranOutcome(issue.status)}</b>
+                  {atWidths(issue.widths)}
+                  {was && " · " + sentence(was)}
+                  <br />
+                  <span class="muted">{issue.note}</span>
+                  {was && (
+                    <div>
+                      {at < 0 ? (
+                        <span class="muted">This step is no longer in the journey.</span>
+                      ) : (
+                        <button type="button" class="link" onClick={() => show(at)}>
+                          Go to step {at + 1}{edited ? " · Changed" : ""}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {issues.length > shown.length && (
+        <p class="muted small">{plural(issues.length - shown.length, "more problem")} marked beside the steps.</p>
+      )}
+      {works ? (
+        <p class="small"><b>These steps work now without a change.</b> Run the journey again before you edit it.</p>
+      ) : (
+        <p class="muted small">
+          {stopped && "Steps after a stop have no result. "}
+          {failed
+            ? "If the site is wrong, keep the check and fix the site. Change the check only if visitors should see something else."
+            : stopped && "Try the steps to see what the page offers there now."}
+        </p>
+      )}
+      {changed && <p class="muted small">The saved test changed after this run.</p>}
+      {blocked.length > 0 && (
+        <p class="small">
+          The run also blocked {plural(blocked.length, "request")}, which can leave parts of a page missing.{" "}
+          <button type="button" class="link" onClick={permissions}>Review requests</button>
+        </p>
+      )}
+    </section>
+  )
+}
+
+/** Say plainly whether an edit moved the goalposts. */
+function ReviewChanges({ changes, saved }: { changes: Changes; saved: boolean }) {
+  if (!changes.any) return saved ? <p class="muted small">No changes to the saved steps.</p> : null
+  const { removed, widths, goal, expectation, was } = changes
+  return (
+    <>
+      {(removed.length > 0 || widths.length > 0 || goal !== undefined) && (
+        <ul class="journey-dropped">
+          {removed.map((step, i) => <li key={i}>Removed: {isCheck(step) && "Check "}{sentence(step)}</li>)}
+          {widths.length > 0 && <li>No longer runs{atWidths(widths)}</li>}
+          {goal !== undefined && <li>The goal was: {goal}</li>}
+        </ul>
+      )}
+      {expectation ? (
+        <Notice kind="warn">
+          <strong>This changes what the test expects.</strong> A pass won't mean the earlier expectation was met.
+        </Notice>
+      ) : (
+        (was.size > 0 || removed.length > 0) && (
+          <p class="muted small">Every earlier check is unchanged.</p>
+        )
       )}
     </>
   )

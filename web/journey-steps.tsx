@@ -7,6 +7,7 @@ import {
   isCheck,
   keys,
   kinds,
+  sentence,
   states,
   statesFor,
   textLimit,
@@ -17,6 +18,7 @@ import {
   type State,
   type Step,
 } from "../src/journey.ts"
+import type { Issue } from "../src/journey-repair.ts"
 import { riskyControl } from "../src/sensitive.ts"
 import type { PageItem, StepResult } from "../src/journey-run.ts"
 import { Icon, Mark } from "./ui.tsx"
@@ -60,8 +62,14 @@ const outcomes: Record<StepResult["status"], string> = {
   inconclusive: "Unclear",
   stopped: "Stopped here",
 }
+export const verdictOf = (status: StepResult["status"]) =>
+  status === "done" ? "pass" : status === "stopped" ? "inconclusive" : status
+/** The same words for an earlier run, where "here" has no place. */
+export const ranOutcome = (status: StepResult["status"]) => (status === "stopped" ? "Stopped" : outcomes[status])
+export const atWidths = (widths: number[]) =>
+  widths.length ? " at " + new Intl.ListFormat("en").format(widths.map(String)) + " px" : ""
 function Outcome({ result }: { result: StepResult }) {
-  const value = result.status === "done" ? "pass" : result.status === "stopped" ? "inconclusive" : result.status
+  const value = verdictOf(result.status)
   return (
     <div class={"journey-outcome " + value}>
       <Mark value={value} decorative />
@@ -74,6 +82,44 @@ function Outcome({ result }: { result: StepResult }) {
   )
 }
 
+/** What the run measured here. It stays while the step is corrected. */
+export type Past = { run: string; issues: Issue[]; was?: Step }
+function PastOutcome({ past, now, undo }: { past: Past; now?: StepResult; undo: (step: Step) => void }) {
+  const { run, issues, was } = past
+  return (
+    <div class="journey-past">
+      {issues.map((issue) => {
+        const value = verdictOf(issue.status)
+        return (
+          <div key={issue.status + issue.note} class={"journey-outcome " + value}>
+            <Mark value={value} decorative />
+            <div>
+              <b>{ranOutcome(issue.status)} in the run{atWidths(issue.widths)}</b>
+              {now?.note !== issue.note && " · " + issue.note}
+              {issue.images.map((image) => (
+                <details key={image.file} class="journey-shot">
+                  <summary>Screenshot from the run · {image.width} px</summary>
+                  <img
+                    loading="lazy"
+                    src={"/api/runs/" + run + "/" + image.file}
+                    alt={"The page at " + image.width + " px in the run"}
+                  />
+                </details>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+      {was && (
+        <p class="journey-was">
+          Changed since the run. It was: {sentence(was)}.{" "}
+          <button type="button" class="link" onClick={() => undo(was)}>Undo change</button>
+        </p>
+      )}
+    </div>
+  )
+}
+
 export function StepEditor({
   row,
   index,
@@ -81,8 +127,13 @@ export function StepEditor({
   change,
   move,
   remove,
+  insert,
   problem,
   result,
+  past,
+  fixes,
+  near,
+  use,
   items,
 }: {
   row: Row
@@ -91,8 +142,15 @@ export function StepEditor({
   change: (step: Step) => void
   move: (by: number) => void
   remove: () => void
+  /** Add a step before this one. Omit at the step limit. */
+  insert?: () => void
   problem?: Problem
   result?: StepResult
+  past?: Past
+  /** Other controls this action may mean, and the closest wording for a check. */
+  fixes: Step[]
+  near?: string
+  use: (step: Step) => void
   items: PageItem[]
 }) {
   const { id, step } = row
@@ -232,9 +290,15 @@ export function StepEditor({
       )
   }
   const n = index + 1
+  const several = [result?.note, ...(past?.issues.map((i) => i.note) ?? [])].some((s) => s?.startsWith("Several matches"))
   return (
     <li>
-      <fieldset class={"journey-step " + (isCheck(step) ? "check" : "action")} data-step={index}>
+      <fieldset
+        class={"journey-step " + (isCheck(step) ? "check" : "action")}
+        data-step={index}
+        tabIndex={-1}
+        aria-describedby={result || past ? key + "-result" : undefined}
+      >
         <legend>
           Step {n} <span>{isCheck(step) ? "Check" : "Action"}</span>
         </legend>
@@ -247,6 +311,9 @@ export function StepEditor({
           </button>
           <button type="button" class="icon" aria-label={"Remove step " + n} onClick={remove}>
             <Icon name="trash" size={16} />
+          </button>
+          <button type="button" class="icon" aria-label={"Add a step before step " + n} disabled={!insert} onClick={insert}>
+            <Icon name="plus" size={16} />
           </button>
         </div>
         <div class="journey-fields">
@@ -271,7 +338,7 @@ export function StepEditor({
           {fields}
         </div>
         {"name" in step && (
-          <details class="journey-more" open={step.match !== undefined || problem?.field === "match"}>
+          <details class="journey-more" open={step.match !== undefined || problem?.field === "match" || several}>
             <summary>
               More options<span class="sr-only"> for step {n}</span>
             </summary>
@@ -296,7 +363,21 @@ export function StepEditor({
             {problem.text}
           </p>
         )}
-        {result && <Outcome result={result} />}
+        <div id={key + "-result"}>
+          {result && <Outcome result={result} />}
+          {near && <p class="journey-near">Closest on the page: {near}. Change the check only if this is what visitors should see.</p>}
+          {past && <PastOutcome past={past} now={result} undo={(step) => use(step)} />}
+        </div>
+        {fixes.length > 0 && (
+          <div class="journey-fixes">
+            <span>On the page now</span>
+            {fixes.map((fix) => (
+              <button key={sentence(fix)} type="button" class="btn small" onClick={() => use(fix)}>
+                {sentence(fix)}
+              </button>
+            ))}
+          </div>
+        )}
       </fieldset>
     </li>
   )

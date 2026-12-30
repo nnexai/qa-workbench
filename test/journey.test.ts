@@ -400,8 +400,10 @@ test("the page list builds steps by keyboard and a stale edit cannot overwrite",
   const run = getRun(page.url().split("/").at(-1)!)
   assert.equal(run.verdict, "fail")
   assert.equal(run.saved, undefined)
-  await page.getByRole("link", { name: "Edit journey" }).click()
-  await page.getByText("Your unsaved draft is back.").waitFor()
+  // The one-off run came from a saved test, so its correction goes back there.
+  await page.getByRole("link", { name: "Edit journey at step 2" }).click()
+  await page.getByRole("heading", { name: "Edit journey" }).waitFor()
+  await page.getByRole("heading", { name: "What the run found" }).waitFor()
 
   for (const [path, text] of [
     ["journey/sample", /saved website/],

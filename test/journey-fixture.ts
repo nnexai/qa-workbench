@@ -5,7 +5,7 @@ import type { TestContext } from "node:test"
 // A small deployed shop with the awkward parts of real sites. Results arrive
 // late, the search box has only a placeholder and the page is long.
 export async function shop(t: TestContext) {
-  const state = { calls: [] as string[], heading: "Results for", broken: false, tracker: "" }
+  const state = { calls: [] as string[], heading: "Results for", broken: false, tracker: "", menu: "Menu", consent: false }
   const server = createServer((req, res) => {
     state.calls.push(req.method + " " + req.url)
     if (req.url === "/favicon.ico") return res.writeHead(204).end()
@@ -14,8 +14,9 @@ export async function shop(t: TestContext) {
 <meta name="viewport" content="width=device-width">
 <style>body{font:16px sans-serif;margin:16px}nav[hidden]{display:none}button,input,select{min-height:32px}</style>
 ${state.tracker ? `<img src="${state.tracker}" alt="" width="1" height="1">` : ""}
+${state.consent ? `<div id="consent" style="position:fixed;inset:0;background:#fff"><button onclick="this.parentNode.remove()">Accept cookies</button></div>` : ""}
 <header><h1>Corner shop</h1>
-<button id="menu" aria-expanded="false">Menu</button>
+<button id="menu" aria-expanded="false">${state.menu}</button>
 <nav id="nav" hidden><a href="#orders">Orders</a> <a href="#help">Help</a></nav></header>
 <main>
 <input id="q" type="search" placeholder="Search products">
