@@ -25,7 +25,7 @@ To check a requirement for a known site, open it in **Apps** and choose **Add te
 
 Choose **Preview** to run one test again. Choose its name to read the whole requirement, copy it, add it to a collection or delete it. **Run together** opens the app with the listed tests selected. Nothing runs until you choose **Run checks**.
 
-A search also finds registered Android journeys by title, name or package. Each match opens the journey in **Apps**, where it is run and managed and where its results are. Environment, collection and other filters apply to saved tests only, so clear them to find a journey.
+If you have only Android journeys, **Saved tests** lists them as soon as you open it. In a mixed workspace, search by title, name or package to include Android journeys. Clear the environment, collection and other filters first. Choose a journey to run it or inspect its results in **Apps**. If Workbench cannot read a registration, it tells you which results may be missing.
 
 ## A typical week
 

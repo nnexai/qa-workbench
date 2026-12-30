@@ -104,7 +104,7 @@ function useAndroid(needed: boolean) {
     setError("")
     setAttempt(attempt + 1)
   }
-  return { android, error, retry, reading: needed && !android && !error }
+  return { android, error: needed ? error : "", retry, reading: needed && !android && !error }
 }
 
 export function Saved({ data, open, refresh }: Shared) {
@@ -121,21 +121,20 @@ export function Saved({ data, open, refresh }: Shared) {
   const target = targets.includes(view.target) ? view.target : ""
   const group = collections.find((g) => inGroup + g.id === view.show)
   const show = group || states[view.show] || kinds[view.show] || view.show === unassigned ? view.show : ""
-  // Android journeys have no environment, collection or test kind, so only a
-  // plain search can find them. Without saved tests, they decide if there is
-  // anything to search.
-  const plain = !show && !target
-  const { android, error, retry, reading } = useAndroid(plain && (!cases.length || !!view.query.trim()))
+  // Journeys have no environment, collection or test kind. Include them in
+  // plain searches and show them immediately in an Android-only workspace.
+  const includeAndroid = !show && !target && (!cases.length || !!view.query.trim())
+  const { android, error, retry, reading } = useAndroid(includeAndroid)
   const searchable = !!cases.length || !!android?.journeys.length || (reading && !!view.query)
   const query = searchable ? view.query : ""
-  const searching = plain && !!query.trim()
   const list = filterCases(data, { query, show, target })
   const matches = search(query)
-  const phones = searching
+  const phones = includeAndroid
     ? (android?.journeys ?? []).filter((j) => matches([j.title, j.name, j.package, "Android"]))
     : []
   const shown = list.length + phones.length
-  const unreadable = searching ? (android?.unavailable ?? []).filter((name) => !shown || matches([name])) : []
+  const unreadable = includeAndroid ? (android?.unavailable ?? []).filter((name) => !shown || matches([name])) : []
+  const empty = !shown && !reading && !error
   const change = (next: Partial<View>) => {
     setRemoved("")
     setView((kept = { ...view, ...next }))
@@ -202,12 +201,12 @@ export function Saved({ data, open, refresh }: Shared) {
           Android journeys could not be read. {error} <button class="link" onClick={retry}>Try again</button>
         </Notice>
       )}
-      {searching && reading && !shown && <p class="library-reading" role="status">Reading Android apps…</p>}
-      {(!!cases.length || searching) && !shown && !reading && (
+      {reading && !shown && <p class="library-reading" role="status">Reading Android apps…</p>}
+      {empty && (!!cases.length || !!query.trim()) && (
         <div class="work-surface library-none">
           <p>
-            No saved tests match these filters.
-            {searching && !!android?.journeys.length && !unreadable.length && " No Android journeys match either."}
+            {unreadable.length ? "No matches in the tests Workbench could read." : "No saved tests match these filters."}
+            {includeAndroid && !!android?.journeys.length && !unreadable.length && " No Android journeys match either."}
           </p>
           <button class="link" onClick={() => change(everything)}>Clear filters</button>
         </div>
@@ -220,11 +219,11 @@ export function Saved({ data, open, refresh }: Shared) {
       ))}
       {!!unreadable.length && (
         <Notice kind="warn">
-          This search may be incomplete. The Android registration{unreadable.length > 1 && "s"} {unreadable.join(", ")}{" "}
+          This list may be incomplete. The Android registration{unreadable.length > 1 && "s"} {unreadable.join(", ")}{" "}
           cannot be read. <a class="link" href={androidHome}>Check Android apps</a>
         </Notice>
       )}
-      {!cases.length && !data.unavailableCases.length && !searching && (
+      {empty && !cases.length && !data.unavailableCases.length && !unreadable.length && !query.trim() && (
         <div class="empty">
           <Icon name="save" size={30} />
           <h2>No saved tests yet</h2>
