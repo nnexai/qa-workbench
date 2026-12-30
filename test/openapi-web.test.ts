@@ -244,6 +244,7 @@ test("someone imports chosen endpoints from a file and lands on the tests ready 
   await path.fill("/v1")
   await path.press("Enter")
   await box("GET /v1/products").waitFor()
+  assert(await path.evaluate((input) => input === document.activeElement))
   assert(await box("GET /v1/products").isChecked())
   assert(await box("GET /v1/health").isChecked())
   assert(!(await box("GET /v1/offers").isChecked()))

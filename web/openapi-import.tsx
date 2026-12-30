@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import type { Environment } from "../src/model.ts"
 import type { ImportPreview } from "../src/openapi-import.ts"
 import { tooLarge, webLimits } from "../src/openapi-limits.ts"
@@ -100,6 +100,7 @@ export function OpenapiImport({ site, refresh, busy, setBusy }: Props) {
   const [error, setError] = useState("")
   const picker = useRef<HTMLInputElement>(null)
   const field = useRef<HTMLInputElement>(null)
+  const returnToBase = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const alert = useRef<HTMLDivElement>(null)
   const request = useRef<AbortController>()
@@ -108,12 +109,21 @@ export function OpenapiImport({ site, refresh, busy, setBusy }: Props) {
   const applied = data?.basePath ?? ""
 
   useEffect(() => () => request.current?.abort(), [])
-  // Each review replaces the page. Start at its top, also for a second one.
-  useEffect(() => {
+  // Move focus with the change of step. Waiting a frame can steal the user's
+  // next keystroke if they already started editing or choosing endpoints.
+  useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true })
     heading.current?.scrollIntoView({ block: "nearest" })
-  }, [step, rows])
-  useEffect(() => {
+  }, [step, rows, file])
+  useLayoutEffect(() => {
+    if (busy || !returnToBase.current) return
+    returnToBase.current = false
+    const input = field.current
+    const box = input?.closest("details")
+    if (box && !box.open) box.querySelector("summary")?.focus()
+    else (input ?? heading.current)?.focus()
+  }, [busy, data])
+  useLayoutEffect(() => {
     if (!error || busy) return
     alert.current?.focus({ preventScroll: true })
     alert.current?.scrollIntoView({ block: "nearest" })
@@ -154,7 +164,7 @@ export function OpenapiImport({ site, refresh, busy, setBusy }: Props) {
       // A new base path keeps the choice. Another file starts a new one.
       const known = next.available.map((a) => a.path)
       setSelected(from === file ? selected.map((p) => basePath + p.slice(applied.length)).filter((p) => known.includes(p)) : [])
-      if (from === file) requestAnimationFrame(() => field.current?.focus())
+      if (from === file) returnToBase.current = true
       else setPrefix(site.name)
       setFile(from)
       setBase(basePath)
