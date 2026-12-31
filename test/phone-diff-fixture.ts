@@ -39,12 +39,14 @@ export function phoneRun(options: {
   boxes?: Record<number, Box[]>
   cancelled?: boolean
   reason?: string
+  error?: string
+  bootRetry?: true
 }) {
   const app = { ...plan, ...options.app }
   const id = randomUUID()
   const started = new Date().toISOString()
   mkdirSync(phoneDir(id), { recursive: true })
-  const data: JourneyResult = { observations: [] }
+  const data: JourneyResult = { observations: [], error: options.error, bootRetry: options.bootRetry }
   for (const [index, status] of options.marks.entries()) {
     const image = String(index + 1).padStart(2, "0") + ".png"
     writeFileSync(join(phoneDir(id), image), screen(index, options.boxes?.[index]))

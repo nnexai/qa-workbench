@@ -129,6 +129,7 @@ export function reopen(original: Verification, only?: number): Verified {
       }
     } catch {
       delete item.proof
+      delete item.android?.bootRetry
       if (item.investigation) item.investigation = lostInvestigation(item.investigation)
       for (const row of item.rows) {
         delete row.movement

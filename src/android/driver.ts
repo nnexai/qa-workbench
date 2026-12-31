@@ -38,7 +38,11 @@ export type JourneyOptions = {
   gateway?: DeviceGateway
   explore?: Exploration
 }
-export type JourneyResult = { observations: Observation[]; error?: string; guest?: GuestDelivery; staging?: StageProof }
+export type JourneyResult = {
+  observations: Observation[]; error?: string; guest?: GuestDelivery; staging?: StageProof
+  /** The first phone stalled during its cold boot and a second one was launched. */
+  bootRetry?: true
+}
 
 // Read an immutable private copy for both metadata and installation. Never
 // reopen an APK by its supplied name between validating and running it.
@@ -167,7 +171,9 @@ async function attemptJourney(options: JourneyOptions, retry: boolean): Promise<
     signal?.throwIfAborted()
     const command = backend.launch(tools, { directory: temp, stage: gateway?.directory })
     const { coldBootTimeout, ...result } = await executePhone(command, backend.profile, { ...options, journey })
-    if (!coldBootTimeout || !retry || signal?.aborted) return result
+    // Record the second phone only after its launch, whatever its outcome.
+    if (!retry) return { ...result, bootRetry: true }
+    if (!coldBootTimeout || signal?.aborted) return result
     // Nothing was installed or run. Keep the approved bytes, but give
     // Android a new home, virtual device, ADB server and process group.
     progress?.("Android did not finish booting. Trying one fresh phone before installing the APK")

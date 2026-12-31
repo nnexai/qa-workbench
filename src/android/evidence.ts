@@ -152,6 +152,7 @@ export function phoneResult(
       size: plan.size,
       device: deviceName(emulatorOf(plan), staging ? "staging" : guest ? "guest JSON" : "offline"),
       steps: plan.steps.length, ...(guest && { guest }), ...(staging && { staging }),
+      ...(result.bootRetry && { bootRetry: true }),
     },
     proof: { folder, verified: rows.filter((r) => r.screen).length },
     next: staging?.cleanup === "unconfirmed" ? "Recover the pending cleanup before repeating this journey." :

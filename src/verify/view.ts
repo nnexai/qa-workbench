@@ -1,5 +1,5 @@
 import { md } from "../handoff.ts"
-import { releaseNotes, siteNotes } from "./site-notes.ts"
+import { bootNote, releaseNotes, siteNotes } from "./site-notes.ts"
 import { windowNotes } from "./release-window-notes.ts"
 import { cleanupIssue, stagingNotes } from "./staging-notes.ts"
 import { changeLabel, changeNotes } from "../work/change-notes.ts"
@@ -117,6 +117,8 @@ export function brief(v: Verification) {
   }
   for (const [i, s] of v.items.entries()) {
     lines.push("## " + md(s.title), "", "**" + label(s.verdict) + "** · " + md(detail(s)), "")
+    const boot = bootNote(s)
+    if (boot) lines.push(boot, "")
     if (s.release) lines.push(...releaseNotes(s.release).map((line) => "- " + md(line)), "")
     lines.push(...staging(s))
     if (v.previous) lines.push(earlier(v, i), "")
@@ -266,9 +268,10 @@ function card(s: Target, i: number, v: Verification, images: boolean) {
     .join("")
   const proof = s.proof ? `<a href="${proofPage(s)}">Supporting report ↗</a>` : ""
   const next = action(s)
+  const boot = bootNote(s)
   return `<section id="target-${i + 1}">
     <div class="line"><h2>${e(s.title)}</h2>${badge(s.verdict)}</div>
-    <p class="meta">${e(detail(s))}</p>${stagingCard(s)}
+    <p class="meta">${e(detail(s))}</p>${boot ? `<p class="meta">${e(boot)}</p>` : ""}${stagingCard(s)}
     ${s.release ? releaseNotes(s.release).map((note) => `<p class="meta">${e(note)}</p>`).join("") : ""}
     ${v.previous ? `<p class="meta">${e(earlier(v, i))}</p>` : ""}
     ${boundary(s) ? `<p class="${s.trackedChanges || s.patch ? "issue" : "meta"}">${e(boundary(s))}</p>` : ""}

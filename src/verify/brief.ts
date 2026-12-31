@@ -3,7 +3,7 @@ import { md } from "../handoff.ts"
 import { changeGroups } from "../work/movement.ts"
 import type { Target, Verification } from "./result.ts"
 import { investigationLabel } from "./investigation-notes.ts"
-import { isDeployment, releaseNotes, siteNotes, visibleScope } from "./site-notes.ts"
+import { bootNote, isDeployment, releaseNotes, siteNotes, visibleScope } from "./site-notes.ts"
 import { windowNotes } from "./release-window-notes.ts"
 import { cleanupOutstanding, stagingIssue, stagingNext, stagingNotes } from "./staging-notes.ts"
 import type { Followup } from "../work/followup.ts"
@@ -238,6 +238,8 @@ export function brief(v: VerificationResult) {
     lines.push("- " + parts(title, source, history, measure(s), proof))
     if (s.release) for (const note of releaseNotes(s.release)) lines.push("  - " + short(note, 256))
     if (s.android) lines.push("  - " + parts(code(s.android.package), short(s.android.version), s.android.device, "APK " + code(s.android.sha256)))
+    const boot = bootNote(s)
+    if (boot) lines.push("  - " + boot)
     if (s.android?.guest) {
       const g = s.android.guest
       lines.push("  - " + parts("Guest GET", code(g.environment + "/" + g.source), g.delivered + "/" + g.requests + " delivered", g.bytes + " bytes"))

@@ -51,6 +51,8 @@ const subject = z.strictObject({
       requests: z.int().min(0).max(8), delivered: z.int().min(0).max(8), bytes: z.int().min(0).max(8 * 256 * 1024),
     }).optional(),
     steps: z.int().min(1).max(24),
+    // Absent unless a second phone was launched after a stalled cold boot.
+    bootRetry: z.literal(true).optional(),
   }).optional(),
   commit: commit.optional(),
   checkout: commit.optional(),
@@ -260,6 +262,7 @@ export function checkedResult(input: unknown) {
         const guest = s.android?.guest
         const stage = s.android?.staging
         const network = s.android && readDevice(s.android.device).network
+        if (s.android?.bootRetry && !s.proof) mismatch()
         if (!!stage !== (network === "staging")) mismatch()
         if (stage && (
           stage.traffic.length !== stage.policy.routes.length ||

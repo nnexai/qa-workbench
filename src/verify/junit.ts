@@ -376,6 +376,7 @@ function targetSuite(item: Target, proofs: Verified["proofs"], window: Verificat
       ["android.version", android && !stage ? text(android.version, 128) : undefined],
       ["android.apk.sha256", android?.sha256],
       ["android.device", android?.device],
+      ["android.boot-retry", android?.bootRetry && "true"],
       ["android.guest.requests", android?.guest?.requests],
       ["android.guest.delivered", android?.guest?.delivered],
       ["android.guest.bytes", android?.guest?.bytes],

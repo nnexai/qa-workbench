@@ -28,6 +28,10 @@ export function releaseNotes(release: NonNullable<import("./result.ts").Target["
   ]
 }
 
+// Fixed wording for a recorded fact. It describes the host, not the app.
+export const bootNote = (item: import("./result.ts").Target) => item.android?.bootRetry &&
+  "The first phone stalled before the app was installed, so one fresh phone was tried. This can point to a slow host."
+
 export const isDeployment = (item?: { kind: string }) => item?.kind === "environment" || item?.kind === "android"
 
 // Count tests only when one deployment is the whole report. A suite counts

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { ChangedFiles, ChangedTests } from "./changes.tsx"
 import { FaultResults } from "./verify-challenge.tsx"
 import { investigationLabel } from "../src/verify/investigation-notes.ts"
-import { isDeployment, releaseNotes, siteNotes, visibleScope } from "../src/verify/site-notes.ts"
+import { bootNote, isDeployment, releaseNotes, siteNotes, visibleScope } from "../src/verify/site-notes.ts"
 import type { Followup } from "../src/work/followup.ts"
 import { historyLink } from "./deployment-history.tsx"
 import { LaterWork } from "./work-followup.tsx"
@@ -262,6 +262,7 @@ function TargetCard({
           {prior?.apk && <span>{prior.apk === s.android.sha256 ? "Same APK as before" : "New APK since the earlier result"}</span>}
         </p>
       )}
+      {s.android?.bootRetry && <p class="muted small">{bootNote(s)}</p>}
       {s.android && first?.row && (
         <div class="verify-lead">
           {status(first.row.status)}

@@ -30,12 +30,12 @@ const plan: AndroidPlan = {
 
 // The separate driver tests cover the emulator. These use known, distinct
 // images to exercise all result paths even on machines without a phone SDK.
-function fixture(status: "pass" | "cancelled" | "fail" | "incomplete" = "pass", reads?: number) {
+function fixture(status: "pass" | "cancelled" | "fail" | "incomplete" = "pass", reads?: number, bootRetry?: true) {
   const id = randomUUID()
   const started = new Date().toISOString()
   const folder = phoneDir(id)
   mkdirSync(folder, { recursive: true })
-  const data: JourneyResult = { observations: [] }
+  const data: JourneyResult = { observations: [], bootRetry }
   for (const [index, step] of plan.steps.entries()) {
     if (index && (status === "cancelled" || status === "fail" || status === "incomplete")) break
     const png = new PNG({ width: 540, height: 1140 })
@@ -163,12 +163,14 @@ test("Runs opens a phone report, serves only its verified images and degrades wh
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 320, height: 640 } })
   page.setDefaultTimeout(9000)
-  const { result: { id } } = fixture()
+  const { result: { id } } = fixture("pass", undefined, true)
+  const retried = page.getByText(/one fresh phone was tried/)
   await page.goto(ui.url + "/#runs")
   const link = page.locator('a[href="#runs/report/' + id + '"]')
   await link.click()
   await page.locator(".phone-screen img").last().scrollIntoViewIfNeeded()
   await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>(".phone-screen img")].every((i) => i.naturalWidth === 540))
+  assert.equal(await retried.count(), 1)
   await page.evaluate(axe.source)
   await fits(page)
   await accessible(page)
@@ -183,4 +185,5 @@ test("Runs opens a phone report, serves only its verified images and degrades wh
   await page.getByRole("button", { name: "Recheck evidence" }).click()
   await page.getByText(/The original Android evidence is missing/).waitFor()
   assert.equal(await page.locator(".phone-screen").count(), 0)
+  assert.equal(await retried.count(), 0)
 })
