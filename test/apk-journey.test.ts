@@ -1,5 +1,5 @@
 import { clear } from "./android-apps-fixture.ts"
-import { bytes, notes, ready, scratch, shared, stored, until } from "./apk-move-fixture.ts"
+import { bytes, notes, privatePaths, ready, scratch, shared, stored, until } from "./apk-move-fixture.ts"
 import { apk } from "./phone-suite-fixture.ts"
 import { temp } from "./support.ts"
 import { accessible, fits } from "./web-checks.ts"
@@ -44,12 +44,12 @@ beforeEach(() => {
   sites()
 })
 
-type Sent = { step?: string; count?: string; type?: string; hold?: (req: ClientRequest, all: Buffer) => void }
+type Sent = { step?: string; count?: string; type?: string; size?: number; hold?: (req: ClientRequest, all: Buffer) => void }
 async function start(t: TestContext) {
   const ui = await serve(0)
   t.after(() => ui.close())
   const key = /name="qa-key" content="([^"]+)"/.exec(await (await fetch(ui.url)).text())![1]!
-  const post = (meta: unknown, body = old, { step = "review-files", count, type = "application/octet-stream", hold }: Sent = {}) =>
+  const post = (meta: unknown, body = old, { step = "review-files", count, type = "application/octet-stream", size, hold }: Sent = {}) =>
     new Promise<{ status: number; body: any; text: string }>((resolve, reject) => {
       const details = Buffer.from(typeof meta === "string" ? meta : JSON.stringify(meta))
       const all = Buffer.concat([details, Buffer.from(body)])
@@ -57,7 +57,7 @@ async function start(t: TestContext) {
         method: "POST", agent: false,
         headers: {
           Origin: ui.url, "X-QA-Key": key, "Content-Type": type,
-          "Content-Length": String(all.length), "X-QA-APK": count ?? String(details.length),
+          "Content-Length": String(details.length + (size ?? Buffer.byteLength(body))), "X-QA-APK": count ?? String(details.length),
         },
       }, (res) => {
         let text = ""
@@ -88,7 +88,7 @@ test("a journey file and its staging file are reviewed, then saved as the CLI wo
     assert.deepEqual(stored(), before)
     const saved = await post({ ...meta, name, expect: review.body.expect }, old, { step: "save-files" })
     assert.equal(saved.status, 200, saved.text)
-    assert.doesNotMatch(review.text + saved.text, new RegExp(temp + "|upload-"))
+    assert.doesNotMatch(review.text + saved.text, new RegExp(privatePaths + "|upload-"))
     await registerAndroid("cli-" + name, apk("1.0"), JSON.parse(meta.journey), false, connect)
     assert.deepEqual({ ...configured("cli-" + name), name }, configured(name))
     const again = await post({ ...meta, name, expect: review.body.expect }, old, { step: "save-files" })
@@ -167,7 +167,7 @@ test("malformed files and requests are refused without repeating them", ready, a
     const refused = await post(meta)
     assert.equal(refused.status, 400, refused.text)
     assert.match(refused.body.error, reason)
-    assert.doesNotMatch(refused.text, new RegExp(canary + "|" + temp))
+    assert.doesNotMatch(refused.text, new RegExp(canary + "|" + privatePaths))
     assert.deepEqual([stored(), scratch()], [[], []])
   }
   // The count, not the content, decides where the APK starts.
@@ -179,7 +179,10 @@ test("malformed files and requests are refused without repeating them", ready, a
   assert.equal((await post(input, old, { type: "application/json" })).status, 403)
   const { body } = await post(input, old + "x".repeat(apkLimit - old.length))
   assert.equal(body.size, apkLimit, body.error)
-  assert.match((await post(input, old + "x".repeat(apkLimit - old.length + 1))).body.error, /at most 160 MiB/)
+  // The server must reject the declared length before waiting for a large
+  // upload. Sending it anyway can reset the connection before we read why.
+  const tooLarge = await post(input, old, { size: apkLimit + 1, hold: (req) => req.flushHeaders() })
+  assert.match(tooLarge.body.error, /at most 160 MiB/)
   assert.deepEqual([stored(), scratch()], [[], []])
 })
 

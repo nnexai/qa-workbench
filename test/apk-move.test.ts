@@ -1,6 +1,5 @@
 import { check, clear, damage } from "./android-apps-fixture.ts"
-import { bytes, journey, notes, ready, scratch, site, stored, until, versions } from "./apk-move-fixture.ts"
-import { temp } from "./support.ts"
+import { bytes, journey, notes, privatePaths, ready, scratch, site, stored, until, versions } from "./apk-move-fixture.ts"
 import assert from "node:assert/strict"
 import { rmSync } from "node:fs"
 import { request, type ClientRequest } from "node:http"
@@ -85,7 +84,7 @@ test("a reviewed move changes exactly the journeys on that build and keeps resul
   assert.deepEqual([plan.package, plan.from.sha256, plan.to.sha256, plan.to.version], [notes, hash(old), hash(next), "2.0"])
   assert.deepEqual(plan.excluded.map((e: { name: string }) => e.name), ["beta", "done", "timer"])
   assert.deepEqual(plan.unavailable, ["broken"])
-  assert.doesNotMatch(review.text, new RegExp(temp + "|upload-"))
+  assert.doesNotMatch(review.text, new RegExp(privatePaths + "|upload-"))
   assert.deepEqual([stored(), scratch()], [before, []])
   // The browser and the CLI approve the same thing.
   assert.equal(plan.stamp, await stampOf("edit"))
@@ -164,7 +163,7 @@ test("unusable files and malformed requests change nothing", ready, async (t) =>
     const { status, body: answer, text } = await post("move/review", meta, body)
     assert.equal(status, 400)
     assert.match(answer.error, reason)
-    assert.doesNotMatch(text, new RegExp("Canary|" + temp))
+    assert.doesNotMatch(text, new RegExp("Canary|" + privatePaths))
   }
   const big = await post("move/review", input, "", { headers: { "Content-Length": String(apkLimit + 1) }, hold: (req) => req.flushHeaders() })
   assert.match(big.body.error, /at most 160 MiB/)

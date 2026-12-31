@@ -1,5 +1,6 @@
 import { temp } from "./support.ts"
-import { apk, simulatedPhone } from "./phone-suite-fixture.ts"
+import { privatePaths, ready, scratch, shared } from "./apk-tools-fixture.ts"
+import { apk } from "./phone-suite-fixture.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -8,7 +9,6 @@ import { join } from "node:path"
 import { beforeEach, test, type TestContext } from "node:test"
 import axe from "axe-core"
 import { apkLimit } from "../src/android/apk-input.ts"
-import { doctor } from "../src/android/driver.ts"
 import { androidList, configFile, configured, registerAndroid } from "../src/android/registry.ts"
 import { openingCheck } from "../src/android/opening.ts"
 import { launch } from "../src/browser.ts"
@@ -17,23 +17,12 @@ import { serve } from "../src/server.ts"
 import { latestRecords } from "../src/verify/records.ts"
 import { hash } from "../src/work/projects.ts"
 
-// Scripts stand in for the SDK. The server, sandbox and registry are real and
-// no phone starts. An APK that says so is unsigned or slow to read.
+// Only the SDK is simulated. The server and registry are real.
 init()
-simulatedPhone()
-// The sandbox copies go here too, apart from any other test on this machine.
-const shared = process.env.TMPDIR
-process.env.TMPDIR = temp
-const tools = join(process.env.ANDROID_HOME!, "build-tools/35.0.0")
-writeFileSync(join(tools, "apksigner"), '#!/bin/sh\n! head -c 4000 "$2" | grep -q unsigned\n', { mode: 0o755 })
-writeFileSync(join(tools, "aapt2"), "#!/bin/sh\ncase $(head -c 4000 /app.apk) in *slowly*) sleep 14;; *briefly*) sleep 1;; esac\nhead -c 4000 /app.apk\n", { mode: 0o755 })
-const ready = { timeout: 60_000, skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }
-
 const registry = join(configDir, "android")
 const builds = join(dataDir, "android", "builds")
 const files = (dir: string) => (existsSync(dir) ? readdirSync(dir).sort() : [])
 const stored = () => [files(registry), files(builds)]
-const scratch = () => readdirSync(temp).filter((name) => name.startsWith("qa-apk-"))
 const text = (file: string) => readFileSync(file, "utf8")
 const input = { name: "timer", by: "label", value: "Start timer", trusted: true }
 
@@ -113,7 +102,7 @@ test("a review stores nothing and a save registers exactly the reviewed app", re
   assert.equal(saved.status, 200, saved.text)
   assert.deepEqual(stored(), [["timer.json"], ["timer-" + hash(text(file)) + ".apk"]])
   assert.equal(statSync(join(builds, files(builds)[0]!)).mode & 0o777, 0o600)
-  assert.doesNotMatch(review.text + saved.text, new RegExp(temp + "|upload-"))
+  assert.doesNotMatch(review.text + saved.text, new RegExp(privatePaths + "|upload-"))
   assert.deepEqual(latestRecords(), [])
   // The CLI would have made the same registration.
   await registerAndroid("same", file, undefined, false, undefined, openingCheck({ label: "Start timer" }))
@@ -177,14 +166,14 @@ test("a failed registration leaves no private build", { ...ready, skip: ready.sk
   chmodSync(registry, 0o500)
   const failed = await post({ ...input, expect }, bytes, { step: "save" })
   assert.equal(failed.status, 400)
-  assert.doesNotMatch(failed.text, new RegExp(temp))
+  assert.doesNotMatch(failed.text, new RegExp(privatePaths))
   assert.deepEqual(stored(), [[], []])
   chmodSync(registry, 0o700)
   chmodSync(builds, 0o500)
   t.after(() => existsSync(builds) && chmodSync(builds, 0o700))
   const full = await post(input, bytes)
   assert.equal(full.status, 400)
-  assert.doesNotMatch(full.text, new RegExp(temp))
+  assert.doesNotMatch(full.text, new RegExp(privatePaths))
   chmodSync(builds, 0o700)
   assert.equal((await post(input, bytes)).status, 200)
 })
@@ -231,7 +220,7 @@ test("an unusable APK is refused without repeating its content", ready, async (t
     const refused = await post(input, body)
     assert.equal(refused.status, 400)
     assert.match(refused.body.error, reason)
-    assert.doesNotMatch(refused.text, new RegExp("ContentCanary|" + temp))
+    assert.doesNotMatch(refused.text, new RegExp("ContentCanary|" + privatePaths))
   }
   assert.deepEqual([stored(), scratch()], [[[], []], []])
 })
