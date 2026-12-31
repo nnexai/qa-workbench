@@ -68,6 +68,7 @@ async function start(t: TestContext) {
       title: "Find " + (input.label ?? input.id),
       goal: { action: "visible", ...(input.id ? { id: input.id } : { label: input.label }) },
       mayTap: input.mayTap, limit: input.limit, saveAs: input.name, staging: p.staging, hint: input.hint, replay: input.replay,
+      model: input.agent && "fixture/explorer",
       note: "This review started nothing.",
     } })
   })
@@ -226,6 +227,69 @@ test("an offline search can still be saved without a pass or a run", { timeout: 
   await button("Review search").click()
   await heading("Review before anything starts")
   assert.deepEqual(calls.plan.at(-1), { source: source("plain"), name: "find-order-list", id: "order_list", limit: 6, replay: true })
+  assert.equal(calls.verify, 0)
+  assert.deepEqual(errors, [])
+})
+
+test("a model is chosen and approved again for each offline review", { timeout: 60000 }, async (t) => {
+  register("plain")
+  staged("catalog", reads)
+  const { look, dialog, button, heading, calls, answer, errors, opener, allow, open } = await start(t)
+  const model = dialog.getByRole("checkbox", { name: /Let a model choose the controls/ })
+  await open("catalog")
+  await opener.click()
+  await dialog.getByLabel("Labels it may tap").waitFor()
+  assert.equal(await model.count(), 0)
+
+  await open("plain")
+  await opener.click()
+  await dialog.getByLabel("Text to reach").fill("Order history")
+  assert(!(await model.isChecked()))
+  await dialog.getByText(/No web access or model is used/).waitFor()
+  await model.check()
+  assert.equal(await dialog.getByText(/No web access or model is used/).count(), 0)
+  await look("discover-model-form")
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  const local = { source: source("plain"), name: "find-order-history", label: "Order history", limit: 6, replay: true }
+  const input = { ...local, agent: true }
+  assert.deepEqual(calls.plan, [input])
+  const text = (await dialog.innerText()).replace(/\s+/g, " ")
+  for (const part of ["fixture/explorer", "The replay uses no model", "the goal, the hint, up to 18 control labels or IDs",
+    "Workbench leaves out screenshots and saved sign-ins", "synthetic data only"]) assert(text.includes(part), part + " in " + text)
+  const go = button("Find and verify")
+  assert(!(await allow.isChecked()) && await go.isDisabled())
+  await look("discover-model-review")
+
+  // Neither the choice nor its approval outlives this review.
+  await allow.check()
+  await button("Change").click()
+  assert(!(await model.isChecked()))
+  await model.check()
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  assert(!(await allow.isChecked()) && await go.isDisabled())
+  assert.deepEqual(calls.start, [])
+  answer.start = (route) => route.fulfill({ status: 400, json: { error: "The Android discovery plan changed. Review it again." } })
+  await allow.check()
+  await go.click()
+  await dialog.getByRole("alert").getByText(/plan changed/).waitFor()
+  assert.deepEqual(calls.start, [{ input, expect: "a".repeat(64), allowModel: true }])
+
+  // An unavailable model leaves the form ready for a local search.
+  answer.plan = (route) => route.fulfill({ status: 400, json: { error: "No model is set for this search." } })
+  await model.check()
+  await button("Review search").click()
+  await dialog.getByRole("alert").getByText("No model is set for this search.").waitFor()
+  assert(!(await model.isChecked()))
+  answer.plan = undefined
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  assert.deepEqual(calls.plan.at(-1), local)
+  assert.equal(await allow.count(), 0)
+  await go.click()
+  await dialog.getByRole("alert").getByText(/plan changed/).waitFor()
+  assert.deepEqual(calls.start.at(-1), { input: local, expect: "a".repeat(64) })
   assert.equal(calls.verify, 0)
   assert.deepEqual(errors, [])
 })

@@ -32,6 +32,8 @@ type Input = Source & {
   limit: number
   mayTap?: string[]
   replay?: true
+  /** Asks for the model set in Workbench. The page never names one. */
+  agent?: true
 }
 type Preview = {
   stamp: string
@@ -49,6 +51,7 @@ type Preview = {
   emulator?: Emulator
   hint?: string
   replay?: true
+  model?: string
   note: string
 }
 type Outcome = {
@@ -96,6 +99,7 @@ function Review({ preview: p, approved, approve }: { preview: Preview; approved:
               {p.mayTap ? <ul>{p.mayTap.map((label) => <li key={label}>{label}</li>)}</ul> : "Visible controls and Back, while offline"}
             </dd>
           </div>
+          {p.model && <div><dt>Model</dt><dd>{p.model}<small class="muted">Chooses controls for this search only. The replay uses no model.</small></dd></div>}
         </dl>
         {p.mayTap && (
           <Notice kind="warn">
@@ -118,6 +122,21 @@ function Review({ preview: p, approved, approve }: { preview: Preview; approved:
             <input type="checkbox" data-approval checked={approved} onChange={(e) => approve(e.currentTarget.checked)} />
             <span>
               <b>Allow these taps, staging changes{cleanup && " and the cleanup"} for one search</b>
+              <small>Only for this review, {p.stamp.slice(0, 10)}. Every search asks again.</small>
+            </span>
+          </label>
+        </div>
+      )}
+      {p.model && (
+        <div class="stage-approval">
+          <label class="verify-option">
+            <input type="checkbox" data-approval checked={approved} onChange={(e) => approve(e.currentTarget.checked)} />
+            <span>
+              <b>Share this search with the model once</b>
+              <small>
+                Through Pi, it gets the goal, the hint, up to 18 control labels or IDs at a time and the earlier choices.
+                Workbench leaves out screenshots and saved sign-ins. Labels can show app data, so use synthetic data only.
+              </small>
               <small>Only for this review, {p.stamp.slice(0, 10)}. Every search asks again.</small>
             </span>
           </label>
@@ -192,6 +211,8 @@ export function FindRoute({ phone, draft = blank, onClose }: {
   const [ownName, setName] = useState(draft.name)
   const [limit, setLimit] = useState(draft.limit)
   const [replay, setReplay] = useState(draft.replay)
+  // Chosen again for every review, so it is never part of a draft.
+  const [agent, setAgent] = useState(false)
   const [errors, setErrors] = useState<Errors>({})
   const [error, setError] = useState("")
   const [busy, setBusy] = useState<"plan" | "start">()
@@ -205,7 +226,7 @@ export function FindRoute({ phone, draft = blank, onClose }: {
   const problem = useRef<HTMLDivElement>(null)
   const focus = useRef("")
   const name = ownName ?? (goal.trim() ? setupKey("Find " + goal, "find") : "")
-  const allowed = !reviewed?.preview.staging?.requiresCommit || approved === reviewed
+  const allowed = !(reviewed?.preview.staging?.requiresCommit || reviewed?.preview.model) || approved === reviewed
 
   useEffect(() => () => request.current?.abort(), [])
   useLayoutEffect(() => {
@@ -223,6 +244,7 @@ export function FindRoute({ phone, draft = blank, onClose }: {
   function edit(reason = "") {
     setReviewed(undefined)
     setApproved(undefined)
+    setAgent(false)
     setDone(undefined)
     setError(reason)
     focus.current = reason ? "form .primary" : "input"
@@ -274,6 +296,7 @@ export function FindRoute({ phone, draft = blank, onClose }: {
       name, [by]: goal.trim(), limit: steps,
       ...(hint.trim() && { hint: hint.trim() }), ...(mayTap && { mayTap }),
       ...(!phone.staging && replay && { replay }),
+      ...(!phone.staging && agent && { agent }),
     }
     const answer = await send<Preview>("plan", input)
     if (!answer) return
@@ -284,7 +307,7 @@ export function FindRoute({ phone, draft = blank, onClose }: {
   async function start() {
     if (!reviewed || !allowed || request.current) return
     const { input, preview } = reviewed
-    const allow = approved === reviewed && { allowCommit: true }
+    const allow = approved === reviewed && (preview.model ? { allowModel: true } : { allowCommit: true })
     // Used up by this start, whatever comes of it.
     setApproved(undefined)
     focus.current = "h3"
@@ -348,7 +371,8 @@ export function FindRoute({ phone, draft = blank, onClose }: {
               <p class="muted">
                 {phone.staging
                   ? "Choose a goal on a native Android screen. Workbench can tap the listed labels in both the app and its WebView. Use synthetic data only."
-                  : "Taps through the offline app to reach one screen, then saves the steps as a new journey. No web access or model is used."}
+                  : "Taps through the offline app to reach one screen, then saves the steps as a new journey. " +
+                    (agent ? "The app gets no web access." : "No web access or model is used.")}
               </p>
               <div class="phone-fields">
                 <Field label={by === "label" ? "Text to reach" : "Resource ID to reach"} value={goal} error={errors.goal}
@@ -380,13 +404,22 @@ export function FindRoute({ phone, draft = blank, onClose }: {
                   change={(v) => { setLimit(v); edited("limit") }} />
               </div>
               {!phone.staging && (
-                <label class="verify-option">
-                  <input type="checkbox" checked={replay} onChange={(e) => { setReplay(e.currentTarget.checked); setError("") }} />
-                  <span>
-                    <b>Verify the route on a fresh phone</b>
-                    <small>Replays the saved steps once, offline. Clear this to save the route without running it.</small>
-                  </span>
-                </label>
+                <>
+                  <label class="verify-option">
+                    <input type="checkbox" checked={replay} onChange={(e) => { setReplay(e.currentTarget.checked); setError("") }} />
+                    <span>
+                      <b>Verify the route on a fresh phone</b>
+                      <small>Replays the saved steps once, offline. Clear this to save the route without running it.</small>
+                    </span>
+                  </label>
+                  <label class="verify-option">
+                    <input type="checkbox" checked={agent} onChange={(e) => { setAgent(e.currentTarget.checked); setError("") }} />
+                    <span>
+                      <b>Let a model choose the controls</b>
+                      <small>Uses the Execution model or Runner default set in Models. Synthetic data only. Nothing is sent before you approve the review.</small>
+                    </span>
+                  </label>
+                </>
               )}
             </fieldset>
             <div ref={problem}>{error && <Notice kind="error">{error}</Notice>}</div>

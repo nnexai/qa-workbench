@@ -2,7 +2,7 @@ import { temp } from "./support.ts"
 import assert from "node:assert/strict"
 import { ChildProcess } from "node:child_process"
 import { once } from "node:events"
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { join } from "node:path"
 import { test, type TestContext } from "node:test"
@@ -322,4 +322,111 @@ test("find and verify starts one ordinary report that can pass, fail or be cance
   assert.equal((await open(held.replay.id, true)).verified!.result.verdict, "cancelled")
   assert.ok(configured("upload-hold"))
   assert.deepEqual(reports(), [held.replay.id, broken.replay.id, data.replay.id])
+})
+
+test("only the configured, reviewed and approved model can choose, for one offline search", { timeout: 120_000 }, async (t) => {
+  // A stand-in Pi records what it would have sent. No provider is called.
+  const bin = join(temp, "model-bin"), wire = join(temp, "model-wire"), off = join(temp, "model-off")
+  const account = process.env.PI_CODING_AGENT_DIR!
+  for (const dir of [bin, account]) mkdirSync(dir, { recursive: true })
+  writeFileSync(join(account, "settings.json"), JSON.stringify({ defaultProvider: "account", defaultModel: "default" }))
+  writeFileSync(join(bin, "pi"), `#!/usr/bin/env node
+const fs = require("node:fs"), args = process.argv
+if (args.includes("--version")) process.exit(fs.existsSync(${JSON.stringify(off)}) ? 1 : 0)
+const model = args[args.indexOf("--model") + 1]
+fs.appendFileSync(${JSON.stringify(wire)}, JSON.stringify({ model, noTools: args.includes("--no-tools"), data: JSON.parse(fs.readFileSync(0, "utf8")) }) + "\\n")
+console.log(model === "fixture/broken" ? "Unavailable" : '{"index":0}')
+`, { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = bin + ":" + path
+  t.after(() => {
+    process.env.PATH = path
+    rmSync(join(account, "settings.json"))
+    saveConfig(configSchema.parse({}))
+  })
+  const sent = () => existsSync(wire) ? readFileSync(wire, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []
+  const models = (executor?: string, runnerModel?: string) =>
+    saveConfig(configSchema.parse({ ...site, models: executor ? { executor: { model: executor } } : {}, runnerModel }))
+
+  const post = await setup(t, true)
+  models()
+  await addJourney("drawer", apk("11"), ["Notes"])
+  const local = { source: from("drawer"), name: "model-books", label: "Books", hint: "Browse" }
+  const input = { ...local, agent: true }
+  const refused = async (step: string, body: unknown, reason: RegExp, file?: Buffer) => {
+    const { status, data } = await post(step, body, undefined, {}, file)
+    assert.equal(status, 400, JSON.stringify(data))
+    assert.match(data.error, reason)
+  }
+  // Pi's account default is never a substitute for a Workbench setting.
+  await refused("plan", input, /No model is set.*search locally/)
+  models(undefined, "bare-name")
+  await refused("plan", input, /PROVIDER\/NAME/)
+  models(undefined, "fixture/default")
+  writeFileSync(off, "")
+  await refused("plan", input, /Pi is not available.*search locally/)
+  const { data: plain } = await post("plan", local)
+  assert(!("model" in plain))
+  rmSync(off)
+
+  const review = async (value: object = input) => (await post("plan", value)).data
+  const before = await review()
+  assert.equal(before.model, "fixture/default")
+  models("fixture/explorer", "fixture/default")
+  await refused("start", { input, expect: before.stamp, allowModel: true }, /plan changed/)
+  for (const change of [
+    { allowModel: undefined }, { allowModel: "fixture/explorer" }, { allowCommit: true }, { model: "fixture/other" },
+    { input: local }, { input: { ...input, limit: 3 } }, { input: { ...input, model: "fixture/other" } },
+    { input: { ...input, agent: "fixture/other" } }, { expect: plain.stamp },
+  ]) {
+    const { model, stamp } = await review()
+    assert.equal(model, "fixture/explorer")
+    await refused("start", { input, expect: stamp, allowModel: true, ...change }, /./)
+  }
+  // A swap uses up the approval, even when the first model comes back.
+  const { stamp } = await review()
+  models("fixture/other", "fixture/default")
+  await refused("start", { input, expect: stamp, allowModel: true }, /plan changed/)
+  models("fixture/explorer", "fixture/default")
+  assert.notEqual((await review()).stamp, stamp, "a repeated review gets a separate approval")
+  await refused("start", { input, expect: stamp, allowModel: true }, /Review this search again/)
+
+  const bytes = readFileSync(apk("12"))
+  const upload = { trusted: true, name: "model-upload", label: "Books", agent: true }
+  const policy = JSON.stringify({ format: "qa.android.staging/v1", routes: [{ method: "GET", path: "/catalog" }] })
+  await refused("plan", { ...upload, mayTap: ["Browse"], staging: { environment: "demo", policy } }, /only in an offline search/, bytes)
+  await addJourney("model-guest", apk("11"), ["Notes"], { environment: "demo", source: "api" })
+  await refused("plan", { ...input, source: from("model-guest") }, /offline or staging build/)
+  assert.ok(!androidList().journeys.some((j) => j.name === input.name))
+
+  // A local search stays local while a model is configured.
+  const own = { ...local, name: "local-books" }
+  assert.equal((await post("start", { input: own, expect: (await review(own)).stamp })).data.status, "saved")
+  assert.deepEqual(sent(), [])
+
+  const asked = { ...input, replay: true }
+  const { data } = await post("start", { input: asked, expect: (await review(asked)).stamp, allowModel: true })
+  assert.equal(data.status, "saved", JSON.stringify(data))
+  const once = [{ model: "fixture/explorer", noTools: true,
+    data: { goal: "Browse Books", choices: [{ action: "tap", label: "Browse" }], history: [] } }]
+  assert.deepEqual(sent(), once)
+  assert.equal((await open(data.replay.id, true)).verified!.result.verdict, "pass")
+  assert.deepEqual(sent(), once)
+
+  const { data: raw } = await post("plan", upload, undefined, {}, bytes)
+  assert.equal(raw.model, "fixture/explorer")
+  const added = await post("start", { input: upload, expect: raw.stamp, allowModel: true }, undefined, {}, bytes)
+  assert.equal(added.data.status, "saved")
+  assert.equal(sent().length, 2)
+
+  // A failed model is reported. It never becomes a local search or a retry.
+  models("fixture/broken")
+  const failing = { ...input, name: "model-broken" }
+  const grant = { input: failing, expect: (await review(failing)).stamp, allowModel: true }
+  const failed = await post("start", grant)
+  assert.equal(failed.data.status, "inconclusive")
+  assert.match(failed.data.reason, /Check the executor model/)
+  await refused("start", grant, /Review this search again/)
+  assert.deepEqual(sent().map((s) => s.model), ["fixture/explorer", "fixture/explorer", "fixture/broken"])
+  assert.ok(!androidList().journeys.some((j) => j.name === failing.name))
 })

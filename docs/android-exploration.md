@@ -14,7 +14,19 @@ On a [configured private host](android-driver.md#add-an-app-in-the-web-app), ope
 
 Finding a route is never a pass. **Find and verify** starts an ordinary verification of the saved steps on another offline phone. Its report can pass, fail or be stopped like any other. The review covers the replay, so a save-only review cannot start one. Workbench replays only the exact build, steps and emulator type that it reviewed and saved. If the saved journey was replaced or the replay could not start, the dialog says **Route saved, not verified**. Your route is kept. Open it, review its steps and run it from there.
 
-Browser searches select controls locally without a model. For a new APK the browser sends the file for inspection and again at the start of the search. Workbench checks the digest both times and keeps a copy only when it can save a confirmed route.
+### Let a model choose the controls
+
+Browser searches select controls locally without a model by default. If local selection cannot find an offline route, tick **Let a model choose the controls** before you choose **Review search**. Use this for trusted apps with synthetic data only.
+
+- The model is the **Execution** model in **Models**, or the **Runner default** if none is set for that role. Enter it there as `PROVIDER/NAME`. The browser cannot name a model, and Workbench never falls back to Pi’s own default here. Pi must be installed and signed in on the Workbench host.
+- The review names the exact model. Approve sharing before you can start. [Pi](agent-runs.md) then gets the goal, the hint, up to 18 control labels or IDs at a time and the earlier choices. Workbench sends no screenshots or credentials. The model can only pick an offered control, go Back or stop.
+- Previews send nothing. Each approval covers one start of one review, even if that start is refused or finds no route. If the configured model changes before the start, review the search again. A search that has started keeps its approved model.
+- The replay uses the saved steps without a model. Staging and guest apps cannot use this option.
+- If the model is missing or fails, Workbench says so and never switches to local selection by itself. Review the search again with the option off to search locally.
+
+### New APKs
+
+For a new APK the browser sends the file for inspection and again at the start of the search. Workbench checks the digest both times and keeps a copy only when it can save a confirmed route.
 
 ## Find a route on staging
 
