@@ -3,7 +3,10 @@ import { measures, type usageTotals } from "../src/metrics.ts"
 import { interruption } from "../src/interruption.ts"
 import type { localUsage } from "../src/meter.ts"
 import type { Role, Run } from "../src/model.ts"
+import type { SavedReplay } from "../src/promote-verify.ts"
+import { isAddress } from "../src/request.ts"
 import { api, Icon, message, Modal, Notice, type Refresh } from "./ui.tsx"
+import { runReport } from "./verify-shared.tsx"
 import {
   canSaveAgentPlan,
   completeReadings,
@@ -272,6 +275,47 @@ export function AgentWork({ run }: { run: Run }) {
   )
 }
 
+// The server checks this again in full before it saves anything.
+function canVerify({ plan, skills }: Run) {
+  return (
+    /^https?:/.test(plan.destination ?? "") &&
+    !isAddress(plan.target) &&
+    !skills?.some((s) => s.kind === "simulated") &&
+    (plan.widths.length > 0 || plan.checks.every((c) => c.sources?.every((s) => s.kind === "http")))
+  )
+}
+// A dropped connection or a cut-off reply says nothing about the outcome.
+// Every deliberate refusal arrives as an ordinary error message.
+const lost = (e: unknown) => e instanceof TypeError || e instanceof SyntaxError
+type Unverified = { name: string; status: "not-started" | "unknown" | "lost"; reason?: string }
+
+function UnverifiedSave({ result, target, close, back }: {
+  result: Unverified
+  target: string
+  close: () => void
+  back: () => void
+}) {
+  const { name, status, reason } = result
+  return (
+    <div class="modal-body">
+      <div tabIndex={-1} autoFocus>
+        <Notice kind="error">
+          {status === "lost"
+            ? <>Workbench did not answer. <b>{name}</b> may be saved and its replay may have started. Check both before trying again.</>
+            : status === "unknown"
+              ? <><b>{name}</b> is saved. Its replay may have started. Check Results before running it. {reason}</>
+              : <><b>{name}</b> is saved but not verified. No replay started. {reason}</>}
+        </Notice>
+      </div>
+      <div class="footer">
+        {status === "lost" && <button type="button" class="btn" onClick={back}>Back to the form</button>}
+        {status !== "not-started" && <a class="btn" href="#runs" onClick={close}>Open Results</a>}
+        <a class="btn primary" href={"#runs/deployment/" + target} onClick={close}>Open saved tests</a>
+      </div>
+    </div>
+  )
+}
+
 export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
   const recorded = Object.keys(run.recordings ?? {}).map(Number)
   const widths = recorded.filter((w) => !hasFailureOnlyCheck(run.recordings![w]!))
@@ -287,7 +331,42 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
   const [name, setName] = useState("")
   const [error, setError] = useState("")
   const [saved, setSaved] = useState("")
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<"" | "save" | "verify">("")
+  const [unverified, setUnverified] = useState<Unverified>()
+  const verifiable = !adaptive && canVerify(run)
+  // Closing the dialog early must not hide a test without a confirmed replay.
+  function explainUnverified(result: Unverified) {
+    setUnverified(result)
+    setOpen(true)
+  }
+  async function submit(verify: boolean) {
+    setBusy(verify ? "verify" : "save")
+    setError("")
+    const here = location.hash
+    const payload = { name, id: run.id, ...(adaptive ? { agent: true } : { width, accepted }) }
+    try {
+      if (!verify) {
+        await api("promote", payload)
+        setSaved(name)
+        await refresh()
+        setOpen(false)
+        return
+      }
+      const { verification } = await api<{ verification: SavedReplay }>("promote", { ...payload, verify })
+      setSaved(name)
+      void refresh().catch(() => {})
+      if (verification.status === "queued") {
+        setOpen(false)
+        if (location.hash === here) location.hash = runReport(verification.id)
+      } else explainUnverified({ name, ...verification })
+    } catch (e) {
+      // Never repeat the request to find out what happened to it.
+      if (verify && lost(e)) explainUnverified({ name, status: "lost" })
+      else setError(message(e))
+    } finally {
+      setBusy("")
+    }
+  }
   if (
     (!widths.length && !sourceOnly && !canAdapt) ||
     !run.ended ||
@@ -301,7 +380,10 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
   return (
     <>
       {saved ? (
-        <small>Saved as {saved}</small>
+        <small>
+          Saved as {saved}
+          {unverified && " · Not verified"}
+        </small>
       ) : (
         <button
           class="link"
@@ -315,28 +397,28 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
           Save as regression
         </button>
       )}
-      {opened && (
+      {opened && unverified && (
+        <Modal
+          title={unverified.status === "lost" ? "Save not confirmed" : "Saved, not verified"}
+          onClose={() => setOpen(false)}
+        >
+          <UnverifiedSave
+            result={unverified}
+            target={run.plan.target}
+            close={() => setOpen(false)}
+            back={() => setUnverified(undefined)}
+          />
+        </Modal>
+      )}
+      {opened && !unverified && (
         <Modal title="Save as regression" onClose={() => setOpen(false)}>
           <form
             class="modal-body"
-            onSubmit={async (e) => {
+            onSubmit={(e) => {
               e.preventDefault()
-              setBusy(true)
-              setError("")
-              try {
-                await api("promote", {
-                  name,
-                  id: run.id,
-                  ...(adaptive ? { agent: true } : { width, accepted }),
-                })
-                setSaved(name)
-                await refresh()
-                setOpen(false)
-              } catch (e) {
-                setError(message(e))
-              } finally {
-                setBusy(false)
-              }
+              // Enter uses the first submit button, which only saves.
+              const { submitter } = e as unknown as SubmitEvent
+              void submit(verifiable && (submitter as HTMLButtonElement | null)?.value === "verify")
             }}
           >
             {!sourceOnly && !!widths.length && (
@@ -432,15 +514,22 @@ export function Promote({ run, refresh }: { run: Run; refresh: Refresh }) {
             <Notice>
               The saved test will interact with the current environment. Check the first replay against this
               run before relying on it.
+              {verifiable &&
+                " Save and verify replays only this test once in the background, without a model, and opens its report."}
             </Notice>
             {error && <Notice kind="error">{error}</Notice>}
             <div class="footer">
               <button type="button" class="btn" onClick={() => setOpen(false)}>
                 Cancel
               </button>
-              <button class="btn primary" disabled={busy}>
+              <button class={"btn" + (verifiable ? "" : " primary")} disabled={!!busy}>
                 Save regression
               </button>
+              {verifiable && (
+                <button class="btn primary" value="verify" disabled={!!busy}>
+                  {busy === "verify" ? "Saving and starting…" : "Save and verify"}
+                </button>
+              )}
             </div>
           </form>
         </Modal>

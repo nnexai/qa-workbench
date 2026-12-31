@@ -188,11 +188,17 @@ export function replay(id: string, fresh = false): Plan {
     warnings: p.warnings.filter((w) => !w.startsWith("Configured roles")),
   }
 }
-export async function promote(
+export type PromoteOptions = { width?: number; accepted?: string[]; agent?: boolean }
+export async function promote(id: string, name: string, options: PromoteOptions = {}) {
+  const { plan: next, prepared } = await preparePromotion(id, name, options)
+  return storeTest([name, frozen(next), next.revision, prepared], undefined, { run: id })
+}
+/** Everything that decides what would be saved. Writes nothing. */
+export async function preparePromotion(
   id: string,
   name: string,
-  options: { width?: number; accepted?: string[]; agent?: boolean } = {},
-) {
+  options: PromoteOptions = {},
+): Promise<{ plan: Plan; prepared?: Record<string, string> }> {
   const { width, accepted = [], agent } = options
   const run = getRun(id)
   const readings = probes(run.plan)
@@ -221,7 +227,7 @@ export async function promote(
     // Validate the same scope as a fresh replay. Only the original planner's
     // files belong in a saved plan, never the executor's scratch or answers.
     const next = replay(id, true)
-    return storeTest([name, frozen(next), next.revision, preparedFiles(next)], undefined, { run: id })
+    return { plan: next, prepared: preparedFiles(next) }
   }
   const widthKey = width ?? Number(Object.keys(run.recordings ?? {})[0])
   const recording = sourceOnly ? undefined : run.recordings?.[widthKey]
@@ -262,7 +268,7 @@ export async function promote(
     availableData: p.availableData ?? [],
     usePi: false,
   })
-  return storeTest([name, frozen(next), next.revision], undefined, { run: id })
+  return { plan: next }
 }
 export type Options = {
   allowCommit?: boolean

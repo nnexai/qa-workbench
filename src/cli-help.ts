@@ -625,11 +625,17 @@ qa verify --environment leaves it out. The note after the run shows how to add i
 Repeat a plan. --fresh skips earlier recorded actions. A submission requires
 new approval. For changed setup review qa preview --previous ID.
 ` + runOutput,
-  promote: `  qa promote ID NAME [--widths N] [--accept-wording CHECK_ID]
+  promote: `  qa promote ID NAME [--widths N] [--accept-wording CHECK_ID] [--verify]
   qa promote ID NAME --agent
 
 Save recorded actions at one width or the agent plan at all widths. Repeat
---accept-wording only for individual quotes explicitly accepted as requirements.`,
+--accept-wording only for individual quotes explicitly accepted as requirements.
+
+--verify also replays the new test once in the background, without a model. It
+needs a recording or HTTP comparison on a configured website. An unsupported
+request saves nothing. Exit code 0 means the replay is queued, not passed.
+Exit code 2 means nothing was saved, or the saved test has no confirmed replay.
+Read verification.status, then follow verification.next.`,
   draft: `  qa draft ID --finding REF
 
 Convert an eligible new quality finding or failed smoke check to editable

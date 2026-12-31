@@ -13,6 +13,7 @@ import { apkImporter } from "./android/apk-import.ts"
 import { cleanupGet, cleanupPost } from "./android/cleanup-http.ts"
 import { doctorApi } from "./android/doctor-http.ts"
 import { firstCheckPost } from "./first-check.ts"
+import { promoteAndVerify } from "./promote-verify.ts"
 import { reusePost } from "./reuse.ts"
 import { openapiBody, openapiPost } from "./openapi-http.ts"
 import { readinessGet, readinessPost } from "./readiness.ts"
@@ -738,15 +739,26 @@ export async function serve(port: number, signIn = new SignIn()) {
     }
     if (path === "/api/permissions") return json(res, permissions(raw))
     if (path === "/api/promote") {
-      const { id, name, ...options } = z
+      const { id, name, verify, ...options } = z
         .strictObject({
           id: z.uuid(),
           name: key,
           width: z.number().int().positive().optional(),
           accepted: z.array(key).optional(),
           agent: z.boolean().optional(),
+          verify: z.literal(true).optional(),
         })
         .parse(raw)
+      if (verify) {
+        // Leaving the page never starts a replay. One that was accepted keeps
+        // its own report, like any other detached verification.
+        const request = new AbortController()
+        res.once("close", () => {
+          if (!res.writableEnded) request.abort()
+        })
+        const { saved, verification } = await promoteAndVerify(id, name, options, request.signal)
+        return json(res, { name: saved.name, verification })
+      }
       const saved = await promote(id, name, options)
       return json(res, { name: saved.name })
     }

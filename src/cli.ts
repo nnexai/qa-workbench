@@ -176,6 +176,7 @@ async function cli() {
       "from-run": { type: "string" },
       "allow-commit": { type: "boolean" },
       "accept-wording": { type: "string", multiple: true },
+      verify: { type: "boolean" },
     },
   })
   const [operation, ...args] = pos
@@ -219,7 +220,7 @@ async function cli() {
       "clear-correction",
       "revision",
     ],
-    promote: ["agent", "pi", "no-agent", "widths", "accept-wording"],
+    promote: ["agent", "pi", "no-agent", "widths", "accept-wording", "verify"],
     replay: ["collection", "fresh", "allow-commit", "jsonl", "summary"],
   }
   const requestOptions = [
@@ -510,12 +511,18 @@ async function cli() {
   }
   if (cmd === "promote") {
     if (args.length !== 2 || (v["no-agent"] && (v.agent || v.pi)))
-      throw new InputError("Use promote ID NAME [--widths N | --agent].")
-    const saved = await promote(getId(args[0]), args[1]!, {
+      throw new InputError("Use promote ID NAME [--widths N] [--verify] or promote ID NAME --agent.")
+    const id = getId(args[0])
+    const options = {
       width: v.widths !== undefined ? Number(v.widths) : undefined,
       accepted: v["accept-wording"],
       agent: v.agent || v.pi,
-    })
+    }
+    const check = v.verify ? await import("./promote-verify.ts") : undefined
+    const { saved, verification } = check
+      ? await check.promoteAndVerify(id, args[1]!, options)
+      : { saved: await promote(id, args[1]!, options), verification: undefined }
+    if (verification && verification.status !== "queued") process.exitCode = 2
     return print({
       name: saved.name,
       agent: !!saved.request.agentPlan,
@@ -523,6 +530,7 @@ async function cli() {
       actions: saved.request.recording?.actions.length,
       acceptedWording: saved.request.recording?.acceptedWording?.map((c) => c.id),
       probes: saved.request.probes?.length,
+      verification: verification && check?.replayReceipt(saved, verification),
     })
   }
   if (cmd === "mark") {

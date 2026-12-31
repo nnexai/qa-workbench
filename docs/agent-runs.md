@@ -305,6 +305,29 @@ node src/cli.ts compare RUN_ID SECOND_RUN_ID
 
 Promotion saves a browser recording for one width. The runner saves a unique accessible role and name for a clicked reference when possible. It keeps fixture keys and records control fingerprints. It avoids embedding per-session UUIDs in generated selectors. An unexpected target can stop playback before an action. A test failure can make a useful regression. Incomplete runs, one-run input, subjective observations, property exploration and unsafe-to-save actions may prevent recording. Only promote a flow you can repeat safely.
 
+### Save and verify in one step
+
+For a recording or HTTP comparison on a configured website, choose **Save and verify** in **Save as regression**. Workbench saves the test, replays only that test once in the background and opens the live report. The replay takes fresh measurements without a model. A failing replay is a useful regression and stays a failure in the report.
+
+```sh
+node src/cli.ts promote RUN_ID pair-total --widths 390 --verify
+node src/cli.ts verify --result REPORT_ID --wait --brief
+```
+
+The receipt has a `verification.status`.
+
+| Status | Meaning |
+| --- | --- |
+| `queued` | The test is saved and a report exists. This is not a pass. Follow `verification.next` for the verdict. |
+| `not-started` | The test is saved but has no replay. Read `verification.reason`, then run the command in `verification.next`. |
+| `unknown` | The test is saved and its replay may have started. Check `verify --list` first. |
+
+Exit code 0 means queued. Exit code 2 covers the other two and requests that saved nothing. Agent plans, direct URLs, bundled examples, submissions, simulated setups and tests that only read local files or adapters are refused before saving. So is a request while another run is in progress.
+
+The replay starts only if the saved steps and the environment revision still match what was promoted. If the page loses its connection, it asks you to check **Results** and never repeats the request. A replay that was already accepted keeps its own report.
+
+### Keep the agent plan
+
 Use **Save as regression → Agent plan** or `node src/cli.ts promote RUN_ID NAME --agent` to keep the original plan, all widths and the planner’s prepared files. Saving makes no model calls. Each future run uses the configured models for fresh execution. Collection runs skip these tests unless you enable models with `--agent`. This option requires a fully measured browser run without temporary inputs or a submission.
 
 For example, an error may keep the browser from reaching a results list. If the recording only knows the error, it cannot verify a fix when the message disappears. The agent can look for results again. A check with a known success control and an optional `failureText` can still use a fixed recording.
