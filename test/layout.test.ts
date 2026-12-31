@@ -348,7 +348,8 @@ test("a history that changes its length is in place at once and keeps the contro
     // The list grows by keyboard, by pointer and while typing.
     await collection.focus()
     await scroll(2600)
-    await page.keyboard.press("Home")
+    // Type the first option's name. Home scrolls the page on macOS.
+    await page.keyboard.type("All collections")
     assert.equal(await collection.inputValue(), "")
     await visible(collection, "Collection" + at)
     if (height === 1700) assert.equal(await page.evaluate(() => scrollY), 2600, "No move without a reason")
@@ -364,7 +365,7 @@ test("a history that changes its length is in place at once and keeps the contro
 
     await search.fill("no such run")
     await scroll(2600)
-    await page.keyboard.press("Control+a")
+    await page.keyboard.press("ControlOrMeta+a")
     await page.keyboard.press("Backspace")
     assert.equal(await search.inputValue(), "")
     await visible(search, "Search" + at)
