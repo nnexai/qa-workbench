@@ -12,14 +12,19 @@ import { key as nameSchema } from "../src/keys.ts"
 import type { Environment } from "../src/model.ts"
 import { FindRoute, type ApkSource, type RouteDraft } from "./android-discover.tsx"
 import { emulatorName, Host, onMac } from "./android-emulator.tsx"
-import { apkSize, sendApk } from "./apk-upload.ts"
+import { apkSize, sendApk, Unanswered } from "./apk-upload.ts"
 import { Field } from "./phone-editor.tsx"
 import { StagingReview } from "./staging.tsx"
 import { api, Icon, message, Notice } from "./ui.tsx"
+import { runReport } from "./verify-shared.tsx"
 
 export { apkSize, sendApk, Unanswered } from "./apk-upload.ts"
 
-type Step = "review" | "save"
+type Step = "review" | "save" | "run"
+/** An ID is a started run, never a pass. Only a save that asked for a run has one. */
+type Saved = ApkReview & { replay?: { id?: string; error?: string } }
+/** A save and run without a report to open. Nothing is known without an answer. */
+type Unverified = { name: string; answered: boolean; reason?: string }
 type First = "opening" | "route" | "files"
 type Errors = Partial<Record<"file" | "value" | "journey" | "policy" | "environment" | "name" | "trusted", string>>
 
@@ -158,9 +163,23 @@ const JourneyReview = ({ review: { journey, staging } }: { review: ApkReview }) 
   )
 }
 
+const NotVerified = ({ name, answered, reason }: Unverified) => (
+  <section class="apk-review">
+    <h3 tabIndex={-1}>{answered ? "App saved, not verified" : "Result unknown"}</h3>
+    {answered
+      ? <><p>No run was confirmed. {reason}</p><p>Your check is kept. Review <b>{name}</b>, then run it from there.</p></>
+      : <p>Workbench did not answer, so <b>{name}</b> may be saved and running. Check both places before trying again.</p>}
+    <div class="row wrap">
+      {!answered && <a class="btn primary" href="#runs">Open Results</a>}
+      <a class={"btn" + (answered ? " primary" : "")} href={"#runs/android/" + name}>Review saved check</a>
+    </div>
+  </section>
+)
+
 /**
  * Add one app from an APK on this device. It only appears if the server allows it.
- * hold pauses refreshes of the page, which could replace this form during a search.
+ * hold pauses refreshes of the page, which could replace this form during a search
+ * or a first save and run.
  */
 export function ApkImport({ refresh, hold }: { refresh: () => void; hold: (on: boolean) => void }) {
   const host = useContext(Host)
@@ -178,6 +197,8 @@ export function ApkImport({ refresh, hold }: { refresh: () => void; hold: (on: b
   const [ownName, setName] = useState<string>()
   const [trusted, setTrusted] = useState(false)
   const [review, setReview] = useState<ApkReview>()
+  const offline = !!review && !review.staging
+  const [unverified, setUnverified] = useState<Unverified>()
   const [source, setSource] = useState<ApkSource>()
   const [draft, setDraft] = useState<RouteDraft>()
   const [busy, setBusy] = useState<Step>()
@@ -261,26 +282,44 @@ export function ApkImport({ refresh, hold }: { refresh: () => void; hold: (on: b
       return setSource({ file, staging: contents?.staging })
     }
     setBusy(step)
-    setStatus(step === "review" ? "Sending the APK and reading its details…" : "Sending the APK again and saving…")
+    const run = step === "run"
+    setStatus(step === "review" ? "Sending the APK and reading its details…"
+      : run ? "Sending the APK again, saving it and starting its check…" : "Sending the APK again and saving…")
     focus.current = ".apk-cancel"
+    // Its answer must still arrive here after the first app is registered.
+    if (run) hold(true)
     try {
+      // A rebuilt file fails before anything is sent, so the result is never in doubt.
+      if (run) await file.slice(0, 1).arrayBuffer().catch(() => {
+        throw new Error("The APK file changed or moved. Choose it again.")
+      })
       const input: ApkInput | FilesInput = contents
         ? { name, trusted: true, ...contents }
         : { name, by, value: value.trim(), trusted: true }
-      const result = await sendApk<ApkReview>(
-        contents ? step + "-files" : step, file, step === "save" ? { ...input, expect: review!.expect } : input, ctrl.signal, !!contents)
+      const result = await sendApk<Saved>(
+        (step === "review" ? step : "save") + (contents ? "-files" : ""), file,
+        step === "review" ? input : { ...input, expect: review!.expect, ...(run && { run }) }, ctrl.signal, !!contents)
       if (ctrl.signal.aborted) return
       setStatus("")
-      if (step === "save") {
-        location.hash = "#runs/android/" + result.name
+      if (run && !result.replay?.id) {
+        setReview(undefined)
+        setUnverified({ name: result.name, answered: true, reason: result.replay?.error })
+      } else if (step !== "review") {
+        location.hash = run ? runReport(result.replay!.id!) : "#runs/android/" + result.name
         return
-      }
-      setReview(result)
+      } else setReview(result)
       focus.current = ".apk-review h3"
     } catch (e) {
       if (ctrl.signal.aborted) return
       setStatus("")
       setReview(undefined)
+      if (run && e instanceof Unanswered) {
+        setUnverified({ name, answered: false })
+        focus.current = ".apk-review h3"
+        return
+      }
+      // Any other refusal came before the app was saved.
+      if (run) hold(false)
       focus.current = ".apk-submit"
       if (/name is taken/.test(message(e))) invalid({ name: message(e) })
       else setError(message(e))
@@ -291,15 +330,17 @@ export function ApkImport({ refresh, hold }: { refresh: () => void; hold: (on: b
   function cancel() {
     request.current?.abort()
     setBusy(undefined)
-    setStatus(busy === "review" ? "Cancelled. Nothing was saved." : "Cancelled. If saving had already finished, the app is listed on this page.")
-    focus.current = busy === "review" ? ".apk-submit" : ".apk-save"
+    setStatus(busy === "review" ? "Cancelled. Nothing was saved."
+      : "Cancelled. If saving had already finished, the app is listed on this page" + (busy === "run" ? " and any started run is in Results." : "."))
+    focus.current = busy === "review" ? ".apk-submit" : ".apk-" + busy
+    if (busy === "run") hold(false)
     refresh()
   }
 
   return (
     <>
       <div class="apk-import" ref={area}>
-        <form hidden={!!review} noValidate aria-label="Add an app from an APK" onSubmit={(e) => { e.preventDefault(); void submit("review") }}>
+        <form hidden={!!review || !!unverified} noValidate aria-label="Add an app from an APK" onSubmit={(e) => { e.preventDefault(); void submit("review") }}>
           <fieldset disabled={!!busy}>
             <p>
               {first === "route"
@@ -396,17 +437,21 @@ export function ApkImport({ refresh, hold }: { refresh: () => void; hold: (on: b
             {files && <JourneyReview review={review} />}
             <p class="muted small">
               The signature is intact, but it does not prove who made the app. Saving sends the file again and stops if
-              anything differs from this review. Workbench keeps a private copy and starts no phone.
+              anything differs from this review. Workbench keeps a private copy{offline
+                ? ". Save and run then starts this check once on a fresh offline phone and opens its report. Save app starts no phone."
+                : " and starts no phone."}
               {review.staging?.requiresCommit && " Saving does not approve any staging change. Every run asks for that."}
             </p>
             {!busy && (
               <div class="row wrap">
-                <button class="btn primary apk-save" onClick={() => submit("save")}><Icon name="save" /> Save app</button>
+                {offline && <button class="btn primary apk-run" onClick={() => submit("run")}><Icon name="play" /> Save and run</button>}
+                <button class={"btn apk-save" + (offline ? "" : " primary")} onClick={() => submit("save")}><Icon name="save" /> Save app</button>
                 <button class="link" onClick={() => { setReview(undefined); setStatus(""); focus.current = "input" }}>Change details</button>
               </div>
             )}
           </section>
         )}
+        {unverified && <NotVerified {...unverified} />}
         <p class="apk-status" role="status">{status}</p>
         {busy && <button class="btn apk-cancel" onClick={cancel}>Cancel</button>}
         {error && <Notice kind="error">{error}</Notice>}

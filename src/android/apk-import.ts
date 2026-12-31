@@ -12,6 +12,7 @@ import {
   apkHeader, apkInput, apkLimit, filesInput, filesLimit, moveInput, openingProblem, readJourney, readPolicy, type ApkReview, type FilesInput,
 } from "./apk-input.ts"
 import { approval, searchInput, type discoveryApi } from "./discovery-api.ts"
+import { replaySaved, type Replay } from "./discovery-replay.ts"
 import { inspectApk } from "./driver.ts"
 import { openingCheck } from "./opening.ts"
 import { build, configFile, definition, editRegistry, registrations, revision, webProblem, type Definition } from "./registry.ts"
@@ -22,8 +23,10 @@ import { planUpdate, updateAndroid } from "./update.ts"
 
 const builds = join(dataDir, "android", "builds")
 const reviewed = (again: string) => ({ expect: z.string().regex(/^[0-9a-f]{64}$/, again) })
-const saveInput = apkInput.extend(reviewed("Review the app again."))
-const saveFilesInput = filesInput.extend(reviewed("Review the app again."))
+// Only the save request itself can ask for one run. No uploaded file can.
+const saving = { ...reviewed("Review the app again."), run: z.literal(true).optional() }
+const saveInput = apkInput.extend(saving)
+const saveFilesInput = filesInput.extend(saving)
 const applyInput = moveInput.extend(reviewed("Review the move again."))
 const goalInput = searchInput.extend({ trusted: z.literal(true), staging: filesInput.shape.staging })
 const findInput = approval.extend({ input: goalInput })
@@ -101,10 +104,12 @@ async function received<T>(
   }
 }
 
-type NewApp = { name: string; expect?: string; staging?: StagingBinding; journey: (apk: string) => Journey }
+type NewApp = { name: string; expect?: string; run?: true; staging?: StagingBinding; journey: (apk: string) => Journey }
 
 // A review and a save build the same registration. Only the save needs a stamp.
-async function register({ name, expect, staging, journey }: NewApp, save: boolean, req: IncomingMessage, signal: AbortSignal, chunks?: Chunks): Promise<ApkReview> {
+async function register(
+  { name, expect, run, staging, journey }: NewApp, save: boolean, req: IncomingMessage, signal: AbortSignal, chunks?: Chunks,
+): Promise<ApkReview & { replay?: Replay }> {
   return received(req, signal, async (temp, sha256) => {
     const info = await inspectApk(temp, signal)
     if (info.sha256 !== sha256) throw new InputError("The APK changed while being inspected. Try again.")
@@ -116,19 +121,22 @@ async function register({ name, expect, staging, journey }: NewApp, save: boolea
       if (expect !== stamp) throw new InputError((staging ? "The APK, its files or the staging access" : "The APK or its details") + " changed after the review. Review the app again.")
       publish(next, temp, signal)
     }
-    return { name, journey: next.journey, version: info.version, sha256, size: info.size, expect: stamp, ...(staging && { staging }) }
+    const review = { name, journey: next.journey, version: info.version, sha256, size: info.size, expect: stamp, ...(staging && { staging }) }
+    // The app stays saved whatever comes of its run. Only offline fields are
+    // passed on, so a network binding added since then is a difference.
+    return save && run ? { ...review, replay: await replaySaved({ name, info, journey: next.journey }, signal) } : review
   }, chunks)
 }
 
 async function add(save: boolean, req: IncomingMessage, signal: AbortSignal) {
   const raw = metadata(req)
-  const { expect, ...input } = save ? saveInput.parse(raw) : { ...apkInput.parse(raw), expect: undefined }
+  const { expect, run, ...input } = save ? saveInput.parse(raw) : { ...apkInput.parse(raw), expect: undefined, run: undefined }
   const { name, by, value } = input
   const problem = openingProblem(input)
   if (problem) throw new InputError(problem)
   if (existsSync(configFile(name))) throw new InputError(taken)
   checkSize(req)
-  return register({ name, expect, journey: (apk) => ({ ...openingCheck({ [by]: value.trim() }), package: apk }) }, save, req, signal)
+  return register({ name, expect, run, journey: (apk) => ({ ...openingCheck({ [by]: value.trim() }), package: apk }) }, save, req, signal)
 }
 
 function fromPolicy(access: FilesInput["staging"]) {
@@ -139,8 +147,10 @@ function fromPolicy(access: FilesInput["staging"]) {
 }
 
 function fromFiles(raw: unknown, save: boolean): NewApp {
-  const { name, expect, journey: text, staging: access } =
-    save ? saveFilesInput.parse(raw) : { ...filesInput.parse(raw), expect: undefined }
+  const { name, expect, run, journey: text, staging: access } =
+    save ? saveFilesInput.parse(raw) : { ...filesInput.parse(raw), expect: undefined, run: undefined }
+  if (run && access)
+    throw new InputError("Only an offline journey can run as it is saved. Save a staging journey, then review and approve its run separately.")
   const journey = readJourney(text)
   if (!journey.value) throw new InputError("Journey file. " + journey.problem)
   const staging = fromPolicy(access)
@@ -148,7 +158,7 @@ function fromFiles(raw: unknown, save: boolean): NewApp {
   const problem = webProblem(journey.value, staging)
   if (problem) throw new InputError(problem)
   return {
-    name, expect, staging,
+    name, expect, run, staging,
     journey(apk) {
       if (apk !== journey.value.package) throw new InputError("This APK is " + apk + ". The journey file is for a different package.")
       return journey.value
