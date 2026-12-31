@@ -3,7 +3,7 @@ import { homedir } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { InputError } from "../../model.ts"
 import { directories, regular } from "./files.ts"
-import { missingSdk, privateDirectory, privateTools } from "./layout.ts"
+import { missingSdk, needsFlutterEmulator, privateDirectory, privateTools } from "./layout.ts"
 import { emulatorHost, hostIssue } from "./profile.ts"
 import {
   buildTools, imagePath, type CheckOptions, type EmulatorBackend, type FoundTools, type Readiness, type SdkTools, type Tools,
@@ -52,11 +52,15 @@ export function sdkTools(backend: EmulatorBackend, env = process.env, home = hom
   try { sdk = realpathSync(path) } catch { /* Missing SDK components are reported individually. */ }
   const pythons = backend.pythons(apple && managed && !env.QA_ANDROID_PYTHON && existsSync(local.interpreter)
     ? { QA_ANDROID_PYTHON: local.interpreter } : env)
+  const engine = join(local.flutter, "emulator")
+  const runtime = !apple && managed && needsFlutterEmulator(sdk) && privateDirectory(local.flutter) &&
+    regular(join(engine, "emulator"), true) && regular(join(engine, "qemu/linux-x86_64/qemu-system-x86_64-headless"), true)
+    ? { flutterEmulator: engine } : {}
   for (const candidate of candidates) {
     const java = installedJdk(candidate, apple)
-    if (java) return { java, sdk, pythons }
+    if (java) return { java, sdk, pythons, ...runtime }
   }
-  return { java: "", sdk, pythons }
+  return { java: "", sdk, pythons, ...runtime }
 }
 
 const needJava = (backend: EmulatorBackend) => backend.profile.id === "macos-hvf"
@@ -123,7 +127,7 @@ export async function runBackend(signal?: AbortSignal) {
   const found = sdkTools(backend)
   const { python, issues } = await runReadiness(backend, found, { signal })
   if (issues.length) throw new InputError(issues.join(" "))
-  const tools: Tools = { sdk: found.sdk, java: found.java, python }
+  const tools: Tools = { sdk: found.sdk, java: found.java, python, flutterEmulator: found.flutterEmulator }
   return { backend, tools }
 }
 

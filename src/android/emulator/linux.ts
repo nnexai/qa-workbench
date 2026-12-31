@@ -104,7 +104,7 @@ export const linux: EmulatorBackend = {
     return { file: bwrap, args, cwd: "/", env: environment }
   },
 
-  launch({ sdk, java, python }, { directory, stage }) {
+  launch({ sdk, java, python, flutterEmulator }, { directory, stage }) {
     const passwd = join(directory, "passwd")
     writeFileSync(passwd, "qa:x:" + process.getuid!() + ":" + process.getgid!() + ":Workbench:/tmp/home:/bin/bash\n",
       { mode: 0o600, flag: "wx" })
@@ -119,6 +119,7 @@ export const linux: EmulatorBackend = {
     ]
     for (const file of phoneFiles) args.push("--ro-bind", file, "/bench/inspect/" + basename(file))
     if (stage) args.push("--ro-bind", stage, "/bench/stage")
+    if (flutterEmulator) args.push("--ro-bind", flutterEmulator, "/bench/flutter-emulator")
     for (const part of ["emulator", "cmdline-tools/latest", "platform-tools", sdkPlatform, buildTools, imagePath(this.profile)])
       args.push("--ro-bind", join(sdk, part), "/android/" + part)
     args.push(...setenv({ ...phoneVars, QA_PHONE_NAMESPACE: "1" }))

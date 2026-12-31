@@ -6,7 +6,7 @@ import { createInterface } from "node:readline"
 import { InputError } from "../model.ts"
 import { bootstrap, type Component } from "./bootstrap.ts"
 import { privateTemp, regular } from "./emulator/files.ts"
-import { missingSdk, privateDirectory, privateTools } from "./emulator/layout.ts"
+import { flutterEmulator, missingSdk, needsFlutterEmulator, privateDirectory, privateTools } from "./emulator/layout.ts"
 import { emulatorId, hostIssue } from "./emulator/profile.ts"
 import { backends, sdkTools } from "./emulator/tools.ts"
 import { environment, type EmulatorBackend } from "./emulator/types.ts"
@@ -35,7 +35,7 @@ export async function setupPlan(backend: EmulatorBackend, signal: AbortSignal, e
   const tools = sdkTools(backend, env, home)
   const apple = profile.id === "macos-hvf"
   const problems: string[] = []
-  const downloads: Component[] = []
+  const downloads: Exclude<Component, "flutterEmulator">[] = []
   const missing = missingSdk(profile, tools.sdk)
   const checked = await backend.check(tools, { signal })
   signal.throwIfAborted()
@@ -62,9 +62,13 @@ export async function setupPlan(backend: EmulatorBackend, signal: AbortSignal, e
       packages = [...new Set([...own.packages, ...(update ? ["emulator", "platform-tools"] : [])])]
     }
   }
+  // A fresh SDK's actual emulator revision is only known after installation.
+  const flutter = !apple && !tools.flutterEmulator &&
+    (packages.includes("emulator") || needsFlutterEmulator(tools.sdk))
   return {
     host: profile.id, abi: profile.abi, downloads, packages, problems, folder: local.dir,
-    ...(packages.length || downloads.includes("tools") ? { terms } : {}),
+    ...(flutter ? { flutterEmulator: { version: flutterEmulator, onlyIfNeeded: true } } : {}),
+    ...(packages.length || downloads.includes("tools") || flutter ? { terms } : {}),
   }
 }
 
@@ -136,7 +140,7 @@ export async function installMissing(backend: EmulatorBackend, signal: AbortSign
   env = process.env, home = homedir(), install = installers) {
   const plan = await setupPlan(backend, signal, env, home)
   if (plan.problems.length) throw new InputError(plan.problems.join(" "))
-  if (!plan.downloads.length && !plan.packages.length) return plan
+  if (!plan.downloads.length && !plan.packages.length && !plan.flutterEmulator) return plan
   if (plan.terms) await install.confirmSdkDownload(env, signal, progress)
   signal.throwIfAborted()
   const dirs = privateTools(home, backend.profile)
@@ -169,6 +173,14 @@ export async function installMissing(backend: EmulatorBackend, signal: AbortSign
       signal.throwIfAborted()
       if (missingSdk(backend.profile, dirs.sdk).files.length)
         throw new InputError("The Android SDK is incomplete. Check free disk space and any declined licenses before retrying.")
+    }
+    if (plan.flutterEmulator) {
+      const current = sdkTools(backend, env, home)
+      if (!current.flutterEmulator && needsFlutterEmulator(current.sdk)) {
+        signal.throwIfAborted()
+        progress("Installing a separate Android Emulator " + flutterEmulator + " for Flutter APKs")
+        await install.bootstrap(plan.host, "flutterEmulator", dirs.flutter, signal)
+      }
     }
     return plan
   } finally {

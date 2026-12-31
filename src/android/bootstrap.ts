@@ -7,10 +7,10 @@ import { InputError } from "../model.ts"
 import { regular } from "./emulator/files.ts"
 import type { EmulatorId } from "./emulator/profile.ts"
 
-export type Component = "tools" | "java" | "python"
+export type Component = "tools" | "java" | "python" | "flutterEmulator"
 type Product = { url: string; sha256: string; files: string[] }
 
-const names = { tools: "Android command-line tools", java: "Java 21", python: "Python" }
+const names = { tools: "Android command-line tools", java: "Java 21", python: "Python", flutterEmulator: "Android Emulator for Flutter" }
 const google = "https://dl.google.com/android/repository/commandlinetools-"
 const temurin = "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_"
 const managers = ["bin/sdkmanager", "bin/avdmanager"]
@@ -31,6 +31,13 @@ const products: Record<EmulatorId, Partial<Record<Component, Product>>> = {
     },
   },
   "linux-kvm": {
+    // Google's emulator archive, 36.5.11 stable. This is a separate runtime
+    // for the same SDK image, never an update to a user's emulator folder.
+    flutterEmulator: {
+      url: "https://dl.google.com/android/repository/emulator-linux_x64-15261927.zip",
+      sha256: "faec087d7c23d5b7dee18b505f59e0f4e3dc23dfba4c7eb3551e79ade0bb2406",
+      files: ["emulator/emulator", "emulator/qemu/linux-x86_64/qemu-system-x86_64-headless"],
+    },
     tools: {
       url: google + "linux-17093898_latest.zip",
       sha256: "c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3", files: managers,
@@ -137,7 +144,7 @@ export async function bootstrap(host: EmulatorId, part: Component, target: strin
     mkdirSync(files, { mode: 0o700 })
     await download(product, join(temp, "archive"), signal)
     signal.throwIfAborted()
-    await unpack(part === "tools", temp, signal)
+    await unpack(part === "tools" || part === "flutterEmulator", temp, signal)
     const root = part === "tools" ? join(files, "cmdline-tools") : files
     if (!product.files.every((file) => contains(root, file)))
       throw new InputError("The " + names[part] + " download lacks an expected program. This component was not installed.")

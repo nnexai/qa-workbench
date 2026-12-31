@@ -1,6 +1,6 @@
 import type { EmulatorProfile } from "./profile.ts"
 
-export type SdkTools = { sdk: string; java: string }
+export type SdkTools = { sdk: string; java: string; flutterEmulator?: string }
 /** Installed tools before any of them ran. Python candidates are in order of preference. */
 export type FoundTools = SdkTools & { pythons: string[] }
 /** Tools for one run, with the Python that passed the readiness check. */

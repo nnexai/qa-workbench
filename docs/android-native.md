@@ -37,6 +37,10 @@ npm run android -- --install
 
 Tools go into `~/.qa-workbench-tools`, which only your account can read. An existing SDK is left unchanged. If the one in the default folder or `ANDROID_HOME` is complete and current, Workbench uses it. To install and test without starting the web app, run `node src/cli.ts android setup --install`.
 
+**Flutter on Linux.** If the launcher works for the sample but your Flutter app loses its connection as soon as it opens, run setup again with `--install`. The preview lists `flutterEmulator` when an extra download may be needed. On our Linux test host, Android Emulator 36.6.11, 37.2.13 and 37.3.10 all stopped during launch. The same signed APK and Android 36.1 image passed with 36.5.11.
+
+On those three versions only, setup installs a separate [Google Android Emulator 36.5.11](https://developer.android.com/studio/emulator_archive) for Flutter (about 332 MB). It checks the archive against Google's published SHA-256. Workbench selects it before boot when the APK includes a Flutter engine. Other APKs, other emulator versions and Macs keep using the SDK emulator. This never repeats a test or changes Android Studio's installation.
+
 **On a Mac, running any of these commands is your consent to run the SDK tools without a sandbox.** It lasts until that command ends. There is no separate prompt, and nothing is saved for later commands.
 
 For unattended setup on a machine where you have already accepted those terms, set `QA_ANDROID_SDK_TERMS=accepted` for the install command. Otherwise a command without a terminal stops before downloading the SDK. There is no prompt when no SDK download is needed. Workbench never writes an acceptance file or answers questions from the SDK manager.

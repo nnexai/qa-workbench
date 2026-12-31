@@ -16,6 +16,7 @@ import type { EmulatorBackend } from "../src/android/emulator/types.ts"
 import { confirmSdkDownload, installMissing, operatorBackend, setupPlan } from "../src/android/setup.ts"
 import { root } from "../src/local.ts"
 import { launch } from "../src/browser.ts"
+import { python } from "./python-fixture.ts"
 
 const noop = () => {}
 const file = (path: string, text = "#!/bin/sh\nexit 77") => {
@@ -49,6 +50,11 @@ function fixture(host: EmulatorId) {
       } else if (part === "tools") {
         assert.equal(path, dirs.tools)
         for (const name of ["android", "avdmanager", "sdkmanager"]) file(join(path, "bin", name))
+      } else if (part === "flutterEmulator") {
+        assert(!apple)
+        assert.equal(path, dirs.flutter)
+        file(join(path, "emulator/emulator"))
+        file(join(path, "emulator/qemu/linux-x86_64/qemu-system-x86_64-headless"))
       } else {
         assert(apple)
         assert.equal(path, dirs.python)
@@ -93,6 +99,82 @@ for (const host of ["macos-hvf", "linux-kvm"] as const) {
     assert(!existsSync(join(dirs.dir, ".installing")))
   })
 }
+
+test("Linux setup only adds a separate Flutter emulator for a known affected SDK", async () => {
+  const { backend, dirs, plan, run, calls, home, install } = fixture("linux-kvm")
+  const source = join(dirs.sdk, "emulator/source.properties")
+  const packages = install.installPackages
+  install.installPackages = async (...args) => {
+    await packages(...args)
+    file(source, "Pkg.Revision=37.3.10\n")
+  }
+  assert.deepEqual((await plan()).flutterEmulator, { version: "36.5.11", onlyIfNeeded: true })
+  await run()
+  assert.equal(calls.at(-1), "flutterEmulator")
+  const programs = () => sdkTools(backend, {}, home)
+  const runtime = join(dirs.flutter, "emulator")
+  for (const v of ["36.6.11", "37.2.13", "37.3.10"]) {
+    file(source, "Pkg.Revision=" + v + "\r\n")
+    assert.equal(programs().flutterEmulator, runtime)
+    assert.equal((await plan()).terms, undefined)
+    await run()
+  }
+  assert.equal(calls.filter((part) => part === "flutterEmulator").length, 1)
+  const folder = mkdtempSync(join(home, "phone-"))
+  const { args } = backend.launch({ ...programs(), python: "python3" }, { directory: folder })
+  const mount = args.indexOf(runtime)
+  assert.deepEqual(args.slice(mount - 1, mount + 2), ["--ro-bind", runtime, "/bench/flutter-emulator"])
+  for (const v of ["36.5.11", "37.3.11", "37.3.10-experimental", ""]) {
+    file(source, "Pkg.Revision=" + v)
+    assert.equal(programs().flutterEmulator, undefined)
+    assert.equal((await plan()).flutterEmulator, undefined)
+  }
+  file(source, "Pkg.Revision=37.3.10")
+  chmodSync(dirs.flutter, 0o755)
+  assert.equal(programs().flutterEmulator, undefined, "a shared directory cannot provide a runtime")
+})
+
+test("adding just the Flutter runtime still requires SDK confirmation and leaves the SDK intact", async () => {
+  const { dirs, plan, run, install, calls } = fixture("linux-kvm")
+  await run()
+  calls.length = 0
+  file(join(dirs.sdk, "emulator/source.properties"), "Pkg.Revision=36.6.11\n")
+  const env = { ANDROID_HOME: dirs.sdk }
+  const preview = await plan(env)
+  assert.deepEqual([preview.downloads, preview.packages], [[], []])
+  assert.equal(preview.terms, "https://developer.android.com/studio/terms")
+  install.confirmSdkDownload = async () => { throw new Error("declined") }
+  await assert.rejects(run(env), /declined/)
+  assert.deepEqual(calls, [])
+  assert(!existsSync(dirs.flutter))
+  install.confirmSdkDownload = async () => {}
+  await run(env)
+  assert.deepEqual(calls, ["flutterEmulator"])
+  assert.equal((await plan(env)).flutterEmulator, undefined)
+})
+
+test("the Linux worker selects a compatible engine only for a Flutter APK and before starting", { skip: !python }, () => {
+  const probe = String.raw`
+import io, os, runpy, sys, zipfile
+from unittest.mock import patch
+g = runpy.run_path(sys.argv[1])
+def choose(entry):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(entry, "no code")
+    return g["emulator_for"](data)
+with patch.dict(os.environ, {"QA_PHONE_NAMESPACE": "1"}), patch("os.path.isfile", return_value=True):
+    for abi in ["x86_64", "arm64-v8a"]:
+        assert choose("lib/"+abi+"/libflutter.so") == "/bench/flutter-emulator/emulator"
+    assert choose("assets/libflutter.so") == "emulator"
+    assert choose("lib/x86_64/libdartjni.so") == "emulator"
+    assert g["emulator_for"](io.BytesIO(b"bad")) == "emulator"
+    os.environ.pop("QA_PHONE_NAMESPACE")
+    assert choose("lib/x86_64/libflutter.so") == "emulator"
+`
+  const check = spawnSync(python, ["-ISBc", probe, join(root, "src/android/device/emulator.py")], { encoding: "utf8" })
+  assert.equal(check.status, 0, check.stderr)
+})
 
 test("declining before SDK downloads leaves an untouched home, including on a Mac missing Python", async () => {
   const { install, plan, run, calls, home } = fixture("macos-hvf")

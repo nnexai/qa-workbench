@@ -1,8 +1,22 @@
-import { lstatSync } from "node:fs"
+import { lstatSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { directPath, regular } from "./files.ts"
 import type { EmulatorProfile } from "./profile.ts"
 import { buildTools, imagePath, sdkPlatform } from "./types.ts"
+
+export const flutterEmulator = "36.5.11"
+
+// These Linux emulator builds exited on a real Flutter launch even after the
+// Java sample passed. Keep the exception narrow and let newer SDKs run normally.
+export function needsFlutterEmulator(sdk: string) {
+  const file = join(sdk, "emulator/source.properties")
+  try {
+    if (!regular(file) || lstatSync(file).size > 65536) return false
+    return /^Pkg\.Revision=(36\.6\.11|37\.2\.13|37\.3\.10)\r?$/m.test(readFileSync(file, "utf8"))
+  } catch {
+    return false
+  }
+}
 
 // Keep executable tools out of the selected workspace. A shared suite or a
 // restored workspace must never be able to supply a JDK, SDK or interpreter.
@@ -13,7 +27,7 @@ export function privateTools(home: string, profile: EmulatorProfile) {
   const sdk = join(dir, "sdk")
   const python = join(dir, "python")
   return {
-    base, dir, jdk, sdk, python, tools: join(sdk, commandTools),
+    base, dir, jdk, sdk, python, tools: join(sdk, commandTools), flutter: join(dir, "flutter-emulator-" + flutterEmulator),
     java: profile.id === "macos-hvf" ? join(jdk, "Contents/Home") : jdk,
     interpreter: join(python, "bin/python3"),
   }

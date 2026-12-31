@@ -127,6 +127,23 @@ def child(args, **options):
                 process.wait()
 
 
+def emulator_for(apk):
+    # Only the Linux host adapter can mount this verified compatibility build.
+    # Select before boot. A crash must never repeat an app launch or a write.
+    compatible = "/bench/flutter-emulator/emulator"
+    if os.environ.get("QA_PHONE_NAMESPACE") == "1" and os.path.isfile(compatible):
+        import zipfile
+        try:
+            with zipfile.ZipFile(apk) as archive:
+                names = archive.namelist()
+                if any(name in names for name in (
+                        "lib/x86_64/libflutter.so", "lib/arm64-v8a/libflutter.so")):
+                    return compatible
+        except (OSError, ValueError, RuntimeError, zipfile.BadZipFile):
+            pass
+    return "emulator"
+
+
 class Phone:
     def __init__(self, abi, stage, guest):
         self.abi = abi
@@ -146,7 +163,7 @@ class Phone:
     def device(self, *args, timeout=12, check=True):
         return invoke(*self.command(*args), timeout=timeout, check=check)[1]
 
-    def start(self, stack):
+    def start(self, stack, apk):
         with reserve() as listener:
             port = str(listener.getsockname()[1])
         adb = str(Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb")
@@ -172,7 +189,7 @@ class Phone:
         self.serial = "emulator-" + port
         os.environ["ANDROID_SERIAL"] = self.serial
         features = "-ModemSimulator,-Uwb," + ("VirtioWifi" if self.wifi else "-VirtioWifi")
-        args = ["emulator", "-avd", self.name, "-port", port, "-accel", "on", "-gpu", SETTINGS["hw.gpu.mode"],
+        args = [emulator_for(apk), "-avd", self.name, "-port", port, "-accel", "on", "-gpu", SETTINGS["hw.gpu.mode"],
                 "-no-window", "-no-snapshot", "-no-boot-anim", "-no-audio", "-no-metrics",
                 "-dns-server", "127.0.0.1", "-feature", features, "-camera-front", "none", "-camera-back", "none"]
         fds = ()
@@ -283,7 +300,7 @@ def run(abi, manifest, directory, stage):
             problem = "avd"
             create_avd(phone.name, phone.abi)
             problem = "adb"
-            phone.start(stack)
+            phone.start(stack, root / "app.apk")
             problem = "boot"
             phone.ready()
             phone.confirm()
