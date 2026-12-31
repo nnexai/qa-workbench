@@ -326,6 +326,32 @@ Exit code 0 means queued. Exit code 2 covers the other two and requests that sav
 
 The replay starts only if the saved steps and the environment revision still match what was promoted. If the page loses its connection, it asks you to check **Results** and never repeats the request. A replay that was already accepted keeps its own report.
 
+### Test, save and verify with one command
+
+Use `--verify-as` when you already know the requirement and the name of the regression. Workbench plans and runs the test with agents, saves the recording, replays only that test without a model and waits for the report.
+
+```sh
+node src/cli.ts run dispatch --agent --widths 390 --requirement - --verify-as track-parcel < "$HOME/requirement.md"
+```
+
+The command needs `--agent`, a saved website, one width and a new test name. It checks these before it contacts a model or the site. Submissions, simulated setups, one-run data, direct URLs and saved cases are refused. An account is used only if you pass `--account`, and the replay signs in with it again. If the site has agent write paths, the replay repeats those writes. Choose a flow that is safe to run twice.
+
+Standard output holds one JSON receipt. Progress goes to standard error unless you add `--json`.
+
+| Field | Meaning |
+| --- | --- |
+| `outcome` | The combined result. It is `pass` only when the agent run and the replay both pass. |
+| `run` | The agent run with its `id`, `verdict`, `coverage` and model usage. |
+| `saved` | The test name, or `null` if nothing was saved. |
+| `replay` | The report `id`, the replayed `run`, its `verdict` and `coverage`, or the `reason` there is none. |
+| `widths` | The width that was measured. It is empty if the plan only compared API responses. |
+| `view` | The route of the replay report in the web app, or of the agent run if there is no report. |
+| `next` | A command for looking into any outcome other than a pass. |
+
+A failure in either result makes the outcome `fail`. An agent run that was cancelled, incomplete or needs review keeps that status in `outcome` even if the replay passes. The coverage totals can differ because an agent run also counts its own completion check.
+
+The exit code follows `outcome`, with 0 for pass, 1 for fail, 2 for incomplete, 3 for review and 130 for cancelled. A run that cannot be saved never exits 0. The replay is never repeated automatically. Ctrl-C during the replay stops it and keeps the saved test.
+
 ### Keep the agent plan
 
 Use **Save as regression → Agent plan** or `node src/cli.ts promote RUN_ID NAME --agent` to keep the original plan, all widths and the planner’s prepared files. Saving makes no model calls. Each future run uses the configured models for fresh execution. Collection runs skip these tests unless you enable models with `--agent`. This option requires a fully measured browser run without temporary inputs or a submission.

@@ -112,9 +112,10 @@ async function cli() {
   )
     return print(await sessionCommand(name, tail))
   if (["evidence", "compare", "report"].includes(name)) return print(evidenceCommand(name, tail))
-  const { values: v, positionals: pos } = parseArgs({
+  const { values: v, positionals: pos, tokens } = parseArgs({
     args: argv,
     allowPositionals: true,
+    tokens: true,
     options: {
       json: { type: "boolean" },
       jsonl: { type: "boolean" },
@@ -177,6 +178,7 @@ async function cli() {
       "allow-commit": { type: "boolean" },
       "accept-wording": { type: "string", multiple: true },
       verify: { type: "boolean" },
+      "verify-as": { type: "string" },
     },
   })
   const [operation, ...args] = pos
@@ -247,7 +249,7 @@ async function cli() {
   options.plan = [...planned, "save", "collection"]
   options.preview = [...planned, "previous", "port", "no-survey"]
   options.launch = [...requestOptions, "collection", "port"]
-  options.run = options.test = [...options.plan, "no-survey", "jsonl", "summary"]
+  options.run = options.test = [...options.plan, "no-survey", "jsonl", "summary", "verify-as"]
   options.smoke = [
     "path",
     "plan",
@@ -299,6 +301,8 @@ async function cli() {
       "Provide one target and one requirement source, either --from-run ID or --from-test NAME.",
     )
   onlyOptions(v, options[cmd]!)
+  const verifyAs = v["verify-as"] === undefined ? undefined : await import("./verify-as.ts")
+  verifyAs?.checkGoal(args, v, tokens.flatMap((t) => (t.kind === "option" ? [t.name] : [])))
   const arity: Record<string, number> = {
     demo: 0,
     doctor: 0,
@@ -565,7 +569,7 @@ async function cli() {
     return print({ cancelling: args[0] })
   }
   let reported = 0
-  async function execute(p: Plan, previous?: string) {
+  async function measure(p: Plan, previous?: string) {
     let count = 0,
       activityCount = reported
     const task = start(p, {
@@ -592,38 +596,39 @@ async function cli() {
     process.once("SIGTERM", interrupt)
     try {
       if (!v.json && !v.jsonl) console.error("Run " + task.id)
-      const r = await task.done
-      if (v.jsonl) console.log(JSON.stringify({ type: "result", ...summary(r), usage: measures(r).usage }))
-      else if (v.json) print(v.summary ? receipt(r) : r)
-      else {
-        for (const row of r.rows)
-          console.log(
-            `${row.status.toUpperCase().padEnd(13)} ${row.width ? row.width + "px" : scopeLabel(row)}  ${row.title} — ${row.actual}`,
-          )
-        console.log(
-          `\n${r.verdict.toUpperCase()} · ${r.coverage.reached}/${r.coverage.required} observations`,
-        )
-        for (const gap of [...p.coverageGaps, ...r.coverage.missing]) console.log("Gap · " + gap)
-        const m = measures(r)
-        if (m.usage.calls) {
-          const u = m.usage
-          const tokens = u.metered
-            ? u.total + " tokens (" + u.metered + "/" + u.calls + " calls)"
-            : "Token usage unavailable"
-          const price =
-            u.usd === undefined
-              ? "Cost unavailable"
-              : "$" + u.usd.toFixed(4) + " (" + u.pricing + ", " + u.priced + "/" + u.calls + " calls)"
-          console.log(u.calls + " model calls · " + tokens + " · " + price)
-        }
-        console.log(join(runPath(r.id), "report.html"))
-      }
-      process.exitCode = code(r.verdict)
-      return r
+      return await task.done
     } finally {
       process.off("SIGINT", interrupt)
       process.off("SIGTERM", interrupt)
     }
+  }
+  async function execute(p: Plan, previous?: string) {
+    const r = await measure(p, previous)
+    if (v.jsonl) console.log(JSON.stringify({ type: "result", ...summary(r), usage: measures(r).usage }))
+    else if (v.json) print(v.summary ? receipt(r) : r)
+    else {
+      for (const row of r.rows)
+        console.log(
+          `${row.status.toUpperCase().padEnd(13)} ${row.width ? row.width + "px" : scopeLabel(row)}  ${row.title} — ${row.actual}`,
+        )
+      console.log(`\n${r.verdict.toUpperCase()} · ${r.coverage.reached}/${r.coverage.required} observations`)
+      for (const gap of [...p.coverageGaps, ...r.coverage.missing]) console.log("Gap · " + gap)
+      const m = measures(r)
+      if (m.usage.calls) {
+        const u = m.usage
+        const tokens = u.metered
+          ? u.total + " tokens (" + u.metered + "/" + u.calls + " calls)"
+          : "Token usage unavailable"
+        const price =
+          u.usd === undefined
+            ? "Cost unavailable"
+            : "$" + u.usd.toFixed(4) + " (" + u.pricing + ", " + u.priced + "/" + u.calls + " calls)"
+        console.log(u.calls + " model calls · " + tokens + " · " + price)
+      }
+      console.log(join(runPath(r.id), "report.html"))
+    }
+    process.exitCode = code(r.verdict)
+    return r
   }
   if (cmd === "demo") {
     const results = []
@@ -719,6 +724,8 @@ async function cli() {
   if (v.account) req.account = v.account
   if (v["no-environment-data"]) req.environmentData = false
   if (v["allow-simulation"]) req.allowSimulation = true
+  // A stand-in cannot verify a deployment, so never offer one to the planner.
+  if (verifyAs) req.allowSimulation = false
   if (v.fixture !== undefined) req.fixture = selection(csv(v.fixture))
   if ((v.agent || v.pi) && v["no-agent"]) throw new InputError("Choose one execution mode.")
   if (v.pi || v.agent) req.usePi = true
@@ -789,6 +796,12 @@ async function cli() {
       saved && v.save === saved.name ? saved.updated : null,
     )
   if (cmd === "plan") return print(p)
+  if (verifyAs) {
+    const say = v.json ? undefined : (text: string) => console.error(text)
+    const result = await verifyAs.saveAndRemeasure(await measure(p), v["verify-as"]!, say)
+    process.exitCode = code(result.outcome)
+    return print(result)
+  }
   if (cmd !== "smoke" || !v.save) return execute(p)
   try {
     return await execute(p)

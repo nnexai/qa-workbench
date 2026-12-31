@@ -91,6 +91,18 @@ const run =
 --no-survey           Skip entry-page inspection during planning
 --save NAME           Save a new plan for later runs
 For run, --allow-commit also authorizes execution. Review the plan before submitting.
+
+  qa run ENV --agent --widths N --requirement FILE|- --verify-as NAME
+
+Run a requirement with agents, save the recording as NAME and replay it once
+without a model. The command waits for the replay report and prints one JSON receipt.
+Read outcome for the combined result, then run and replay for each verdict and its
+coverage. The exit code follows outcome and is 0 only if both passed.
+It needs --agent, a saved website, one width and a new test name. It also accepts
+--account, --fixture, --no-environment-data, --steps, --collection, --no-scripts,
+--no-survey and the screenshot flags. The replay uses the same account and data and
+repeats any writes the site allows for agents. Ctrl-C stops the current step.
+
 ` +
   runOutput
 const historyFilters = `Query matches all words in any order across the target, requirement, ID, test,

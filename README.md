@@ -98,12 +98,22 @@ The preview lists the tests and anything that would block them, without contacti
 
 Use `qa smoke staging --path /delivery --save delivery` to include another page in the next check of `staging`. A test saved against a bare URL stays outside the site's release check. See [another path on a saved site](docs/test-a-url.md#another-path-on-a-saved-site).
 
+### From a requirement to a repeatable check
+
+For a saved website with [models enabled](docs/agent-runs.md), put the expected behavior in a text file. Choose a journey that is safe to run twice.
+
+```sh
+node src/cli.ts run staging --agent --widths 390 --requirement - --verify-as track-parcel < requirement.md
+```
+
+The agent tries the journey. Workbench saves the measured steps under a new name, then replays them in a fresh session without a model. The [receipt](docs/agent-runs.md#test-save-and-verify-with-one-command) links to the report. Its `outcome` is `pass` only if both attempts pass. Later deployment checks reuse the saved test.
+
 ### A report or a single run
 
 | | Report | Single run |
 | --- | --- | --- |
 | Covers | Every test you selected | One check |
-| Starts from | **Run checks**, **Save and run** in Test a URL or for a new APK, **Find and verify**, **Run journey** for Android, a release suite, `verify` | A journey's **Save and run**, **Run once**, **Preview** on a saved test, `smoke`, `run`, `replay` |
+| Starts from | **Run checks**, **Save and run** in Test a URL or for a new APK, **Find and verify**, **Save and verify**, `run --verify-as`, **Run journey** for Android, a release suite, `verify` | A journey's **Save and run**, **Run once**, **Preview** on a saved test, `smoke`, `run`, `replay` |
 | In **Results** | **Report**, **Android report** or **Suite report**. Website and API runs are inside | **Single run** |
 | Use it to | Decide on a release | Try a test or investigate a failure |
 
