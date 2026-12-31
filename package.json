@@ -15,7 +15,8 @@
     "qa": "node src/cli.ts",
     "demo": "node src/cli.ts demo",
     "check": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 test/*.test.ts"
+    "test": "node --test --test-concurrency=1 test/*.test.ts",
+    "test:android": "node test/android-real.ts"
   },
   "dependencies": {
     "axe-core": "4.14.1",

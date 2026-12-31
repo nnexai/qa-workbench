@@ -233,7 +233,8 @@ test("the bundled list journey is valid", () => {
 })
 
 // Opt in with an APK built by examples/android/list/build.sh. Each journey
-// starts its own private phone, so this needs KVM and the Android SDK.
+// starts its own private phone, so this needs the Android SDK and either KVM
+// on Linux or Hypervisor.framework on an Apple Silicon Mac.
 const apk = process.env.QA_TEST_ANDROID_LIST_APK
 if (apk) {
   const real = async (steps: Step[], signal: AbortSignal) => {

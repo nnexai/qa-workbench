@@ -44,6 +44,19 @@ Each build signs with a new key from a private temporary folder, then deletes it
 
 The output must be a new file. The script exits with 0 and prints `Built FILE` on success, 2 for a wrong option or platform, and another nonzero code if the build fails.
 
+## Test Workbench on a real emulator
+
+For maintainers. This builds all four samples and runs the tests that need a phone, one at a time. `npm test` never starts them.
+
+```sh
+node src/cli.ts android doctor
+npm run test:android
+```
+
+[Set up the host](../../docs/android-native.md#set-up-the-host-once) first. You also need `openssl` and Chrome or Chromium. On a Mac, export `QA_ANDROID_BACKEND=macos-hvf` to allow the SDK tools to run as your account. `QA_ANDROID_PYTHON` and `CHROME` work as usual.
+
+The command accepts only the bundled samples and ignores any `QA_TEST_*` settings. It starts 12 phones in total, and a test prints its result only when it finishes. It succeeds only if every expected phone test ran and passed. A missing tool, a failed build or a skipped or missing test makes it fail. Your workspace, keystores and virtual devices are not used. Temporary files are removed at the end, also after a failure or Ctrl+C. Wait for the command to exit after you cancel it.
+
 ## The guest address
 
 The guest sample reads `http://127.0.0.1:18765/qa-data` inside the phone. Workbench connects that port to the approved source with `adb reverse` on Linux and macOS.

@@ -54,7 +54,7 @@ async function pairFor(t: TestContext) {
   return pair
 }
 
-test("the hybrid journey signs in at a separate TLS issuer" + (apk ? " · with KVM" : ""), { timeout: 720_000 }, async (t) => {
+test("the hybrid journey signs in at a separate TLS issuer" + (apk ? " · on a real emulator" : ""), { timeout: 720_000 }, async (t) => {
   // Node reads extra roots only at startup, so one child process gets this one.
   const env: NodeJS.ProcessEnv = { ...process.env, NODE_EXTRA_CA_CERTS: certificate, QA_TEST_TWO_SITES_TLS: folder }
   delete env.NODE_TEST_CONTEXT
