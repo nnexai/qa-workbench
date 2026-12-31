@@ -1,5 +1,5 @@
 import { simulatedPhoneSuite } from "./phone-suite-fixture.ts"
-import { clear, register } from "./android-apps-fixture.ts"
+import { check, clear, register } from "./android-apps-fixture.ts"
 import { temp } from "./support.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
@@ -50,7 +50,7 @@ async function start(t: TestContext) {
   page.setDefaultTimeout(9000)
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
-  // The discovery API is mocked. Any verification would be a mistake.
+  // The discovery API is mocked. Only the host may start a replay, never the page.
   const calls = { plan: [] as any[], start: [] as any[], verify: 0 }
   const answer: { plan?: (route: Route) => unknown; start?: (route: Route) => unknown } = {}
   await page.route("**/api/verify/start", (route) => {
@@ -67,7 +67,7 @@ async function start(t: TestContext) {
       stamp: "a".repeat(64), source: p.name, package: p.package, sha256: p.sha256, version: p.version,
       title: "Find " + (input.label ?? input.id),
       goal: { action: "visible", ...(input.id ? { id: input.id } : { label: input.label }) },
-      mayTap: input.mayTap, limit: input.limit, saveAs: input.name, staging: p.staging, hint: input.hint,
+      mayTap: input.mayTap, limit: input.limit, saveAs: input.name, staging: p.staging, hint: input.hint, replay: input.replay,
       note: "This review started nothing.",
     } })
   })
@@ -106,14 +106,63 @@ async function start(t: TestContext) {
     page, look, dialog, button, heading, calls, answer, errors,
     opener: page.getByRole("button", { name: "Find a route" }),
     allow: dialog.getByRole("checkbox"),
+    verify: dialog.getByRole("checkbox", { name: /Verify the route on a fresh phone/ }),
     open: async (name: string) => { await page.goto("about:blank"); await page.goto(ui.url + "/#runs/android/" + name) },
   }
 }
 
-test("an offline search is reviewed, saved without a pass, and never verified", { timeout: 60000 }, async (t) => {
+test("find and verify is one review that opens the replay's own report", { timeout: 60000 }, async (t) => {
+  register("plain")
+  const { page, look, dialog, button, heading, calls, answer, errors, opener, allow, verify, open } = await start(t)
+  await open("plain")
+  await opener.click()
+  assert(await verify.isChecked())
+  await dialog.getByLabel("Text to reach").fill("Order history")
+  await look("discover-offline-form")
+  await button("Review search").click()
+  await heading("Review before anything starts")
+  const input = { source: source("plain"), name: "find-order-history", label: "Order history", limit: 6, replay: true }
+  assert.deepEqual(calls.plan, [input])
+  const text = (await dialog.innerText()).replace(/\s+/g, " ")
+  for (const part of ["Reach “Order history”", plan("plain").sha256, "Up to 6 actions", "unverified until its replay passes",
+    "Replay it once on a fresh offline phone", "whether it passes or fails"]) assert(text.includes(part), part + " in " + text)
+  assert.equal(await allow.count() + await button("Find and save").count(), 0)
+  await look("discover-verify-review")
+
+  // A saved route without a confirmed replay is neither lost nor verified.
+  const saved = { status: "saved", saved: true, name: input.name, view: "#runs/android/" + input.name }
+  answer.start = (route) => route.fulfill({ json: { ...saved, replay: { error: "The saved journey changed before its replay." } } })
+  register(input.name)
+  await button("Find and verify").click()
+  await heading("Route saved, not verified")
+  await dialog.getByText(/No replay was confirmed. The saved journey changed/).waitFor()
+  await dialog.getByText(/Your route is kept/).waitFor()
+  assert.equal(await dialog.getByText("Replay started").count(), 0)
+  await look("discover-replay-refused")
+  await dialog.getByRole("link", { name: "Review saved journey" }).click()
+  await page.getByRole("heading", { name: "Journey · " + input.name }).waitFor()
+
+  // The report opens on its own, here for a replay that failed.
+  const report = check({ [input.name]: 1 })
+  assert.equal(report.verdict, "fail")
+  answer.start = (route) => route.fulfill({ json: { ...saved, replay: { id: report.id } } })
+  await open("plain")
+  await opener.click()
+  await dialog.getByLabel("Text to reach").fill("Order history")
+  await button("Review search").click()
+  await button("Find and verify").click()
+  await page.getByRole("heading", { name: report.title, level: 1 }).waitFor()
+  assert.equal(new URL(page.url()).hash, "#runs/report/" + report.id)
+  assert.equal(await dialog.count(), 0)
+  assert.deepEqual(calls.start, Array(2).fill({ input, expect: "a".repeat(64) }))
+  assert.equal(calls.verify, 0)
+  assert.deepEqual(errors, [])
+})
+
+test("an offline search can still be saved without a pass or a run", { timeout: 60000 }, async (t) => {
   register("plain")
   register("reader", { guest: bindGuest({ environment: "demo", source: "api" }) })
-  const { page, look, dialog, button, heading, calls, answer, errors, opener, allow, open } = await start(t)
+  const { page, look, dialog, button, heading, calls, answer, errors, opener, allow, verify, open } = await start(t)
   await open("reader")
   await page.getByText(/Guest GET/).waitFor()
   assert.equal(await opener.count(), 0)
@@ -136,13 +185,14 @@ test("an offline search is reviewed, saved without a pass, and never verified", 
   await dialog.getByLabel("Action limit").fill("4")
   await dialog.getByLabel("New journey name").fill("order-history")
   await dialog.getByLabel(/^Hint/).fill("  Account ")
+  await verify.uncheck()
   await button("Review search").click()
   await heading("Review before anything starts")
   const input = { source: source("plain"), name: "order-history", label: "Order history", hint: "Account", limit: 4 }
   assert.deepEqual(calls.plan, [input])
   const text = (await dialog.innerText()).replace(/\s+/g, " ")
   for (const part of ["Reach “Order history”", "order-history", "com.example.timekeeper · 0.1.0", plan("plain").sha256,
-    "Account", "Up to 4 actions", "while offline", "This review started nothing."]) assert(text.includes(part), part + " in " + text)
+    "Account", "Up to 4 actions", "while offline", "unverified until you run it yourself", "This review started nothing."]) assert(text.includes(part), part + " in " + text)
   assert.equal(await allow.count(), 0)
   await look("discover-offline-review")
 
@@ -175,7 +225,7 @@ test("an offline search is reviewed, saved without a pass, and never verified", 
   assert.equal(await dialog.getByLabel("New journey name").inputValue(), "find-order-list")
   await button("Review search").click()
   await heading("Review before anything starts")
-  assert.deepEqual(calls.plan.at(-1), { source: source("plain"), name: "find-order-list", id: "order_list", limit: 6 })
+  assert.deepEqual(calls.plan.at(-1), { source: source("plain"), name: "find-order-list", id: "order_list", limit: 6, replay: true })
   assert.equal(calls.verify, 0)
   assert.deepEqual(errors, [])
 })
@@ -191,6 +241,8 @@ test("a staging search has its own approval for one start of one review", { time
   await opener.click()
   assert(!(await page.locator(".deploy-summary [data-approval]").isChecked()))
   const taps = dialog.getByLabel("Labels it may tap")
+  // No replay is offered or sent. Its run needs a separate approval.
+  assert.equal(await allow.count(), 0)
   await dialog.getByLabel("Text to reach").fill("Order placed")
   for (const [value, problem] of [["", /at least one/], ["Pay\nPay", /only once/], ["x".repeat(65), /up to 64/],
     [Array.from({ length: 13 }, (_, i) => "Tab " + i).join("\n"), /at most 12/]] as const) {
@@ -370,7 +422,7 @@ test("a dismissed or unanswered search is stopped and never reported as finished
     await review()
     await heading("Review before anything starts")
     aborted = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/discovery/start"))
-    await button("Find and save").click()
+    await button("Find and verify").click()
     await heading(/Looking for/)
     assert.equal(await note.count(), 0)
     await stop()
@@ -383,7 +435,7 @@ test("a dismissed or unanswered search is stopped and never reported as finished
   await review()
   await heading("Review before anything starts")
   aborted = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/discovery/start"))
-  await button("Find and save").click()
+  await button("Find and verify").click()
   await heading(/Looking for/)
   await page.evaluate(() => { location.hash = "#runs/android" })
   await aborted
@@ -393,9 +445,9 @@ test("a dismissed or unanswered search is stopped and never reported as finished
   answer.start = (route) => route.abort()
   await review()
   await heading("Review before anything starts")
-  await button("Find and save").click()
+  await button("Find and verify").click()
   await heading("Result unknown")
-  await dialog.getByText(/Check Apps for the journey find-done or an outstanding cleanup/).waitFor()
+  await dialog.getByText(/Check Apps for the journey find-done and Results for its replay/).waitFor()
   await look("discover-unknown")
   await dialog.getByRole("link", { name: "Open Apps" }).waitFor()
   assert.equal(calls.start.length, 4)

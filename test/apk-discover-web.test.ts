@@ -1,5 +1,5 @@
 import { simulatedPhoneSuite } from "./phone-suite-fixture.ts"
-import { clear, register } from "./android-apps-fixture.ts"
+import { check, clear, register } from "./android-apps-fixture.ts"
 import { temp } from "./support.ts"
 import { accessible, fits } from "./web-checks.ts"
 import assert from "node:assert/strict"
@@ -111,7 +111,7 @@ async function start(t: TestContext) {
   }
 }
 
-test("a first offline app goes from its APK and a goal to a saved journey", { timeout: 60_000 }, async (t) => {
+test("a first offline app goes from its APK and a goal to the report of its replay", { timeout: 60_000 }, async (t) => {
   const { page, look, dialog, form, calls, answer, errors, posts, file, trust, next, button, heading, open } = await start(t)
   await open()
   assert.equal(await form.getByLabel("Exact label").count() + await form.getByLabel("Short name").count(), 0)
@@ -136,33 +136,34 @@ test("a first offline app goes from its APK and a goal to a saved journey", { ti
   await look("goal")
   await button("Review search").click()
   await heading("Review before anything starts")
-  const input = { trusted: true, name: "find-order-history", label: "Order history", limit: 6, hint: "Account" }
+  const input = { trusted: true, name: "find-order-history", label: "Order history", limit: 6, hint: "Account", replay: true }
   assert.deepEqual(calls.plan, [input])
   const text = (await dialog.innerText()).replace(/\s+/g, " ")
-  for (const part of ["Reach “Order history”", "org.qa.notes · 1.0", "3.0 MB · APK SHA-256 " + hash(apk), "unverified until you run it",
+  for (const part of ["Reach “Order history”", "org.qa.notes · 1.0", "3.0 MB · APK SHA-256 " + hash(apk), "Replay it once on a fresh offline phone",
     "does not prove who made the app", "This review started nothing."]) assert(text.includes(part), part + " in " + text)
   assert(!text.includes("undefined"))
   assert.equal(await dialog.getByRole("checkbox").count(), 0)
   await look("offline-review")
 
   let release = () => {}
+  let report: ReturnType<typeof check>
   answer.start = async (route) => {
     await new Promise<void>((resolve) => { release = resolve })
-    await route.fulfill({ json: { status: "saved", saved: true, name: "find-order-history" } })
+    await route.fulfill({ json: { status: "saved", saved: true, name: "find-order-history", replay: { id: report.id } } })
   }
-  await button("Find and save").click()
+  await button("Find and verify").click()
   await heading(/Looking for “Order history”/)
   await look("searching")
   register("find-order-history")
+  report = check({ "find-order-history": true })
   // The host has published the first registration but the browser hasn't
   // received its answer. A tab switch must not replace the active dialog.
   await page.evaluate(() => window.dispatchEvent(new Event("focus")))
   release()
-  await heading("Route saved")
+  await page.getByRole("heading", { name: report.title, level: 1 }).waitFor()
+  assert.equal(new URL(page.url()).hash, "#runs/report/" + report.id)
+  assert.equal(await dialog.count(), 0)
   assert.deepEqual(calls.start, [{ input, expect: stamp }])
-  await look("saved")
-  await dialog.getByRole("link", { name: "Review saved journey" }).click()
-  await page.getByRole("heading", { name: "Journey · find-order-history" }).waitFor()
   assert(!posts.some((path) => path === "/api/verify/start" || /import\/(review|save)|android\/discovery/.test(path)), posts.join())
   assert.deepEqual(errors, [])
 })
@@ -281,6 +282,9 @@ test("a stopped, unanswered or outdated upload is never reported as finished", {
   await trust.check()
   await next.click()
   await dialog.getByLabel("Text to reach").fill("Done")
+  // Saving alone is kept with the other fields when the search opens again.
+  const verify = dialog.getByRole("checkbox", { name: /Verify the route/ })
+  await verify.uncheck()
   await button("Review search").click()
   await heading("Review before anything starts")
   answer.start = () => {}
@@ -296,6 +300,7 @@ test("a stopped, unanswered or outdated upload is never reported as finished", {
 
   await next.click()
   assert.equal(await dialog.getByLabel("Text to reach").inputValue(), "Done")
+  assert(!(await verify.isChecked()))
   await button("Review search").click()
   answer.start = (route) => route.fulfill({ body: "<html>" })
   await button("Find and save").click()
@@ -316,6 +321,7 @@ test("a stopped, unanswered or outdated upload is never reported as finished", {
   await trust.check()
   await next.click()
   assert.equal(await dialog.getByLabel("Text to reach").inputValue(), "")
+  assert(calls.plan.every((input) => !("replay" in input)))
   assert.deepEqual(androidList().journeys, [])
   assert.deepEqual(errors, [])
 })

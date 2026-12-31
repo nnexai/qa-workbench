@@ -7,9 +7,12 @@ Give Workbench a trusted, signed standalone APK and the **native screen you expe
 On a [configured private host](android-driver.md#add-an-app-in-the-web-app), open **Apps → Add an Android app**. Choose the APK and **First test → Find a route**. For staging, attach the policy and choose an existing environment. Confirm that you trust this APK and select **Choose a goal**. For a registered build, open its journey and choose **Find a route**.
 
 1. Choose one exact line of native text or an Android resource ID to reach. Use a new journey name. For staging, put the button labels you permit on separate lines. You can suggest a direction with a hint.
-2. Choose **Review search**. Check the build, goal and action limit. For staging, check each site, the allowed actions and the cleanup. If the search may change data, approve it just for this attempt.
-3. Choose **Find and save**. Stay on the page. Stopping a search asks Workbench to stop the phone and finish any necessary cleanup. If the connection breaks, check the app list and outstanding cleanups before starting again.
-4. Choose **Review saved journey** and inspect the steps. Choose **Run journey** to verify them. Each run that may change staging data needs its own review and approval. The result appears in **Results**.
+2. An offline search verifies its route on a fresh phone by default. Clear **Verify the route on a fresh phone** to only save it. Staging searches only save.
+3. Choose **Review search**. Check the build, goal, action limit and whether the route will be replayed. For staging, check each site, the allowed actions and the cleanup. If the search may change data, approve it just for this attempt.
+4. Choose **Find and verify**, or **Find and save** if you left out the replay. Stay on the page. Stopping a search asks Workbench to stop the phone and finish any necessary cleanup. If the connection breaks, check the app list, **Results** and outstanding cleanups before starting again.
+5. After **Find and verify**, the report of the replay opens by itself. After **Find and save**, choose **Review saved journey**, inspect the steps and choose **Run journey**. Each run that may change staging data needs its own review and approval.
+
+Finding a route is never a pass. **Find and verify** starts an ordinary verification of the saved steps on another offline phone. Its report can pass, fail or be stopped like any other. The review covers the replay, so a save-only review cannot start one. Workbench replays only the exact build, steps and emulator type that it reviewed and saved. If the saved journey was replaced or the replay could not start, the dialog says **Route saved, not verified**. Your route is kept. Open it, review its steps and run it from there.
 
 Browser searches select controls locally without a model. For a new APK the browser sends the file for inspection and again at the start of the search. Workbench checks the digest both times and keeps a copy only when it can save a confirmed route.
 
@@ -53,7 +56,7 @@ For an existing staging build, use `qa android explore NAME --agent` with the sa
 
 ## Offline discovery
 
-In the terminal, `--save-as` on an offline APK saves a route and automatically verifies it on another fresh emulator. This is the one flow where replay starts immediately.
+In the terminal, `--save-as` on an offline APK saves a route and automatically verifies it on another fresh emulator, like **Find and verify** in the browser. Staging routes never replay automatically.
 
 ### Try it with the parcel sample
 
@@ -91,7 +94,7 @@ Use only synthetic apps and data. A button or list item can itself contain priva
 | Status | Meaning |
 | --- | --- |
 | `proposed` | The explorer reached your goal. Nothing has been saved or independently verified. |
-| `saved` | The browser or staging search stored a route. Review and run the journey separately. |
+| `saved` | The browser or staging search stored a route. This is not a pass. After **Find and verify**, read the report of its replay. Otherwise review and run the journey separately. |
 | `replayed` | The new journey was saved. Read its `verdict` and report. A failure during replay remains a failure. |
 | `inconclusive` | The explorer couldn't confirm a route. Nothing was saved. Try a more specific hint or write the steps yourself. |
 | `cancelled` | Discovery stopped before saving. |

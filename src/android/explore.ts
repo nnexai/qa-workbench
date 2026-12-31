@@ -5,7 +5,8 @@ import { z } from "zod"
 import { cliArgs } from "../cli-input.ts"
 import { InputError, key } from "../model.ts"
 import { code } from "../results.ts"
-import { execute, prepareJob } from "../verify/jobs.ts"
+import { execute } from "../verify/jobs.ts"
+import { reviewedReplay } from "./discovery-replay.ts"
 import { inspectApk, runJourney, snapshotApk, type JourneyOptions } from "./driver.ts"
 import { editorStart, reviewJourney, saveJourney } from "./editor.ts"
 import { exploration, selector } from "./explore-agent.ts"
@@ -105,14 +106,8 @@ export async function exploreCommand(args: string[]) {
       await saveJourney({ ...input, expect }, signal)
     } else await registerAndroid(name, apk, candidate)
     signal.throwIfAborted()
-    const job = { input: { format: "qa.verify/v1", android: name } }
-    const preview = await prepareJob(job)
-    const s = preview.subjects[0]
-    const identity = describe({ name, info, journey: candidate }).identity
-    if (preview.subjects.length !== 1 || s?.kind !== "android" || !("plan" in s) ||
-        s.plan.sha256 !== info.sha256 || s.plan.identity !== identity)
-      throw new InputError("The saved journey changed before replay. Review it before running.")
-    const { result } = await execute({ ...job, expect: preview.stamp }, { signal })
+    const job = await reviewedReplay({ name, info, journey: candidate }, signal)
+    const { result } = await execute(job, { signal })
     process.exitCode = code(result.verdict)
     return { status: "replayed", name, journey: candidate, sha256: info.sha256,
       id: result.id, verdict: result.verdict, view: "#runs/report/" + result.id, report: "qa verify --result " + result.id + " --brief" }

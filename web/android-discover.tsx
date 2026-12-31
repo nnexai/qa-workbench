@@ -11,14 +11,15 @@ import { apkSize, sendApk, Unanswered } from "./apk-upload.ts"
 import { Field } from "./phone-editor.tsx"
 import { StagingChanges, StagingReview } from "./staging.tsx"
 import { api, Icon, Mark, message, Modal, Notice } from "./ui.tsx"
+import { runReport } from "./verify-shared.tsx"
 
 const apps = "#runs/android"
 const most = { taps: 12, label: 64, hint: 160, actions: 12 }
 
 /** A trusted APK that is not registered. Each request sends the file again. */
 export type ApkSource = { file: File; staging?: FilesInput["staging"] }
-export type RouteDraft = { by: ApkInput["by"]; goal: string; taps: string; hint: string; name?: string; limit: string }
-const blank: RouteDraft = { by: "label", goal: "", taps: "", hint: "", limit: "6" }
+export type RouteDraft = { by: ApkInput["by"]; goal: string; taps: string; hint: string; name?: string; limit: string; replay: boolean }
+const blank: RouteDraft = { by: "label", goal: "", taps: "", hint: "", limit: "6", replay: true }
 
 type Source =
   | { source: Pick<AndroidPlan, "name" | "sha256" | "identity"> }
@@ -30,6 +31,7 @@ type Input = Source & {
   hint?: string
   limit: number
   mayTap?: string[]
+  replay?: true
 }
 type Preview = {
   stamp: string
@@ -46,6 +48,7 @@ type Preview = {
   staging?: StagingBinding
   emulator?: Emulator
   hint?: string
+  replay?: true
   note: string
 }
 type Outcome = {
@@ -56,6 +59,8 @@ type Outcome = {
   name?: string
   view?: string
   journey?: Journey
+  /** Only for a saved route whose review asked for it. An ID is a started run, never a pass. */
+  replay?: { id?: string; error?: string }
 }
 // Start always sends the input that its preview was made from.
 type Reviewed = { input: Input; preview: Preview }
@@ -79,7 +84,8 @@ function Review({ preview: p, approved, approve }: { preview: Preview; approved:
         <h3 tabIndex={-1}>Review before anything starts</h3>
         <dl>
           <div><dt>Goal</dt><dd>Reach {targetName(p.goal)}</dd></div>
-          <div><dt>Save as</dt><dd>{p.saveAs}<small class="muted">A new journey, unverified until you run it yourself.</small></dd></div>
+          <div><dt>Save as</dt><dd>{p.saveAs}<small class="muted">A new journey, unverified until {p.replay ? "its replay passes" : "you run it yourself"}.</small></dd></div>
+          {p.replay && <div><dt>Then verify</dt><dd>Replay it once on a fresh offline phone<small class="muted">The report opens in Results, whether it passes or fails.</small></dd></div>}
           <div><dt>App</dt><dd>{p.package} · {p.version}<small class="muted">{p.source ? "From " + p.source : apkSize(p.size!)} · APK SHA-256 {p.sha256}</small></dd></div>
           <div><dt>Phone</dt><dd>{emulatorName(emulatorOf(p))}{onMac(p.emulator) && <small class="muted"><MacTrust /></small>}</dd></div>
           {p.hint && <div><dt>Hint</dt><dd>{p.hint}</dd></div>}
@@ -124,11 +130,25 @@ function Review({ preview: p, approved, approve }: { preview: Preview; approved:
 const titles = { saved: "Route saved", inconclusive: "No route saved", cancelled: "Search cancelled" }
 const leftover = (stage?: StageProof) => stage?.cleanup === "unconfirmed" || stage?.cleanup === "pending"
 
-function Result({ outcome, name, recovered }: { outcome?: Outcome; name: string; recovered: boolean }) {
+type Done = { name: string; outcome?: Outcome; replay?: true }
+
+function Result({ outcome, name, replay, recovered }: Done & { recovered: boolean }) {
   if (!outcome) return (
     <div class="apk-review">
       <h3 tabIndex={-1}>Result unknown</h3>
-      <p>Workbench did not answer, so the search may have finished. Check Apps for the journey <b>{name}</b> or an outstanding cleanup before trying again.</p>
+      <p>Workbench did not answer, so the search may have finished. Check Apps for the journey <b>{name}</b> {replay
+        ? <>and <a href="#runs">Results</a> for its replay</> : "or an outstanding cleanup"} before trying again.</p>
+    </div>
+  )
+  if (outcome.replay) return (
+    <div class="apk-review">
+      <h3 tabIndex={-1}>{outcome.replay.id ? "Replay started" : "Route saved, not verified"}</h3>
+      {outcome.replay.id
+        ? <p><b>{name}</b> is saved and running on a fresh phone. Its report shows whether it passes.</p>
+        : <>
+            <p>No replay was confirmed. {outcome.replay.error}</p>
+            <p>Your route is kept. Review the steps in <b>{name}</b>, then run it from there.</p>
+          </>}
     </div>
   )
   const { status, saved, reason, staging } = outcome
@@ -153,9 +173,10 @@ function Result({ outcome, name, recovered }: { outcome?: Outcome; name: string;
 }
 
 /**
- * Finds a route to one screen and saves it as a new journey. It never runs a
- * verification. onClose gets true if a search was stopped without an answer,
- * and the entered fields for a caller that can open it again.
+ * Finds a route to one screen and saves it as a new journey. The host can then
+ * replay an offline one, and this opens that report. A search is never a pass.
+ * onClose gets true if a search was stopped without an answer, and the entered
+ * fields for a caller that can open it again.
  */
 export function FindRoute({ phone, draft = blank, onClose }: {
   phone: AndroidPlan | ApkSource
@@ -170,13 +191,14 @@ export function FindRoute({ phone, draft = blank, onClose }: {
   const [hint, setHint] = useState(draft.hint)
   const [ownName, setName] = useState(draft.name)
   const [limit, setLimit] = useState(draft.limit)
+  const [replay, setReplay] = useState(draft.replay)
   const [errors, setErrors] = useState<Errors>({})
   const [error, setError] = useState("")
   const [busy, setBusy] = useState<"plan" | "start">()
   const [reviewed, setReviewed] = useState<Reviewed>()
   // Holds the review itself, so an equal later review never inherits it.
   const [approved, setApproved] = useState<Reviewed>()
-  const [done, setDone] = useState<{ name: string; outcome?: Outcome }>()
+  const [done, setDone] = useState<Done>()
   const cleanup = useCleanupReview()
   const request = useRef<AbortController>()
   const body = useRef<HTMLDivElement>(null)
@@ -251,6 +273,7 @@ export function FindRoute({ phone, draft = blank, onClose }: {
         : { source: { name: phone.name, sha256: phone.sha256, identity: phone.identity } }),
       name, [by]: goal.trim(), limit: steps,
       ...(hint.trim() && { hint: hint.trim() }), ...(mayTap && { mayTap }),
+      ...(!phone.staging && replay && { replay }),
     }
     const answer = await send<Preview>("plan", input)
     if (!answer) return
@@ -271,12 +294,13 @@ export function FindRoute({ phone, draft = blank, onClose }: {
     // Only a readable refusal is known to have ended. See Apps for the rest.
     if (!value && !(failure instanceof Unanswered || failure instanceof TypeError || failure instanceof SyntaxError)) return edit(message(failure))
     setReviewed(undefined)
-    setDone({ name: value?.name ?? preview.saveAs, outcome: value })
+    setDone({ name: value?.name ?? preview.saveAs, outcome: value, replay: input.replay })
     focus.current = "h3"
+    if (value?.replay?.id) location.hash = runReport(value.replay.id)
   }
   function close() {
     request.current?.abort()
-    onClose(busy === "start", { by, goal, taps, hint, name: ownName, limit })
+    onClose(busy === "start", { by, goal, taps, hint, name: ownName, limit, replay })
   }
 
   // Replace the search dialog during review. Never stack two modal scrollers.
@@ -292,7 +316,7 @@ export function FindRoute({ phone, draft = blank, onClose }: {
           <div class="modal-body phone-find">
             <div class="apk-review">
               <h3 tabIndex={-1} class="phone-tally"><Mark value="running" decorative /> Looking for {targetName(searching.preview.goal)}</h3>
-              <p>This usually takes 1 to 3 minutes on a fresh emulator. Keep this window open. Closing it stops the search.</p>
+              <p>This usually takes 1 to 3 minutes on a fresh emulator. Keep this window open. Closing it stops the search.{searching.preview.replay && " When a route is saved, its replay opens in Results."}</p>
             </div>
             <div class="footer"><button class="btn" onClick={close}><Icon name="stop" /> Stop search</button></div>
           </div>
@@ -302,7 +326,9 @@ export function FindRoute({ phone, draft = blank, onClose }: {
             <div class="footer">
               {(!done.outcome || recovery) && <a class={recovery ? "btn" : "btn primary"} href={apps} onClick={file && close}>Open Apps</a>}
               {recovery ? <button class="btn primary" aria-haspopup="dialog" onClick={() => cleanup.open(recovery)}>Review cleanup</button>
-                : done.outcome && (done.outcome.saved
+                : done.outcome && (done.outcome.replay?.id
+                  ? <a class="btn primary" href={runReport(done.outcome.replay.id)}>Open report <Icon name="right" /></a>
+                  : done.outcome.saved
                   ? <a class="btn primary" href={apps + "/" + done.name}>Review saved journey <Icon name="right" /></a>
                   : <button class="btn primary" onClick={() => edit()}>Change search</button>)}
             </div>
@@ -313,7 +339,7 @@ export function FindRoute({ phone, draft = blank, onClose }: {
             <div class="footer">
               {!allowed && <span class="muted">Approve at the end of this review.</span>}
               <button class="btn ghost" onClick={() => edit()}>Change</button>
-              <button class="btn primary" disabled={!allowed} onClick={start}><Icon name="find" /> Find and save</button>
+              <button class="btn primary" disabled={!allowed} onClick={start}><Icon name="find" /> {reviewed.preview.replay ? "Find and verify" : "Find and save"}</button>
             </div>
           </div>
         ) : (
@@ -353,6 +379,15 @@ export function FindRoute({ phone, draft = blank, onClose }: {
                 <Field label="Action limit" value={limit} inputMode="numeric" error={errors.limit}
                   change={(v) => { setLimit(v); edited("limit") }} />
               </div>
+              {!phone.staging && (
+                <label class="verify-option">
+                  <input type="checkbox" checked={replay} onChange={(e) => { setReplay(e.currentTarget.checked); setError("") }} />
+                  <span>
+                    <b>Verify the route on a fresh phone</b>
+                    <small>Replays the saved steps once, offline. Clear this to save the route without running it.</small>
+                  </span>
+                </label>
+              )}
             </fieldset>
             <div ref={problem}>{error && <Notice kind="error">{error}</Notice>}</div>
             <div class="footer">

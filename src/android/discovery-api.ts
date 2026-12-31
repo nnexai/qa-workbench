@@ -4,6 +4,7 @@ import { privateTemp } from "./emulator/files.ts"
 import { z } from "zod"
 import { InputError, key } from "../model.ts"
 import { hash } from "../work/projects.ts"
+import { replaySaved } from "./discovery-replay.ts"
 import { editorStart, reviewJourney, saveJourney } from "./editor.ts"
 import { permittedLabels } from "./explore-agent.ts"
 import { discoverOffline } from "./explore.ts"
@@ -15,7 +16,8 @@ import {
 import { journeySchema } from "./spec.ts"
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/, "Refresh the app to review this build.")
-// Neither form accepts file paths, model settings, user scripts or replay approval.
+// Neither form accepts file paths, model settings, user scripts or approval to
+// change a site during a replay. An offline search can ask for one replay.
 export const searchInput = z.strictObject({
   name: key,
   label: z.string().optional(),
@@ -23,6 +25,7 @@ export const searchInput = z.strictObject({
   hint: z.string().trim().min(1).max(160).regex(/^[^\p{C}\u2028\u2029]+$/u).optional(),
   limit: z.int().min(1).max(12).default(6),
   mayTap: permittedLabels.optional(),
+  replay: z.literal(true).optional(),
 })
 const request = searchInput.extend({ source: z.strictObject({ name: key, sha256: digest, identity: digest }) })
 export const approval = z.strictObject({ expect: digest, allowCommit: z.literal(true).optional() })
@@ -32,8 +35,10 @@ type Search = { input: z.infer<typeof searchInput>; expect?: string; allowCommit
 type Subject = Pick<Definition, "info" | "staging"> & { apk: string; registered?: Definition }
 
 async function discover({ input, expect, allowCommit }: Search, subject: Subject, signal: AbortSignal) {
-  const { name, label, id, hint, limit, mayTap } = input
+  const { name, label, id, hint, limit, mayTap, replay } = input
   const { apk, info, staging, registered } = subject
+  if (replay && (staging || mayTap || allowCommit || registered?.guest))
+    throw new InputError("Only an offline search can replay its route. Save a staging route, then review and approve its run separately.")
   if (existsSync(configFile(name))) throw new InputError("That Android journey name is taken. Choose another name.")
   if (!!staging !== !!mayTap) throw new InputError("List the permitted control labels for a staging build only.")
   const wanted = "Find " + (label ?? id ?? "")
@@ -57,10 +62,13 @@ async function discover({ input, expect, allowCommit }: Search, subject: Subject
       format: "qa.android.discovery/v1", emulator: emulatorId(), ...(registered && { source: registered.name, revision: revision(registered) }),
       package: info.package, version: info.version, sha256: info.sha256, size: info.size,
       title: journey.title, goal: journey.steps[0]!, hint, limit, saveAs: name,
+      ...(replay && { replay }),
     }
     const stamp = hash(JSON.stringify(review))
     if (expect === undefined) return { ...review, stamp,
-      note: "Local discovery can tap controls and use Back. A route must be replayed independently to verify it." }
+      note: "Local discovery can tap controls and use Back. " + (replay
+        ? "Finding a route is not a pass. Only the replay on a fresh phone can verify it."
+        : "A route must be replayed independently to verify it.") }
     if (expect !== stamp) throw new InputError("The Android discovery plan changed. Review it again.")
     const candidate = await discoverOffline({ apk, sha256: info.sha256, journey, output, signal },
       limit, [hint, label ?? id].filter(Boolean).join(" "))
@@ -74,7 +82,9 @@ async function discover({ input, expect, allowCommit }: Search, subject: Subject
     } else {
       await saveInspectedJourney(apk, definition.parse({ name, info, journey: candidate.journey }), signal)
     }
-    return { status: "saved", saved: true, name, journey: candidate.journey, view: "#runs/android/" + name }
+    const saved = { status: "saved", saved: true, name, journey: candidate.journey, view: "#runs/android/" + name }
+    // The route stays saved whatever comes of its replay.
+    return replay ? { ...saved, replay: await replaySaved({ name, info, journey: candidate.journey }, signal) } : saved
   } finally {
     rmSync(output, { recursive: true, force: true })
   }

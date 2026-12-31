@@ -1,37 +1,52 @@
 import { temp } from "./support.ts"
 import assert from "node:assert/strict"
+import { ChildProcess } from "node:child_process"
 import { once } from "node:events"
-import { readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { join } from "node:path"
 import { test, type TestContext } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
-import { androidList, configured, describe } from "../src/android/registry.ts"
+import { bindGuest } from "../src/android/backend.ts"
+import { androidList, build, configFile, configured, describe, type Definition } from "../src/android/registry.ts"
 import { pendingCleanups } from "../src/android/staging-cleanup.ts"
-import { dataDir, init, saveConfig } from "../src/local.ts"
+import { bindStaging } from "../src/android/staging.ts"
+import { dataDir, init, saveConfig, write } from "../src/local.ts"
 import { configSchema } from "../src/model.ts"
 import { serve } from "../src/server.ts"
-import { latestRecords } from "../src/verify/records.ts"
+import { open } from "../src/verify/jobs.ts"
+import { latestRecords, requestStop } from "../src/verify/records.ts"
+import { hash } from "../src/work/projects.ts"
 import { addJourney, apk, simulatedPhone } from "./phone-suite-fixture.ts"
 
-async function setup(t: TestContext, uploads = false) {
+const worker = join(import.meta.dirname, "../src/verify/worker.ts")
+
+async function setup(t: TestContext, uploads = false, starting: (args: string[]) => void = () => {}) {
   if (uploads) process.env.QA_WORKBENCH_APK_IMPORT = "1"
   else delete process.env.QA_WORKBENCH_APK_IMPORT
   init()
   simulatedPhone("POST /reserve", t)
+  // Simulate another editor acting just before a tool or worker starts.
+  const child = ChildProcess.prototype as unknown as { spawn(options: { args: string[] }): unknown }
+  const { spawn } = child
+  t.mock.method(child, "spawn", function (this: typeof child, options: { args: string[] }) {
+    starting(options.args)
+    return spawn.call(this, options)
+  })
   const file = join(temp, "sdk/emulator/phone.py")
   writeFileSync(file, readFileSync(file, "utf8").replace("for index, step in enumerate", String.raw`
-assert "explore" in plan and len(plan["steps"]) == 1
-out(choices=[dict(action="tap",label="Browse")])
-assert input()=="0"
-out(acted=0)
-if plan.get("staging"):
-    assert plan["explore"]["mayTap"] == ["Browse"]
-    read()
-if plan["steps"][0].get("label") == "Wait for stop": time.sleep(60)
-out(found=True)
-out(done=True)
-raise SystemExit(0)
+if "explore" in plan:
+    assert len(plan["steps"]) == 1
+    out(choices=[dict(action="tap",label="Browse")])
+    assert input()=="0"
+    out(acted=0)
+    if plan.get("staging"):
+        assert plan["explore"]["mayTap"] == ["Browse"]
+        read()
+    if plan["steps"][0].get("label") == "Wait for stop": time.sleep(60)
+    out(found=True)
+    out(done=True)
+    raise SystemExit(0)
 for index, step in enumerate`))
   const ui = await serve(0)
   t.after(() => ui.close())
@@ -75,6 +90,7 @@ test("Apps pins offline discovery to an existing build and saves a route without
   const { data } = await post("start", expected)
   assert.equal(data.status, "saved")
   assert.equal(data.verdict, undefined)
+  assert(!("replay" in review) && !("replay" in data))
   assert.deepEqual(configured("books").journey.steps, [{ action: "tap", label: "Browse" }, { action: "visible", label: "Books" }])
   assert.equal((await post("start", expected)).status, 400)
   await addJourney("notes", apk("2"), ["Notes"])
@@ -113,6 +129,14 @@ test("staging discovery stops on disconnect, waits for cleanup and cannot inheri
   assert.equal((await post("start", { input, expect: review.stamp })).status, 400)
   assert.equal((await post("start", { ...grant, input: { ...input, mayTap: ["Other"] } })).status, 400)
   assert.equal((await post("plan", { ...input, mayTap: undefined })).status, 400)
+  // A search approval never extends to a replay.
+  for (const extra of [{}, { mayTap: undefined }]) {
+    const refused = await post("plan", { ...input, replay: true, ...extra })
+    assert.equal(refused.status, 400)
+    assert.match(refused.data.error, /Only an offline search can replay/)
+  }
+  for (const body of [{ ...grant, input: { ...input, replay: true } }, { ...grant, replay: true }])
+    assert.equal((await post("start", body)).status, 400)
   assert.deepEqual(calls, [])
   const ctrl = new AbortController()
   const run = post("start", grant, ctrl.signal)
@@ -154,7 +178,7 @@ test("staging discovery stops on disconnect, waits for cleanup and cannot inheri
   const send = (step: string, body: unknown) => post(step, body, undefined, {}, bytes)
   const count = calls.length
   for (const extra of [{ mayTap: undefined }, { staging: { ...staging, policy: "{" } }, { model: "remote" },
-    { source: from("desk") }, { trusted: false }, { name: "desk" }])
+    { source: from("desk") }, { trusted: false }, { name: "desk" }, { replay: true }])
     assert.equal((await send("plan", { ...direct, ...extra })).status, 400)
   const { data: before } = await send("plan", direct)
   assert.equal(before.source, undefined)
@@ -162,7 +186,8 @@ test("staging discovery stops on disconnect, waits for cleanup and cannot inheri
   assert.equal(before.staging.requiresCommit, true)
   const go = { input: direct, expect: before.stamp, allowCommit: true }
   const changed = { ...staging, policy: JSON.stringify({ ...policy, verify: undefined }) }
-  for (const extra of [{ allowCommit: undefined }, { input: { ...direct, staging: changed } }, { expect: preview.data.stamp }])
+  for (const extra of [{ allowCommit: undefined }, { input: { ...direct, staging: changed } }, { expect: preview.data.stamp },
+    { input: { ...direct, replay: true } }])
     assert.equal((await send("start", { ...go, ...extra })).status, 400)
   assert.equal(calls.length, count)
   assert.ok(!androidList().journeys.some((j) => j.name === direct.name))
@@ -198,4 +223,103 @@ test("direct discovery pins the uploaded APK, goal and action limit and saves on
   assert.equal((await send("start", approved)).status, 400)
   assert.deepEqual(readdirSync(join(dataDir, "android", "builds")).filter((n) => n.startsWith("upload-")), [])
   assert.deepEqual(latestRecords(20), [])
+})
+
+const site = configSchema.parse({ environments: { demo: {
+  url: "https://demo.example", agentCommitPaths: ["/orders"],
+  sources: { api: { kind: "http", title: "Message", path: "/message", format: "json" } },
+} } })
+const guest = () => bindGuest({ environment: "demo", source: "api" })
+const staging = () => bindStaging({ environment: "demo", staging: {
+  format: "qa.android.staging/v1", routes: [{ method: "GET", path: "/catalog" }],
+} })
+
+test("a replaced, guest or staging journey never starts as the replay of a saved route", { timeout: 90_000 }, async (t) => {
+  // Replace the registration in the gap after its save, either while the
+  // replay is planned or just before the detached worker reads it.
+  let race: { name: string; worker: boolean; change: (app: Definition) => Definition } | undefined
+  const post = await setup(t, false, (args) => {
+    if (!race || !existsSync(configFile(race.name)) || !(race.worker ? args[1] === worker : args.includes("-accel-check"))) return
+    const next = race.change(configured(race.name))
+    race = undefined
+    writeFileSync(build(next), "x".repeat(next.info.size))
+    write(configFile(next.name), next)
+  })
+  saveConfig(site)
+  await addJourney("pinned", apk("7"), ["Notes"])
+  const source = from("pinned")
+  const other = "another build"
+  const changes: Record<string, (app: Definition) => Definition> = {
+    build: (app) => ({ ...app, info: { ...app.info, sha256: hash(other), size: other.length } }),
+    route: (app) => ({ ...app, journey: { ...app.journey, steps: app.journey.steps.slice(1) } }),
+    guest: (app) => ({ ...app, guest: guest() }),
+    staging: (app) => ({ ...app, staging: staging() }),
+  }
+  for (const [kind, change] of Object.entries(changes)) for (const late of [false, true]) {
+    const name = kind + (late ? "-late" : "-early")
+    const input = { source, name, label: "Books", replay: true }
+    const { data: review } = await post("plan", input)
+    race = { name, worker: late, change }
+    const { data } = await post("start", { input, expect: review.stamp })
+    assert.equal(race, undefined, name + " was not replaced.")
+    assert.equal(data.saved, true, name)
+    assert.deepEqual(Object.keys(data.replay), ["error"], name)
+    assert.match(data.replay.error, late ? /reviewed verification changed/ : /saved journey changed before its replay/, name)
+    // Whatever is registered now stays for a separate review.
+    assert.ok(androidList().journeys.some((j) => j.name === name), name)
+  }
+  assert.deepEqual(latestRecords(20), [])
+
+  // Neither network mode can be the source of an automatic replay.
+  await addJourney("reader", apk("7"), ["Notes"], { environment: "demo", source: "api" })
+  assert.equal((await post("plan", { source: from("reader"), name: "next", label: "Books", replay: true })).status, 400)
+  assert.deepEqual(latestRecords(20), [])
+})
+
+test("find and verify starts one ordinary report that can pass, fail or be cancelled", { timeout: 120_000 }, async (t) => {
+  const post = await setup(t, true)
+  const reports = () => latestRecords(20).map((r) => r.id)
+  await addJourney("shelf", apk("8"), ["Notes"])
+  const input = { source: from("shelf"), name: "shelf-books", label: "Books", limit: 3 }
+  const { data: plain } = await post("plan", input)
+  const asked = { ...input, replay: true }
+  const { data: review } = await post("plan", asked)
+  assert.equal(review.replay, true)
+  assert.notEqual(review.stamp, plain.stamp)
+  // The review covers the replay in both directions. It has no other form.
+  for (const body of [
+    { input, expect: review.stamp }, { input: asked, expect: plain.stamp },
+    { input, expect: plain.stamp, replay: true }, { input: { ...input, replay: false }, expect: plain.stamp },
+    { input: asked, expect: review.stamp, allowCommit: true },
+    { input: { ...asked, mayTap: ["Browse"] }, expect: review.stamp },
+    { input: { ...asked, limit: 4 }, expect: review.stamp },
+  ]) assert.equal((await post("start", body)).status, 400)
+  assert.ok(!androidList().journeys.some((j) => j.name === input.name))
+  assert.deepEqual(reports(), [])
+
+  const { data } = await post("start", { input: asked, expect: review.stamp })
+  assert.equal(data.status, "saved")
+  assert.equal(data.verdict, undefined)
+  const plan = describe(configured("shelf-books"))
+  const passed = (await open(data.replay.id, true)).verified!.result
+  assert.equal(passed.verdict, "pass")
+  assert.deepEqual(passed.items.map((i) => [i.id, i.android?.sha256, i.android?.identity]), [["shelf-books", plan.sha256, plan.identity]])
+  assert.equal(passed.items[0]!.android?.staging, undefined)
+
+  // The search reaches the goal of this upload, but its replay does not.
+  const upload = async (name: string, label: string, bytes: Buffer) => {
+    const input = { trusted: true, name, label, replay: true }
+    const { data: review } = await post("plan", input, undefined, {}, bytes)
+    return (await post("start", { input, expect: review.stamp }, undefined, {}, bytes)).data
+  }
+  const broken = await upload("upload-books", "Books", readFileSync(apk("9", "Books")))
+  assert.equal(broken.status, "saved")
+  assert.equal((await open(broken.replay.id, true)).verified!.result.verdict, "fail")
+  assert.ok(configured("upload-books"))
+
+  const held = await upload("upload-hold", "Hold", readFileSync(apk("10")))
+  requestStop(held.replay.id)
+  assert.equal((await open(held.replay.id, true)).verified!.result.verdict, "cancelled")
+  assert.ok(configured("upload-hold"))
+  assert.deepEqual(reports(), [held.replay.id, broken.replay.id, data.replay.id])
 })
