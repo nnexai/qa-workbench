@@ -9,7 +9,10 @@ import { beforeEach, test, type TestContext } from "node:test"
 import axe from "axe-core"
 import type { Route } from "playwright-core"
 import type { SampleResult } from "../src/android/doctor-http.ts"
+import { macos } from "../src/android/emulator/macos.ts"
+import { trouble } from "../src/android/emulator/probes.ts"
 import type { EmulatorHost } from "../src/android/emulator/profile.ts"
+import { runReadiness } from "../src/android/emulator/tools.ts"
 import { smokeJourney } from "../src/android/smoke.ts"
 import { stepTitle } from "../src/android/spec.ts"
 import { launch } from "../src/browser.ts"
@@ -79,9 +82,13 @@ test("setup is checked only on request, then the sample is a second choice", { t
   await button("Check setup").press("Enter")
   await status("Fix this setup before running a phone.")
   assert.equal(await button("Check setup").count(), 0, "the only setup action is Check again")
-  await panel.getByText(java.issues[0]!).waitFor()
+  await panel.getByText("npm run android -- --install", { exact: true }).waitFor()
   assert.equal(await button("Run sample").count(), 0)
   assert(await panel.evaluate((e) => e.contains(document.activeElement)), "the keyboard stays with the result")
+  const reason = panel.getByText(java.issues[0]!)
+  assert(!(await reason.isVisible()))
+  await panel.getByText("What the check found").press("Enter")
+  await reason.waitFor()
   await look("issues")
   await button("Check again").click()
   await status("The emulator tools checked out. No phone was started.")
@@ -99,6 +106,58 @@ test("setup is checked only on request, then the sample is a second choice", { t
   assert.equal((await panel.innerText()).trim(), "")
   await page.waitForFunction(() => document.activeElement?.textContent === "Check setup")
   await look("dismissed")
+  assert.deepEqual(errors, [])
+})
+
+test("a failed check offers a download only for missing tools and keeps every reason", { timeout: 60000 }, async (t) => {
+  const { page, errors, replies, panel, status, look } = await start(t)
+  const steps = panel.locator(":scope > ul > li")
+  const reasons = panel.locator("details li")
+  const install = panel.getByText("npm run android -- --install", { exact: true })
+  const jail = "Enable private bubblewrap user, PID and network namespaces."
+  const kvm = "Enable KVM and give this account read and write access to /dev/kvm."
+  const python = "Install Python 3.9 or later."
+  const sdk = "The Android SDK needs emulator/emulator."
+  const check = async (...issues: string[]) => {
+    replies.push({ ok: false, issues })
+    await page.getByRole("button", { name: /^Check (setup|again)$/ }).click()
+  }
+  // Host permissions and Python on Linux are the operator's own steps.
+  await check(jail, kvm, python)
+  await panel.getByText("Install bubblewrap and allow unprivileged user namespaces").waitFor()
+  await status("Fix this setup before running a phone.")
+  assert.equal(await steps.count(), 3)
+  assert.equal(await install.count(), 0)
+  assert.deepEqual(await reasons.allTextContents(), [jail, kvm, python])
+
+  await check(sdk, kvm)
+  await panel.getByText("After the steps above, stop this server").waitFor()
+  assert(await install.isVisible())
+  assert.equal(await steps.count(), 1)
+  assert(!(await reasons.first().isVisible()))
+  await panel.getByText("What the check found").click()
+  assert.deepEqual(await reasons.allTextContents(), [sdk, kvm])
+  assert(await reasons.first().isVisible())
+  await look("mixed")
+
+  const hypervisor = "Use an x86_64 Android Emulator that can open KVM. Check emulator -accel-check."
+  await check(hypervisor)
+  await panel.getByText("The emulator cannot use hardware virtualization.").waitFor()
+  assert.equal(await install.count(), 0)
+  assert.deepEqual(await reasons.allTextContents(), [hypervisor])
+
+  // A slow, broken or unknown tool keeps the server's own words in plain view.
+  for (const [issue, headline] of [
+    [trouble("emulator", "slow"), "The setup check did not finish."],
+    [trouble("adb", "start"), "Fix this setup before running a phone."],
+    ["A new kind of problem.", "Fix this setup before running a phone."],
+  ] as const) {
+    await check(issue)
+    await panel.getByText(issue).waitFor()
+    await status(headline)
+    assert.equal(await install.count(), 0)
+    assert.equal(await reasons.count(), 0)
+  }
   assert.deepEqual(errors, [])
 })
 
@@ -226,9 +285,18 @@ test("each phase shows when it starts, and a broken response never passes", { ti
 
 test("a Mac has the same flow, and a host that is off offers no check", { timeout: 60000 }, async (t) => {
   await t.test("Apple Silicon", async (t) => {
-    const { page, replies, button, status, look } = await start(t, { id: "macos-hvf", enabled: true })
-    replies.push(good)
+    const { page, replies, button, panel, status, look } = await start(t, { id: "macos-hvf", enabled: true })
+    // The real reasons for a Mac without tools. With no files there is nothing to start.
+    const { issues } = await runReadiness(macos, { sdk: join(temp, "no-sdk"), java: "", pythons: [] })
+    assert(issues.length > 3)
+    replies.push({ ok: false, issues }, good)
     await button("Check setup").click()
+    await panel.getByText("npm run android -- --install", { exact: true }).waitFor()
+    assert.equal(await panel.locator(":scope > ul").count(), 0, "every reason is a missing tool")
+    assert.deepEqual(await panel.locator("details li").allTextContents(), issues)
+    await panel.getByText("What the check found").click()
+    await look("mac-missing")
+    await button("Check again").click()
     await status("The emulator tools checked out. No phone was started.")
     await button("Run sample").waitFor()
     assert.equal(await page.getByText(/without a Linux sandbox/).count(), 1)

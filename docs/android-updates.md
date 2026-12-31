@@ -4,7 +4,7 @@ When several journeys test the same app build, update them together. Use the web
 
 ## In the web app
 
-This needs a server started with [`QA_WORKBENCH_APK_IMPORT=1`](android-driver.md#add-an-app-in-the-web-app). Without it the page shows the CLI command only.
+Start Workbench with `npm run android`, or with [uploads turned on another way](android-driver.md#add-an-app-in-the-web-app). Without uploads the page shows the CLI command only.
 
 1. Open the app under **Apps**. If it has one journey, choose **Move to a new build** beside it.
 2. Under the build to replace, open **Move these journeys to a new build**.
@@ -18,11 +18,11 @@ Nothing runs. The journeys appear under the new build as not tested, with a link
 - If you rebuilt the APK after choosing it, choose it again. Trust applies to one file.
 - **Cancel** stops a move that has not switched yet. The page then reads the registrations again and says which build they use.
 - Let a running check finish first. Journeys in it that have not started are blocked after a move.
-- A server killed during a move can leave private APK copies. The next start with this setting on removes the upload. The next review, move or `qa android update` removes the rest.
+- A server killed during a move can leave private APK copies. The next start with uploads on removes the upload. The next review, move or `qa android update` removes the rest.
 
 ## With the CLI
 
-Name any one of the journeys.
+Name any one of the journeys. On a Mac, first run `export QA_ANDROID_BACKEND=macos-hvf`.
 
 ```sh
 qa android update notes --apk /path/to/notes-2.1.apk --plan

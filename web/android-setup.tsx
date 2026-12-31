@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { SampleResult, SetupResult } from "../src/android/doctor-http.ts"
+import { InstallAndroid } from "./android-emulator.tsx"
 import { api, Icon, Mark, message } from "./ui.tsx"
 
 type Kind = "setup" | "sample"
@@ -28,11 +29,41 @@ function Elapsed({ since }: { since: number }) {
   return <> {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} elapsed.</>
 }
 
+// Only these problems can be solved by a download. Linux permissions, the
+// hypervisor and slow or broken tools cannot.
+const missingTool = /^(The Android SDK needs |Set JAVA_HOME to |Update (the Android Emulator|Android SDK Platform-Tools) |Install Python 3\.9 or later for Apple Silicon\.)/
+const unfinished = /( took too long to answer\. |^The Android setup check was cancelled\.$)/
+const clearer: [RegExp, string][] = [
+  [/^Enable private bubblewrap /, "Install bubblewrap and allow unprivileged user namespaces on this Linux computer."],
+  [/^Enable KVM /, "Enable KVM and give this account read and write access to /dev/kvm. After a group change, sign in again and restart Workbench."],
+  [/^Use (an x86_64|the native Apple Silicon) Android Emulator /, "The emulator cannot use hardware virtualization. Check that this computer supports it and that it is turned on."],
+]
+const incomplete = (issues: string[]) => issues.length > 0 && issues.every((issue) => unfinished.test(issue))
+
+/** A short way forward. An unknown problem keeps its own words, so none is hidden. */
 function Issues({ issues }: { issues: string[] }) {
+  const others = issues.filter((issue) => !missingTool.test(issue))
+  const steps = [...new Set(others.map((issue) => clearer.find(([pattern]) => pattern.test(issue))?.[1] ?? issue))]
+  const install = others.length < issues.length
   return (
     <>
-      <ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
-      <p>If you change an environment variable, restart Workbench before checking again.</p>
+      {!!steps.length && <ul>{steps.map((step) => <li key={step}>{step}</li>)}</ul>}
+      {install && (
+        <div class="phone-commands">
+          <p>
+            Some Android tools are missing or out of date. {steps.length ? "After the steps above, stop" : "Stop"} this
+            server and run this in the Workbench checkout on the same computer.
+          </p>
+          <InstallAndroid />
+        </div>
+      )}
+      {(install || steps.some((step) => !issues.includes(step))) && (
+        <details>
+          <summary>What the check found</summary>
+          <ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
+          {install && <p>To use your own tools, set their environment variables and restart Workbench.</p>}
+        </details>
+      )}
     </>
   )
 }
@@ -95,7 +126,8 @@ export function SetupCheck() {
     )
   } else if (view?.at === "setup") {
     const { ok, issues } = view.result
-    status = ok ? "The emulator tools checked out. No phone was started." : "Fix this setup before running a phone."
+    status = ok ? "The emulator tools checked out. No phone was started."
+      : incomplete(issues) ? "The setup check did not finish." : "Fix this setup before running a phone."
     body = ok
       ? <p>Workbench builds a small bundled app, tests it in six steps on a temporary phone, then removes both.</p>
       : <Issues issues={issues} />
@@ -103,7 +135,7 @@ export function SetupCheck() {
   } else if (view?.at === "sample") {
     const { smoke, issues } = view.result
     if (smoke.status === "not-run") {
-      status = "The sample did not run. Fix this setup first."
+      status = "The sample did not run. " + (incomplete(issues) ? "The setup check did not finish." : "Fix this setup first.")
       body = <Issues issues={issues} />
       action = { kind: "setup", label: "Check again" }
     } else {

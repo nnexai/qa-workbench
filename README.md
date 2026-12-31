@@ -38,27 +38,33 @@ The first three need no model. Journeys can use a [saved sign-in](docs/configura
 
 ### An Android app
 
-On a private host with [APK imports enabled](docs/android-driver.md), open **Apps → Android apps**. Choose an APK, enter a label you expect on the opening screen and confirm that you trust the build. Choose **Review app**, check its package and SHA-256, then **Save app**. Choose **Run journey** when you are ready to start the emulator. After a release, [move its journeys to the new APK](docs/android-updates.md#in-the-web-app) from the app's page.
+Bring a signed, standalone APK that you trust. You need no source code, Android Studio or phone. Workbench runs the app on a fresh emulator on this computer, which must be Linux x86_64 with KVM or a Mac with Apple Silicon.
 
-[Run the Android Emulator locally](docs/android-native.md) on Linux x86_64 with KVM or a Mac with Apple Silicon. Both use a local Android SDK and JDK 21. On a Mac, first set `export QA_ANDROID_BACKEND=macos-hvf` in the terminal that starts Workbench. Use trusted APKs because the SDK tools run under your account without Linux isolation.
-
-Choose **Check setup → Run sample** in Android apps, or run `node src/cli.ts android doctor --smoke` to boot the emulator and test a bundled sample. To check your own APK, use the same commands on either host.
+The first time, preview the setup and then install the missing tools.
 
 ```sh
-node src/cli.ts android doctor
+node src/cli.ts android setup
+npm run android -- --install
+```
+
+The first command installs nothing. If it lists `problems`, [fix those first](docs/android-native.md#set-up-the-host-once). The second can download several GB. Read any Google license prompts in the terminal and answer them yourself. Workbench opens after a bundled sample passes on a fresh phone. From then on, start with `npm run android`, which installs nothing.
+
+**On a Mac, these commands let the Android SDK tools run as your account without a sandbox.** Use trusted builds and synthetic data only.
+
+1. Open the printed address and choose your APK. Keep **Check the opening screen** and enter one full line exactly as the app shows it.
+2. Confirm that you trust the build and choose **Review app**. Compare the package and SHA-256 with the build you expect.
+3. Choose **Save and run**. The check runs once on a fresh offline phone and its report opens. It passes only if the app shows your line.
+
+To reach a later screen without writing steps, choose **First test → Find a route**. Confirm that you trust the build, select **Choose a goal** and name the text or ID to reach. Choose **Review search**, then **Find and verify**. Workbench saves the route and replays it on another fresh phone. The result of that replay is the verdict. This needs no model. You can [let a model choose the controls](docs/android-exploration.md#let-a-model-choose-the-controls) if the local search finds no route.
+
+To add your own taps and input, open the app under **Apps** and choose **New journey for this app**. After a release, [move its journeys to the new APK](docs/android-updates.md#in-the-web-app).
+
+You can do the same from a terminal. On a Mac, first run `export QA_ANDROID_BACKEND=macos-hvf`. Replace `STAMP` with the `stamp` printed by the preview.
+
+```sh
 node src/cli.ts android add my-app --apk /path/to/app.apk --visible "Welcome"
 node src/cli.ts verify --android my-app --plan
 node src/cli.ts verify --android my-app --expect STAMP
-```
-
-Replace `STAMP` with the `stamp` printed by the preview. Each run installs the APK on a fresh emulator. To add taps and input, open the app under **Apps** and choose **New journey for this app**.
-
-Have a goal but no test script? Select **First test → Find a route** when adding an APK, or choose **Find a route** in a saved journey. Give Workbench the native text or ID you want to reach. Review the route it saves, then run it on a fresh phone for an independent result.
-
-You can also [explore the APK from the terminal](docs/android-exploration.md). For an offline app, this command finds the steps and replays them automatically.
-
-```sh
-node src/cli.ts android explore --apk /path/to/app.apk --agent --visible "Saved items" --save-as saved-items
 ```
 
 For a staging build, [configure the approved endpoints](docs/android-staging.md). Attach the staging policy and pick the environment. Choose **Find a route** and specify the labels it may tap, or **Use a journey file** to supply your own steps. Workbench can follow native and [WebView steps](docs/android-webview.md), check the result on your backend and clean up even after failure. The [Quiet Hours sample](examples/android/hybrid/README.md) includes a signed APK build, sandbox sign-in and a desk reservation. The phone stays isolated. Apps need configurable test endpoints. A simpler [one-endpoint JSON mode](docs/android-driver.md#read-a-deployed-json-endpoint) is also available.
@@ -97,7 +103,7 @@ Use `qa smoke staging --path /delivery --save delivery` to include another page 
 | | Report | Single run |
 | --- | --- | --- |
 | Covers | Every test you selected | One check |
-| Starts from | **Run checks**, **Save and run** in Test a URL, **Run journey** for Android, a release suite, `verify` | A journey's **Save and run**, **Run once**, **Preview** on a saved test, `smoke`, `run`, `replay` |
+| Starts from | **Run checks**, **Save and run** in Test a URL or for a new APK, **Find and verify**, **Run journey** for Android, a release suite, `verify` | A journey's **Save and run**, **Run once**, **Preview** on a saved test, `smoke`, `run`, `replay` |
 | In **Results** | **Report**, **Android report** or **Suite report**. Website and API runs are inside | **Single run** |
 | Use it to | Decide on a release | Try a test or investigate a failure |
 
@@ -154,8 +160,8 @@ If a check passes and fails on the same build, [measure its stability](docs/stab
 
 **Android**
 
-- [Register an APK and write journeys](docs/android-driver.md) or use the [journey editor](docs/android-journey-editor.md)
 - [Set up a local Android emulator on Linux or Apple Silicon](docs/android-native.md) or [connect to a separate Linux runner over SSH](docs/android-remote.md)
+- [Register an APK and write journeys](docs/android-driver.md) or use the [journey editor](docs/android-journey-editor.md)
 - [Explore a built APK and replay the result](docs/android-exploration.md)
 - [Test a hybrid staging app](docs/android-staging.md) and [check WebView screens](docs/android-webview.md)
 - [Move journeys to a new APK](docs/android-updates.md) and [compare repeated runs](docs/android-comparison.md)
@@ -205,7 +211,7 @@ Workbench tests a committed revision in private copies and repeats failures. Rep
 
 ## Local data
 
-The server listens on IPv4 loopback. Configuration, saved tests and browser state default to `~/.config/qa-workbench/`. Evidence and usage receipts default to `~/.local/share/qa-workbench/`. XDG overrides and `QA_WORKBENCH_HOME` are supported. Keep these directories outside source control.
+The server listens on IPv4 loopback. Configuration, saved tests and browser state default to `~/.config/qa-workbench/`. Evidence and usage receipts default to `~/.local/share/qa-workbench/`. XDG overrides and `QA_WORKBENCH_HOME` are supported. Android tools that Workbench installs stay in `~/.qa-workbench-tools/`. Keep these directories outside source control.
 
 Use disposable data and authorized environments. A remote test contacts its target. Review test data, screenshots, scratch files and reports before sharing them. Delete a run from its options menu to remove its evidence. Minimal usage receipts are stored separately and include discarded previews.
 

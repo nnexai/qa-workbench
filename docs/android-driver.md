@@ -2,7 +2,9 @@
 
 Start with a trusted, standalone APK and something its opening screen should show. Workbench tests the built app through Android’s accessibility tree on a disposable phone. You need no JSON, checkout, Gradle or signing key.
 
-If you already know the result but need a route to it, [find a route on an offline or staging build](android-exploration.md). For sign-in, a backend or a WebView, see [staging journeys](android-staging.md). For Linux or Apple Silicon, [set up the local emulator](android-native.md). On a Mac, first run `export QA_ANDROID_BACKEND=macos-hvf` in this terminal. Use only trusted apps because SDK tools run directly under your account.
+[Set up the local emulator](android-native.md) first. To choose the APK in a browser, go to [Add an app in the web app](#add-an-app-in-the-web-app). If you know the result but need a route to it, [find a route on an offline or staging build](android-exploration.md). For sign-in, a backend or a WebView, see [staging journeys](android-staging.md).
+
+In a terminal on a Mac, first run `export QA_ANDROID_BACKEND=macos-hvf`. This allows the SDK tools to run directly under your account. From a checkout, use `node src/cli.ts` in place of `qa`.
 
 ```sh
 qa android doctor
@@ -14,7 +16,7 @@ qa verify --android timer --expect STAMP
 Replace `STAMP` with the `stamp` from the preview. `add` reads the package from the APK, keeps a private copy and registers one check. It starts no phone and returns the next commands. The check passes only if the app shows your text. A successful launch is not enough, and Workbench never picks the text for you.
 
 - Enter one full line as shown in the app, including capital letters. “Start” does not match “Start timer”. An accessibility description also works for a button with only an icon.
-- Choose something that appears only when the app is ready, not its name on a splash screen.
+- Choose something that appears only when the app is ready. An app name on a splash screen can appear too early.
 - If the text changes between runs, use a resource name instead, such as `--visible-id start_button`. Leave out the package and `:id/`.
 - Add `--title "Ready to start"` to name the check in Apps and reports.
 - Write `--visible=-5` if the text starts with a hyphen.
@@ -23,33 +25,42 @@ If the text was wrong, repeat the command with `--replace` and the correct text.
 
 ## Add an app in the web app
 
-The owner of a Workbench installation can allow APK files to be added in the web app. This is off by default. Set `QA_WORKBENCH_APK_IMPORT=1` when starting the server and restart it to change the setting. No other value turns it on.
+Start Workbench from the checkout with Android and APK uploads on. Both stay on until you stop the server.
 
 ```sh
-QA_WORKBENCH_APK_IMPORT=1 qa ui
+npm run android
 ```
 
-Turn it on only where everyone who can open the web app is trusted to add builds to the host. Workbench has no separate role for this. The same host requirements apply.
+If you start the server another way, uploads are off by default. Set `QA_WORKBENCH_APK_IMPORT=1` for `qa ui` or `npm start` to turn them on. No other value does. A Mac also needs `QA_ANDROID_BACKEND=macos-hvf`.
 
-If Workbench runs on another computer, [open it through an SSH tunnel](android-remote.md#use-the-web-app). Do not expose it to the network.
+Turn uploads on only where everyone who can open the web app is trusted to add builds to the host. Workbench has no separate role for this. If it runs on another computer, [open it through an SSH tunnel](android-remote.md#use-the-web-app). Do not expose it to the network.
 
-1. Open **Apps → Add an Android app**. For a first app, open **Choose an APK**.
+1. Open the printed address, or **Apps → Add an Android app**. For a first app, open **Choose an APK**.
 2. Choose the APK. Under **First test**, select **Check the opening screen** and enter one full line or a resource ID. If you have steps already, choose **Use a journey file** and attach the JSON. For a [staging journey](android-staging.md), attach the policy under **Staging file** and pick the existing environment.
 3. Check the short name. Confirm that you trust the build, then choose **Review app**.
-4. Compare the package, version, size, SHA-256 and steps with what you expect. Check any staging routes and cleanup. Choose **Save app**. Saving cannot authorize a run.
-5. Preview and run the check on the page that opens, or choose **New journey for this app** to cover more.
+4. Compare the package, version, size, SHA-256 and steps with what you expect. Check any staging routes and cleanup.
+5. For an offline app, choose **Save and run**. Stay on the page until the report opens. **Save app** keeps the app without starting a phone. A staging app can only be saved here. Review and approve its run on the page that opens.
+
+**Save and run** starts one run on a fresh offline phone and never repeats it by itself. The report passes only if every step does. For an opening check, that means the app showed your line or ID.
+
+| After **Save and run** you see | What to do |
+| --- | --- |
+| An error on the form | Nothing was saved. Correct it and review again. |
+| **App saved, not verified** | The app is saved but no run was confirmed. Choose **Review saved check** and run it there. |
+| **Result unknown** | Workbench did not answer. Look in **Results** and in the app list before trying again, because the check may be running. |
+| A failed or inconclusive report | Read the first step that did not pass. Correct the check or the app, then start a new run. |
 
 - Journey files can be up to 64 KiB, and staging files up to 96 KiB before validation. Only attach files with synthetic test data. Review shows your steps, including text to enter.
-- The APK goes to the computer running Workbench. Reviewing and saving start no phone and run no app code. Screenshots from later runs stay with the reports.
-- The SDK reads the manifest and verifies the signature in a private sandbox without network access. An intact signature does not prove who made the app.
+- The APK goes to the computer running Workbench. **Review app** and **Save app** start no phone and run no app code. Screenshots from later runs stay with the reports.
+- The SDK reads the manifest and verifies the signature. On Linux this happens in a private sandbox without network access. On a Mac the tools run as your account. An intact signature does not prove who made the app.
 - The review keeps no file. Saving sends the APK again and inspects it again. If the bytes, name or check differ from the review, nothing is saved.
-- One APK of at most 160 MiB is accepted at a time. The file must arrive within five minutes. Cancelled and refused files are removed. If the server is killed during an upload, the next start with this setting on removes the partial file.
-- For a later release, [move the journeys to the new APK](android-updates.md#in-the-web-app) with the same setting.
+- One APK of at most 160 MiB is accepted at a time. The file must arrive within five minutes. Cancelled and refused files are removed. If the server is killed during an upload, the next start with uploads on removes the partial file.
+- For a later release, [move the journeys to the new APK](android-updates.md#in-the-web-app) with uploads on.
 - The web app cannot change one journey of a shared build alone, remove a registration, connect a JSON endpoint, or read a path or address on the host. Use the CLI for those.
 
 ## Cover more of the app
 
-If you have a goal and need Workbench to work out the steps, choose [**Find a route**](android-exploration.md) under **First test** or in a saved journey. The search has its own review. Start a separate run of the saved route for the verdict.
+If you have a goal and need Workbench to work out the steps, choose [**Find a route**](android-exploration.md) under **First test** or in a saved journey. The search has its own review. The verdict comes from a separate run of the saved route, which **Find and verify** starts for you on an offline build.
 
 The opening check covers the first screen only. To add taps, input and further checks without JSON, open the app in the web app and choose **New journey for this app**. The [journey editor](android-journey-editor.md) can copy the first check into a new journey and leaves the original unchanged. It supports offline apps.
 
@@ -174,8 +185,7 @@ qa verify --android parcels --expect STAMP
 
 ## Host requirements and limits
 
-- Use a [local Linux x86_64 or Apple Silicon host](android-native.md). Both use JDK 21, Python 3.9 or later and the Android SDK with platform 36, build-tools 35.0.0, current platform and command line tools, the emulator and the Android 36.1 Play image for that host. `qa android doctor` lists the required image and missing tools. Add `--smoke` for a real sample run.
-- Linux uses KVM and private bubblewrap namespaces. On Apple Silicon, set `QA_ANDROID_BACKEND=macos-hvf` for the CLI or web app. The Mac uses Hypervisor.framework and runs SDK tools as your account. The [Linux runner over SSH](android-remote.md) remains available.
+- Use a [local Linux x86_64 or Apple Silicon host](android-native.md), or a separate [Linux runner over SSH](android-remote.md). Both hosts use JDK 21, Python 3.9 or later and the Android SDK with platform 36, build-tools 35.0.0, current platform and command line tools, the emulator and the Android 36.1 Play image for that host. `qa android setup` previews what is missing and `qa android doctor` checks the result. Add `--smoke` for a real sample run.
 - Use one regular, unlinked APK of at most 160 MiB with a launcher activity. Choose offline, one approved public JSON read endpoint or [reviewed staging routes](android-staging.md). Split APK sets, app bundles, device selection and arbitrary commands are unsupported.
 - Each run creates a 540 × 1140 virtual phone with three-button navigation and 3 GiB of RAM. Linux uses a 12 GiB temporary filesystem limit. A dedicated ADB server connects the runner to its fresh AVD. Workbench builds and signs the inspector with a temporary identity. It discards the phone and identity afterward.
 - The ten-minute run limit includes boot and installation. The Android 36.1 image can restart a system service while saving a foreground task thumbnail on force-stop. A deliberate reboot avoids this failure mode and tests app data across a full device restart. Unexpected system service restarts invalidate the current measurement.

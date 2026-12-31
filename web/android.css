@@ -20,11 +20,15 @@
 .phone-setup li > :is(.mark, .muted) { flex: none; }
 .phone-setup .row { margin-top: 12px; }
 .phone-host .phone-commands p + p { margin-top: 8px; }
+.phone-host summary { width: fit-content; color: var(--purple); font-weight: 600; }
+.phone-host details { margin-top: 6px; font-size: 14px; }
+.phone-host .phone-commands > :is(p, details) { margin-top: 10px; }
 .phone-page > .phone-host code, .phone-choices > .phone-host code { background: white; }
+.phone-choices .phone-setup code { background: var(--paper); }
 .phone-builds-list { margin-top: 16px; }
 .verify-inspect:has(.phone-trust) ~ .verify-inspect .phone-trust,
 .suite-plan > li:has(.phone-trust) ~ li .phone-trust { display: none; }
-.phone-choices > .verify-pad > details > .btn { margin-top: 14px; }
+.phone-choices .phone-commands + .btn { margin-top: 14px; }
 .phone-apps li + li, .phone-journeys li + li { border-top: 1px solid var(--line); }
 .phone-apps a { display: flex; align-items: center; gap: 14px; padding: 15px 19px; border-radius: 13px; }
 .phone-apps a > svg { flex: none; color: var(--muted); }
@@ -177,7 +181,7 @@
 /* Find a route from a journey or a new APK. The dialog itself is the only thing that scrolls. */
 .phone-find fieldset { margin: 0; min-width: 0; }
 .phone-find .phone-field > textarea { margin-top: 6px; min-height: 76px; max-height: 40em; field-sizing: content; }
-.phone-find .apk-review > :is(h3, p) + p { margin-top: 8px; }
+.apk-review > :is(h3, p) + p { margin-top: 8px; }
 .phone-find .apk-review dd ul { list-style: none; padding: 0; }
 .phone-find .apk-review a { text-decoration: underline; }
 .phone-find .footer > .muted { flex: 1 1 200px; }

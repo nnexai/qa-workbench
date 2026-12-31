@@ -4,7 +4,7 @@ Give Workbench a trusted, signed standalone APK and the **native screen you expe
 
 ## From Apps
 
-On a [configured private host](android-driver.md#add-an-app-in-the-web-app), open **Apps → Add an Android app**. Choose the APK and **First test → Find a route**. For staging, attach the policy and choose an existing environment. Confirm that you trust this APK and select **Choose a goal**. For a registered build, open its journey and choose **Find a route**.
+[Set up the emulator](android-native.md) once, start Workbench with `npm run android` and open the printed address. Choose the APK and **First test → Find a route**. For staging, attach the policy and choose an existing environment. Confirm that you trust this APK and select **Choose a goal**. For a registered build, open its journey and choose **Find a route**.
 
 1. Choose one exact line of native text or an Android resource ID to reach. Use a new journey name. For staging, put the button labels you permit on separate lines. You can suggest a direction with a hint.
 2. An offline search verifies its route on a fresh phone by default. Clear **Verify the route on a fresh phone** to only save it. Staging searches only save.
@@ -14,15 +14,18 @@ On a [configured private host](android-driver.md#add-an-app-in-the-web-app), ope
 
 Finding a route is never a pass. **Find and verify** starts an ordinary verification of the saved steps on another offline phone. Its report can pass, fail or be stopped like any other. The review covers the replay, so a save-only review cannot start one. Workbench replays only the exact build, steps and emulator type that it reviewed and saved. If the saved journey was replaced or the replay could not start, the dialog says **Route saved, not verified**. Your route is kept. Open it, review its steps and run it from there.
 
+If the dialog says **No route saved**, there is no new journey and no replay started. Choose **Change search** to adjust the goal, hint or action limit. Workbench never repeats a search or replay by itself.
+
 ### Let a model choose the controls
 
 Browser searches select controls locally without a model by default. If local selection cannot find an offline route, tick **Let a model choose the controls** before you choose **Review search**. Use this for trusted apps with synthetic data only.
 
-- The model is the **Execution** model in **Models**, or the **Runner default** if none is set for that role. Enter it there as `PROVIDER/NAME`. The browser cannot name a model, and Workbench never falls back to Pi’s own default here. Pi must be installed and signed in on the Workbench host.
-- The review names the exact model. Approve sharing before you can start. [Pi](agent-runs.md) then gets the goal, the hint, up to 18 control labels or IDs at a time and the earlier choices. Workbench sends no screenshots or credentials. The model can only pick an offered control, go Back or stop.
-- Previews send nothing. Each approval covers one start of one review, even if that start is refused or finds no route. If the configured model changes before the start, review the search again. A search that has started keeps its approved model.
-- The replay uses the saved steps without a model. Staging and guest apps cannot use this option.
-- If the model is missing or fails, Workbench says so and never switches to local selection by itself. Review the search again with the option off to search locally.
+**Set it up once.** The `pi` command must work in the terminal that starts Workbench. Use a provider you signed in to with Pi or one that the host's operator configured for it. Then open **Workspace → Model settings** and enter an **Execution** model or a **Runner default** as `PROVIDER/NAME`. The Execution model is used if both are set. The browser cannot name a model, and Workbench never falls back to Pi’s own default here.
+
+- **What is sent.** The model provider gets the goal, the hint, up to 18 control labels or IDs at a time and the earlier choices through [Pi](agent-runs.md). Labels can show app data. Workbench sends no APK, screenshots or saved sign-ins. The provider can charge for the calls.
+- **What the model can do.** It can only pick an offered control, go Back or stop. The replay uses the saved steps without a model. Staging and guest apps cannot use this option.
+- **What you approve.** The review names the exact model and sends nothing. Approve sharing before you can start. Each approval covers one start within 15 minutes, even if that start is refused or finds no route. If the configured model changes before the start, review the search again.
+- **If it fails.** Workbench says so and never switches to local selection by itself. Review the search again with the option off to search locally.
 
 ### New APKs
 
@@ -72,7 +75,7 @@ In the terminal, `--save-as` on an offline APK saves a route and automatically v
 
 ### Try it with the parcel sample
 
-Set `JAVA_HOME` to JDK 21 on a [configured Android runner](android-driver.md). From a Workbench checkout, run the following commands.
+The build script needs `JAVA_HOME` and, for an SDK outside the default folder, `ANDROID_HOME`. [Find the paths of tools that Workbench installed](android-native.md#use-your-own-tools-or-ci). On a Mac, export `QA_ANDROID_BACKEND=macos-hvf` and add `--native` to the end of the build command. Run these commands from a Workbench checkout.
 
 ```sh
 qa android doctor
@@ -97,7 +100,7 @@ qa android explore second-parcel --agent --hint "Open the form" \
 - Use `--hint` to suggest controls along the way. It changes how controls are ranked. The default local selector looks for words shared with the hint or expected result.
 - `--max-steps` limits the number of taps and Back actions to 1–12, with 6 by default. The final assertion is separate. Use `--title` to name the proposed journey.
 - Leave out `--save-as` to see a proposal without registering or replaying it. Use a new name to save a route. Existing names are never overwritten.
-- The optional `--model PROVIDER/NAME` sends the goal, short candidate control labels or IDs, and earlier choices through [Pi](agent-runs.md). The model selects one offered action by number or stops. Workbench does not send screenshots or a screen dump to the model. Omit the option for local selection without a model.
+- The optional `--model PROVIDER/NAME` uses Pi and sends [the same data as the web app](#let-a-model-choose-the-controls). There is no separate approval step, so adding the option is your consent. Omit it for local selection without a model.
 
 Use only synthetic apps and data. A button or list item can itself contain private information. The explorer filters potentially sensitive actions, but it cannot know what every tap does. In offline mode the emulator has no staging or guest access. Offline discovery cannot sign in, type, grant permissions, scroll to a distant item or control another app. Use a [reviewed journey](android-driver.md) for precise gestures and a [staging journey](android-staging.md) for a backend or WebView.
 

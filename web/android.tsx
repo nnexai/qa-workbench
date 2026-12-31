@@ -13,7 +13,7 @@ import { count, Inspect, runReport } from "./verify-shared.tsx"
 import { sidebar } from "./sidebar.ts"
 import { PendingCleanups } from "./android-cleanup.tsx"
 import { FindRoute } from "./android-discover.tsx"
-import { emulatorName, guestUrl, Host, hostCommand, HostNote, legacyHost, phonesOff, type AndroidHost } from "./android-emulator.tsx"
+import { emulatorName, guestUrl, Host, hostCommand, HostNote, legacyHost, phonesOff, StartAndroid, type AndroidHost } from "./android-emulator.tsx"
 import { ApkImport } from "./apk-import.tsx"
 import { ApkMove } from "./apk-move.tsx"
 import { SetupCheck } from "./android-setup.tsx"
@@ -137,7 +137,10 @@ function RegisterSteps() {
   const host = useContext(Host)
   return (
     <div class="phone-commands">
-      <p>On the computer running Workbench, open a terminal in the folder with your APK.</p>
+      <p>
+        On the computer running Workbench, open a terminal in the folder with your APK. If it cannot find <b>qa</b>, use
+        {" "}<b>node /path/to/checkout/src/cli.ts</b> in its place.
+      </p>
       <ol class="phone-register">
         <li>Check the local emulator setup.<code>{hostCommand(host, "qa android doctor")}</code>
           Add <b>--smoke</b> to boot a fresh phone and test it with the bundled sample.</li>
@@ -159,15 +162,21 @@ function RegisterSteps() {
 }
 
 // The commands stay available when this server also accepts an APK here.
-const AddApp = ({ upload, refresh, hold }: { upload?: boolean; refresh: () => void; hold: (on: boolean) => void }) => upload ? (
+const AddApp = ({ upload, refresh, hold }: { upload?: boolean; refresh: () => void; hold: (on: boolean) => void }) => (
   <>
-    <ApkImport refresh={refresh} hold={hold} />
+    {upload ? <ApkImport refresh={refresh} hold={hold} /> : (
+      <div class="phone-commands">
+        <p><b>This server does not accept APK files.</b> You can turn uploads on from a terminal.</p>
+        <StartAndroid />
+      </div>
+    )}
     <details>
       <summary>Use the command line instead</summary>
       <RegisterSteps />
+      {!upload && <button class="btn" onClick={refresh}><Icon name="refresh" size={15} /> Look for the app</button>}
     </details>
   </>
-) : <RegisterSteps />
+)
 
 const Unreadable = ({ names }: { names: string[] }) => names.length ? (
   <Notice kind="warn">
@@ -194,7 +203,7 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
       {!data && !error && <p role="status">Reading Android apps…</p>}
       {data && (
         <Host.Provider value={host}>
-          <HostNote apkImport={data.apkImport}><SetupCheck /></HostNote>
+          <HostNote apkImport={data.apkImport} open={standalone}><SetupCheck /></HostNote>
           {!!apps.length && <ul class="work-surface phone-apps">{apps.map((app) => <AppRow key={app.package} app={app} />)}</ul>}
           <Unreadable names={data.unavailable} />
           {off ? null : apps.length || data.unavailable.length ? (
@@ -208,12 +217,11 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
               <p>
                 {data.apkImport
                   ? "Check an opening screen, find a route or run your own steps on a private emulator."
-                  : "Register a signed APK from a terminal on the computer running Workbench. Each run uses a private emulator."}
+                  : "Check your signed APK on a private emulator."}
               </p>
               <details open={standalone}>
                 <summary>{data.apkImport ? "Choose an APK" : "How to add an app"}</summary>
                 <AddApp upload={data.apkImport} refresh={refresh} hold={hold} />
-                {!data.apkImport && <button class="btn" onClick={refresh}><Icon name="refresh" size={15} /> Look for the app</button>}
               </details>
             </div>
           )}

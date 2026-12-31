@@ -21,6 +21,7 @@ const topics = {
 const intro = `QA Workbench
 
   qa ui                                         Start Workbench and print its local address
+  qa ui --android                               Start it with Android and APK uploads on
   qa smoke URL --summary                        Check a deployed page without a model
   qa env add ENV URL                            Register a site or API
   qa smoke ENV --path /page --save NAME         Save a page check for the next release
@@ -29,6 +30,7 @@ const intro = `QA Workbench
   qa openapi ENV --file API.json                Create API tests from an OpenAPI document
   qa api-strength NAME --plan                   Would a passing API test notice a changed response?
   qa reuse ENV --to OTHER                       Save guest tests for a second website
+  qa android setup                              Preview the emulator tools to install here
   qa android doctor                             Check this machine's emulator setup
   qa verify --android NAME                      Run an APK journey on a fresh emulator
   qa verify --file SELECTION.json --out QA.zip  Check a release suite and save the report
@@ -99,7 +101,8 @@ inconclusive results. --unassigned finds work outside collections.
 and keeps links to earlier results. --last limits the number of groups.`
 
 const manual: Record<string, string> = {
-  android: `  qa android doctor [--smoke]
+  android: `  qa android setup [--install]
+  qa android doctor [--smoke]
   qa android list | show NAME
   qa android --schema
   qa android staging --schema
@@ -120,9 +123,15 @@ const manual: Record<string, string> = {
   qa verify --android NAME [--plan | --expect STAMP [--allow-commit]] [--background]
   qa android compare REPORT_ID|latest [NAME]
 
-Runs on Linux x86_64 with KVM, or on an Apple Silicon Mac after you set
-QA_ANDROID_BACKEND=macos-hvf. On a Mac the SDK tools run as your account without
-a sandbox. Set QA_ANDROID_PYTHON to use an absolute path to Python 3.9+ on a Mac.
+On a new computer, setup previews the missing tools and any problems. It installs
+nothing and exits 0 even if it lists problems. setup --install downloads the tools
+to ~/.qa-workbench-tools, leaves Google's license prompts to you and tests the
+bundled sample. To also start the web app, use npm run android -- --install.
+
+Runs on Linux x86_64 with KVM or on an Apple Silicon Mac. On a Mac the SDK tools
+run as your account without a sandbox. Running setup allows this for that command.
+For the other commands, set QA_ANDROID_BACKEND=macos-hvf. Set QA_ANDROID_PYTHON to
+use an absolute path to Python 3.9+ on a Mac.
 doctor checks the setup and starts no phone. doctor --smoke then builds
 the bundled list sample and starts a private offline phone. It taps, takes
 screenshots, reboots and checks the app again. It needs no registered app and
@@ -154,8 +163,8 @@ Add --hint TEXT or --max-steps N (1 to 12, default 6). Without --save-as,
 the command returns a proposal. You can also use Find a route in Apps.
 
 Offline, --save-as saves a new test and replays it on a fresh phone.
-Optional --model ID sends synthetic control labels, the goal and selected
-actions to Pi. Omit it to keep discovery local.
+Optional --model PROVIDER/NAME sends control labels or IDs, the goal, the hint and
+earlier choices to that provider through Pi. Omit it to keep discovery local.
 
 On staging, use --may-tap "Browse,Reserve" for the exact labels it may tap
 once each, in any order. Workbench selects locally and can follow WebView
@@ -423,9 +432,15 @@ Save an open preview as a reusable test. --replace refreshes only the changed
 saved test just reviewed. The same token can still be started.
 ` + live,
   ui: `  qa ui [--port N] [--json]
+  qa ui --android [--install] [--port N] [--json]
 
 Run the local server in the foreground on loopback. Default port 4185 or QA_PORT.
-Port 0 chooses an available port. Use the same QA_WORKBENCH_HOME across processes.`,
+Port 0 chooses an available port. Use the same QA_WORKBENCH_HOME across processes.
+
+--android turns on Android and uploads of trusted APKs until you stop the server.
+On a Mac this lets the SDK tools run as your account without a sandbox. Add
+--install to download missing tools and pass the bundled sample first. From a
+checkout, npm run android does the same. See docs/android-native.md.`,
   state: `  qa state [--last N | --full] [--port N]
   qa state ID [--full]
 

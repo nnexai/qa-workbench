@@ -50,6 +50,8 @@ test("every empty page leads to the place where a first app is added", { timeout
   await link("Add an Android app").click()
   await page.getByRole("heading", { name: "Add your first Android app" }).waitFor()
   assert.equal(at(), "#runs/android")
+  assert(await page.getByText("npm run android", { exact: true }).isVisible())
+  await page.getByText("Use the command line instead").click()
   assert(await button("Look for the app").isVisible())
   assert.equal(await page.getByLabel("APK file").count(), 0)
   assert.deepEqual(errors, [])
@@ -66,6 +68,7 @@ test("the Android section offers a file only when this server accepts one", { ti
   await open("#apps")
   const file = page.getByLabel("APK file")
   await page.getByText("Choose an APK", { exact: true }).waitFor()
+  assert.equal(await page.getByText("npm run android").count(), 0)
   // The address stays the only primary action until someone asks for more.
   assert(!(await file.isVisible()))
   await page.getByText("Choose an APK", { exact: true }).click()
