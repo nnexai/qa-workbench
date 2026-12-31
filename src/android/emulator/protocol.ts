@@ -31,6 +31,7 @@ function setupProblem(log: string, profile: EmulatorProfile) {
     inspect: "The Android inspector could not be built. Check JDK 21, platform 36 and build-tools 35.0.0.",
     avd: "Could not create a fresh Android 36.1 " + profile.abi + " phone. Check the system image and free disk space.",
     boot: "The Android emulator did not finish starting. Check " + profile.accelerator + " and the Android SDK.",
+    bootwait: "Android did not finish booting within three minutes. Check the system image and available memory.",
   }
   const code = /\0qa:problem:([a-z]+)\0/.exec(log)?.[1]
   if (code && Object.hasOwn(problems, code)) return problems[code]!
@@ -43,7 +44,7 @@ function setupProblem(log: string, profile: EmulatorProfile) {
 export async function executePhone(
   { file, args, cwd, env, processGroup }: Command, profile: EmulatorProfile,
   { journey, output, signal, progress, readGuestJson, gateway, explore }: JourneyOptions,
-): Promise<JourneyResult> {
+): Promise<JourneyResult & { coldBootTimeout?: true }> {
   const observations: Observation[] = []
   const options = { cwd, env, detached: processGroup }
   const child = readGuestJson || explore
@@ -158,6 +159,9 @@ export async function executePhone(
   })
   clearTimeout(timer)
   signal?.removeEventListener("abort", abort)
+  // Only a dedicated supervisor exit before its very first protocol byte
+  // can be retried. The same timeout during a journey reboot is final.
+  const coldBootTimeout = !error && !bytes && code === 1 && log === "\0qa:problem:bootwait\0"
   if (!error && (code !== 0 || !done || line)) {
     error = setupProblem(log, profile)
   }
@@ -165,5 +169,8 @@ export async function executePhone(
   const last = observations.at(-1)
   if (last?.status === "inconclusive") error ??= last.reason
   error ??= incomplete ?? explore?.error
-  return { observations, ...(error ? { error } : {}), ...(guest ? { guest: guest.proof } : {}) }
+  return {
+    observations, ...(error ? { error } : {}), ...(guest ? { guest: guest.proof } : {}),
+    ...(coldBootTimeout && { coldBootTimeout: true }),
+  }
 }

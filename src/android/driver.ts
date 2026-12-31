@@ -112,6 +112,10 @@ export async function inspectApk(apk: string, signal?: AbortSignal): Promise<Apk
 }
 
 export async function runJourney(options: JourneyOptions): Promise<JourneyResult> {
+  return attemptJourney(options, true)
+}
+
+async function attemptJourney(options: JourneyOptions, retry: boolean): Promise<JourneyResult> {
   const { signal, apk, output, progress, sha256, gateway } = options
   if (gateway && options.readGuestJson)
     throw new InputError("Choose either Android staging or one guest JSON endpoint.")
@@ -162,7 +166,12 @@ export async function runJourney(options: JourneyOptions): Promise<JourneyResult
     progress?.("Starting Android 36.1 " + backend.profile.abi + " on " + backend.profile.accelerator + " " + mode)
     signal?.throwIfAborted()
     const command = backend.launch(tools, { directory: temp, stage: gateway?.directory })
-    return await executePhone(command, backend.profile, { ...options, journey })
+    const { coldBootTimeout, ...result } = await executePhone(command, backend.profile, { ...options, journey })
+    if (!coldBootTimeout || !retry || signal?.aborted) return result
+    // Nothing was installed or run. Keep the approved bytes, but give
+    // Android a new home, virtual device, ADB server and process group.
+    progress?.("Android did not finish booting. Trying one fresh phone before installing the APK")
+    return await attemptJourney({ ...options, apk: file, sha256: copy.sha256 }, false)
   } catch (e) {
     return {
       observations: [],

@@ -239,7 +239,9 @@ class Phone:
             except subprocess.SubprocessError:
                 pass
             stable = 0
-        raise SetupError("boot")
+        # A cold boot ran out of time. A dead emulator or a wrong device
+        # takes a different path and must not trigger a retry.
+        raise SetupError("bootwait")
 
     def offline(self):
         if self.wifi:
