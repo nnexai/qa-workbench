@@ -88,6 +88,10 @@ test("an empty Mac explains trust before an APK is chosen", { timeout: 60000 }, 
   assert(await page.evaluate(() => !!(document.querySelector(".phone-host")!
     .compareDocumentPosition(document.querySelector(".apk-import")!) & Node.DOCUMENT_POSITION_FOLLOWING)))
   await page.getByText(/SDK tools read the APK during review\. Native libraries must include arm64-v8a/).waitFor()
+  // Even below the longer Mac note, the action is on the first screen.
+  await page.setViewportSize({ width: 1280, height: 840 })
+  const action = (await page.getByRole("button", { name: "Review app" }).boundingBox())!
+  assert(action.y + action.height <= 840, "Review app ends at " + (action.y + action.height))
   await page.getByText("Use the command line instead").click()
   for (const command of ["doctor", 'add my-app --apk app.apk --visible "Welcome"'])
     await page.getByText(env + "qa android " + command, { exact: true }).waitFor()

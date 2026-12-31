@@ -266,8 +266,9 @@ test("the review offers to run an offline app and says so when no run is confirm
   async function review(name: string, attach?: () => Promise<unknown>) {
     await page.goto("about:blank")
     await page.goto(url + "/#runs/android")
-    const summary = page.getByText(/^(Choose an APK|Add an Android app)$/)
-    await summary.waitFor()
+    // The form is open for a first app and folded below a list.
+    const summary = page.getByText("Add an Android app", { exact: true })
+    await form.or(summary).first().waitFor()
     if (!await form.isVisible()) await summary.click()
     await choose("APK file", "Notes.apk", bytes())
     if (attach) {

@@ -214,15 +214,19 @@ export function AndroidChoices({ standalone = false }: { standalone?: boolean })
           ) : (
             <div class="work-surface verify-pad">
               <h3>Add your first Android app</h3>
-              <p>
-                {data.apkImport
-                  ? "Check an opening screen, find a route or run your own steps on a private emulator."
-                  : "Check your signed APK on a private emulator."}
-              </p>
-              <details open={standalone}>
-                <summary>{data.apkImport ? "Choose an APK" : "How to add an app"}</summary>
-                <AddApp upload={data.apkImport} refresh={refresh} hold={hold} />
-              </details>
+              {standalone ? <AddApp upload={data.apkImport} refresh={refresh} hold={hold} /> : (
+                <>
+                  <p>
+                    {data.apkImport
+                      ? "Check an opening screen, find a route or run your own steps on a private emulator."
+                      : "Check your signed APK on a private emulator."}
+                  </p>
+                  <details>
+                    <summary>{data.apkImport ? "Choose an APK" : "How to add an app"}</summary>
+                    <AddApp upload={data.apkImport} refresh={refresh} hold={hold} />
+                  </details>
+                </>
+              )}
             </div>
           )}
         </Host.Provider>

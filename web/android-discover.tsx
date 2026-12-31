@@ -231,7 +231,10 @@ export function FindRoute({ phone, draft = blank, onClose }: {
   useEffect(() => () => request.current?.abort(), [])
   useLayoutEffect(() => {
     if (!focus.current) return
-    body.current!.querySelector<HTMLElement>(focus.current)?.focus()
+    // A new view starts at its top. The browser can leave it under the sticky title.
+    const top = focus.current === "h3" || focus.current === "input"
+    if (top) body.current!.closest("dialog")!.scrollTop = 0
+    body.current!.querySelector<HTMLElement>(focus.current)?.focus({ preventScroll: top })
     focus.current = ""
   })
   useEffect(() => { if (error) problem.current?.scrollIntoView({ block: "nearest" }) }, [error])
@@ -371,7 +374,7 @@ export function FindRoute({ phone, draft = blank, onClose }: {
               <p class="muted">
                 {phone.staging
                   ? "Choose a goal on a native Android screen. Workbench can tap the listed labels in both the app and its WebView. Use synthetic data only."
-                  : "Taps through the offline app to reach one screen, then saves the steps as a new journey. " +
+                  : "Taps through the offline app, then saves the steps as a new journey. " +
                     (agent ? "The app gets no web access." : "No web access or model is used.")}
               </p>
               <div class="phone-fields">
@@ -397,8 +400,8 @@ export function FindRoute({ phone, draft = blank, onClose }: {
                 </div>
               )}
               <Field label="Hint" optional value={hint} error={errors.hint} change={(v) => { setHint(v); edited("hint") }}
-                help="A few words from the screens on the way, such as Account or Settings." />
-              <div class="phone-fields">
+                help="Words from screens on the way, such as Account." />
+              <div class="phone-fields phone-limits">
                 <Field label="New journey name" value={name} error={errors.name} change={(v) => { setName(v); edited("name") }} />
                 <Field label="Action limit" value={limit} inputMode="numeric" error={errors.limit}
                   change={(v) => { setLimit(v); edited("limit") }} />

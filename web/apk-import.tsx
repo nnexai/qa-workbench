@@ -347,75 +347,75 @@ export function ApkImport({ refresh, hold }: { refresh: () => void; hold: (on: b
                 ? "Choose a signed APK, then the screen to reach. A phone starts only after you approve the search."
                 : <>Choose a signed APK and {files ? "its journey file" : "something its opening screen should show"}. This starts no phone.</>}
             </p>
-            <ApkFile id={id} error={errors.file} choose={(next) => {
-              setFile(next)
-              // Trust belongs to one build, not to the next file chosen.
-              setTrusted(false)
-              setDraft(undefined)
-              edited("file")
-            }} />
-            <div class="phone-field">
-              <label for={id + "first"}>First test</label>
-              <select id={id + "first"} value={first} onChange={(e) => {
-                const next = e.currentTarget.value as First
-                setFirst(next)
-                // A file input that leaves the page takes its file with it.
-                setJourney(undefined)
-                if (next === "opening") dropPolicy()
-                setErrors({ file: errors.file, trusted: errors.trusted })
-                setError("")
-                setStatus("")
-              }}>
-                <option value="opening">Check the opening screen</option>
-                <option value="route">Find a route</option>
-                <option value="files">Use a journey file</option>
-              </select>
-            </div>
-            {first === "opening" && <div class="phone-fields">
-              <label>
-                Find by
-                <select value={by} onChange={(e) => { setBy(e.currentTarget.value as ApkInput["by"]); edited("value") }}>
-                  <option value="label">Visible label</option>
-                  <option value="id">Resource ID</option>
+            <div class="phone-fields">
+              <ApkFile id={id} error={errors.file} choose={(next) => {
+                setFile(next)
+                // Trust belongs to one build, not to the next file chosen.
+                setTrusted(false)
+                setDraft(undefined)
+                edited("file")
+              }} />
+              <div class="phone-field">
+                <label for={id + "first"}>First test</label>
+                <select id={id + "first"} value={first} onChange={(e) => {
+                  const next = e.currentTarget.value as First
+                  setFirst(next)
+                  // A file input that leaves the page takes its file with it.
+                  setJourney(undefined)
+                  if (next === "opening") dropPolicy()
+                  setErrors({ file: errors.file, trusted: errors.trusted })
+                  setError("")
+                  setStatus("")
+                }}>
+                  <option value="opening">Check the opening screen</option>
+                  <option value="route">Find a route</option>
+                  <option value="files">Use a journey file</option>
                 </select>
-              </label>
-              <Field label={by === "label" ? "Exact label" : "Resource ID"} value={value} error={errors.value}
-                change={(v) => { setValue(v); edited("value") }}
-                help={by === "label" ? "One whole line from the opening screen. Capital letters matter." : "Use the name alone, such as start_button."} />
-            </div>}
-            {files && (
-              <FileField id={id + "journey"} label="Journey file" accept=".json,application/json" error={errors.journey}
-                choose={(next) => { setJourney(next); edited("journey") }}>
-                The JSON steps for this app. Its package must match the APK.
-              </FileField>
-            )}
-            {first !== "opening" && (
-              <>
-                <FileField key={policyKey} id={id + "policy"} label="Staging file (optional)" accept=".json,application/json" error={errors.policy}
-                  choose={(next) => { if (next) setPolicy(next); else dropPolicy(); edited("policy") }}>
-                  Lists the only requests the app may make. Without it the journey runs offline.
+              </div>
+              {first === "opening" && (
+                <>
+                  <label>
+                    Find by
+                    <select value={by} onChange={(e) => { setBy(e.currentTarget.value as ApkInput["by"]); edited("value") }}>
+                      <option value="label">Visible label</option>
+                      <option value="id">Resource ID</option>
+                    </select>
+                  </label>
+                  <Field label={by === "label" ? "Exact label" : "Resource ID"} value={value} error={errors.value}
+                    change={(v) => { setValue(v); edited("value") }}
+                    help={by === "label" ? "One whole line from the opening screen. Capital letters matter." : "Use the name alone, such as start_button."} />
+                </>
+              )}
+              {files && (
+                <FileField id={id + "journey"} label="Journey file" accept=".json,application/json" error={errors.journey}
+                  choose={(next) => { setJourney(next); edited("journey") }}>
+                  The JSON steps for this app. Its package must match the APK.
                 </FileField>
-                <StagingHelp />
-                {policy && (
-                  <>
-                    <button type="button" class="link small apk-drop" onClick={() => {
-                      dropPolicy()
-                      setErrors({ ...errors, policy: undefined, environment: undefined })
-                      focus.current = 'input[id$="policyinput"]'
-                    }}>Remove staging file</button>
-                    <EnvironmentField value={environment} error={errors.environment}
-                      change={(name) => { setEnvironment(name); edited("environment") }} />
-                  </>
-                )}
-              </>
-            )}
-            {first !== "route" && <Field label="Short name" value={name} error={errors.name} change={(v) => { setName(v); edited("name") }}
-              help="Used in links and by the CLI. It cannot replace an existing journey." />}
-            <ApkTrust id={id} error={errors.trusted} trusted={trusted} change={(on) => { setTrusted(on); edited("trusted") }}>
-              {first === "route"
-                ? "The file goes to the computer running Workbench. After your approval, the app runs there on a private emulator."
-                : "The file goes to the computer running Workbench. Screenshots from later runs stay with the reports there."}
-            </ApkTrust>
+              )}
+              {first !== "opening" && (
+                <div class="apk-staging">
+                  <FileField key={policyKey} id={id + "policy"} label="Staging file (optional)" accept=".json,application/json" error={errors.policy}
+                    choose={(next) => { if (next) setPolicy(next); else dropPolicy(); edited("policy") }}>
+                    Lists the only requests the app may make. Without it the journey runs offline.
+                  </FileField>
+                  <StagingHelp />
+                  {policy && <button type="button" class="link small apk-drop" onClick={() => {
+                    dropPolicy()
+                    setErrors({ ...errors, policy: undefined, environment: undefined })
+                    focus.current = 'input[id$="policyinput"]'
+                  }}>Remove staging file</button>}
+                </div>
+              )}
+              {policy && <EnvironmentField value={environment} error={errors.environment}
+                change={(name) => { setEnvironment(name); edited("environment") }} />}
+              {first !== "route" && <Field label="Short name" value={name} error={errors.name} change={(v) => { setName(v); edited("name") }}
+                help="Suggested from the file name. It cannot replace an existing journey." />}
+              <ApkTrust id={id} error={errors.trusted} trusted={trusted} change={(on) => { setTrusted(on); edited("trusted") }}>
+                {first === "route"
+                  ? "The file goes to the computer running Workbench. After your approval, the app runs there on a private emulator."
+                  : "The file goes to the computer running Workbench. Screenshots from later runs stay with the reports there."}
+              </ApkTrust>
+            </div>
           </fieldset>
           {!busy && <button class="btn primary apk-submit">{first === "route" ? "Choose a goal" : "Review app"} <Icon name="right" /></button>}
         </form>

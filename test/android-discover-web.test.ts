@@ -234,7 +234,7 @@ test("an offline search can still be saved without a pass or a run", { timeout: 
 test("a model is chosen and approved again for each offline review", { timeout: 60000 }, async (t) => {
   register("plain")
   staged("catalog", reads)
-  const { look, dialog, button, heading, calls, answer, errors, opener, allow, open } = await start(t)
+  const { page, look, dialog, button, heading, calls, answer, errors, opener, allow, open } = await start(t)
   const model = dialog.getByRole("checkbox", { name: /Let a model choose the controls/ })
   await open("catalog")
   await opener.click()
@@ -245,6 +245,12 @@ test("a model is chosen and approved again for each offline review", { timeout: 
   await opener.click()
   await dialog.getByLabel("Text to reach").fill("Order history")
   assert(!(await model.isChecked()))
+  // On a phone, the whole choice shows above the sticky action without scrolling.
+  await page.setViewportSize({ width: 390, height: 840 })
+  assert.equal(await dialog.evaluate((el) => el.scrollTop), 0)
+  const choice = (await model.locator("..").boundingBox())!
+  const actions = (await dialog.locator(".footer").boundingBox())!
+  assert(choice.y + choice.height <= actions.y, "The model choice ends at " + (choice.y + choice.height) + " below " + actions.y)
   await dialog.getByText(/No web access or model is used/).waitFor()
   await model.check()
   assert.equal(await dialog.getByText(/No web access or model is used/).count(), 0)
@@ -266,8 +272,13 @@ test("a model is chosen and approved again for each offline review", { timeout: 
   await button("Change").click()
   assert(!(await model.isChecked()))
   await model.check()
+  // A review starts at its top, even after a scrolled form.
+  await page.setViewportSize({ width: 390, height: 600 })
+  assert(await dialog.evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0 }))
   await button("Review search").click()
   await heading("Review before anything starts")
+  assert.equal(await dialog.evaluate((el) => el.scrollTop), 0)
+  await page.setViewportSize({ width: 1280, height: 850 })
   assert(!(await allow.isChecked()) && await go.isDisabled())
   assert.deepEqual(calls.start, [])
   answer.start = (route) => route.fulfill({ status: 400, json: { error: "The Android discovery plan changed. Review it again." } })

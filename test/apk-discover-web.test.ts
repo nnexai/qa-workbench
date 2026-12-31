@@ -101,11 +101,11 @@ async function start(t: TestContext) {
     next: form.getByRole("button", { name: "Choose a goal" }),
     button: (name: string) => dialog.getByRole("button", { name, exact: true }),
     heading: (name: string | RegExp) => dialog.getByRole("heading", { name }).waitFor(),
-    open: async (summary = "Choose an APK", hash = "#runs/android") => {
+    // Only a first app on its own page has its form open already.
+    open: async (summary = "", hash = "#runs/android") => {
       await page.goto("about:blank")
       await page.goto(ui.url + "/" + hash)
-      await page.getByText(summary, { exact: true }).waitFor()
-      if (!await form.isVisible()) await page.getByText(summary, { exact: true }).click()
+      if (summary) await page.getByText(summary, { exact: true }).click()
       await form.getByLabel("First test").selectOption("Find a route")
     },
   }

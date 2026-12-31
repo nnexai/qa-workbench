@@ -79,8 +79,10 @@
 }
 
 /* Add an app from an APK, when this server allows it. */
-.apk-import { max-width: 620px; margin-top: 12px; font-size: 14px; }
-.apk-import fieldset { margin: 0; min-width: 0; }
+.apk-import { margin-top: 12px; font-size: 14px; }
+.apk-move, .apk-review { max-width: 620px; }
+.apk-import fieldset, .apk-staging { margin: 0; min-width: 0; }
+.apk-import .checkbox input { min-height: 0; }
 .apk-import input[type="file"] { width: 100%; min-width: 0; min-height: 41px; font-size: 14px; }
 .apk-import .phone-fields .phone-field { margin-top: 14px; }
 .phone-choices .apk-import .btn { margin-top: 16px; }
@@ -186,6 +188,7 @@
 .phone-find .apk-review a { text-decoration: underline; }
 .phone-find .footer > .muted { flex: 1 1 200px; }
 @media (max-width: 540px) {
+  .phone-find .phone-limits { grid-template-columns: minmax(0, 1fr) 96px; }
   .phone-find :is(input:not([type="checkbox"]), select, textarea) { min-height: 44px; font-size: 16px; }
   .phone-find .footer .btn { min-height: 44px; }
   .phone-find .footer > .muted { flex-basis: 100%; }
