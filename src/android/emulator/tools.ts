@@ -1,18 +1,19 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs"
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { InputError } from "../../model.ts"
 import { directories, regular } from "./files.ts"
+import { missingSdk, privateDirectory, privateTools } from "./layout.ts"
 import { emulatorHost, hostIssue } from "./profile.ts"
 import {
-  buildTools, imagePath, sdkPlatform, type CheckOptions, type EmulatorBackend, type FoundTools, type Readiness, type SdkTools, type Tools,
+  buildTools, imagePath, type CheckOptions, type EmulatorBackend, type FoundTools, type Readiness, type SdkTools, type Tools,
 } from "./types.ts"
 import { linux } from "./linux.ts"
 import { macos } from "./macos.ts"
 import { phoneFiles } from "./worker.ts"
 import { macPythonHelp } from "./probes.ts"
 
-const backends = { "linux-kvm": linux, "macos-hvf": macos }
+export const backends = { "linux-kvm": linux, "macos-hvf": macos }
 
 function installedJdk(dir: string | undefined, apple: boolean) {
   if (!dir || !isAbsolute(dir)) return
@@ -36,16 +37,21 @@ function installedJdk(dir: string | undefined, apple: boolean) {
 
 export function sdkTools(backend: EmulatorBackend, env = process.env, home = homedir()): FoundTools {
   const apple = backend.profile.id === "macos-hvf"
+  const local = privateTools(home, backend.profile)
+  const managed = privateDirectory(local.base) && privateDirectory(local.dir)
   const preferred = env[apple ? "JAVA_HOME_21_ARM64" : "JAVA_HOME_21_X64"]
   const candidates = [
-    env.JAVA_HOME, preferred,
+    env.JAVA_HOME, preferred, ...(managed ? [local.java] : []),
     ...directories(join(home, ".sdkman/candidates/java")).filter((entry) => entry.includes("21")),
     ...backend.javaHomes(home),
   ]
-  const path = resolve(env.ANDROID_HOME || env.ANDROID_SDK_ROOT || backend.sdkHome(home))
+  const path = resolve(env.ANDROID_HOME || env.ANDROID_SDK_ROOT ||
+    (managed && privateDirectory(local.sdk) && !missingSdk(backend.profile, local.sdk).files.length
+      ? local.sdk : backend.sdkHome(home)))
   let sdk = path
   try { sdk = realpathSync(path) } catch { /* Missing SDK components are reported individually. */ }
-  const pythons = backend.pythons(env)
+  const pythons = backend.pythons(apple && managed && !env.QA_ANDROID_PYTHON && existsSync(local.interpreter)
+    ? { QA_ANDROID_PYTHON: local.interpreter } : env)
   for (const candidate of candidates) {
     const java = installedJdk(candidate, apple)
     if (java) return { java, sdk, pythons }
@@ -88,13 +94,7 @@ export async function runReadiness(backend: EmulatorBackend, tools: FoundTools, 
   const issues: string[] = []
   if (!tools.java) issues.push(needJava(backend))
   if (!tools.pythons.length) issues.push(backend.profile.id === "macos-hvf" ? macPythonHelp : "Install Python 3.9 or later.")
-  for (const file of [
-    "emulator/emulator", "cmdline-tools/latest/bin/avdmanager", "platform-tools/adb",
-    buildTools + "/aapt2", buildTools + "/d8", buildTools + "/apksigner",
-    sdkPlatform + "/android.jar", imagePath(backend.profile) + "/system.img",
-  ])
-    if (!regular(join(tools.sdk, file), !/\.(jar|img)$/.test(file)))
-      issues.push("The Android SDK needs " + file + ".")
+  for (const file of missingSdk(backend.profile, tools.sdk).files) issues.push("The Android SDK needs " + file + ".")
   if (!phoneFiles.every((file) => regular(file))) issues.push("Restore the Android driver files.")
   const checked = await backend.check(tools, options)
   return { python: checked.python, issues: issues.concat(checked.issues) }

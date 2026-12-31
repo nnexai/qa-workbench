@@ -147,6 +147,8 @@ async function cli() {
       ready: { type: "string" },
       replace: { type: "boolean" },
       port: { type: "string" },
+      android: { type: "boolean" },
+      install: { type: "boolean" },
       checks: { type: "string" },
       widths: { type: "string" },
       account: { type: "string" },
@@ -191,7 +193,7 @@ async function cli() {
     return print(cmd === "plan" ? requestDocument() : schemaDocument())
   }
   const options: Record<string, string[]> = {
-    ui: ["port"],
+    ui: ["port", "android", "install"],
     doctor: [],
     demo: [],
     login: ["ready", "replace"],
@@ -358,11 +360,22 @@ async function cli() {
     return
   }
   if (cmd === "ui") {
-    const { serve } = await import("./server.ts")
-    const api = await serve(Number(v.port ?? process.env.QA_PORT ?? 4185))
+    if (v.install && !v.android) throw new InputError("Use qa ui --android --install to set up a private Android host.")
+    const { serve, checkedPort } = await import("./server.ts")
+    const port = checkedPort(Number(v.port ?? process.env.QA_PORT ?? 4185))
+    if (v.android) {
+      const { operatorBackend, androidSetup } = await import("./android/setup.ts")
+      const backend = operatorBackend(true)
+      console.error("APK uploads enabled for this session. Use trusted builds only.")
+      if (v.install) {
+        const installed = await androidSetup(true)
+        if ("cancelled" in installed) return
+      } else console.error(backend.profile.isolation)
+    }
+    const api = await serve(port)
     if (v.json) console.log(JSON.stringify({ url: api.url, data: dataDir }))
     else {
-      console.log("QA Workbench is ready at " + api.url)
+      console.log("QA Workbench is ready at " + api.url + (v.android ? "/#runs/android" : ""))
       console.log("Local data stays in " + dataDir)
     }
     let closing = false

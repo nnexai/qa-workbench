@@ -12,6 +12,7 @@
   },
   "scripts": {
     "start": "node src/cli.ts ui",
+    "android": "node src/cli.ts ui --android",
     "qa": "node src/cli.ts",
     "demo": "node src/cli.ts demo",
     "check": "tsc --noEmit",

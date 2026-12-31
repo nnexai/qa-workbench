@@ -149,8 +149,13 @@ type Pending = {
   expires: number
   collections?: string[]
 }
-export async function serve(port: number, signIn = new SignIn()) {
+export function checkedPort(port: number) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new InputError("Invalid port.")
+  return port
+}
+
+export async function serve(port: number, signIn = new SignIn()) {
+  checkedPort(port)
   init()
   const apiKey = randomUUID(),
     pi = hasPi()

@@ -30,8 +30,12 @@ export async function androidCommand(args: string[]) {
   if (args[0] === "explore") return (await import("./explore.ts")).exploreCommand(args.slice(1))
   const { p, v, only } = cliArgs(args,
     ["apk", "journey", "visible", "visible-id", "title", "confirm", "environment", "source", "expect", "staging"],
-    ["replace", "plan", "schema", "offline", "allow-commit", "list", "smoke"])
+    ["replace", "plan", "schema", "offline", "allow-commit", "list", "smoke", "install"])
   const [op, name] = p
+  if (op === "setup" && p.length === 1) {
+    only("install")
+    return (await import("./setup.ts")).androidSetup(!!v.install)
+  }
   if (op === "staging" && p.length === 1 && v.schema) {
     only("schema")
     return z.toJSONSchema(stagingPolicy, { io: "input" })
@@ -114,5 +118,5 @@ export async function androidCommand(args: string[]) {
       return removeAndroid(name, v.confirm)
     }
   }
-  throw new InputError("Use qa android doctor, list, add, update, show, compare or remove. See qa android --help.")
+  throw new InputError("Use qa android setup, doctor, list, add, update, show, compare or remove. See qa android --help.")
 }

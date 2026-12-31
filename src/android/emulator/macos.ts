@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs"
 import { dirname, isAbsolute, join } from "node:path"
 import { directories, privateTemp, regular } from "./files.ts"
 import { probeFiles, probeTools } from "./probes.ts"
@@ -49,6 +49,11 @@ export const macos: EmulatorBackend = {
     const candidates = pinned ? [pinned] : ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
     const files = candidates.flatMap((path) => {
       if (!isAbsolute(path)) return []
+      // Invoking Apple's placeholder can open a developer tools installer
+      // on the desktop, even for an unattended check. An explicit pin wins.
+      if (!pinned && process.platform === "darwin" && path === "/usr/bin/python3" &&
+        !existsSync("/Library/Developer/CommandLineTools/usr/bin/python3") &&
+        !existsSync("/Applications/Xcode.app/Contents/Developer/usr/bin/python3")) return []
       try {
         const file = realpathSync(path)
         return regular(file, true) ? [file] : []
