@@ -1,11 +1,8 @@
 import { temp } from "./support.ts"
-import { ChildProcess } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { after, mock, type TestContext } from "node:test"
-import { pathToFileURL } from "node:url"
-import { macos } from "../src/android/emulator/macos.ts"
+import { after } from "node:test"
 import { phoneDir, phoneResult } from "../src/android/evidence.ts"
 import { androidList, registerAndroid, type AndroidPlan } from "../src/android/registry.ts"
 import { finishRecord, startRecord } from "../src/verify/records.ts"
@@ -13,6 +10,7 @@ import { proofFolder, totals, type Target, type Verification } from "../src/veri
 import type { Verified } from "../src/verify/run.ts"
 import { hash } from "../src/work/projects.ts"
 import { plan, screen, type Mark } from "./phone-diff-fixture.ts"
+import { python as hostPython } from "./python-fixture.ts"
 import { link } from "./suite-history-fixture.ts"
 
 type Journey = { name: string; marks?: Mark[]; app?: Partial<AndroidPlan>; image?: (step: number) => Buffer }
@@ -96,23 +94,10 @@ out(done=True)
 // The web app checks host readiness before showing its controls. Give each
 // suite its own SDK, even when the real machine has none or is opted out.
 export function simulatedPhoneSuite() {
-  const preload = simulatedPhone(undefined, { after, mock })
-  if (!preload.length) return preload
-  // Detached verification workers deliberately start without Node flags.
-  // Give just that process the same test Python as its parent.
-  const worker = join(import.meta.dirname, "../src/verify/worker.ts")
-  type Launch = { args: string[] }
-  const child = ChildProcess.prototype as unknown as { spawn(options: Launch): unknown }
-  const { spawn } = child
-  const stub = mock.method(child, "spawn", function (this: typeof child, options: Launch) {
-    if (options.args[1] === worker) options.args.splice(1, 0, ...preload)
-    return spawn.call(this, options)
-  })
-  after(() => stub.mock.restore())
-  return preload
+  simulatedPhone(undefined, { after })
 }
 
-type Scope = { mock: TestContext["mock"]; after(cleanup: () => void): void }
+type Scope = { after(cleanup: () => void): void }
 export function simulatedPhone(request: "GET /build" | "POST /reserve" = "GET /build", t?: Scope) {
   const sdk = join(temp, "sdk")
   const java = join(temp, "jdk")
@@ -123,7 +108,7 @@ export function simulatedPhone(request: "GET /build" | "POST /reserve" = "GET /b
   const sh = (path: string, body: string) => tool(path, "#!/bin/sh\n" + body + "\n")
   const native = t && process.platform === "darwin"
   const accelerator = native ? "Hypervisor.Framework OS X Version 15" : "KVM (version 12)"
-  const python = native ? macos.pythons()[0]! : "/usr/bin/python3"
+  const python = native ? hostPython : "/usr/bin/python3"
   const wrapper = join(sdk, "emulator/python3")
   // Readiness probes ask these three for features. Everything else fails.
   sh(join(sdk, "emulator/emulator"), String.raw`case "$*" in
@@ -144,24 +129,23 @@ esac`)
   for (const name of ["java", "javac", "jar", "keytool"]) sh(join(java, "bin", name), ":")
   process.env.ANDROID_HOME = sdk
   process.env.JAVA_HOME = java
-  if (!t) return []
+  if (!t) return
   const before = process.env.QA_ANDROID_BACKEND
   process.env.QA_ANDROID_BACKEND = native ? "macos-hvf" : "linux-kvm"
   t.after(() => {
     if (before === undefined) delete process.env.QA_ANDROID_BACKEND
     else process.env.QA_ANDROID_BACKEND = before
   })
-  if (!native) return []
+  if (!native) return
 
-  // Python on macOS is outside the SDK. Point just this test and any CLI
-  // child at our stand-in. The real launcher accepts no Python override.
-  const stub = t.mock.method(macos, "pythons", () => [wrapper])
-  t.after(() => stub.mock.restore())
+  // The CLI and detached workers must use this test's stand-in too.
   tool(join(sdk, "cmdline-tools/latest/lib/avdmanager-classpath.jar"), "jar")
-  const adapter = import.meta.resolve("../src/android/emulator/macos.ts")
-  const preload = join(temp, "phone-standin.mjs")
-  writeFileSync(preload, `import { macos } from ${JSON.stringify(adapter)}; macos.pythons = () => [${JSON.stringify(wrapper)}]`)
-  return ["--import", pathToFileURL(preload).href]
+  const prior = process.env.QA_ANDROID_PYTHON
+  process.env.QA_ANDROID_PYTHON = wrapper
+  t.after(() => {
+    if (prior === undefined) delete process.env.QA_ANDROID_PYTHON
+    else process.env.QA_ANDROID_PYTHON = prior
+  })
 }
 
 // "breaks" names a label that this build no longer shows.

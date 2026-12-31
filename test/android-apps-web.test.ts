@@ -12,6 +12,7 @@ import { serve } from "../src/server.ts"
 import { forget, latestRecords } from "../src/verify/records.ts"
 
 simulatedPhoneSuite()
+delete process.env.QA_WORKBENCH_APK_IMPORT
 beforeEach(() => {
   clear()
   for (const { id } of latestRecords(500)) forget(id)

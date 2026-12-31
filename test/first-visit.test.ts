@@ -12,6 +12,7 @@ import { configSchema } from "../src/model.ts"
 import { serve } from "../src/server.ts"
 
 simulatedPhoneSuite()
+delete process.env.QA_WORKBENCH_APK_IMPORT
 
 init()
 async function start(t: TestContext) {

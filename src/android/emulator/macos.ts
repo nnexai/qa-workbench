@@ -1,5 +1,5 @@
 import { mkdirSync, realpathSync, rmSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, isAbsolute, join } from "node:path"
 import { directories, privateTemp, regular } from "./files.ts"
 import { probeFiles, probeTools } from "./probes.ts"
 import { profiles, type EmulatorProfile } from "./profile.ts"
@@ -42,8 +42,13 @@ export const macos: EmulatorBackend = {
       "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home",
     ]
   },
-  pythons() {
-    const files = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"].flatMap((path) => {
+  pythons(env = process.env) {
+    // On a fresh Mac, /usr/bin/python3 may just prompt to install Xcode.
+    // The operator can pin a private interpreter without changing PATH.
+    const pinned = env.QA_ANDROID_PYTHON
+    const candidates = pinned ? [pinned] : ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
+    const files = candidates.flatMap((path) => {
+      if (!isAbsolute(path)) return []
       try {
         const file = realpathSync(path)
         return regular(file, true) ? [file] : []

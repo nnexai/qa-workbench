@@ -122,7 +122,8 @@ const manual: Record<string, string> = {
 
 Runs on Linux x86_64 with KVM, or on an Apple Silicon Mac after you set
 QA_ANDROID_BACKEND=macos-hvf. On a Mac the SDK tools run as your account without
-a sandbox. doctor checks the setup and starts nothing. doctor --smoke then builds
+a sandbox. Set QA_ANDROID_PYTHON to use an absolute path to Python 3.9+ on a Mac.
+doctor checks the setup and starts no phone. doctor --smoke then builds
 the bundled list sample and starts a private offline phone. It taps, takes
 screenshots, reboots and checks the app again. It needs no registered app and
 keeps no files. Allow several minutes. See docs/android-native.md for both hosts.

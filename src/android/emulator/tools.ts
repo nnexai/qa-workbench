@@ -10,6 +10,7 @@ import {
 import { linux } from "./linux.ts"
 import { macos } from "./macos.ts"
 import { phoneFiles } from "./worker.ts"
+import { macPythonHelp } from "./probes.ts"
 
 const backends = { "linux-kvm": linux, "macos-hvf": macos }
 
@@ -44,7 +45,7 @@ export function sdkTools(backend: EmulatorBackend, env = process.env, home = hom
   const path = resolve(env.ANDROID_HOME || env.ANDROID_SDK_ROOT || backend.sdkHome(home))
   let sdk = path
   try { sdk = realpathSync(path) } catch { /* Missing SDK components are reported individually. */ }
-  const pythons = backend.pythons()
+  const pythons = backend.pythons(env)
   for (const candidate of candidates) {
     const java = installedJdk(candidate, apple)
     if (java) return { java, sdk, pythons }
@@ -86,7 +87,7 @@ export function inspectIssues(backend: EmulatorBackend, { sdk, java }: SdkTools)
 export async function runReadiness(backend: EmulatorBackend, tools: FoundTools, options?: CheckOptions): Promise<Readiness> {
   const issues: string[] = []
   if (!tools.java) issues.push(needJava(backend))
-  if (!tools.pythons.length) issues.push("Install Python 3.9 or later.")
+  if (!tools.pythons.length) issues.push(backend.profile.id === "macos-hvf" ? macPythonHelp : "Install Python 3.9 or later.")
   for (const file of [
     "emulator/emulator", "cmdline-tools/latest/bin/avdmanager", "platform-tools/adb",
     buildTools + "/aapt2", buildTools + "/d8", buildTools + "/apksigner",

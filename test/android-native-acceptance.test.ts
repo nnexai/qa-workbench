@@ -1,7 +1,7 @@
 import { temp } from "./support.ts"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
@@ -9,12 +9,11 @@ import { pathToFileURL } from "node:url"
 import { PNG } from "pngjs"
 import { deviceName } from "../src/android/emulator/device.ts"
 import { root } from "../src/local.ts"
+import { python } from "./python-fixture.ts"
 
 // The real CLI, verification worker, Python supervisor and evidence reader on
 // a pretend Apple Silicon Mac. Only the SDK, the JDK and the host are fake.
 const supported = process.platform === "linux" || process.platform === "darwin"
-const python = supported ? spawnSync("python3", ["-ISB", "-c",
-  "import sys; print(sys.executable if sys.version_info >= (3, 9) else '')"], { encoding: "utf8" }).stdout?.trim() : ""
 const skip = !supported ? "needs Linux or macOS" : !python && "needs Python 3.9 or later"
 
 const quote = (text: string) => "'" + text.replaceAll("'", "'\\''") + "'"
@@ -34,12 +33,17 @@ function mac() {
   const file = (name: string) => join(fake, name)
   mkdirSync(fake, { recursive: true })
   const pythonPath = join(home, "Python 3/python3")
-  script(pythonPath, "exec " + quote(python!) + ' "$@"')
+  script(pythonPath, "exec " + quote(python) + ' "$@"')
+  // A private Python outside the fixed locations, pinned through a link.
+  const pinned = join(home, "Private Python/python3")
+  const pin = join(home, "pinned python3")
+  script(pinned, "exec " + quote(python) + ' "$@"')
+  symlinkSync(pinned, pin)
 
   // The shared stand-in dispatches on its own file name. Its device state
   // lives beside the private HOME, which only exists once a run has begun.
   for (const name of ["avdmanager", "adb", "emulator"]) copyFileSync(join(root, "test/emulator-sdk.py"), file(name))
-  const standIn = (name: string) => "exec " + quote(python!) + " -ISB " + quote(file(name)) + ' "$@"'
+  const standIn = (name: string) => "exec " + quote(python) + " -ISB " + quote(file(name)) + ' "$@"'
   writeFileSync(file("case"), "pass")
   writeFileSync(file("events"), "")
   writeFileSync(file("frame.png"), PNG.sync.write(new PNG({ width: 540, height: 1140 })))
@@ -92,7 +96,7 @@ function mac() {
   writeFileSync(trace, "")
   const lines = (path: string) => readFileSync(path, "utf8").split("\n").filter(Boolean)
 
-  function qa(args: string[], pretend = true, status = 0) {
+  function qa(args: string[], pretend = true, status = 0, extra: Record<string, string> = {}) {
     const child = spawnSync(process.execPath, [
       ...(pretend ? ["--import", pathToFileURL(shim).href] : []), join(root, "src/cli.ts"), ...args,
     ], {
@@ -107,13 +111,14 @@ function mac() {
           ANDROID_HOME: "./Library/Android/sdk",
           QA_FAKE_HOST: "darwin/arm64", QA_FAKE_PYTHON: oldPython + ":" + pythonPath, QA_FAKE_TRACE: trace,
         }),
+        ...extra,
       },
     })
     assert.equal(child.status, status, args.join(" ") + "\n" + child.stderr + child.stdout.slice(0, 2000))
     return JSON.parse(child.stdout)
   }
   return {
-    home, java, python: pythonPath, qa, events: () => lines(file("events")),
+    home, java, oldPython, python: pythonPath, pinned, pin, qa, events: () => lines(file("events")),
     trace: () => lines(trace).map((line): { file?: string; args: string[]; cwd: string; env: Record<string, string>; looked?: string } =>
       JSON.parse(line)),
   }
@@ -147,7 +152,10 @@ test("an APK registered on Apple Silicon is planned, verified and reported as ma
     writeFileSync(join(home, "my journey.json"), JSON.stringify({
       title: "Phone ready", package: "example.app", steps: [{ action: "visible", label: "Ready" }, { action: "visible", id: "main" }],
     }))
-    const supervisors = () => host.trace().filter(({ file }) => file === host.python).filter(({ args }) => args[1]?.endsWith("/emulator.py"))
+    const supervisors = () => host.trace().filter(({ file, args }) => file && args[1]?.endsWith("/emulator.py"))
+    // Every Python asked for its version or started since this trace entry.
+    const pythons = (from = 0) =>
+      [...new Set(host.trace().slice(from).flatMap(({ file, args }) => file && args[0] === "-ISB" ? [file] : []))]
 
     const app = qa(["android", "add", "phone", "--apk", "my app.apk", "--journey", "my journey.json"])
     assert.deepEqual([app.emulator, app.package, app.version, app.steps.length], ["macos-hvf", "example.app", "1.2", 2])
@@ -157,12 +165,24 @@ test("an APK registered on Apple Silicon is planned, verified and reported as ma
 
     const direct = qa(["verify", "--android", "phone", "--expect", stamp, "--out", "my report.zip", "--include", "evidence", "--json"])
     assert.equal(direct.bundle.intact, true)
-    const started = qa(["verify", "--android", "phone", "--expect", stamp, "--background", "--json"])
-    assert.notEqual(started.id, direct.id)
-    qa(["verify", "--result", started.id, "--wait", "--json"])
+    const background = (extra?: Record<string, string>): string => {
+      const { id } = qa(["verify", "--android", "phone", "--expect", stamp, "--background", "--json"], true, 0, extra)
+      qa(["verify", "--result", id, "--wait", "--json"])
+      return id
+    }
+    const ids = [direct.id, background()]
+    assert.deepEqual(pythons(), [host.oldPython, host.python], "without a pin, the first fixed location that works")
+    // The fixed locations still work, so a worker that lost the pin would use them.
+    const before = host.trace().length
+    ids.push(background({ QA_ANDROID_PYTHON: host.pin }))
+    assert.deepEqual(pythons(before), [host.pinned], "a pin replaces the fixed locations")
+    assert.equal(new Set(ids).size, 3)
+    const worker = join(root, "src/verify/worker.ts")
+    assert.deepEqual(host.trace().flatMap(({ file, args, env }) =>
+      file === process.execPath && args.includes(worker) ? [env.QA_ANDROID_PYTHON] : []), [undefined, host.pin])
 
     // The finished evidence no longer depends on the Mac that measured it.
-    for (const id of [direct.id, started.id]) {
+    for (const id of ids) {
       const { verdict, items: [item] } = qa(["verify", "--result", id, "--json"], false)
       assert.deepEqual([verdict, item.issues, item.android.device, item.android.sha256], ["pass", [], device, app.sha256])
       assert.deepEqual(item.rows.map((r: { status: string; screen: { file: string } }) => [r.status, r.screen.file]),
@@ -173,20 +193,20 @@ test("an APK registered on Apple Silicon is planned, verified and reported as ma
 
     // One private supervisor per run, on the selected Python and SDK.
     const phones = supervisors()
-    assert.equal(phones.length, 2)
-    assert.notEqual(phones[0]!.cwd, phones[1]!.cwd)
+    assert.deepEqual(phones.map(({ file }) => file), [host.python, host.python, host.pinned])
+    assert.equal(new Set(phones.map(({ cwd }) => cwd)).size, 3)
     for (const { args, cwd, env } of phones) {
       assert.deepEqual(args.slice(0, 3), ["-ISB", join(root, "src/android/device/emulator.py"), "arm64-v8a"])
       assert.match(cwd, /^(?:\/private)?\/tmp\/qa-phone-\w{6}$/)
       assert.deepEqual([env.HOME, env.JAVA_HOME, env.ANDROID_HOME], [join(cwd, "home"), host.java, join(home, "Library/Android/sdk")])
-      assert.deepEqual([env.ANDROID_SERIAL, env.ANDROID_ADB_SERVER_PORT], [undefined, undefined])
+      for (const name of ["ANDROID_SERIAL", "ANDROID_ADB_SERVER_PORT", "QA_ANDROID_PYTHON"]) assert.equal(env[name], undefined, name)
       assert(!existsSync(cwd))
     }
     const events = host.events()
     assert.deepEqual(events.filter((e) => /^(network|install)\b/.test(e)),
-      [1, 2].flatMap(() => ["network", "install signed.apk", "install app.apk"]))
+      phones.flatMap(() => ["network", "install signed.apk", "install app.apk"]))
     const pids = events.flatMap((e) => /^(?:adb|emulator) \d+$/.test(e) ? [Number(e.split(" ")[1])] : [])
-    assert.equal(pids.length, 4)
+    assert.equal(pids.length, 6)
     for (let i = 0; i < 50 && pids.some(running); i++) await delay(50)
     assert.deepEqual(pids.filter(running), [])
 

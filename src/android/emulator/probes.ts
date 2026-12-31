@@ -80,6 +80,8 @@ export function trouble(tool: keyof typeof names, problem: Problem) {
     : name + " could not start. Run " + command + " in a terminal, or reinstall it for this computer."
 }
 
+export const macPythonHelp = "Install Python 3.9 or later for Apple Silicon. To use a private installation, set QA_ANDROID_PYTHON to the absolute path of its python3 executable."
+
 const hosts = {
   "linux-kvm": {
     accelerated: /accel:\s*0\s+KVM\b/i,
@@ -89,7 +91,7 @@ const hosts = {
   "macos-hvf": {
     accelerated: /accel:\s*0\s+Hypervisor\.Framework\b/i,
     accelerator: "Use the native Apple Silicon Android Emulator with Hypervisor.framework. Check emulator -accel-check.",
-    python: "Install Python 3.9 or later for Apple Silicon.",
+    python: macPythonHelp,
   },
 }
 

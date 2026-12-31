@@ -7,7 +7,7 @@ Use a signed APK with the same **Apps → Android apps** screen, `qa android` co
 | Linux x86_64 | `x86_64` | KVM | Inside bubblewrap, in private user, PID and network namespaces |
 | macOS on Apple Silicon | `arm64-v8a` | Hypervisor.framework | Directly under the Mac account running Workbench, with a temporary home and a dedicated ADB server |
 
-**Apple Silicon support is experimental.** The Mac launcher has been exercised with a simulated SDK and with real Android emulators using Linux acceleration. Booting an ARM64 phone with Hypervisor.framework still needs verification on Apple hardware. Start with [the bundled sample](#prove-that-a-phone-actually-works).
+We verified the Apple Silicon path on a Mac mini M6 running macOS 27.0.1 and Android Emulator 37.3.10. A fresh Android 36.1 ARM64 phone passed the bundled sample, a background journey and a WebView sign-in across two local HTTPS sites. Start with [the bundled sample](#prove-that-a-phone-actually-works) to check your own hardware.
 
 **Use trusted test builds on a private host.** On macOS, the SDK tools that read the manifest, check the signature and run the emulator have your account's permissions. A temporary home and a fresh virtual phone do not sandbox those tools. The emulator and its ADB server open local ports that other processes on the Mac can reach. Use a single-user Mac with trusted local software. The Mac operator must explicitly enable native execution. A browser, APK or journey cannot enable it.
 
@@ -25,6 +25,8 @@ abi=arm64-v8a
 ```
 
 On a Mac with a conventional JDK installation, `export JAVA_HOME="$(/usr/libexec/java_home -v 21 -a arm64)"` selects a native JDK. Workbench skips JDKs identified as Intel builds and also looks in Android Studio, the standard JavaVirtualMachines folders and Homebrew's OpenJDK 21 location. If Node reports `darwin x64`, use a native arm64 terminal and Node installation. Intel Macs are unsupported.
+
+If `python3` prompts you to install developer tools, you can use an existing Python 3.9 or later instead. Set `QA_ANDROID_PYTHON` to an absolute path, for example `export QA_ANDROID_PYTHON="$HOME/tools/python/bin/python3"`. Workbench checks that interpreter and uses it for background jobs too. Unset the variable to return to automatic detection. You do not need Xcode for the emulator.
 
 **On Linux x86_64**, install bubblewrap, allow unprivileged user namespaces and give the Workbench account read and write access to `/dev/kvm`. The default backend is `linux-kvm`.
 

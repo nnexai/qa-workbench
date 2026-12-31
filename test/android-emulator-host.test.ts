@@ -134,6 +134,26 @@ test("only Linux x86_64 and Apple Silicon have an emulator, and only an exact op
   assert.match(hostIssue({ id: "linux-kvm", enabled: false })!, /requires QA_ANDROID_BACKEND=linux-kvm or an unset/)
 })
 
+test("a Mac can use a private Python without Xcode and never falls back from an invalid pin", async () => {
+  const { home, java, python } = mac()
+  const link = join(home, "my python")
+  symlinkSync(python, link)
+  const tools = (path: string) => sdkTools(macos, { JAVA_HOME: java, QA_ANDROID_PYTHON: path }, home)
+  assert.deepEqual(tools(link).pythons, [python])
+  assert.deepEqual((await runReadiness(macos, tools(link))).issues, [])
+  const data = join(home, "no execute")
+  writeFileSync(data, "not a Python executable", { mode: 0o600 })
+  for (const path of ["python3", "./my python", home, data, join(home, "missing")]) {
+    const invalid = tools(path)
+    assert.deepEqual(invalid.pythons, [])
+    const { issues } = await runReadiness(macos, invalid)
+    assert.equal(issues.length, 1)
+    assert.match(issues[0]!, /QA_ANDROID_PYTHON.*absolute path/)
+    assert(!issues[0]!.includes(home))
+  }
+  assert.deepEqual(sdkTools(linux, { QA_ANDROID_PYTHON: link }, home).pythons, linux.pythons())
+})
+
 test("SDK and JDK roots follow the Mac layout, including spaces, and explicit settings win", () => {
   const { home, sdk, java } = mac()
   // Only the fixture's own Studio and JDKs are candidates.
@@ -254,7 +274,7 @@ test("readiness accepts only Hypervisor.framework and the emulator, ADB and Pyth
   assert.equal(issues.length, 3)
   for (const [index, wanted] of [/-net-socket fd support/, /dedicated ADB server/, /Python 3\.9 or later for Apple Silicon/].entries())
     assert.match(issues[index]!, wanted)
-  assert((await runIssues(macos, { sdk, java, python: "" })).includes("Install Python 3.9 or later."))
+  assert((await runIssues(macos, { sdk, java, python: "" })).some((issue) => issue.includes("QA_ANDROID_PYTHON")))
 })
 
 test("a slow or broken tool gets its own advice, and its output is never shown", async () => {

@@ -1,6 +1,6 @@
 import { temp } from "./support.ts"
 import assert from "node:assert/strict"
-import { execFileSync, spawn } from "node:child_process"
+import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -12,6 +12,7 @@ import { executePhone } from "../src/android/emulator/protocol.ts"
 import { journeySchema } from "../src/android/spec.ts"
 import { root } from "../src/local.ts"
 import { identity } from "../src/process-owner.ts"
+import { python } from "./python-fixture.ts"
 
 const journey = journeySchema.parse({
   title: "Phone ready", package: "example.app", steps: [{ action: "visible", label: "Ready" }],
@@ -26,7 +27,7 @@ function fixture(scenario: string, directory = mkdtempSync(join(temp, "phone-"))
   const output = join(directory, "out")
   mkdirSync(output)
   const apk = join(directory, "app.apk")
-  const python = execFileSync("python3", ["-ISB", "-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim()
+  assert(python, "needs Python 3.9 or later")
   const standIn = readFileSync(join(root, "test/emulator-sdk.py"))
   const tool = (path: string, contents: string | Buffer) => {
     mkdirSync(dirname(path), { recursive: true })
