@@ -40,8 +40,13 @@ export const replayJob = ({ name, request }: SavedCase) => ({
 // Hand exactly this definition to a detached verification. A ready row means
 // its revision still matches the environment. The stamp covers the row, and
 // the worker plans again, so a later change cannot start either.
-export async function verifySaved(saved: SavedCase, signal?: AbortSignal): Promise<SavedReplay> {
+export async function verifySaved(
+  saved: SavedCase,
+  signal?: AbortSignal,
+  queue = background,
+): Promise<SavedReplay> {
   let stamp: string | undefined
+  const completed = new Set<string>()
   try {
     const job = replayJob(saved)
     const preview = await prepareJob(job)
@@ -57,17 +62,20 @@ export async function verifySaved(saved: SavedCase, signal?: AbortSignal): Promi
     if (signal?.aborted) throw new InputError("The page was closed before the replay started.")
     // A busy runner would only leave an inconclusive report behind.
     if (active()) throw new InputError("Another run is in progress. Run this test when it finishes.")
+    // Identical retests can have the same stamp. A past pass is never an
+    // acknowledgement of the call below.
+    for (const r of latestRecords()) if (r.stamp === preview.stamp && r.ended) completed.add(r.id)
     stamp = preview.stamp
-    const { id } = await background({ ...job, expect: stamp })
+    const { id } = await queue({ ...job, expect: stamp })
     return { status: "queued", id }
   } catch (e) {
     const reason = explain(e)
     if (!stamp) return { status: "not-started", reason }
-    // The worker can be admitted and still lose its reply. Its record has this
-    // stamp, which covers the save time, so it belongs to this test alone.
+    // Delivery can fail on either side of admission. Absence of a record
+    // right now does not prove that the detached worker stopped.
     try {
-      const known = latestRecords().find((r) => r.stamp === stamp)
-      return known ? { status: "queued", id: known.id } : { status: "not-started", reason }
+      const known = latestRecords().find((r) => r.stamp === stamp && !completed.has(r.id))
+      return known ? { status: "queued", id: known.id } : { status: "unknown", reason }
     } catch {
       return { status: "unknown", reason }
     }

@@ -256,6 +256,22 @@ test("a saved test without a replay says so and starts nothing", options, async 
   assert.deepEqual([calls, reports("left")], [[], []])
 })
 
+test("a missing acknowledgement cannot turn a previous pass into this replay's result", options, async (t) => {
+  const { calls } = await shop(t)
+  const api = await apiRun()
+  const { saved, verification } = await promoteAndVerify(api.id, "unconfirmed")
+  assert.equal((await measured(queued(verification), "unconfirmed")).verdict, "pass")
+  calls.length = 0
+  let attempts = 0
+  const missing = await verifySaved(saved, undefined, async () => {
+    attempts++
+    throw new Error("Worker connection closed")
+  })
+  assert.equal(missing.status, "unknown")
+  assert.equal(replayReceipt(saved, missing).next, "qa verify --list")
+  assert.deepEqual([attempts, calls, reports("unconfirmed").length], [1, [], 1])
+})
+
 test("a lost worker reply finds the replay that was accepted and never starts a second", options, async (t) => {
   const { calls } = await shop(t)
   const api = await apiRun()
