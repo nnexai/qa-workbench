@@ -125,8 +125,10 @@ const manual: Record<string, string> = {
 
 On a new computer, setup previews the missing tools and any problems. It installs
 nothing and exits 0 even if it lists problems. setup --install downloads the tools
-to ~/.qa-workbench-tools, leaves Google's license prompts to you and tests the
-bundled sample. To also start the web app, use npm run android -- --install.
+to ~/.qa-workbench-tools and tests the bundled sample. It asks for confirmation
+before an SDK download. For unattended installs, set QA_ANDROID_SDK_TERMS=accepted
+only if you have accepted the terms at https://developer.android.com/studio/terms.
+To also start the web app, use npm run android -- --install.
 
 Runs on Linux x86_64 with KVM or on an Apple Silicon Mac. On a Mac the SDK tools
 run as your account without a sandbox. Running setup allows this for that command.

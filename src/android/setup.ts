@@ -2,6 +2,7 @@ import { spawn } from "node:child_process"
 import { lstatSync, mkdirSync, rmSync, rmdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
+import { createInterface } from "node:readline"
 import { InputError } from "../model.ts"
 import { bootstrap, type Component } from "./bootstrap.ts"
 import { privateTemp, regular } from "./emulator/files.ts"
@@ -26,6 +27,7 @@ export function operatorBackend(uploads: boolean, env = process.env) {
 }
 
 const labels = { tools: "Google Android command-line tools", java: "Eclipse Temurin JDK 21", python: "Python for Apple Silicon" }
+const terms = "https://developer.android.com/studio/terms"
 
 export async function setupPlan(backend: EmulatorBackend, signal: AbortSignal, env = process.env, home = homedir()) {
   const { profile } = backend
@@ -60,7 +62,10 @@ export async function setupPlan(backend: EmulatorBackend, signal: AbortSignal, e
       packages = [...new Set([...own.packages, ...(update ? ["emulator", "platform-tools"] : [])])]
     }
   }
-  return { host: profile.id, abi: profile.abi, downloads, packages, problems, folder: local.dir }
+  return {
+    host: profile.id, abi: profile.abi, downloads, packages, problems, folder: local.dir,
+    ...(packages.length || downloads.includes("tools") ? { terms } : {}),
+  }
 }
 
 function ensurePrivate(path: string) {
@@ -69,8 +74,32 @@ function ensurePrivate(path: string) {
     throw new InputError("Use a private setup directory owned by this account, without links. Check " + path + ".")
 }
 
-// Let the SDK manager prompt on the operator's terminal. Never pipe a license
-// answer or inherit another Android installation, shell or Java configuration.
+// CLI tools 24 can download the whole SDK after only printing a URL. Check
+// with the operator first. Never write license files or answer for them.
+export async function confirmSdkDownload(
+  env: NodeJS.ProcessEnv, signal: AbortSignal, progress: (text: string) => void,
+  input: NodeJS.ReadableStream & { isTTY?: boolean } = process.stdin,
+) {
+  signal.throwIfAborted()
+  if (env.QA_ANDROID_SDK_TERMS === "accepted") return
+  progress("Review the Android SDK terms at " + terms)
+  if (!input.isTTY)
+    throw new InputError("Run setup in a terminal to confirm the download. For unattended setup, set QA_ANDROID_SDK_TERMS=accepted only if you have accepted the terms.")
+  progress("Have you accepted these terms and want to download the SDK now? [y/N]")
+  const lines = createInterface({ input, terminal: false, signal })
+  try {
+    for await (const answer of lines) {
+      if (/^y(es)?$/i.test(answer.trim())) return
+      break
+    }
+  } finally {
+    lines.close()
+  }
+  throw new InputError("Download declined. No tools were installed.")
+}
+
+// Keep any further SDK prompts on the operator's terminal. Never pipe an answer
+// or inherit another Android installation, shell or Java configuration.
 async function installPackages(sdk: string, java: string, android: string, packages: string[], signal: AbortSignal) {
   signal.throwIfAborted()
   const scratch = privateTemp("qa-packages-")
@@ -102,12 +131,14 @@ async function installPackages(sdk: string, java: string, android: string, packa
   }
 }
 
-const installers = { bootstrap, installPackages }
+const installers = { bootstrap, installPackages, confirmSdkDownload }
 export async function installMissing(backend: EmulatorBackend, signal: AbortSignal, progress: (text: string) => void,
   env = process.env, home = homedir(), install = installers) {
   const plan = await setupPlan(backend, signal, env, home)
   if (plan.problems.length) throw new InputError(plan.problems.join(" "))
   if (!plan.downloads.length && !plan.packages.length) return plan
+  if (plan.terms) await install.confirmSdkDownload(env, signal, progress)
+  signal.throwIfAborted()
   const dirs = privateTools(home, backend.profile)
   ensurePrivate(dirs.base)
   ensurePrivate(dirs.dir)

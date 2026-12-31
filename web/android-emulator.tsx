@@ -36,8 +36,8 @@ export const InstallAndroid = () => (
   <>
     <code>npm run android -- --install</code>
     <p>
-      Downloads only the missing tools to a private folder for your account. This can be several GB, and Google may ask
-      you to accept its SDK licenses. It then tests a sample phone and starts Workbench with uploads of trusted APKs on.
+      Downloads only the missing tools to a private folder for your account. Review the SDK terms in the terminal before
+      downloading several GB. Setup tests a sample phone and starts Workbench with uploads of trusted APKs on.
     </p>
   </>
 )

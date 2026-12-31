@@ -47,7 +47,7 @@ node src/cli.ts android setup
 npm run android -- --install
 ```
 
-The first command installs nothing. If it lists `problems`, [fix those first](docs/android-native.md#set-up-the-host-once). The second can download several GB. Read any Google license prompts in the terminal and answer them yourself. Workbench opens after a bundled sample passes on a fresh phone. From then on, start with `npm run android`, which installs nothing.
+The first command installs nothing. If it lists `problems`, [fix those first](docs/android-native.md#set-up-the-host-once). The second asks you to review the [Android SDK terms](https://developer.android.com/studio/terms) before downloading the SDK, which can take several GB. Workbench prints its address after a bundled sample passes on a fresh phone. From then on, start with `npm run android`, which installs nothing.
 
 **On a Mac, these commands let the Android SDK tools run as your account without a sandbox.** Use trusted builds and synthetic data only.
 

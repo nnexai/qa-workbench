@@ -7,12 +7,13 @@ import {
 } from "node:fs"
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
+import { Readable } from "node:stream"
 import { test } from "node:test"
 import { privateTools, missingSdk } from "../src/android/emulator/layout.ts"
 import { emulatorId, type EmulatorId } from "../src/android/emulator/profile.ts"
 import { backends, sdkTools } from "../src/android/emulator/tools.ts"
 import type { EmulatorBackend } from "../src/android/emulator/types.ts"
-import { installMissing, operatorBackend, setupPlan } from "../src/android/setup.ts"
+import { confirmSdkDownload, installMissing, operatorBackend, setupPlan } from "../src/android/setup.ts"
 import { root } from "../src/local.ts"
 import { launch } from "../src/browser.ts"
 
@@ -36,6 +37,7 @@ function fixture(host: EmulatorId) {
   const controller = new AbortController()
   const { signal } = controller
   const install: NonNullable<Parameters<typeof installMissing>[5]> = {
+    async confirmSdkDownload() {},
     async bootstrap(id, part, path) {
       assert.equal(id, host)
       assert(!existsSync(path))
@@ -91,6 +93,28 @@ for (const host of ["macos-hvf", "linux-kvm"] as const) {
     assert(!existsSync(join(dirs.dir, ".installing")))
   })
 }
+
+test("declining before SDK downloads leaves an untouched home, including on a Mac missing Python", async () => {
+  const { install, plan, run, calls, home } = fixture("macos-hvf")
+  const notes: string[] = []
+  assert.equal((await plan()).terms, "https://developer.android.com/studio/terms")
+  const terminal = (reply: string[], isTTY = true) => Object.assign(Readable.from(reply), { isTTY })
+  for (const reply of [["n\n"], ["\n"], [], ["maybe\n", "yes\n"]]) {
+    install.confirmSdkDownload = (env, signal) => confirmSdkDownload(env, signal, (s) => notes.push(s), terminal(reply))
+    await assert.rejects(run(), /declined/)
+    assert.deepEqual(calls, [])
+    assert.deepEqual(readdirSync(home), [])
+  }
+  assert(notes[0]?.includes("developer.android.com/studio/terms"))
+  install.confirmSdkDownload = (env, signal) => confirmSdkDownload(env, signal, noop, terminal(["yes\n"], false))
+  await assert.rejects(run(), /unattended/)
+  assert.deepEqual(calls, [])
+  await run({ QA_ANDROID_SDK_TERMS: "accepted" })
+  assert.equal((await plan()).terms, undefined)
+  install.confirmSdkDownload = async () => { throw new Error("Unnecessary prompt") }
+  await run()
+  await confirmSdkDownload({}, new AbortController().signal, noop, terminal(["Yes\n"]))
+})
 
 test("an explicit SDK or Python and a missing host prerequisite cannot be silently replaced", async () => {
   const { backend, calls, run, home } = fixture("macos-hvf")

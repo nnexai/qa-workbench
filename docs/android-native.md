@@ -30,14 +30,16 @@ The preview installs nothing and starts no phone. It prints JSON with the tools 
 npm run android -- --install
 ```
 
-1. Workbench downloads only what is missing. This can include JDK 21, Google's command line tools and, on a Mac, Python. It checks each of these against a SHA-256 pinned in the code.
-2. Google's SDK manager installs the emulator and the image for your computer. The whole download can be several GB. Read any license prompts in the terminal and answer them yourself. Workbench never accepts a license for you.
+1. If an SDK download is needed, Workbench shows the [Android SDK terms](https://developer.android.com/studio/terms). Confirm in the terminal only if you have accepted them. Pressing Enter without a reply stops setup before any download.
+2. Workbench fetches any missing tools. These can include JDK 21, Google's command-line tools and, on a Mac, Python. Workbench checks each of these against a SHA-256 pinned in the code. Google's SDK manager installs the emulator and the image for your computer. The whole download can be several GB.
 3. A bundled sample must pass all six steps on a fresh phone.
 4. Workbench starts and prints the address of the Android page. APK uploads stay on until you stop it.
 
 Tools go into `~/.qa-workbench-tools`, which only your account can read. An existing SDK is left unchanged. If the one in the default folder or `ANDROID_HOME` is complete and current, Workbench uses it. To install and test without starting the web app, run `node src/cli.ts android setup --install`.
 
 **On a Mac, running any of these commands is your consent to run the SDK tools without a sandbox.** It lasts until that command ends. There is no separate prompt, and nothing is saved for later commands.
+
+For unattended setup on a machine where you have already accepted those terms, set `QA_ANDROID_SDK_TERMS=accepted` for the install command. Otherwise a command without a terminal stops before downloading the SDK. There is no prompt when no SDK download is needed. Workbench never writes an acceptance file or answers questions from the SDK manager.
 
 ### Start Workbench again
 
@@ -79,7 +81,7 @@ abi=x86_64
 
 Adjust the paths to your machine. Linux uses the `linux-kvm` backend by default. Without `JAVA_HOME`, Workbench looks for JDK 21 in Android Studio and the usual system folders. On a Mac, set `QA_ANDROID_PYTHON` to the absolute path of a `python3` executable to choose a specific Python 3.9 or later.
 
-Install the SDK Command-line Tools under `cmdline-tools/latest`, then add the packages once. `sdkmanager` asks about licenses.
+Review the [Android SDK terms](https://developer.android.com/studio/terms) before installing the SDK command-line tools under `cmdline-tools/latest`, then add the packages once. Some versions of `sdkmanager` only print a link to the terms.
 
 ```sh
 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
