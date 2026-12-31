@@ -1,5 +1,5 @@
 import { release, sites, suite } from "./suite-fixture.ts"
-import { addJourney, apk, simulatedPhone } from "./phone-suite-fixture.ts"
+import { addJourney, apk, simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import { temp } from "./support.ts"
 import { update } from "./verify-fixture.ts"
 import assert from "node:assert/strict"
@@ -24,9 +24,9 @@ import { checkedResult, totals, type Target, type Verification } from "../src/ve
 import type { Verified } from "../src/verify/run.ts"
 import { hash } from "../src/work/projects.ts"
 
-// The emulator is a script. The namespace, the JSON pipe, the staging gateway,
+// The emulator is a script. The host adapter, the JSON pipe, the staging gateway,
 // the sites, the receipts, the ledger and the reports are real.
-simulatedPhone()
+simulatedPhoneSuite()
 const simulated = { skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }
 beforeEach(() => { for (const { id } of latestRecords(-1)) forget(id) })
 

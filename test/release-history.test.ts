@@ -370,7 +370,9 @@ test("Runs answers whether a deployment regressed and only previews the next che
   const picker = page.getByRole("combobox", { name: "Deployment" })
   assert.equal(await picker.inputValue(), "environment/shop")
   await picker.focus()
-  await page.keyboard.press("ArrowDown")
+  // Select “First launch” by its initial. On macOS an arrow opens the
+  // native picker without committing a selection.
+  await page.keyboard.press("f")
   await page.getByRole("heading", { name: "1 step regressed" }).waitFor()
   assert(await picker.evaluate((e) => document.activeElement === e))
   assert.equal(page.url(), ui.url + "/#runs/history/android/first-launch")

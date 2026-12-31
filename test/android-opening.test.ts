@@ -1,5 +1,5 @@
 import { temp } from "./support.ts"
-import { apk, simulatedPhone } from "./phone-suite-fixture.ts"
+import { apk, simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, linkSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -14,9 +14,9 @@ import { configSchema, InputError } from "../src/model.ts"
 import { hash } from "../src/work/projects.ts"
 
 // Scripts stand in for the SDK, the JDK and the phone. The commands, the
-// namespace, the registry and the report are real. No emulator starts.
+// host adapter, the registry and the report are real. No emulator starts.
 init()
-simulatedPhone()
+simulatedPhoneSuite()
 writeFileSync(join(process.env.ANDROID_HOME!, "build-tools/35.0.0/apksigner"),
   '#!/bin/sh\nif test "$1" = verify; then ! grep -q unsigned "$2"; else : > signed.apk; fi\n', { mode: 0o755 })
 const ready = { skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }

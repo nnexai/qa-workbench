@@ -2,7 +2,7 @@ import { release, saveCheck, sites, suite } from "./suite-fixture.ts"
 import { temp } from "./support.ts"
 import { register } from "./verify-fixture.ts"
 import { linux } from "./work-fixture.ts"
-import { addJourney, apk, simulatedPhone } from "./phone-suite-fixture.ts"
+import { addJourney, apk, simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import type {} from "../examples/release-check.ts"
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
@@ -456,7 +456,7 @@ test("the guide shows valid selections and names files that exist", () => {
   for (const command of commands) assert(existsSync(join(root, command.slice(15, -1))), command)
 })
 
-simulatedPhone()
+simulatedPhoneSuite()
 test("Android journeys report each step and hold back the pass with the site", { timeout: 120000, skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }, async (t) => {
   await sites(t, "shop")
   await addJourney("timer", apk("1.0"))

@@ -1,7 +1,7 @@
 import { release, sites, suite } from "./suite-fixture.ts"
 import { temp } from "./support.ts"
 import { update } from "./verify-fixture.ts"
-import { addJourney, apk, phonesRun, simulatedPhone } from "./phone-suite-fixture.ts"
+import { addJourney, apk, phonesRun, simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import { next, screen } from "./phone-diff-fixture.ts"
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
@@ -29,7 +29,7 @@ import { reopen } from "../src/verify/reopen.ts"
 import { checkedResult, totals, type Verification } from "../src/verify/result.ts"
 import { verify } from "../src/verify/run.ts"
 
-simulatedPhone()
+simulatedPhoneSuite()
 const simulated = { skip: !(await doctor()).ok && "No private namespace or KVM device on this machine." }
 const all = ["pass", "pass", "pass", "pass"] as const
 const pass = [...all]

@@ -97,6 +97,8 @@ export function simulatedPhoneSuite() {
   simulatedPhone(undefined, { after })
 }
 
+// Without a scope this is always the Linux phone, so a Mac skips its tests. Only
+// tests of the Linux runner or sandbox itself should leave the scope out.
 type Scope = { after(cleanup: () => void): void }
 export function simulatedPhone(request: "GET /build" | "POST /reserve" = "GET /build", t?: Scope) {
   const sdk = join(temp, "sdk")

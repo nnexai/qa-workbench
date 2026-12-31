@@ -1,9 +1,9 @@
 import { temp } from "./support.ts"
 import { suite } from "./suite-fixture.ts"
-import { addJourney, apk, simulatedPhone } from "./phone-suite-fixture.ts"
+import { addJourney, apk, simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 import assert from "node:assert/strict"
 import { ChildProcess } from "node:child_process"
-import { writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { beforeEach, test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
@@ -28,13 +28,16 @@ child.spawn = function (options) {
   return spawn.call(this, options)
 }
 const count = (text: string) => ran.filter((line) => line.includes(text)).length
-const questions = ["/usr/bin/true", "emulator -accel-check", "adb help", "python3 -ISB", "emulator -help-net-socket"]
+// Only Linux has a sandbox, so only Linux also asks whether that starts.
+const questions = [...(process.platform === "linux" ? ["/usr/bin/true"] : []),
+  "emulator -accel-check", "adb help", "python3 -ISB", "emulator -help-net-socket"]
 
-simulatedPhone()
+simulatedPhoneSuite()
+const healthy = readFileSync(adb)
 const ready = { skip: !(await doctor()).ok && "No private namespace or KVM device on this machine.", timeout: 90_000 }
 beforeEach(async () => {
   if (ready.skip) return
-  simulatedPhone()
+  writeFileSync(adb, healthy)
   const build = apk("1.0")
   for (const name of names) await addJourney(name, build)
   ran = []
@@ -45,7 +48,7 @@ test("registration and a preview without a runnable phone ask no SDK tool", read
   assert.deepEqual(ran, [])
   await addJourney("timer", apk("1.0"))
   assert.equal(ran.length, 2)
-  assert.equal(count("/tools/"), ran.length, "only the two package inspectors")
+  assert.equal(count(process.platform === "linux" ? "/tools/" : "/build-tools/35.0.0/"), ran.length, "only the two package inspectors")
   ran = []
   assert("blocked" in (await previewVerification({ format: "qa.verify/v1", android: "missing" })).subjects[0]!)
   assert.deepEqual(ran, [])
@@ -79,7 +82,7 @@ test("each start checks again after its preview, and a tool that broke in betwee
   assert.deepEqual(result.items.map((i) => i.verdict), ["pass", "inconclusive"], JSON.stringify(result.items))
   assert.match(JSON.stringify(result.items[1]), /Update Android SDK Platform-Tools/)
   assert.equal(count("adb help"), 3)
-  assert.equal(count("/bench/inspect/emulator.py"), 1)
+  assert.equal(count(process.platform === "linux" ? "/bench/inspect/emulator.py" : "/device/emulator.py"), 1)
 })
 
 test("a build replaced while the tools answer is the one that is reviewed", ready, async () => {

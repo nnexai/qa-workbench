@@ -1,9 +1,10 @@
 import { temp } from "./support.ts"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
-import { test, type TestContext } from "node:test"
+import fs, { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
+import { basename, join } from "node:path"
+import { mock, test, type TestContext } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
 import { PNG } from "pngjs"
 import { doctorApi, type SampleResult } from "../src/android/doctor-http.ts"
@@ -11,7 +12,7 @@ import { doctor } from "../src/android/driver.ts"
 import { smoke, smokeJourney } from "../src/android/smoke.ts"
 import { stepTitle } from "../src/android/spec.ts"
 import { serve } from "../src/server.ts"
-import { simulatedPhone } from "./phone-suite-fixture.ts"
+import { simulatedPhoneSuite } from "./phone-suite-fixture.ts"
 
 const never = new AbortController().signal
 const setup = { ok: true, emulator: undefined, issues: [] }
@@ -120,8 +121,9 @@ test("phases reach only the request that started the sample", async () => {
 })
 
 test("the route needs the page key and origin, and a host that is off builds nothing", async (t) => {
+  const before = process.env.QA_ANDROID_BACKEND
   process.env.QA_ANDROID_BACKEND = "disabled"
-  t.after(() => { delete process.env.QA_ANDROID_BACKEND })
+  t.after(() => { if (before === undefined) delete process.env.QA_ANDROID_BACKEND; else process.env.QA_ANDROID_BACKEND = before })
   const { ui, post } = await server(t)
   assert.equal((await post({}, { "X-QA-Key": "wrong" })).status, 403)
   assert.equal((await post({}, { Origin: "http://elsewhere.example" })).status, 403)
@@ -144,11 +146,18 @@ test("the route needs the page key and origin, and a host that is off builds not
   assert.equal(same.data.smoke.status, "not-run")
 })
 
-simulatedPhone()
+simulatedPhoneSuite()
 const skip = !(await doctor()).ok && "No private namespace or KVM device on this machine."
+const phone = process.platform === "darwin" ? "arm64-v8a on Hypervisor.framework" : "x86_64 on KVM"
 const tools = join(temp, "sdk/build-tools/35.0.0")
 mkdirSync(join(tools, "lib"))
 for (const jar of ["d8.jar", "apksigner.jar"]) writeFileSync(join(tools, "lib", jar), "jar")
+// The bash 3.2 of a Mac cannot expand an empty list of compiled classes.
+writeFileSync(join(temp, "jdk/bin/javac"), "#!/bin/sh\n: > build/Main.class\n", { mode: 0o755 })
+// A Mac keeps the private folders in /private/tmp, whatever TMPDIR says. Follow
+// the ones made by this process, apart from any other run on this machine.
+const made = mock.method(fs, "mkdtempSync").mock
+syncBuiltinESMExports()
 
 test("a page can follow the sample, and other callers still get one JSON result", { skip, timeout: 60_000 }, async (t) => {
   // The fake signer writes the manifest that the fake inspector prints. The
@@ -168,7 +177,7 @@ done
   assert.deepEqual(seen.map((e) => e.progress), [
     "Building the bundled sample",
     "Checking the Android package and journey",
-    "Starting Android 36.1 x86_64 on KVM offline",
+    "Starting Android 36.1 " + phone + " offline",
     ...smokeJourney.steps.slice(0, 4).map((step, i) => "Step " + (i + 1) + " of 6 · " + stepTitle(step)),
   ])
   const plain = await post({ smoke: true })
@@ -192,7 +201,9 @@ for (const headers of [{}, live]) test("a disconnect stops a real sample build a
   writeFileSync(join(tools, "aapt2"), "#!/bin/sh\n" + wait + "\n", { mode: 0o755 })
   const alive = () => spawnSync("pgrep", ["-f", "^" + wait + "$"]).status === 0
   // Bundling the page can leave a compile cache next to the private folders.
-  const left = () => readdirSync(scratch).filter((name) => name.startsWith("qa-"))
+  const left = () => [...new Set([
+    ...readdirSync(scratch), ...made.calls.map((call) => String(call.result)).filter((dir) => existsSync(dir)).map((dir) => basename(dir)),
+  ])].filter((name) => name.startsWith("qa-"))
   const { open, post } = await server(t)
   assert.equal((await post({})).data.ok, true)
   assert.deepEqual(left(), [])
