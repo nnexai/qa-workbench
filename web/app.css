@@ -1873,7 +1873,9 @@ legend small {
 .agent-choice p {
   margin: 8px 0 12px;
 }
-.agent-choice strong { overflow-wrap: anywhere; }
+.agent-choice strong, .agent-choice b { overflow-wrap: anywhere; }
+.agent-choice .verify-as { gap: 10px 13px; margin-top: 12px; }
+.agent-choice .verify-as label { flex: 1 1 150px; min-width: 0; margin: 0; }
 .agent-choice .inline-field {
   display: flex;
   flex-direction: row;

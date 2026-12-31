@@ -106,6 +106,11 @@ export function Planning({
             {targetLabel(job.request.target)}
             {!!job.request.widths?.length && " · " + job.request.widths.join(" / ") + " px"}
           </p>
+          {job.verifyAs && !job.run && stage !== "cancelled" && (
+            <p>
+              Save and verify is on. A finished run is saved as <b>{job.verifyAs}</b> and replayed once.
+            </p>
+          )}
           {!job.ended && (
             <div class="prep-now" role="status">
               <b>{stage === "inspecting" ? "Inspecting the starting page" : "Planning acceptance checks"}</b>
@@ -143,6 +148,7 @@ export function Planning({
                   open({
                     input: job.request,
                     preview: job.preview,
+                    verifyAs: job.verifyAs,
                     collections: job.collections,
                     inputKeys: job.inputKeys,
                   })
@@ -165,6 +171,7 @@ export function Planning({
                     input: job.request,
                     describe: true,
                     configureSetup: stage === "setup",
+                    verifyAs: job.verifyAs,
                     collections: job.collections,
                     inputKeys: job.inputKeys,
                   })

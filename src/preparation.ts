@@ -3,10 +3,11 @@ import { z } from "zod"
 import { selection, getCollection } from "./collections.ts"
 import { config } from "./local.ts"
 import { usageTotals, type Span } from "./metrics.ts"
-import { InputError, explain, requestSchema, type Request, type Plan, type Activity } from "./model.ts"
+import { InputError, explain, key, requestSchema, type Request, type Plan, type Activity } from "./model.ts"
 import { fixtureValues, plan } from "./plan.ts"
 import { active } from "./run.ts"
 import { SkillSetupRequest } from "./skills.ts"
+import { checkPlan, checkRequest } from "./verify-as.ts"
 
 export type Preparation = {
   id: string
@@ -15,10 +16,12 @@ export type Preparation = {
   request: Request
   inputKeys?: string[]
   collections?: string[]
+  /** Save the finished run under this name and replay it once. */
+  verifyAs?: string
   activity: Activity[]
   usage?: ReturnType<typeof usageTotals>
   stage: "inspecting" | "planning" | "review" | "setup" | "started" | "failed" | "cancelled"
-  preview?: { plan: Plan; token: string }
+  preview?: { plan: Plan; token: string; verifyAs?: string }
   run?: string
   error?: string
   setup?: SkillSetupRequest["setup"]
@@ -27,17 +30,19 @@ const launchSchema = z.strictObject({
   input: requestSchema,
   values: fixtureValues.optional(),
   collections: selection.optional(),
+  verifyAs: key.optional(),
 })
 const duration = 15 * 60 * 1000
+type Handle = (p: Plan, ids?: string[], verifyAs?: string) => string
 
 // Direct agent launches belong to the local server. Polling, navigating away
 // and refreshing a tab never repeat the survey, model call or test.
 export class Preparations {
   private states = new Map<string, Preparation>()
   private current?: { state: Preparation; controller: AbortController; done: Promise<void> }
-  private remember: (p: Plan, ids?: string[]) => string
-  private start: (p: Plan, ids?: string[]) => string
-  constructor(remember: (p: Plan, ids?: string[]) => string, start: (p: Plan, ids?: string[]) => string) {
+  private remember: Handle
+  private start: Handle
+  constructor(remember: Handle, start: Handle) {
     this.remember = remember
     this.start = start
   }
@@ -66,11 +71,17 @@ export class Preparations {
       this.current?.state ?? Array.from(this.states.values()).findLast((p) => p.stage === "review")
     return value ? { id: value.id, stage: value.stage } : undefined
   }
-  private async prepare(state: Preparation, controller: AbortController, values?: Record<string, string>) {
+  private async prepare(
+    state: Preparation,
+    request: Request,
+    controller: AbortController,
+    values?: Record<string, string>,
+  ) {
     const trace: Span[] = []
     const { signal } = controller
+    const { collections, verifyAs } = state
     try {
-      const p = await plan(state.request, config(), signal, {
+      const p = await plan(request, config(), signal, {
         survey: true,
         values,
         progress: {
@@ -88,10 +99,11 @@ export class Preparations {
       signal.throwIfAborted()
       if (!p.agent || p.effect === "commit") throw new InputError("Preview this request before running it.")
       if (p.pendingSimulation || p.coverageGaps.length || active()) {
-        state.preview = { plan: p, token: this.remember(p, state.collections) }
+        state.preview = { plan: p, token: this.remember(p, collections, verifyAs), verifyAs }
         state.stage = "review"
       } else {
-        state.run = this.start(p, state.collections)
+        if (verifyAs) checkPlan(p, verifyAs)
+        state.run = this.start(p, collections, verifyAs)
         state.stage = "started"
       }
     } catch (e) {
@@ -108,7 +120,7 @@ export class Preparations {
   launch(raw: unknown) {
     this.expire()
     if (this.current || active()) throw new InputError("Another test is in progress.")
-    const { input, values, collections } = launchSchema.parse(raw)
+    const { input, values, collections, verifyAs } = launchSchema.parse(raw)
     if (
       !input.usePi ||
       input.agentPlan ||
@@ -118,6 +130,7 @@ export class Preparations {
       input.probes
     )
       throw new InputError("Start a new agent requirement or preview the supplied checks.")
+    const request = verifyAs ? checkRequest(input, verifyAs, values) : input
     for (const id of collections ?? []) getCollection(id)
     while (this.states.size >= 64) this.states.delete(this.states.keys().next().value!)
     const state: Preparation = {
@@ -128,11 +141,12 @@ export class Preparations {
       request: input,
       activity: [],
       collections,
+      verifyAs,
       inputKeys: values ? Object.keys(values) : undefined,
     }
     const controller = new AbortController()
     this.states.set(state.id, state)
-    const done = Promise.resolve().then(() => this.prepare(state, controller, values))
+    const done = Promise.resolve().then(() => this.prepare(state, request, controller, values))
     this.current = { state, controller, done }
     return { id: state.id }
   }

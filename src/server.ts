@@ -50,7 +50,7 @@ import {
 } from "./collections.ts"
 import { hasCase, config, getRun, init, loadCase, root, runPath } from "./local.ts"
 import { InputError, explain, key, type Plan } from "./model.ts"
-import { frozen, plan, resolvePlan, revision } from "./plan.ts"
+import { frozen, parse, plan, resolvePlan, revision } from "./plan.ts"
 import { readScratch, scratchFiles, preparedFiles } from "./scratch.ts"
 import { hasPi } from "./pi.ts"
 import { localUsage } from "./meter.ts"
@@ -64,6 +64,8 @@ import { editMarker, getMarker } from "./marker.ts"
 import { cancel, changes, history, removeRun, replay, start, promote } from "./run.ts"
 import { allowOrigin, pendingOrigin } from "./redirect.ts"
 import { report } from "./report.ts"
+import { checkPlan, checkRequest } from "./verify-as.ts"
+import { follow, followup, originalRun } from "./verify-intent.ts"
 import { handoff, withScreenshots } from "./handoff.ts"
 import {
   collectionHandoff,
@@ -149,6 +151,8 @@ type Pending = {
   edit?: Edit
   expires: number
   collections?: string[]
+  /** Save the finished run under this name and replay it once. */
+  verifyAs?: string
 }
 export function checkedPort(port: number) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new InputError("Invalid port.")
@@ -212,18 +216,27 @@ export async function serve(port: number, signIn = new SignIn()) {
     previews.set(token, { plan: p, ...metadata, expires: Date.now() + 900000 })
     return token
   }
-  function launch(task: ReturnType<typeof start>) {
+  // Saving and replaying a run belongs to the server. No page can start,
+  // repeat or lose it.
+  const closing = new AbortController()
+  const followups = new Set<Promise<void>>()
+  function launch(task: ReturnType<typeof start>, verifyAs?: string) {
     current = task
     void task.done
       .catch(() => console.error("Could not finalize run. Check disk access."))
       .finally(() => {
         if (task === current) current = undefined
       })
+    if (verifyAs) {
+      const work = follow(task, verifyAs, closing.signal)
+      followups.add(work)
+      void work.finally(() => followups.delete(work))
+    }
     return task.id
   }
   const preparations: Preparations = new Preparations(
-    (p, ids) => remember(p, { collections: ids }),
-    (p, ids) => launch(start(p, { collections: ids })),
+    (p, ids, verifyAs) => remember(p, { collections: ids, verifyAs }),
+    (p, ids, verifyAs) => launch(start(p, { collections: ids }), verifyAs),
   )
   const server = createServer((req, res) => {
     res.setHeader("Cache-Control", "no-store")
@@ -341,7 +354,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         const token = pending[1]!
         const view = previews.get(token)
         if (!view) throw new InputError("The plan expired or was already used. Preview it again.")
-        const { plan, expires, previous, saved, reviewVersion, collections } = view
+        const { plan, expires, previous, saved, reviewVersion, collections, verifyAs } = view
         return json(res, {
           token,
           plan,
@@ -350,8 +363,11 @@ export async function serve(port: number, signIn = new SignIn()) {
           saved,
           collections,
           update: reviewVersion ? saved : undefined,
+          verifyAs,
         })
       }
+      const replayed = path.match(/^\/api\/original-run\/([0-9a-f-]+)$/)
+      if (replayed) return json(res, originalRun(replayed[1]!) ?? null)
       const match = path.match(/^\/api\/runs\/([0-9a-f-]+)(?:\/([a-z0-9.-]+))?$/)
       if (!match) return json(res, { error: "Unknown resource." }, 404)
       const [, id, asset] = match
@@ -360,6 +376,7 @@ export async function serve(port: number, signIn = new SignIn()) {
       const run = getRun(id!)
       if (asset === "evaluation-status") return json(res, evaluationHint(run))
       if (!asset) return json(res, withScreenshots(withSummary(run)))
+      if (asset === "verify-as") return json(res, (await followup(run)) ?? null)
       if (asset === "comparison") return json(res, changeSummary(run) ?? null)
       if (asset === "visual" || asset === "differences.png") {
         const params = new URL(req.url!, url).searchParams
@@ -594,12 +611,18 @@ export async function serve(port: number, signIn = new SignIn()) {
           allowCommit: z.boolean().optional(),
           previous: z.string().optional(),
           saved: key.optional(),
+          verifyAs: key.optional(),
         })
         .parse(raw)
       if ([input.input !== undefined, !!input.previous, !!input.saved].filter(Boolean).length !== 1)
         throw new InputError("Choose one test source.")
       if (input.values !== undefined && input.input === undefined)
         throw new InputError("One-run data needs a new request.")
+      const { verifyAs } = input
+      if (verifyAs && input.input === undefined) throw new InputError("Save and verify needs a new request.")
+      const request = verifyAs
+        ? checkRequest(parse(input.input), verifyAs, input.values, input.allowCommit)
+        : input.input
       const saved = input.saved ? loadCase(input.saved) : undefined
       const controller = new AbortController()
       res.once("close", () => controller.abort())
@@ -618,7 +641,7 @@ export async function serve(port: number, signIn = new SignIn()) {
           )
         }
       } else
-        p = await plan(saved?.request ?? input.input, config(), controller.signal, {
+        p = await plan(saved?.request ?? request, config(), controller.signal, {
           values: input.values,
           survey: input.survey,
           prepared: saved?.prepared,
@@ -629,9 +652,15 @@ export async function serve(port: number, signIn = new SignIn()) {
       if (review)
         p.warnings.unshift("This environment has changed since the test was saved. Review the new plan.")
       return json(res, {
-        token: remember(p, { previous: input.previous, saved: input.saved, reviewVersion: review?.updated }),
+        token: remember(p, {
+          previous: input.previous,
+          saved: input.saved,
+          reviewVersion: review?.updated,
+          verifyAs,
+        }),
         plan: p,
         update: review?.name,
+        verifyAs,
       })
     }
     if (path === "/api/contract/binding") return json(res, contractBinding(raw))
@@ -655,6 +684,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         overwrite,
         fresh,
         collections: ids,
+        verifyAs: kept,
       } = z
         .strictObject({
           token: z.string().uuid(),
@@ -664,6 +694,8 @@ export async function serve(port: number, signIn = new SignIn()) {
           name: key.optional(),
           overwrite: z.boolean().optional(),
           collections: selection.optional(),
+          // A held request to save and verify can only be dropped explicitly.
+          verifyAs: z.literal(false).optional(),
         })
         .parse(raw)
       const preview = previews.get(token)
@@ -702,6 +734,8 @@ export async function serve(port: number, signIn = new SignIn()) {
         preview.reviewVersion = undefined
         return json(res, { name: saved.name, updated: saved.updated })
       }
+      const verifyAs = kept === false ? undefined : preview.verifyAs
+      if (verifyAs) checkPlan(preview.plan, verifyAs)
       const plannedRetest = preview.plan.retestFrom
       if (fresh) delete preview.plan.retestFrom
       try {
@@ -716,7 +750,7 @@ export async function serve(port: number, signIn = new SignIn()) {
         if (plannedRetest) preview.plan.retestFrom = plannedRetest
         throw error
       }
-      const id = launch(current)
+      const id = launch(current, verifyAs)
       previews.delete(token)
       preparations.consumed(token, id)
       return json(res, { id }, 202)
@@ -799,7 +833,7 @@ export async function serve(port: number, signIn = new SignIn()) {
     url,
     async close() {
       stopSupervising()
-      const task = current
+      closing.abort()
       const group = batch
       unregister()
       server.close()
@@ -816,10 +850,15 @@ export async function serve(port: number, signIn = new SignIn()) {
         group.stop()
         await group.done.catch(() => {})
       }
+      // Planning may have started this run while the steps above were closing.
+      const task = current
       if (task) {
         task.stop()
         await task.done.catch(() => {})
       }
+      // Let a save that already began record its outcome. A replay that was
+      // accepted keeps its own report, like any other verification.
+      await Promise.all(followups)
     },
   }
 }

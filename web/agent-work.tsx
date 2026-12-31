@@ -4,8 +4,9 @@ import { interruption } from "../src/interruption.ts"
 import type { localUsage } from "../src/meter.ts"
 import type { Role, Run } from "../src/model.ts"
 import type { SavedReplay } from "../src/promote-verify.ts"
+import type { Followup } from "../src/verify-intent.ts"
 import { isAddress } from "../src/request.ts"
-import { api, Icon, message, Modal, Notice, type Refresh } from "./ui.tsx"
+import { api, Icon, message, Modal, Notice, statuses, type Refresh } from "./ui.tsx"
 import { runReport } from "./verify-shared.tsx"
 import {
   canSaveAgentPlan,
@@ -288,6 +289,87 @@ function canVerify({ plan, skills }: Run) {
 // Every deliberate refusal arrives as an ordinary error message.
 const lost = (e: unknown) => e instanceof TypeError || e instanceof SyntaxError
 type Unverified = { name: string; status: "not-started" | "unknown" | "lost"; reason?: string }
+const unverifiedText = ({ name, status, reason }: Unverified) =>
+  status === "lost"
+    ? <>Workbench did not answer. <b>{name}</b> may be saved and its replay may have started. Check both before trying again.</>
+    : status === "unknown"
+      ? <><b>{name}</b> is saved. Its replay may have started. Check Results before running it. {reason}</>
+      : <><b>{name}</b> is saved but not verified. No replay started. {reason}</>
+
+/**
+ * The state of Save and verify for a run that asked for it. This only reads
+ * what the server recorded, so opening the page never starts anything.
+ */
+export function useFollowup({ id, ended, plan }: Run) {
+  const [state, setState] = useState<{ id: string; item: Followup | null }>()
+  const agent = !!plan.agent
+  useEffect(() => {
+    if (!agent) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    async function check() {
+      let next: Followup | null | undefined
+      try {
+        next = await api<Followup | null>("runs/" + id + "/verify-as", undefined, controller.signal)
+      } catch {
+        // Keep the last known state and ask again.
+      }
+      if (controller.signal.aborted) return
+      if (next !== undefined) setState({ id, item: next })
+      if (next === undefined || (ended && next && !next.outcome)) timer = window.setTimeout(check, 1500)
+    }
+    void check()
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [id, ended, agent])
+  return state?.id === id ? state.item : null
+}
+/** Offer the ordinary Save action unless this run is being saved or was saved already. */
+export const savable = (item: Followup | null) =>
+  !item || (item.replay.status !== "working" && item.saved === false)
+
+export function SaveAndVerify({ run, item }: { run: Run; item: Followup }) {
+  const { name, saved, replay, outcome } = item
+  const { status, verdict, reason } = replay
+  if (status === "working")
+    return (
+      <Notice>
+        {run.ended
+          ? <>Saving <b>{name}</b> and starting its replay…</>
+          : <>When this run ends, Workbench saves it as <b>{name}</b> and replays it once without a model. Any writes can happen again. Cancel the run to skip both.</>}
+      </Notice>
+    )
+  return (
+    <Notice kind={outcome && outcome !== "pass" ? "warn" : "info"}>
+      {status === "running"
+        ? <><b>{name}</b> is saved. Its replay is running. This is not a pass yet.</>
+        : verdict
+          ? <>
+              This run · {statuses[run.verdict]}. Replay of <b>{name}</b> · {statuses[verdict]}.{" "}
+              {outcome === "pass"
+                ? "Both passed."
+                : "Together · " + statuses[outcome!] + ". A passing result never replaces the other one."}
+            </>
+          : status === "interrupted"
+            ? <><b>{name}</b> is saved. Its replay has no verified result. {reason}</>
+            : saved === false
+              ? <>Nothing was saved as <b>{name}</b> and no replay started. {reason}</>
+              : saved
+                ? unverifiedText({ name, status: status === "unknown" ? status : "not-started", reason })
+                : <><b>{name}</b> may be saved and its replay may have started. Check both before trying again. {reason}</>}
+      {saved !== false && (
+        <span class="row wrap">
+          {replay.id
+            ? <a class="btn small" href={runReport(replay.id)}>Open replay report</a>
+            : status === "unknown" && <a class="btn small" href="#runs">Open Results</a>}
+          <a class="btn small" href={"#runs/deployment/" + run.plan.target}>Open saved tests</a>
+        </span>
+      )}
+    </Notice>
+  )
+}
 
 function UnverifiedSave({ result, target, close, back }: {
   result: Unverified
@@ -295,17 +377,11 @@ function UnverifiedSave({ result, target, close, back }: {
   close: () => void
   back: () => void
 }) {
-  const { name, status, reason } = result
+  const { status } = result
   return (
     <div class="modal-body">
       <div tabIndex={-1} autoFocus>
-        <Notice kind="error">
-          {status === "lost"
-            ? <>Workbench did not answer. <b>{name}</b> may be saved and its replay may have started. Check both before trying again.</>
-            : status === "unknown"
-              ? <><b>{name}</b> is saved. Its replay may have started. Check Results before running it. {reason}</>
-              : <><b>{name}</b> is saved but not verified. No replay started. {reason}</>}
-        </Notice>
+        <Notice kind="error">{unverifiedText(result)}</Notice>
       </div>
       <div class="footer">
         {status === "lost" && <button type="button" class="btn" onClick={back}>Back to the form</button>}

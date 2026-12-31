@@ -352,6 +352,20 @@ A failure in either result makes the outcome `fail`. An agent run that was cance
 
 The exit code follows `outcome`, with 0 for pass, 1 for fail, 2 for incomplete, 3 for review and 130 for cancelled. A run that cannot be saved never exits 0. The replay is never repeated automatically. Ctrl-C during the replay stops it and keeps the saved test.
 
+### Test, save and verify in the web app
+
+In **Test a requirement**, choose a saved website and turn on **Save and verify after this run**. Enter a new test name, pick one width and choose **Plan and run**. The option is off by default and applies to this request only.
+
+The test runs twice. Agents run it first. Workbench then saves the recording and replays it once without a model. If the site has agent write paths, both runs can write. Choose a flow that is safe to run twice.
+
+Workbench checks the site, the width and the name before it contacts a model or the site. Submissions, simulated setups, one-run data, direct URLs, bundled examples, response checks and JSON mode are not supported. **Preview plan** keeps the choice and shows it again in the review. A plan with an open requirement cannot be saved. Edit it, or clear the option to run it once.
+
+The local server does the work, so you can reload or close the page. Open the original run to see the state of the save, the result of both runs and links to the replay report and saved tests. The report links back to the original run. A passing replay never replaces a failed or doubtful original. If nothing was saved, or Workbench cannot tell, the run says so.
+
+**Cancel** on the agent run skips the save and the replay. Use **Stop verification** in the report to stop the replay. Closing Workbench cancels the agent run and saves nothing. A replay that already started finishes on its own. Nothing resumes or repeats after a restart.
+
+For automation, add `"verifyAs": "track-parcel"` beside `input` in the local `launch` or `plan` request. `start` keeps the choice held with a preview unless it receives `"verifyAs": false`.
+
 ### Keep the agent plan
 
 Use **Save as regression → Agent plan** or `node src/cli.ts promote RUN_ID NAME --agent` to keep the original plan, all widths and the planner’s prepared files. Saving makes no model calls. Each future run uses the configured models for fresh execution. Collection runs skip these tests unless you enable models with `--agent`. This option requires a fully measured browser run without temporary inputs or a submission.

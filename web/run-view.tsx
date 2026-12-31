@@ -50,7 +50,7 @@ import {
   separateBlockers,
   smokeRun,
 } from "../src/overview.ts"
-import { AgentWork, count, Promote, usageLabel } from "./agent-work.tsx"
+import { AgentWork, count, Promote, savable, SaveAndVerify, usageLabel, useFollowup } from "./agent-work.tsx"
 import { VisualCompare } from "./visual.tsx"
 import { EditRunJourney } from "./journey.tsx"
 import { Screenshot, Storyboard, Viewer } from "./storyboard.tsx"
@@ -957,6 +957,7 @@ function Detail({
         strip.scrollIntoView({ block: "start" })
     })
   }
+  const following = useFollowup(r)
   const [error, setError] = useState("")
   const [origin, setOrigin] = useState("")
   const [remove, setRemove] = useState(false)
@@ -1163,9 +1164,10 @@ function Detail({
               <Icon name="list" size={15} />
               {count(r.activity?.length || 0, "agent event")} · {count(r.scratch?.length || 0, "file")}
             </button>
-            <Promote key={r.id} run={r} refresh={refresh} />
+            {savable(following) && <Promote key={r.id} run={r} refresh={refresh} />}
           </div>
         )}
+        {following && <SaveAndVerify run={r} item={following} />}
         {r.ended && <EditRunJourney run={r} data={data} />}
         {r.baseline && <Comparison r={r} select={select} visual={visual} />}
         {r.previous && !r.baseline && (

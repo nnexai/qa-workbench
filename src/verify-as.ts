@@ -1,8 +1,8 @@
 import { csv } from "./cli-input.ts"
 import { config, hasCase } from "./local.ts"
-import { explain, InputError, widths, type Run } from "./model.ts"
+import { explain, InputError, widths, type Plan, type Request, type Run, type SavedCase } from "./model.ts"
 import { resolve } from "./plan.ts"
-import { promoteAndVerify, replayReceipt } from "./promote-verify.ts"
+import { promoteAndVerify, replayReceipt, type SavedReplay } from "./promote-verify.ts"
 import { splitRequest } from "./request.ts"
 import { active } from "./run.ts"
 import { receipt } from "./state-cli.ts"
@@ -34,6 +34,47 @@ const allowed = new Set([
   "summary",
 ])
 
+// A deployment check can only measure a website that has its own settings.
+function savedSite(target: string) {
+  const env = Object.hasOwn(config().environments, target) ? resolve(target).env : undefined
+  return !!env && !env.builtin && !env.localOnly
+}
+
+const taken = "That test name already exists. Choose a new one to save and verify."
+
+/** The web app's counterpart of checkGoal. Returns the request that may be planned. */
+export function checkRequest(input: Request, name: string, values?: unknown, allowCommit?: boolean): Request {
+  if (
+    !input.usePi ||
+    input.responseOnly ||
+    input.path !== undefined ||
+    input.agentPlan ||
+    input.recording ||
+    input.checks ||
+    input.assertions ||
+    input.probes
+  )
+    throw new InputError("Save and verify needs a new requirement for agents to test.")
+  if (allowCommit) throw new InputError("Save and verify runs twice, so it cannot include a submission.")
+  if (values !== undefined)
+    throw new InputError("Save and verify cannot keep one-run data. Use saved test data instead.")
+  if (input.allowSimulation)
+    throw new InputError("A simulated setup cannot verify a website. Turn it off in Test setup to save and verify.")
+  if (!savedSite(input.target))
+    throw new InputError("Save and verify needs a saved website. Add this one under Environments first.")
+  if (input.widths?.length !== 1) throw new InputError("Choose one browser width to save and verify.")
+  if (hasCase(name)) throw new InputError(taken)
+  // A stand-in cannot verify a deployment, so never offer one to the planner.
+  return { ...input, allowSimulation: false }
+}
+
+/** Check the finished plan again before its first run. Only the user can drop the intent. */
+export function checkPlan(p: Plan, name: string) {
+  if (p.effect === "commit" || p.inputKeys?.length || p.pendingSimulation || p.coverageGaps.length)
+    throw new InputError("This plan cannot be saved and verified. Edit the request, or run it once without saving.")
+  if (hasCase(name)) throw new InputError(taken)
+}
+
 /** Refuse what could never be saved and verified, before a model or the site is contacted. */
 export function checkGoal(args: string[], v: Flags, used: string[]) {
   const extra = used.find((option) => !allowed.has(option))
@@ -47,8 +88,7 @@ export function checkGoal(args: string[], v: Flags, used: string[]) {
   widths.parse(sizes)
   if (hasCase(v["verify-as"]!)) throw new InputError("That test name already exists. Choose a new one for --verify-as.")
   const { target, goal } = splitRequest(args.join(" "))
-  const env = Object.hasOwn(config().environments, target) ? resolve(target).env : undefined
-  if (!env || env.builtin || env.localOnly)
+  if (!savedSite(target))
     throw new InputError("Use --verify-as with a saved website. Add one with qa env add NAME URL.")
   if (!v.requirement === !goal)
     throw new InputError("Provide one requirement, as text after the site or with --requirement FILE|-.")
@@ -60,8 +100,8 @@ export function combined(verdicts: Verdict[]): Verdict {
   return verdicts.includes("fail") ? "fail" : overall(verdicts)
 }
 
-type Replay = {
-  status: "finished" | "interrupted" | "not-started" | "unknown"
+export type Replay = {
+  status: "running" | "finished" | "interrupted" | "not-started" | "unknown"
   id?: string
   run?: string
   verdict?: Verdict
@@ -70,20 +110,13 @@ type Replay = {
   view?: string
 }
 
-async function finished(id: string, name: string, signal: AbortSignal): Promise<Replay> {
-  const stop = () => {
-    try {
-      requestStop(id)
-    } catch {
-      /* The replay ended first. Its own verdict stands. */
-    }
-  }
-  signal.addEventListener("abort", stop, { once: true })
-  if (signal.aborted) stop()
+/** What the replay's own report says now. Only a finished report has a verdict. */
+export async function readReplay(id: string, name: string, wait = false): Promise<Replay> {
   const known = { id, view: "#runs/report/" + id }
   try {
-    const { verified, progress } = await open(id, true)
-    if (!verified) return { ...known, status: "interrupted", reason: progress.error }
+    const { verified, progress } = await open(id, wait)
+    if (!verified)
+      return { ...known, status: progress.ended ? "interrupted" : "running", reason: progress.error }
     const item = verified.result.items[0]
     const row = item?.rows.find((r) => r.id === name)
     return {
@@ -96,34 +129,54 @@ async function finished(id: string, name: string, signal: AbortSignal): Promise<
     }
   } catch (e) {
     return { ...known, status: "interrupted", reason: explain(e) }
+  }
+}
+
+async function finished(id: string, name: string, signal: AbortSignal): Promise<Replay> {
+  const stop = () => {
+    try {
+      requestStop(id)
+    } catch {
+      /* The replay ended first. Its own verdict stands. */
+    }
+  }
+  signal.addEventListener("abort", stop, { once: true })
+  if (signal.aborted) stop()
+  try {
+    return await readReplay(id, name, true)
   } finally {
     signal.removeEventListener("abort", stop)
   }
 }
 
-async function remeasure(run: Run, name: string, signal: AbortSignal, say: (text: string) => void) {
-  let promoted
+/** Save exactly this run and start one replay, without waiting for its verdict. */
+export async function promoteRun(
+  run: Run,
+  name: string,
+  signal: AbortSignal,
+): Promise<{ saved?: SavedCase; replay: SavedReplay }> {
   try {
     // A plan can measure an API alone. It then has no width to choose.
-    promoted = await promoteAndVerify(run.id, name, { width: run.plan.widths[0] }, signal)
+    const { saved, verification } = await promoteAndVerify(run.id, name, { width: run.plan.widths[0] }, signal)
+    if (verification.status === "queued" || !signal.aborted) return { saved, replay: verification }
+    return { saved, replay: { ...verification, reason: "Stopped before the replay was confirmed." } }
   } catch (e) {
-    const replay: Replay = {
-      status: "not-started",
-      reason: signal.aborted ? "Stopped before the test was saved." : explain(e),
-    }
-    return { saved: null, replay, note: "Nothing was saved and no replay started.", next: "qa diagnose " + run.id }
+    const reason = signal.aborted ? "Stopped before the test was saved." : explain(e)
+    return { replay: { status: "not-started", reason } }
   }
-  const { saved, verification } = promoted
-  if (verification.status !== "queued") {
-    const { note, next } = replayReceipt(saved, verification)
-    const replay: Replay = {
-      status: verification.status,
-      reason: signal.aborted ? "Stopped before the replay was confirmed." : verification.reason,
-    }
+}
+
+async function remeasure(run: Run, name: string, signal: AbortSignal, say: (text: string) => void) {
+  const { saved, replay: started } = await promoteRun(run, name, signal)
+  if (started.status !== "queued") {
+    const replay: Replay = started
+    if (!saved)
+      return { saved: null, replay, note: "Nothing was saved and no replay started.", next: "qa diagnose " + run.id }
+    const { note, next } = replayReceipt(saved, started)
     return { saved: name, replay, note, next }
   }
-  say("Report " + verification.id)
-  const replay = await finished(verification.id, name, signal)
+  say("Report " + started.id)
+  const replay = await finished(started.id, name, signal)
   return {
     saved: name,
     replay,

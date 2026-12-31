@@ -17,7 +17,7 @@ import { ProjectForm } from "./work-form.tsx"
 import { hasOneRun, OneRunDetails, oneRunValues, type OneRun } from "./one-run.tsx"
 import { api, Icon, message, Modal, Notice, targetLabel, type OpenTest, type Refresh } from "./ui.tsx"
 
-export type Preview = { token: string; plan: Plan; update?: string }
+export type Preview = { token: string; plan: Plan; update?: string; verifyAs?: string }
 const toName = (s: string) =>
   s
     .toLowerCase()
@@ -25,6 +25,9 @@ const toName = (s: string) =>
     .replace(/^[^a-z]+/, "")
     .slice(0, 42)
     .replace(/-$/, "")
+const twice =
+  "The test runs twice at one width. The replay uses the recording without a model. " +
+  "Any writes this website allows can happen both times."
 export function Composer({
   opts,
   data,
@@ -93,6 +96,12 @@ export function Composer({
   const [saveName, setSaveName] = useState(opts.preview ? toName(opts.preview.plan.goal) : "")
   const [saved, setSaved] = useState("")
   const [saving, setSaving] = useState(opts.name === "")
+  const [verify, setVerify] = useState(opts.verifyAs !== undefined)
+  const [verifyName, setVerifyName] = useState(opts.verifyAs ?? "")
+  const [verifyWidth, setVerifyWidth] = useState<number>()
+  // The server holds this choice with the plan. Clearing it here drops it for this start.
+  const [keep, setKeep] = useState(true)
+  const following = !!preview?.verifyAs && keep
   const current = address(site)
   const env = data.environments.find((e) => e.name === current)
   const chosenSite = !!env || isAddress(current)
@@ -104,6 +113,10 @@ export function Composer({
     !env?.localOnly && !advanced && !ids.length && (!text.trim() || (!responseOnly && smokeDescription(text)))
   const pi = piAvailable && !quick && (modelChoice ?? (!env?.builtin || current === "workshop"))
   const autonomous = pi && !ids.length && !advanced
+  const typedWidths = widths.trim() ? widths.trim().split(/[,\s]+/).map(Number) : undefined
+  const sizes = typedWidths ?? env?.widths ?? []
+  const oneWidth = verifyWidth !== undefined && sizes.includes(verifyWidth) ? verifyWidth : sizes[0]
+  const verifiable = autonomous && !!env && !env.builtin && !noPage
   const restricted =
     env &&
     !env.builtin &&
@@ -134,6 +147,7 @@ export function Composer({
       setPi((value) => (value === false ? false : undefined))
       setScripts(true)
       setPaths("")
+      setVerify(false)
       setOneRun({})
       pair(undefined)
       setWidths("")
@@ -186,12 +200,7 @@ export function Composer({
       readPaths: !env && paths.trim() ? paths.trim().split(/\s+/) : undefined,
       maxSteps: pi && stepLimit ? Number(stepLimit) : undefined,
       checks: quick ? ["smoke"] : ids.length ? ids : undefined,
-      widths: widths.trim()
-        ? widths
-            .trim()
-            .split(/[,\s]+/)
-            .map(Number)
-        : undefined,
+      widths: verify ? [oneWidth] : typedWidths,
     }
   }
   function mode(jsonMode: boolean) {
@@ -199,6 +208,8 @@ export function Composer({
     try {
       if (jsonMode && temporary)
         throw new Error("Continue in Describe to use one-run data. Remove it before switching to JSON.")
+      if (jsonMode && verify)
+        throw new Error("Continue in Describe to save and verify. Turn it off before switching to JSON.")
       if (jsonMode)
         setJson(
           JSON.stringify(
@@ -261,14 +272,26 @@ export function Composer({
       if (temporary && !autonomous)
         throw new Error("One-run data needs an agent test. Turn on AI or remove the temporary data.")
       const values = await oneRunValues(oneRun)
+      // Send the choice even if this request cannot use it. The server says why.
+      const verifyAs = verify ? verifyName : undefined
       if (run && autonomous && !source && !(submissionEnv && submission)) {
-        const job = await api("launch", { input: input(), values, collections: chosen }, controller.signal)
+        const job = await api(
+          "launch",
+          { input: input(), values, collections: chosen, verifyAs },
+          controller.signal,
+        )
         if (!controller.signal.aborted) preparing(job.id)
         return
       }
       const result = await api<Preview>(
         "plan",
-        source ?? { input: input(), values, survey: run, allowCommit: !!(submissionEnv && submission) },
+        source ?? {
+          input: input(),
+          values,
+          survey: run,
+          allowCommit: !!(submissionEnv && submission),
+          verifyAs,
+        },
         controller.signal,
       )
       if (controller.signal.aborted) return
@@ -286,6 +309,7 @@ export function Composer({
         return
       }
       setSubmission(false)
+      setKeep(true)
       setPreview(result)
       setSaveName(toName(result.plan.goal))
     } catch (e) {
@@ -352,12 +376,17 @@ export function Composer({
     setScreenshots(p.request.screenshots ?? p.screenshots)
     const request = editableRequest(p)
     setJson(JSON.stringify(request, null, 2))
-    setWidths(p.request.widths?.join(", ") || "")
+    // Saving and verifying narrowed the width and simulation of this plan
+    // only. Keep what the author entered, in case they turn it off.
+    if (preview.verifyAs) setVerify(keep)
+    else {
+      setWidths(p.request.widths?.join(", ") || "")
+      setAllowSimulation(p.request.allowSimulation)
+    }
     setIds(p.request.checks?.[0] === "smoke" ? [] : p.request.checks || [])
     setAccount(p.request.account || "")
     setFixture(p.request.fixture || "")
     setEnvironmentData(p.request.environmentData)
-    setAllowSimulation(p.request.allowSimulation)
     pair(temporary ? p.request.skills : undefined)
     setAdvanced(
       !!(
@@ -386,6 +415,7 @@ export function Composer({
         allowCommit: kind === "start" && preview!.plan.effect === "commit" && allow,
         allowSimulation: kind === "start" && preview!.plan.pendingSimulation && allow,
         fresh: preview!.plan.retestFrom && !reuse ? true : undefined,
+        verifyAs: kind === "start" && preview!.verifyAs && !keep ? false : undefined,
         ...(kind === "save"
           ? { name: saveName }
           : kind === "update"
@@ -512,6 +542,21 @@ export function Composer({
                   {reuse
                     ? "Measure the current page and send fresh results to the reviewer. The executor can take over if controls change or the reviewer needs another check."
                     : "Let the executor choose fresh actions for this plan."}
+                </p>
+              </div>
+            )}
+            {preview?.verifyAs && (
+              <div class={"agent-choice" + (keep ? " enabled" : "")}>
+                <label class="checkbox">
+                  <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.currentTarget.checked)} />
+                  <b>Save as {preview.verifyAs} and verify</b>
+                </label>
+                <p>
+                  {!keep
+                    ? "This plan runs once. Nothing is saved as a test."
+                    : p.coverageGaps.length
+                      ? "A plan with open requirements cannot be saved. Edit the request, or clear this to run it once."
+                      : twice}
                 </p>
               </div>
             )}
@@ -816,6 +861,50 @@ export function Composer({
                     )}
                   </div>
                 )}
+                {(verify || verifiable) && (
+                  <div class={"agent-choice" + (verify ? " enabled" : "")}>
+                    <label class="checkbox">
+                      <input
+                        type="checkbox"
+                        checked={verify}
+                        onChange={(e) => {
+                          setErr("")
+                          setVerify(e.currentTarget.checked)
+                          setVerifyName(verifyName || toName(text))
+                        }}
+                      />
+                      <b>Save and verify after this run</b>
+                    </label>
+                    <p>{verify ? twice : "Optional. Keep this run as a test and repeat it once without a model."}</p>
+                    {verify && (
+                      <div class="row wrap verify-as">
+                        <label>
+                          New test name
+                          <input
+                            value={verifyName}
+                            placeholder="opening-hours"
+                            autoCapitalize="off"
+                            spellcheck={false}
+                            onInput={(e) => setVerifyName(e.currentTarget.value)}
+                          />
+                        </label>
+                        <label>
+                          Browser width
+                          <select
+                            value={oneWidth}
+                            onChange={(e) => setVerifyWidth(Number(e.currentTarget.value))}
+                          >
+                            {sizes.map((w) => (
+                              <option key={w} value={w}>
+                                {w} px
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {!configured && chosenSite && !quick && !ids.length && (
                   <p class="helper">
                     {noPage
@@ -828,7 +917,9 @@ export function Composer({
                 )}
                 {chosenSite && !noPage && (
                   <div class="row spread wrap capture-options">
-                    <span>{widths.trim() || (env?.widths ?? [390, 1280]).join(" / ")} px</span>
+                    <span>
+                      {verify ? oneWidth : widths.trim() || (env?.widths ?? [390, 1280]).join(" / ")} px
+                    </span>
                     {shotAllowed ? (
                       <label class="checkbox">
                         <input
@@ -1102,7 +1193,8 @@ export function Composer({
                 Edit
               </button>
               <div class="grow" />
-              {!saving &&
+              {!following &&
+                !saving &&
                 !saved &&
                 !p.inputKeys?.length &&
                 !p.coverageGaps.length &&
@@ -1115,7 +1207,10 @@ export function Composer({
               <button
                 class="btn primary"
                 disabled={
-                  busy || !!data.active || ((p.effect === "commit" || !!p.pendingSimulation) && !allow)
+                  busy ||
+                  !!data.active ||
+                  ((p.effect === "commit" || !!p.pendingSimulation) && !allow) ||
+                  (following && p.coverageGaps.length > 0)
                 }
                 onClick={() => action("start")}
               >

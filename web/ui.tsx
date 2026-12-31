@@ -248,7 +248,9 @@ export type OpenTest = {
   reuse?: { target: string; goal: string; source: CollectionItem }
   addedCriterion?: boolean
   describe?: boolean
-  preview?: { plan: Plan; token: string }
+  preview?: { plan: Plan; token: string; verifyAs?: string }
+  /** The chosen name if this run should be saved and replayed. */
+  verifyAs?: string
   collections?: string[]
   input?: string | object
   inputKeys?: string[]

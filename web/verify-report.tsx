@@ -4,6 +4,7 @@ import { ChangedFiles, ChangedTests } from "./changes.tsx"
 import { FaultResults } from "./verify-challenge.tsx"
 import { investigationLabel } from "../src/verify/investigation-notes.ts"
 import { bootNote, isDeployment, releaseNotes, siteNotes, visibleScope } from "../src/verify/site-notes.ts"
+import type { Verdict } from "../src/model.ts"
 import type { Followup } from "../src/work/followup.ts"
 import { historyLink } from "./deployment-history.tsx"
 import { LaterWork } from "./work-followup.tsx"
@@ -514,6 +515,21 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
   useEffect(() => {
     if (phase && phase !== "running") void refresh()
   }, [phase, refresh])
+  // A replay started by Save and verify leads back to the agent run it came from.
+  type Original = { id: string; verdict: Verdict }
+  const [origin, setOrigin] = useState<{ report: string; run: Original | null }>()
+  const original = origin?.report === id ? origin.run : null
+  const replay = !!detail?.progress.title.startsWith("Saved test · ")
+  useEffect(() => {
+    if (!replay) return
+    const request = new AbortController()
+    api<Original | null>("original-run/" + id, undefined, request.signal).then((run) => {
+      if (!request.signal.aborted) setOrigin({ report: id, run })
+    }).catch(() => {
+      // The report is still readable without its origin.
+    })
+    return () => request.abort()
+  }, [id, replay])
   // Links from the history of one deployment open a suite at that target.
   useEffect(() => {
     if (target && detail) jumpTo("target-" + target)
@@ -654,6 +670,12 @@ export function Report({ id, target, refresh }: { id: string; target?: string; r
           <button class="btn" disabled={!!busy} onClick={() => repeatRequest(undefined, true)}>
             Review new controls
           </button>
+        </div>
+      )}
+      {original && (
+        <div class="row wrap verify-earlier">
+          <a class="link" href={"#runs/" + original.id}>Original agent run</a>
+          {status(original.verdict)} <span>This replay does not change that result</span>
         </div>
       )}
       {v?.previous && (
