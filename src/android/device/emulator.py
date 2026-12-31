@@ -260,6 +260,8 @@ class Phone:
         code, result = invoke(*self.command(*args), check=False, timeout=60)
         if code or "Success" not in result.splitlines():
             raise SetupError("abi" if "INSTALL_FAILED_NO_MATCHING_ABIS" in result else "install")
+        if not test:
+            self.apk = apk
 
 
 def disconnected(status):

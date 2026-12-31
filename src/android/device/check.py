@@ -19,10 +19,34 @@ NO_WINDOW = "Android could not inspect the foreground window."
 LEFT = "The tested app did not stay in the foreground."
 AMBIGUOUS = "More than one control matched. Use a unique label or resource ID."
 UNLABELED = "The app exposes no accessible labels or resource IDs."
+NOT_FRONT = "Android did not confirm that the tested app reached the foreground."
+LAUNCH_ISSUES = {
+    "unreadable": ("The app is in the foreground but showed no readable controls. "
+                   "It may still be loading or have no accessibility labels."),
+    "crash": "Android reported that the app crashed during launch. Check the build and its native libraries.",
+    "memory": "Android reported that it closed the app during launch because memory was low.",
+    "unresponsive": "Android reported that the app stopped responding during launch.",
+}
+for _abi in ("arm64-v8a", "x86_64"):
+    LAUNCH_ISSUES["flutter-" + _abi] = (
+        "Android reported a launch crash. This APK includes " + _abi +
+        " libraries but no Flutter engine for that architecture. "
+        "Use a universal Flutter APK or a build with " + _abi + " libflutter.so.")
+# ApplicationExitInfo reason codes that can explain a failed launch.
+EXITS = {"3": "memory", "4": "crash", "5": "crash", "6": "unresponsive"}
+EXIT = re.compile(r"\s+timestamp=[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:.]+ pid=[0-9]+ realUid=[0-9]+ packageUid=[0-9]+"
+                  r" definingUid=[0-9]+ user=0\s+process=(\S+) reason=([0-9]+) \(")
 
 
 class Unavailable(Exception):
     """The device or journey could not supply a reliable measurement."""
+
+
+class LaunchProblem(Unavailable):
+    """Only these fixed categories can cross the discovery protocol."""
+    def __init__(self, code):
+        super().__init__(LAUNCH_ISSUES[code])
+        self.code = code
 
 
 class Mismatch(Exception):
@@ -161,7 +185,42 @@ def wait_for_wifi():
     raise Unavailable("The private Android Wi-Fi connection did not become ready.")
 
 
-def launch(package, activity, web_steps=False):
+def crash_reason():
+    # A Flutter debug APK may include an ARM helper but only an x86 engine.
+    # Android can install it, so do not reject mixed builds on that alone.
+    # Only inspect names in the private, signed copy after a reported crash.
+    import zipfile
+    abi = getattr(PHONE, "abi", None)
+    if abi not in ("arm64-v8a", "x86_64") or not getattr(PHONE, "apk", None):
+        return "crash"
+    try:
+        with zipfile.ZipFile(PHONE.apk) as apk:
+            names = apk.namelist()
+            prefix = "lib/" + abi + "/"
+            if (prefix + "libflutter.so" not in names
+                    and any(re.fullmatch(r"lib/(?:arm64-v8a|armeabi-v7a|x86_64|x86)/libflutter\.so", name)
+                            for name in names)
+                    and any(name.startswith(prefix) and name.endswith(".so") for name in names)):
+                return "flutter-" + abi
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile):
+        pass
+    return "crash"
+
+
+def exit_reason(package):
+    """A fixed explanation from the app's newest exit record, or None."""
+    try:
+        data = shell("dumpsys", "activity", "exit-info", package, timeout=5)
+    except (Unavailable, OSError, ValueError, subprocess.SubprocessError):
+        return None
+    # Android lists the newest exit first. Anything after its reason can hold
+    # text from the app, so never search further for a record that fits.
+    newest = EXIT.match(data.partition("ApplicationExitInfo #0:")[2])
+    reason = EXITS.get(newest[2]) if newest and newest[1] == package else None
+    return crash_reason() if reason == "crash" else reason
+
+
+def launch(package, activity, web_steps=False, first=False):
     result = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
                    "-c", "android.intent.category.LAUNCHER", "-n", package + "/" + activity, timeout=45)
     if not re.search(r"(?m)^Status: (?:ok|timeout)$", result):
@@ -169,10 +228,12 @@ def launch(package, activity, web_steps=False):
     # Activity Manager can report success (or reach its internal timeout)
     # on the splash screen. Wait for actual app content before capturing.
     deadline = time.monotonic() + 16
+    front = False
     while time.monotonic() < deadline:
         owner, nodes = inspect()
-        if owner == package and any(n["text"] or n["desc"] or n["id"].startswith(package + ":id/")
-                                    for n in nodes):
+        front = owner == package
+        if front and any(n["text"] or n["desc"] or n["id"].startswith(package + ":id/")
+                         for n in nodes):
             return
         if owner in CONTROLLERS:
             permission_request(package, owner)
@@ -183,7 +244,13 @@ def launch(package, activity, web_steps=False):
             if owner == package and frames:
                 return
         time.sleep(0.35)
-    raise Unavailable("Android did not confirm that the tested app reached the foreground.")
+    # Only the first launch on this fresh phone has no earlier exits or user
+    # steps that could be mistaken for the cause.
+    if first:
+        cause = "unreadable" if front else exit_reason(package)
+        if cause:
+            raise LaunchProblem(cause)
+    raise Unavailable(NOT_FRONT)
 
 
 def restart():
@@ -549,7 +616,7 @@ def steps(plan):
         try:
             if not index:
                 connect(plan)
-                launch(package, activity, web_steps)
+                launch(package, activity, web_steps, True)
             if services() != initial:
                 raise Unavailable("Android system services restarted during the journey.")
             if step["action"] == "relaunch":

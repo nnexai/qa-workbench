@@ -22,6 +22,12 @@ type Choice = z.infer<typeof choice>
 type Select = (choices: Choice[], history: Choice[]) => Promise<number>
 
 const reasons = {
+  crash: "Android reported a crash during launch. Check the build and its native libraries.",
+  unresponsive: "The app stopped responding during launch. Check the build on a fresh phone.",
+  unreadable: "The app opened without readable controls. Check its accessibility labels and loading time.",
+  memory: "Android closed the app during launch because memory was low.",
+  "flutter-arm64-v8a": "The app crashed at launch. Use a Flutter APK with an arm64-v8a engine (libflutter.so).",
+  "flutter-x86_64": "The app crashed at launch. Use a Flutter APK with an x86_64 engine (libflutter.so).",
   blocked: "The phone needs a permission or left the tested app. Use a reviewed journey.",
   unstable: "The foreground screen was not stable enough to explore.",
   limit: "The action limit was reached before the expected screen appeared.",

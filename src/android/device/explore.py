@@ -233,7 +233,7 @@ class Explorer:
     def run(self, activity, limit):
         report = self.d["report"]
         self.services()
-        self.d["launch"](self.package, activity)
+        self.d["launch"](self.package, activity, False, True)
         screen = start = self.read()
         tried = set()
         for left in range(limit, -1, -1):
@@ -407,7 +407,7 @@ class Staged(Explorer):
     def run(self, activity, limit):
         self.services()
         self.d["connect"](self.plan)
-        self.d["launch"](self.package, activity, True)
+        self.d["launch"](self.package, activity, True, True)
         screen = self.read()
         for left in range(limit, -1, -1):
             if screen.found:
@@ -468,6 +468,8 @@ def explore(plan, d):
         (Staged if staged else Explorer)(plan, d).run(plan["activity"], plan["explore"]["limit"])
     except Stop as stop:
         d["report"](stopped=str(stop))
+    except d.get("LaunchProblem", ()) as problem:
+        d["report"](stopped=problem.code)
     except Exception:
         # Device output is private. Say only that exploration could not go on.
         d["report"](stopped="blocked")

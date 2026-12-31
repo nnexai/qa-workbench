@@ -15,6 +15,10 @@ qa verify --android timer --expect STAMP
 
 Replace `STAMP` with the `stamp` from the preview. `add` reads the package from the APK, keeps a private copy and registers one check. It starts no phone and returns the next commands. The check passes only if the app shows your text. A successful launch is not enough, and Workbench never picks the text for you.
 
+If the app never reaches its first screen, check the first step of the report. On the first launch Workbench can distinguish an Android crash, an unresponsive app, low memory and a foreground window without readable controls. These all leave the check **inconclusive**. Workbench keeps raw Android messages out of reports and model calls.
+
+A Flutter APK can install successfully even when it contains a helper library for the emulator but lacks the matching Flutter engine. After a launch crash, Workbench checks the names of the packaged libraries. If it names `libflutter.so`, use a universal Flutter APK or one that includes the engine for the reported architecture. Recheck the new build against the same journey. [Move saved journeys together](android-updates.md) if several share the APK.
+
 - Enter one full line as shown in the app, including capital letters. “Start” does not match “Start timer”. An accessibility description also works for a button with only an icon.
 - Choose something that appears only when the app is ready. An app name on a splash screen can appear too early.
 - If the text changes between runs, use a resource name instead, such as `--visible-id start_button`. Leave out the package and `:id/`.
